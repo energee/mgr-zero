@@ -98,7 +98,15 @@ export const STAFF_NAV: readonly NavItem[] = [
  * (navAbout) and Search match.
  */
 export const UNLISTED_NAV: readonly NavItem[] = [
+  { label: "Team", href: "/settings/team", roles: ["admin"], about: "Invite staff and set their roles" },
   { label: "Import", href: "/settings/import", roles: ["admin"], about: "Bring in customers, ship-tos, SKUs, prices and opening stock from CSV" },
+  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone and reporting basis" },
+  { label: "Production defaults", href: "/settings/production", roles: ["admin"], about: "Set reading and packaging times, the gravity unit and label pricing" },
+  { label: "Releases", href: "/settings/releases", roles: ["admin"], about: "Set the defaults for pre-orders, customer limits and the weekly digest" },
+  { label: "Fulfillment and pallets", href: "/settings/fulfillment", roles: ["admin"], about: "Set order quantities, the portal's warehouse and how you stack a pallet" },
+  { label: "Accounting", href: "/settings/accounting", roles: ["admin"], about: "Connect QuickBooks, map records and set payment defaults" },
+  { label: "Point of sale", href: "/settings/pos", roles: ["admin"], about: "Connect Square, map its locations and sync sales" },
+  { label: "AI and agents", href: "/settings/ai", roles: ["admin"], about: "Set the Ask MGR model, outside agents and material suggestions" },
   { label: "Sale channels", href: "/settings/channels", roles: ["admin"], about: "Name how you sell and how each is taxed" },
   { label: "Locations", href: "/locations", roles: ["admin"], about: "Manage warehouses, taprooms and their bins" },
   { label: "Chat", href: "/settings/chat", about: "Link Slack and set your notifications" },
@@ -145,13 +153,19 @@ export function shippedNav(items: readonly NavItem[]): NavItem[] {
 const STAFF_ENTRIES = [...STAFF_NAV.flatMap((i) => [i, ...(i.children ?? [])]), ...UNLISTED_NAV];
 
 /**
- * The `about` line of the staff entry labelled `label`, so a surface that
- * describes the same page (a Settings row, an inventory fixture) quotes it
- * instead of keeping its own copy. Throws for a label with no line, so a
- * renamed entry fails loudly rather than drawing a blank description.
+ * The staff entry labelled `label`, so a surface that links or describes the
+ * same page (a Settings row) quotes its href and about line instead of keeping
+ * its own copy. Throws for an unknown label, so a renamed entry fails loudly.
  */
+export function navEntry(label: string): NavItem {
+  const entry = STAFF_ENTRIES.find((i) => i.label === label);
+  if (!entry) throw new Error(`No staff nav entry is labelled ${label}`);
+  return entry;
+}
+
+/** The entry's `about` line. Throws when it has none, rather than drawing a blank description. */
 export function navAbout(label: string): string {
-  const about = STAFF_ENTRIES.find((i) => i.label === label)?.about;
+  const { about } = navEntry(label);
   if (!about) throw new Error(`STAFF_NAV has no about line for ${label}`);
   return about;
 }
@@ -198,10 +212,7 @@ const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/routes/new": "New route",
   "/purchase-orders/new": "New PO",
   "/compliance/licenses": "Licenses",
-  "/settings/accounting": "Accounting",
   "/settings/chat/preferences": "My notification preferences",
-  "/settings/pos": "Point of sale",
-  "/settings/team": "Team",
 };
 
 /** Browser-tab title without the root layout's " · MGR" suffix.

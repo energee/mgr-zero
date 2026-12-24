@@ -65,7 +65,7 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
       {health.destinations.map(destination => <div key={destination.id}>{E.row(`Operations channel · ${destination.channelId}`, `${destination.privacy.replaceAll("_", " ")} · ${destination.state}${destination.reason ? ` · ${destination.reason.replaceAll("_", " ")}` : ""}`)}</div>)}
       {decision.channelIssue && E.note(decision.recovery, "alert")}
       {fields !== undefined ? fields : <ChatSettingsFieldsView installation={installation} timezone={timezone} start={installation.quietStart?.slice(0, 5) ?? ""} end={installation.quietEnd?.slice(0, 5) ?? ""} channels={channels} channel={channel} configured={configured} delivery={null} />}
-      {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Brewery details`, "", undefined, backHref)}
+      {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Production defaults`, "", undefined, "/settings/production")}
       {E.nav("Health", `${health.queue.retrying ?? "unavailable"} retrying · ${health.queue.queued ?? "unavailable"} queued`, "", undefined, healthHref)}
       {people}
     </>}

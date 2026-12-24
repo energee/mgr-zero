@@ -33,7 +33,7 @@ const manifest = createHash("sha256").update(JSON.stringify(sources.toSorted()))
 // between two fresh reviews so the reviewer never sees both alternatives.
 const topics = [
   { anchor: "settings", wrong: "Open **Settings → People and places → Sale channels**.",
-    right: "Open **Settings → Sales and fulfillment → Sale channels**." },
+    right: "Open **Settings → Sale channels**." },
   { anchor: "kegs", wrong: "Each row with kegs out has **Record return**.",
     right: "**Record return** appears only when the customer has kegs out and the pool is in service." },
   { anchor: "menu", wrong: "If Square isn't available on this deployment, nobody gets a setup button in Menu, even when Square is connected and no location is mapped.",

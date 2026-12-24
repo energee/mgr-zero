@@ -13,7 +13,7 @@ export function AgentsSettingsView({ enabled, onChange, busy = false, error, act
   activityHref?: string;
 }) {
   return <FieldSet className="min-w-0">
-    <FieldLegend><h3 className="font-semibold">Agents</h3></FieldLegend>
+    <FieldLegend><h2 className="font-semibold">Agents</h2></FieldLegend>
     {E.row("Allow outside agents",
       "Staff can connect Claude, ChatGPT and similar. Off stops them all at once.",
       E.sw(enabled, "Allow outside agents", onChange, !onChange || busy))}

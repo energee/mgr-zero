@@ -194,7 +194,10 @@ it("lists More as one run, related pages together and Settings last", () => {
 
 describe("UNLISTED_NAV (#1513)", () => {
   it("keeps the pages Settings and Me link, out of the rail and More", () => {
-    expect(UNLISTED_NAV.map(i => i.label)).toEqual(["Import", "Sale channels", "Locations", "Chat", "Agents", "Changes to approve", "Agent activity"]);
+    expect(UNLISTED_NAV.map(i => i.label)).toEqual([
+      "Team", "Import", "Brewery details", "Production defaults", "Releases", "Fulfillment and pallets", "Accounting", "Point of sale", "AI and agents",
+      "Sale channels", "Locations", "Chat", "Agents", "Changes to approve", "Agent activity",
+    ]);
     const drawnHrefs = STAFF_NAV.flatMap(t => [t.href, ...(t.children ?? []).map(c => c.href)]);
     for (const item of UNLISTED_NAV) expect.soft(drawnHrefs, item.label).not.toContain(item.href);
   });
