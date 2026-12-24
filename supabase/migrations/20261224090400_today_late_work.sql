@@ -4,7 +4,7 @@
 -- 2. A packaging run still open after its planned day is listed for Admin and Brewer.
 -- 3. Beer shipped Invoice on delivery that is on no route has no invoice and nothing
 --    that would raise one. It is listed for Admin, Sales and Warehouse.
--- 2 and 3 are in get_today_items only, like ingredients_pending, so Slack is unchanged.
+-- 2 and 3 are in get_late_work_items, which only Today and Work read.
 -- The view body is otherwise 20261224061500_today_short_pick_ships.sql as written.
 create or replace view private.today_candidates with (security_invoker = true) as
   select o.brewery_id, 'submitted_order'::text as reason, 'order'::text as subject_type, o.id::text as subject_id,
@@ -148,27 +148,24 @@ create or replace view private.today_candidates with (security_invoker = true) a
   where r.outstanding_qty > 0
   group by r.brewery_id, r.delivery_id, r.customer_name, r.invoice_timing, i.id;
 
--- Copied from: 20261223071802_pending_brew_ingredients.sql; the last two branches are new.
-create or replace function public.get_today_items(p_brewery uuid, p_now timestamptz default now())
+-- The two late lists, read beside get_today_items. They are not added to that function:
+-- app code from before this release cannot name a reason it does not know, and it still
+-- runs while this migration is applied. Slack never reads this function.
+-- security-definer: justified — like get_today_items, it reads with its own rights and
+-- returns only rows whose brewery and roles match the caller's membership.
+create function public.get_late_work_items(p_brewery uuid, p_now timestamptz)
 returns setof private.today_candidates language sql stable security definer set search_path = '' as $$
   select c.* from (
-    select * from private.today_candidates
-      where reason in ('refused_return', 'refused_credit', 'ship_due') or reason = any (public.today_live_reasons())
-    union all
-    select r.brewery_id, 'ingredients_pending', 'brew_record', r.id::text, r.id::text,
-      private.doc_no('B',b.batch_no), 'Turn ' || r.turn || ' · brewed ' || to_char(r.brewed_on,'Mon FMDD, YYYY'),
-      null, '/batches/' || r.batch_id, array['admin','brewer']::text[], null, null, null
-    from private.pending_brew_turns r join public.batches b on b.id=r.batch_id and b.brewery_id=r.brewery_id
-    union all
     -- An open run is late once its planned day is over in the brewery's time zone.
     -- A run whose tank was released is already listed as pending packaging.
-    select r.brewery_id, 'packaging_overdue', 'packaging_run', r.id::text,
-      md5(concat_ws('|', r.planned_on, r.started_at)),
-      private.doc_no('RUN', r.run_no) || ' · ' || br.name,
+    select r.brewery_id, 'packaging_overdue' as reason, 'packaging_run' as subject_type, r.id::text as subject_id,
+      md5(concat_ws('|', r.planned_on, r.started_at)) as source_version,
+      private.doc_no('RUN', r.run_no) || ' · ' || br.name as safe_label,
       'planned ' || to_char(r.planned_on, 'Mon FMDD, YYYY')
-        || case when r.started_at is null then ' · not started' else ' · started, not closed' end,
-      r.planned_on::timestamp at time zone b.timezone,
-      '/packaging/' || r.id, array['admin','brewer']::text[], null, null, null
+        || case when r.started_at is null then ' · not started' else ' · started, not closed' end as detail,
+      r.planned_on::timestamp at time zone b.timezone as due_at,
+      '/packaging/' || r.id as href, array['admin','brewer']::text[] as recipient_roles,
+      null::uuid as assigned_user_id, null::text as customer_name, null::integer as amount_cents
     from public.packaging_runs r
     join public.breweries b on b.id = r.brewery_id
     join public.brands br on br.id = r.brand_id
@@ -195,8 +192,8 @@ returns setof private.today_candidates language sql stable security definer set 
   join public.brewery_users bu on bu.brewery_id = c.brewery_id and bu.user_id = auth.uid()
   where c.brewery_id = p_brewery
     and private.request_scope_allows(p_brewery)
-    and (c.reason = 'submitted_order' or c.due_at is null or c.due_at <= p_now)
-    and ('admin' = any(bu.roles)
-         or (bu.roles::text[] && c.recipient_roles and (c.assigned_user_id is null or c.assigned_user_id = auth.uid())))
+    and ('admin' = any(bu.roles) or bu.roles::text[] && c.recipient_roles)
   order by c.due_at nulls last, c.safe_label
 $$;
+revoke all on function public.get_late_work_items(uuid, timestamptz) from public, anon;
+grant execute on function public.get_late_work_items(uuid, timestamptz) to authenticated, service_role;

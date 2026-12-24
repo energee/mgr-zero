@@ -307,7 +307,11 @@ it("lists a packaging run once its planned day has passed, for production roles,
   }
   for (const actor of [salesOnly, warehouseOnly, otherTenant]) expect(await runs(actor, late)).toEqual([]);
   expect(await runCommand("list_work", {}, production)).toContainEqual(expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }));
+  // Slack's scan and the read an older app version makes never carry the reason.
   expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason = 'packaging_overdue'", [tenant.id, late])).rows).toEqual([]);
+  expect((await production.db.rpc("get_today_items", { p_brewery: tenant.id, p_now: late })).data?.map((row) => (row as { reason: string }).reason)).not.toContain("packaging_overdue");
+  // Another brewery's staff get nothing from the read itself.
+  expect((await otherTenant.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
 
   // Once its tank is released to reconciliation, the pending packaging row stands for the run.
   await sql.query("update vessel_occupancies set ended_at = $2, packaging_pending_on = '2026-09-06' where id = $1", [occupancy.id, late]);

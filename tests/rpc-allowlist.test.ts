@@ -162,6 +162,7 @@ const AUTHENTICATED_RPCS = [
   "get_batch_completion_preview(uuid,uuid)",
   "get_batch_volume_balance(uuid,uuid)",
   "get_today_items(uuid,timestamp with time zone)",
+  "get_late_work_items(uuid,timestamp with time zone)",
   "is_staff_of(uuid)",
   "move_stock_bin(uuid,uuid,uuid,uuid,keg_size,numeric,uuid,uuid,text,uuid,uuid,uuid)",
   "my_brewery_ids()",
