@@ -124,7 +124,7 @@ describe("/api/mcp", () => {
     const { tools } = await resultOf(await call("tools/list", {}, token, routine));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
       "describe_operation", "find_operations", "list_slack_messages", "mark_slack_message_handled",
-      "propose_command", "react_to_slack_message", "reply_in_slack_thread", "request_feature", "run_query",
+      "propose_command", "react_to_slack_message", "read_guide", "reply_in_slack_thread", "request_feature", "run_query",
     ]);
   });
 
