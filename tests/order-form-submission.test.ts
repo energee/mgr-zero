@@ -3,8 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[] }));
-vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useState: (initial: unknown) => {
+const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[], reset: () => {}, failure: null as { kind: string } | null }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useEffect: (run: () => void) => { if (harness.renderingOrder) run(); }, useState: (initial: unknown) => {
   // Only OrderForm fields use the queue; shared child controls keep their own defaults.
   if (!harness.renderingOrder) return [typeof initial === "function" ? initial() : initial, vi.fn()];
   if (harness.values.length === 0) throw new Error("OrderForm test exhausted its field-state queue");
@@ -14,15 +15,24 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: [
   { id: "sku-1", name: "One", brands: null }, { id: "sku-2", name: "Two", brands: null },
 ] }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, opts: { build: () => unknown }) => {
-  return { submit: () => { harness.sent.push(opts.build()); }, submitting: false, error: null };
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, opts: { build: () => unknown; reset: () => void }) => {
+  harness.reset = opts.reset;
+  return { submit: () => { harness.sent.push(opts.build()); }, submitting: false, error: null, failure: harness.failure };
 } }));
 import { OrderForm } from "@/app/(app)/orders/order-form";
 
-beforeEach(() => { harness.values = []; harness.sent = []; });
+const tab = new Map<string, string>();
+beforeEach(() => {
+  harness.values = []; harness.sent = []; harness.failure = null; tab.clear();
+  vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
+  return () => { vi.unstubAllGlobals(); };
+});
 const complete = { skuId: "sku-1", qty: "12" };
 function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string } = {}) {
-  harness.values = [kind, "customer", "dock", "source", typed.to ?? "", "", typed.po ?? "", false, lines, typed.note ?? ""];
+  harness.values = [{ notice: null, order: {
+    kind, customerId: "customer", shipToId: "dock", fromLocationId: "source", toLocationId: typed.to ?? "", requestedShipDate: "",
+    poNumber: typed.po ?? "", pickup: false, lines, note: typed.note ?? "",
+  } }];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
   try { return OrderForm({ timeZone: "America/Los_Angeles",
@@ -104,4 +114,24 @@ it("sends the Note, and a Customer PO only on a wholesale order, which alone sho
 
 it("asks for a destination location in sentence case", () => {
   expect(render([complete], "taproom_transfer").props.children.props.reason).toBe("Still needed: a destination location.");
+});
+
+it("keeps the order in the tab on every change, until it is saved or sent without an answer", () => {
+  const controls = render([complete]).props.children.props.controls;
+  controls.po("PO-9");
+  const kept = () => [...tab.values()].map(value => JSON.parse(value).order);
+  expect(kept()).toEqual([expect.objectContaining({ poNumber: "PO-9", customerId: "customer", lines: [complete] })]);
+  // useCommandForm runs reset once the save has answered.
+  harness.reset();
+  expect(kept()).toEqual([]);
+
+  controls.lineQty(0, "3");
+  expect(kept()).toEqual([expect.objectContaining({ lines: [{ skuId: "sku-1", qty: "3" }] })]);
+  harness.failure = { kind: "definitive" };
+  render([complete]);
+  expect(kept()).toHaveLength(1);
+  // The order may be saved already; Retry saved request holds it from here.
+  harness.failure = { kind: "unknown" };
+  render([complete]).props.children.props.controls.po("PO-10");
+  expect(kept()).toEqual([]);
 });

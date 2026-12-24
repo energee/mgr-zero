@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { readRecoveries } from "@/lib/commands/recovery";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
+import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
 import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
-
-type OrderKind = "wholesale" | "taproom_transfer";
 
 export type CustomerOption = {
   id: string;
@@ -23,8 +26,11 @@ export type LocationOption = { id: string; name: string; kind: "warehouse" | "ta
 export type SkuOption = { id: string; label: string };
 export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
-type LineRow = { skuId: string; qty: string };
+const RESTORED = "Restored the order you had not saved.";
+const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
+const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
+/** The typed order is kept in this tab as it changes (lib/mgr/order-draft.ts) and cleared by a save. */
 export function OrderForm({
   customers,
   locations,
@@ -46,16 +52,31 @@ export function OrderForm({
 }) {
   const router = useRouter();
   const initial = initialOrderChoices(customers, locations, linkedCustomerId, fulfillmentLocationId);
-  const [kind, setKind] = useState<OrderKind>("wholesale");
-  const [customerId, setCustomerId] = useState(initial.customerId);
-  const [shipToId, setShipToId] = useState(initial.shipToId);
-  const [fromLocationId, setFromLocationId] = useState(initial.fromLocationId);
-  const [toLocationId, setToLocationId] = useState("");
-  const [requestedShipDate, setRequestedShipDate] = useState("");
-  const [poNumber, setPoNumber] = useState("");
-  const [pickup, setPickup] = useState(false);
-  const [lines, setLines] = useState<LineRow[]>([{ skuId: "", qty: "" }]);
-  const [note, setNote] = useState("");
+  const blank: OrderDraft = {
+    kind: "wholesale", ...initial, toLocationId: "", requestedShipDate: "", poNumber: "", pickup: false, lines: [{ skuId: "", qty: "" }], note: "",
+  };
+  const context = useCommandContext();
+  const key = orderDraftKey(context);
+  // Storage is read on the first render: New order draws this form only in the browser, once its options have loaded.
+  const [{ order, notice }, setDraft] = useState<{ order: OrderDraft; notice: string | null }>(openDraft);
+  const { kind, customerId, shipToId, fromLocationId, toLocationId, requestedShipDate, poNumber, pickup, lines, note } = order;
+
+  /** The kept order, else a blank one. An order already sent, with no answer yet, belongs to its saved
+   *  request: restoring it too could save it twice. */
+  function openDraft() {
+    try {
+      if (readRecoveries(sessionStorage, context).some(request => request.name === "create_order")) sessionStorage.removeItem(key);
+      const kept = readOrderDraft(sessionStorage.getItem(key), { customers, locations, linkedCustomerId });
+      return kept ? { order: kept, notice: RESTORED } : { order: blank, notice: null };
+    } catch { return { order: blank, notice: NOT_RESTORED }; }
+  }
+  function change(patch: Partial<OrderDraft>) {
+    const next = { ...order, ...patch };
+    let warning = notice;
+    try { if (!outcomeUnknown) writeOrderDraft(sessionStorage, key, next, linkedCustomerId); }
+    catch { warning = NOT_KEPT; }
+    setDraft({ order: next, notice: warning });
+  }
 
   const customer = customers.find((c) => c.id === customerId);
   const shipTos = customer?.shipTos ?? [];
@@ -78,16 +99,8 @@ export function OrderForm({
   const blocked = !skuOptionsReady || !readiness.submittable;
 
   function reset() {
-    setKind("wholesale");
-    setCustomerId(initial.customerId);
-    setShipToId(initial.shipToId);
-    setFromLocationId(initial.fromLocationId);
-    setToLocationId("");
-    setRequestedShipDate("");
-    setPoNumber("");
-    setPickup(false);
-    setLines([{ skuId: "", qty: "" }]);
-    setNote("");
+    sessionStorage.removeItem(key);
+    setDraft({ order: blank, notice: null });
   }
 
   const form = useCommandForm("create_order", {
@@ -110,14 +123,18 @@ export function OrderForm({
     onSuccess: data => router.push(`/orders/${(data as { order_id: string }).order_id}`),
   });
 
-  function updateLine(index: number, patch: Partial<LineRow>) {
-    setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+  // Once a save gets no answer, its saved request holds the order, so the tab stops keeping it (see openDraft).
+  const outcomeUnknown = form.failure?.kind === "unknown";
+  useEffect(() => { if (outcomeUnknown) sessionStorage.removeItem(key); }, [outcomeUnknown, key]);
+
+  function updateLine(index: number, patch: Partial<OrderDraft["lines"][number]>) {
+    change({ lines: lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
   }
   function addLine() {
-    setLines((prev) => [...prev, { skuId: "", qty: "" }]);
+    change({ lines: [...lines, { skuId: "", qty: "" }] });
   }
   function removeLine(index: number) {
-    setLines((prev) => prev.filter((_, i) => i !== index));
+    change({ lines: lines.filter((_, i) => i !== index) });
   }
 
   return (
@@ -126,7 +143,10 @@ export function OrderForm({
       if (blocked) { event.preventDefault(); event.stopPropagation(); return; }
       void form.submit(event);
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
-      <NewOrderView feedback={feedback} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
+      <NewOrderView feedback={<>
+        {feedback}
+        {notice && E.info(<>{notice} {notice === RESTORED && <Button type="button" variant="ghost" size="sm" onClick={reset}>Start over</Button>}</>, notice === RESTORED ? "note" : "alert")}
+      </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
@@ -136,9 +156,10 @@ export function OrderForm({
           name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),
           skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined })),
       }} controls={{
-        kind: setKind, customer: value => { setCustomerId(value); setShipToId(defaultShipToId(customers.find(customer => customer.id === value)?.shipTos ?? [])); },
-        shipTo: setShipToId, source: setFromLocationId, destination: setToLocationId,
-        requestedShip: setRequestedShipDate, po: setPoNumber, note: setNote, pickup: setPickup,
+        kind: kind => change({ kind }),
+        customer: customerId => change({ customerId, shipToId: defaultShipToId(customers.find(customer => customer.id === customerId)?.shipTos ?? []) }),
+        shipTo: shipToId => change({ shipToId }), source: fromLocationId => change({ fromLocationId }), destination: toLocationId => change({ toLocationId }),
+        requestedShip: requestedShipDate => change({ requestedShipDate }), po: poNumber => change({ poNumber }), note: note => change({ note }), pickup: pickup => change({ pickup }),
         lineSku: (index, skuId) => updateLine(index, { skuId }), lineQty: (index, qty) => updateLine(index, { qty }),
         addLine, removeLine,
       }} messages={<>

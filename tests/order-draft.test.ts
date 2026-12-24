@@ -1,0 +1,92 @@
+// tests/order-draft.test.ts — an order typed into New order is kept in the tab
+// until it is saved, and comes back only with choices that are still offered.
+import { beforeEach, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
+import { BreweryProvider } from "@/lib/brewery-provider";
+import { beginRecovery } from "@/lib/commands/recovery";
+import { command } from "@/lib/commands/client";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: [{ id: "keg", name: "Keg", brands: { name: "Pils", alias: null }, formats: { name: "Keg" } }] }) }));
+import { OrderForm } from "@/app/(app)/orders/order-form";
+
+const actor = { actorId: "actor", breweryId: "brewery" };
+const key = "mgr:new-order:actor:brewery";
+const typed: OrderDraft = {
+  kind: "wholesale", customerId: "buyer", shipToId: "dock", fromLocationId: "warehouse", toLocationId: "", requestedShipDate: "2027-01-08",
+  poNumber: "PO-7", pickup: true, lines: [{ skuId: "keg", qty: "12" }, { skuId: "old", qty: "" }], note: "Back door",
+};
+const customers = [
+  { id: "buyer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }, { id: "door", label: "Door", is_default: true }] },
+  { id: "other", name: "Other Buyer", sale_channel_id: "channel", shipTos: [] },
+];
+const locations = [{ id: "warehouse", name: "Warehouse", kind: "warehouse" as const }, { id: "bar", name: "Bar", kind: "taproom" as const }];
+
+let tab: Map<string, string>;
+beforeEach(() => {
+  tab = new Map();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
+  return () => { vi.unstubAllGlobals(); };
+});
+const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options });
+const open = (linkedCustomerId?: string) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
+  createElement(OrderForm, { customers, locations, skus: [{ id: "keg", label: "Pils · Keg" }], timeZone: "UTC", linkedCustomerId })));
+
+it("gives back every field, private to this person and brewery", () => {
+  expect(orderDraftKey(actor)).toBe(key);
+  expect(read()).toBeNull();
+  writeOrderDraft(sessionStorage, key, typed);
+  expect(read()).toEqual(typed);
+});
+
+it("drops a customer, ship-to or location no longer offered, and keeps the lines", () => {
+  writeOrderDraft(sessionStorage, key, { ...typed, toLocationId: "closed" });
+  // A lost ship-to is asked for again, never swapped for the customer's default.
+  expect(read({ customers: [{ id: "buyer", shipTos: [{ id: "door" }] }] })).toEqual({ ...typed, shipToId: "" });
+  expect(read({ customers: [], locations: [] })).toEqual({ ...typed, customerId: "", shipToId: "", fromLocationId: "" });
+});
+
+it("starts a new order for another customer's link, but survives a reload of the link it was typed under", () => {
+  writeOrderDraft(sessionStorage, key, typed, "other");
+  expect(read({ linkedCustomerId: "third" })).toBeNull();
+  expect(read({ linkedCustomerId: "buyer" })).toEqual(typed);
+  expect(read({ linkedCustomerId: "other" })).toEqual(typed);
+});
+
+it("New order opens on the kept order, says so and offers a fresh start", () => {
+  expect(open()).not.toContain("Start over");
+  writeOrderDraft(sessionStorage, key, typed);
+  const html = open();
+  expect(html).toContain("Restored the order you had not saved");
+  expect(html).toContain("Start over");
+  for (const value of ["PO-7", "Back door", "12"]) expect(html).toContain(`value="${value}"`);
+  // The SKU check that already guards the form also covers a restored line.
+  expect(html).toContain("This SKU is unavailable for this order");
+});
+
+it("says when the kept order cannot be read, and opens a blank form", () => {
+  tab.set(key, "not-json");
+  const html = open();
+  expect(html).toMatch(/role="alert"[\s\S]*The order you had not saved could not be restored/);
+  expect(html).not.toContain("Start over");
+});
+
+it("does not restore an order that was sent and may already be saved", () => {
+  writeOrderDraft(sessionStorage, key, typed);
+  beginRecovery(sessionStorage, actor, "/orders/new", "create_order", {});
+  expect(open()).not.toContain("Restored the order");
+  expect(tab.has(key)).toBe(false);
+});
+
+it.each([
+  ["/orders/new", "?customerId=buyer", "/login?error=expired&next=%2Forders%2Fnew%3FcustomerId%3Dbuyer"],
+  ["/portal/cart", "", "/portal/login?error=expired&next=%2Fportal%2Fcart"],
+])("an ended session at %s signs in and comes back", async (pathname, search, destination) => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { origin: "https://mgr.test", pathname, search, assign });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
+  await expect(command("brewery", "list_customers", {})).rejects.toMatchObject({ status: 401 });
+  expect(assign).toHaveBeenCalledWith(`https://mgr.test${destination}`);
+});
