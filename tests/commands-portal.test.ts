@@ -3,7 +3,7 @@ import { assert } from "vitest";
 // scoping to the caller's own customer, availability badges never leak raw ATP,
 // and staff-only commands reject a customer ctx.
 import { describe, it, expect, beforeAll } from "vitest";
-import { admin, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, pgSession, priceSku, sql } from "./helpers";
+import { admin, allowFractionalOrders, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, pgSession, priceSku, sql } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import { breweryDate } from "../lib/date-format";
 import "../lib/commands/all";
@@ -15,6 +15,7 @@ let custCtx: { db: Awaited<ReturnType<typeof asUser>>; userId: string; breweryId
 
 beforeAll(async () => {
   b = await makeBrewery();
+  allowFractionalOrders(b.id);
   adminCtx = await makeStaffCtx(b.id, "admin");
   ({ id: warehouseId, binId: warehouseBinId } = await seedLocation(b.id));
   const cat = await seedCatalog(b.id);

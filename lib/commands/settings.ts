@@ -120,11 +120,11 @@ defineCommand({
 
 const readingDueHours = z.number().int().min(1).max(168);
 const gatewayModel = z.string().trim().min(3).max(200).regex(MODEL_ID);
-const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents, label_vendor:vendors!breweries_label_vendor_id_id_fkey(id, name)";
+const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, fractional_order_quantities, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents, label_vendor:vendors!breweries_label_vendor_id_id_fkey(id, name)";
 
 defineQuery({
   name: "get_brewery",
-  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents",
+  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: (ctx) => unwrap(ctx.db.from("breweries").select(BREWERY_COLUMNS).eq("id", ctx.breweryId).single()),
 });
@@ -198,6 +198,16 @@ defineCommand({
     p_brewery: ctx.breweryId, p_open_pct: i.openPct, p_order_by_days: i.orderByDays, p_cap_lift_days: i.capLiftDays,
     p_share_window_days: i.shareWindowDays as number, p_stock_multiplier: i.stockMultiplier, p_max_share_pct: i.maxSharePct,
     p_digest_dow: i.digestDay as number, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "set_fractional_order_quantities",
+  description: "Allow or stop fractional quantities, such as 2.5 cases, on staff orders, picks and shipments. Kegs are always whole, and an order that already has a fraction keeps it",
+  compensation: "Reverse with set_fractional_order_quantities and the opposite value.",
+  input: z.object({ enabled: z.boolean() }), roles: ["admin"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_fractional_order_quantities", {
+    p_brewery: ctx.breweryId, p_enabled: i.enabled, p_request_id: execution.requestId,
   })),
 });
 

@@ -51,6 +51,22 @@ it("does not refresh away the message when the server refuses a targeted action'
   cleanup?.();
 });
 
+it("ignores a double tap, but says a changed request was not sent", async () => {
+  let answer!: () => void;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(resolve => { answer = () => resolve({ status: 200, json: async () => ({ ok: true, data: {} }) }); })));
+  const { action, cleanup } = mount("route");
+  const failed = vi.fn();
+  const first = action.run("save_route", { name: "North" });
+  expect(await action.run("save_route", { name: "North" }, undefined, { onFailure: failed })).toBe(false);
+  expect(failed).not.toHaveBeenCalled();
+  expect(await action.run("save_route", { name: "South" }, undefined, { onFailure: failed })).toBe(false);
+  expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: "This request is still being sent. Wait for its outcome." }));
+  answer();
+  expect(await first).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  cleanup?.();
+});
+
 it("still refreshes when an earlier saved request for the target, and only that target, is resolved elsewhere", () => {
   const other = beginRecovery(sessionStorage, context, "/materials", "record_material_count", { binId: "other" }, { target: "other" });
   const saved = beginRecovery(sessionStorage, context, "/materials", "record_material_count", { binId: "bin" }, { target: "bin" });

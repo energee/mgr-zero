@@ -93,6 +93,27 @@ describe("Today states", () => {
     ] });
     expect(rows.map(row => row.verb)).toEqual(["Complete transfer", "Ship"]);
   });
+  it("marks a run left open past its planned day Overdue and links to the run", () => {
+    const run: TodayItem = {
+      ...item("run-1", "2026-10-07T04:00:00Z", "packaging_overdue"),
+      subjectType: "packaging_run", safeLabel: "RUN-0007 · Hazy IPA",
+      detail: "planned Oct 7, 2026 · not started", href: "/packaging/run-1", recipientRoles: ["admin", "brewer"],
+    };
+    expect(toTodayViewProps({ items: [run], timeZone, now }).rows[0]).toMatchObject({
+      title: "RUN-0007 · Hazy IPA", state: "Packaging due", overdue: true, detail: run.detail,
+      verb: "View run", href: "/packaging/run-1", icon: "package",
+    });
+    expect(todayWorkflow([run]).actions).toEqual([{ command: "get_packaging_run", label: "Review packaging run" }]);
+  });
+  it("names uninvoiced shipped beer, and offers Add to route only where the row links there", () => {
+    const shipped: TodayItem = {
+      ...item("o1", null, "shipped_not_invoiced"), subjectType: "order",
+      detail: "shipped, not invoiced · shipped Oct 7, 2026 · no route yet", href: "/routes/new?add=s1",
+    };
+    const { rows } = toTodayViewProps({ items: [shipped, { ...shipped, href: "/orders/o1" }] });
+    expect(rows[0]).toMatchObject({ orderId: "o1", state: "Shipped, not invoiced", detail: "shipped Oct 7, 2026 · no route yet", warning: true });
+    expect(rows.map(row => row.verb)).toEqual(["Add to route", "View order"]);
+  });
   it("names each reason's state for the State column", () => {
     const model = toTodayViewProps({ items: [item("1", null, "pick_due"), item("2", null, "invoice_question")], timeZone, now });
     expect(model.rows.map((r) => r.state)).toEqual(["Pick due", "Question"]);
@@ -118,7 +139,7 @@ describe("Today due times", () => {
 
   it("never invents a deadline for a task without dueAt", () => {
     const model = toTodayViewProps({ items: [item("1", null)], timeZone, now });
-    expect(model.rows[0].detail).toBe("Reading due");
+    expect(model.rows[0]).toMatchObject({ state: "Reading due", detail: "" });
     expect(model.rows[0]).not.toHaveProperty("dueAt");
   });
 

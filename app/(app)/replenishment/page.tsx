@@ -50,7 +50,9 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
       href: `/replenishment?location=${t.id}${sku ? `&sku=${sku}` : ""}`,
     })),
     locationsHref: "/locations",
-    sources: locationRows.filter(l => l.id !== toLocationId).map(l => ({ id: l.id, name: l.name })),
+    // The form starts on the first source: a warehouse before another taproom.
+    sources: locationRows.filter(l => l.id !== toLocationId)
+      .sort((a, b) => Number(b.uses.includes("warehouse")) - Number(a.uses.includes("warehouse"))).map(l => ({ id: l.id, name: l.name })),
     suggestions,
     allocations: allocations.map(a => ({ id: a.id, skuId: a.sku_id, sku: a.skus?.name ?? a.sku_id, qty: Number(a.qty) })),
     shortfalls: shortfalls.map(shortfall => {
