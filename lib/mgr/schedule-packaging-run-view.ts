@@ -93,6 +93,7 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
   const rows = skus.map((sku) => ({ qty: plannedPackageQty(draft.qty[sku.id]), bblPerUnit: bblPerUnit(sku) }));
   const planned = rows.map(packageBbl);
   const drawn = plannedDrawBbl(rows);
+  const left = occupancy && drawn !== undefined ? occupancy.bbl - drawn : undefined;
   return {
     plannedOn: draft.plannedOn,
     brandId: draft.brandId,
@@ -102,10 +103,11 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
     source: occupancy ? tank(occupancy) : "",
     sourceDetail: occupancy ? `${batNo(occupancy.batch_no)} · ${formatVolume(occupancy.bbl)}` : "",
     outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i], 3) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
-    ...(occupancy && drawn !== undefined
-      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: formatVolume(occupancy.bbl - drawn, 3) }
+    ...(left !== undefined
+      ? { leftLabel: `Left in ${occupancy?.vessel_name ?? "the tank"}`, leftInSource: formatVolume(left, 3) }
       : {}),
-    sourceWarning: occupancy && drawn !== undefined && drawn > Number(occupancy.bbl)
+    // Compared as shown, to three decimals: a format's rounded volume is not a shortage.
+    sourceWarning: left !== undefined && Number(left.toFixed(3)) < 0
       ? "This plan needs more beer than the selected tank currently holds. You can save the plan; it does not reserve or move beer."
       : undefined,
     dateWarning: isPastDay(draft.plannedOn, today)

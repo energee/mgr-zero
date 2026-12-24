@@ -430,6 +430,11 @@ describe("packaging views", () => {
     const over = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils case", brand_id: "b1", format_volume: { bbl_per_unit: 0.09677419 } }] },
       { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "240" } });
     expect(over.leftInSource).toBe("−3.226 bbl");
+    expect(over.sourceWarning).toBeDefined();
+    // 120 sixtels are the whole 20 bbl; the stored size rounds up, which is not a shortage.
+    const exact = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils sixtel", brand_id: "b1", format_volume: { bbl_per_unit: 0.16666667 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "120" } });
+    expect([exact.leftInSource, exact.sourceWarning]).toEqual(["0 bbl", undefined]);
     // A count the field refuses plans nothing, so it does not ask for materials either.
     expect(plannedPackageQty("1.005")).toBe(0);
     // A planned SKU with no known barrels per unit leaves the remainder unknown, not guessed.
