@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
         let rows = [...(tables[table] ?? [])];
         let error: { message: string; code: string } | null = null;
         const query = {
-          select: () => query, in: () => query, limit: () => query, returns: () => query,
+          select: () => query, in: () => query, order: () => query, limit: () => query, returns: () => query,
           eq(column: string, value: unknown) {
             read.eq.push([column, value]);
             if (column.endsWith("_id") && !uuid.test(String(value))) error = { message: "invalid input syntax for type uuid", code: "22P02" };

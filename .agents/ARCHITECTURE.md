@@ -328,7 +328,8 @@ a gap to close, not a convention to trust.
    provider outcomes. The digest pair reads each customer's open pre-orders on
    the brewery's digest day and queues one delivery per portal user and week;
    the recipient is read in the database, never taken from the job. The job
-   cannot execute domain commands.
+   may also call `link_order_emails`, which adds the site's address to saved
+   confirmations not yet attempted. It cannot execute domain commands.
    *Enforced by:* `no-restricted-imports` in `eslint.config.mjs`, run in CI.
 5. **Every mutation is one idempotent Postgres transaction.**
    Application roles have no direct table DML. A write handler calls one

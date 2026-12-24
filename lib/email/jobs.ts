@@ -32,9 +32,14 @@ export async function runOrderEmailBatch() {
   let deliveryId: string | undefined;
   try {
     const env = readOrderEmailEnv();
+    const portalUrl = new URL(readAppUrl()).origin;
     const db = createAdminClient();
-    stage = "lease";
+    // Saves the order link in confirmations no run has tried yet, so a retry repeats the same words.
+    stage = "link";
     category = "database";
+    const linked = await db.rpc("link_order_emails", { p_origin: portalUrl });
+    if (linked.error) throw linked.error;
+    stage = "lease";
     // Command unwrap logs raw DB messages; this internal job must not use that sink.
     const leased = await db.rpc("lease_order_emails", { p_from: env.from });
     if (leased.error) throw leased.error;
