@@ -70,7 +70,7 @@ export function scheduleRunReason(model: Pick<SchedulePackagingRunViewModel, "br
   if (!model.brandId) missing.push("a brand");
   if (!model.plannedOn) missing.push("a planned date");
   if (!model.outputs.some((output) => plannedPackageQty(output.qty) > 0)) missing.push("a positive planned output quantity");
-  if (model.outputs.some(output => packageQtyError(output.qty, output.whole))) missing.push("valid planned quantities (whole numbers for kegs)");
+  if (model.outputs.some(output => packageQtyError(output.qty, output.whole))) missing.push("valid planned quantities (whole numbers for kegs, at most two decimal places for the rest)");
   return submitReason(missing);
 }
 

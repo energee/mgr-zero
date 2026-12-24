@@ -10,6 +10,7 @@ import { PackagingMaterialActuals } from "./packaging-materials";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import type { PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
 import { packagingCloseReason, type PackagingCloseFieldsModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
+import { packageQtyError } from "@/lib/mgr/schedule-packaging-run-view";
 
 export function ClosePackagingRunView({
   model,
@@ -60,7 +61,7 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
   return <div className="@container flex min-w-0 flex-col gap-3">
     {E.ttl("Outputs")}
     {model.outputs.map(row => <div key={row.id}>{E.row(row.name, `${row.planned.toLocaleString("en-US")} planned · ${row.recorded === null ? "not recorded" : `${row.recorded.toLocaleString("en-US")} recorded`}`,
-      E.edit("Actual units to record", row.qty, "number", undefined, { "aria-label": `Actual units to record · ${row.name}`, hideLabel: true, min: 0, step: row.whole ? 1 : "any", disabled, required: true, onChange: value => onOutput?.(row.id, value) }))}</div>)}
+      E.edit("Actual units to record", row.qty, "number", undefined, { "aria-label": `Actual units to record · ${row.name}`, hideLabel: true, min: 0, step: row.whole ? 1 : "any", disabled, required: true, error: packageQtyError(row.qty, row.whole), onChange: value => onOutput?.(row.id, value) }))}</div>)}
     <div className="grid gap-4 @min-[24rem]:grid-cols-2">
       {E.edit("Barrels drawn", model.bblDrawn, "number", undefined, { min: 0, step: "any", disabled, required: true, onChange: value => onField?.("bblDrawn", value) })}
       {E.edit("Lot code", model.lotCode, "text", undefined, { disabled, required: true, onChange: value => onField?.("lotCode", value) })}

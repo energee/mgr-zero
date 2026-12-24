@@ -231,7 +231,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
           <p className="font-medium">{line.sku_name ?? "Saved SKU"}</p>
           <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.qty_counted} of ${line.qty_before} recorded`}</p>
         </div>
-        {E.edit("Corrected units", line.quantity, "number", undefined, { onChange: (nextValue: string) => { const value = nextValue; if (onQuantity) onQuantity(line.id, value); else setInternalState(current => updateCorrectionQuantity(current, line.id, value)); }, id: `correction-${state.countId}-${index}`, "aria-label": `Corrected units · ${line.sku_name ?? "Saved SKU"}`, disabled: locked || line.movement_type === "destruction" || line.qty_before === 0, min: 0, max: line.qty_before, step: "1", inputMode: "numeric" })}
+        {E.edit("Corrected units", line.quantity, "number", undefined, { onChange: (nextValue: string) => { const value = nextValue; if (onQuantity) onQuantity(line.id, value); else setInternalState(current => updateCorrectionQuantity(current, line.id, value)); }, id: `correction-${state.countId}-${index}`, "aria-label": `Corrected units · ${line.sku_name ?? "Saved SKU"} · ${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })}`, disabled: locked || line.movement_type === "destruction" || line.qty_before === 0, min: 0, max: line.qty_before, step: "1", inputMode: "numeric" })}
         {line.movement_type === "destruction" && <p className="text-sm text-muted-foreground">Destroyed shortages cannot be corrected.</p>}
       </div>)}
       <div className="flex flex-col gap-1">

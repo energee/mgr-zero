@@ -175,6 +175,12 @@ describe("packaging views", () => {
     expect(frame).not.toMatch(/href="\/packaging/);
   });
 
+  it("Close names an actual count finer than two decimals beside its field", () => {
+    const [first, ...rest] = hazyCloseFields.outputs;
+    const html = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, outputs: [{ ...first, qty: "1.005", whole: false }, ...rest] } }));
+    expect(html).toContain("Enter at most two decimal places.");
+  });
+
   it("draws each output as one row: its plan, its saved status and its actual field, with no table or card", () => {
     const model = { ...hazyCloseFields, outputs: [
       { id: "cases", name: "Pale cases", planned: 20, recorded: null, qty: "20" },
