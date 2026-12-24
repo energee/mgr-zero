@@ -9,6 +9,7 @@ import { email } from "@/lib/mgr/email";
 import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
+import type { MaterialDraft } from "@/lib/mgr/planning-view";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -529,10 +530,12 @@ defineQuery({
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
 // vendor and contract, names, the vendor's typed lead time, and whether the
-// material is a brand's label).
+// material is a brand's label). A short material also names the draft orders
+// that already hold it, from any vendor. A draft never lowers the shortage:
+// only a sent order is supply.
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
@@ -542,8 +545,22 @@ defineQuery({
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
     });
-    return (rows ?? []).map((r) => ({
-      ...r, required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
+    const shortIds = rows.filter(r => Number(r.short) > 0).map(r => r.material_id);
+    const draftLines = await inChunks(shortIds, chunk => completeRows("Draft order lines", start =>
+      ctx.db.from("purchase_order_lines").select("po_id, material_id, qty_ordered, purchase_orders!inner(po_no)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("purchase_orders.status", "draft").in("material_id", chunk)
+        .order("id").range(start, start + PAGE_SIZE - 1)));
+    const draftsOf = new Map<string, MaterialDraft[]>();
+    for (const line of draftLines) {
+      const drafts = draftsOf.get(line.material_id) ?? [];
+      draftsOf.set(line.material_id, drafts);
+      // A contract splits one material into two lines of the same order.
+      const same = drafts.find(draft => draft.poId === line.po_id);
+      if (same) same.qty += Number(line.qty_ordered);
+      else drafts.push({ poId: line.po_id, poNumber: poNo(line.purchase_orders.po_no), qty: Number(line.qty_ordered) });
+    }
+    return rows.map((r) => ({
+      ...r, drafts: draftsOf.get(r.material_id) ?? [], required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),
     }));
   },

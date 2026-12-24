@@ -1,6 +1,7 @@
 // components/mgr/views/planning.tsx — Planning: material shortages grouped by
 // the vendor they resolve to (#1516). Each vendor group ends with its own
-// Create purchase order; a row with no vendor offers Set vendor. Live passes
+// Create purchase order, below a link to each draft that already holds its
+// rows; a row with no vendor offers Set vendor. Live passes
 // groupAction (DraftButton, or null for a role that cannot draft).
 // Planned batches sit above the shortages, each offering Release for ordering (portal releases)
 // to admin and sales, or reading Released; live passes releaseAction (the form). A batch's
@@ -43,6 +44,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
           ? <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act("Set vendor", "primary", row.setVendorHref, undefined, undefined, ROW_LINK_COVER)}</>
           : row.quantity,
         row.warning ? "w" : "")}</Fragment>)}
+      {group.draftOrders.map((order) => <Fragment key={order.key}>{order.href ? E.nav(order.title, order.detail, "", undefined, order.href) : E.row(order.title, order.detail)}</Fragment>)}
       {action(group)}
     </section>)}
     {model.drafts?.length ? <>{E.ttl("Drafts this creates")}{model.drafts.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail, row.quantity, row.warning ? "w" : "")}</Fragment>)}</> : null}

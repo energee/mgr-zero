@@ -59,12 +59,13 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
   return { state: po.status, actions, ...(po.status === "partially_received" ? { attention: ["outstanding_materials"] } : {}) };
 }
 
-type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label">;
+type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label" | "drafts">;
 
 /** Planning and automatic drafting use the database's resolved vendor and buy-by verdict.
- *  A label is never drafted here: labels are ordered from the packaging schedule. */
+ *  A label is never drafted here: labels are ordered from the packaging schedule.
+ *  A material already on a draft is not offered again: change that draft instead. */
 export function canDraftMaterialRequirement(row: Requirement): boolean {
-  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label;
+  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label && !row.drafts?.length;
 }
 
 /** Available commitment is already net of received and on-order amounts. */
