@@ -196,7 +196,7 @@ describe("UNLISTED_NAV (#1513)", () => {
   it("keeps the pages Settings and Me link, out of the rail and More", () => {
     expect(UNLISTED_NAV.map(i => i.label)).toEqual([
       "Team", "Import", "Brewery details", "Production defaults", "Releases", "Fulfillment and pallets", "Accounting", "Point of sale", "AI and agents",
-      "Sale channels", "Locations", "Chat", "Agents", "Changes to approve", "Agent activity",
+      "Sale channels", "Locations", "Water profiles", "Chat", "Agents", "Changes to approve", "Agent activity",
     ]);
     const drawnHrefs = STAFF_NAV.flatMap(t => [t.href, ...(t.children ?? []).map(c => c.href)]);
     for (const item of UNLISTED_NAV) expect.soft(drawnHrefs, item.label).not.toContain(item.href);
@@ -205,5 +205,7 @@ describe("UNLISTED_NAV (#1513)", () => {
     expect(searchDestinations(["admin"], "locat").map(i => i.label)).toEqual(["Locations"]);
     expect(searchDestinations(["taproom"], "chat").map(i => i.label)).toEqual(["Chat"]);
     expect(searchDestinations(["sales"], "locat")).toEqual([]);
+    expect(searchDestinations(["brewer"], "water prof").map(i => i.label)).toEqual(["Water profiles"]);
+    expect(searchDestinations(["sales"], "water prof")).toEqual([]);
   });
 });
