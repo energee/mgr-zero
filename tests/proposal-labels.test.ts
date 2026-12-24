@@ -62,7 +62,15 @@ describe("labelProposal", () => {
       field: "orderId", meaning: expect.stringContaining("order"), value: `${orderLabel} · Ridgeline Tap Room`,
     });
     expect(await row("create_order", { kind: "wholesale", customerId, shipToId, fromLocationId: locationId, lines: [{ skuId, qty: 1 }] }, "lines[0].skuId"))
-      .toMatchObject({ value: "Hazy IPA keg" });
+      .toMatchObject({ value: "Hazy IPA · keg 0.5 bbl" });
+  });
+
+  it("names a SKU from its brand's current name and its format, not the name the SKU was saved with", async () => {
+    const catalog = await seedCatalog(adminCtx.breweryId, { product: "Golden Ale", sku: "Series #7 · Case", packageType: "keg", bblPerUnit: 0.5 });
+    const format = await admin.from("formats").select("name").eq("id", catalog.formatId).single();
+    if (format.error) throw format.error;
+    expect(await row("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: "2026-11-03", outputs: [{ skuId: catalog.skuId, qtyPlanned: 24 }] }, "outputs[0].skuId"))
+      .toMatchObject({ value: `Golden Ale · ${format.data.name}` });
   });
 
   it("shows another brewery's id as an unrecognised record, and keeps the id visible", async () => {

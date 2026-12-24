@@ -138,15 +138,61 @@ describe("toProposalViewProps", () => {
     expect(model.note).toBeNull();
   });
 
-  it("names a nested field by its place in the list", () => {
-    expect(toProposalViewProps({ ...proposal, rows: [{ field: "lines[1].qty", value: 2 }] }).rows[0].label).toBe("Lines 2 qty");
+  it("reads each list item as one row: its record, then its other fields", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "brandId", value: "Hazy IPA" },
+      { field: "outputs[0].skuId", value: "Hazy IPA · Case" }, { field: "outputs[1].skuId", value: "Hazy IPA · Sixtel" },
+      { field: "outputs[0].qtyPlanned", value: 24 }, { field: "outputs[1].qtyPlanned", value: 6 },
+      { field: "plannedOn", value: "2026-11-03" },
+    ] });
+    expect(rows).toEqual([
+      expect.objectContaining({ field: "brandId", label: "Brand", value: "Hazy IPA" }),
+      { field: "outputs[0]", label: "Hazy IPA · Case", value: [{ label: "Qty planned", value: "24" }] },
+      { field: "outputs[1]", label: "Hazy IPA · Sixtel", value: [{ label: "Qty planned", value: "6" }] },
+      expect.objectContaining({ field: "plannedOn", label: "Planned on", value: "2026-11-03" }),
+    ]);
+  });
+
+  it("keeps every field of a list item, whatever it nests, and skips an empty record when naming it", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "ship[0].skuId", value: null }, { field: "ship[0].lineId", value: "Hazy · Sixtel on ORD-0007" }, { field: "ship[0].unitPriceCents", value: 4500, unit: "cents" },
+      { field: "ship[0].sources[0].lotId", value: "L-1" }, { field: "ship[0].sources[0].qty", value: 3 },
+    ] });
+    expect(rows).toEqual([{ field: "ship[0]", label: "Hazy · Sixtel on ORD-0007", value: [
+      { label: "Sku", value: "None" }, { label: "Unit price", value: "$45.00" }, { label: "Sources 1 lot", value: "L-1" }, { label: "Sources 1 qty", value: "3" },
+    ] }]);
+  });
+
+  it("draws each field of a list item apart, so an agent's text cannot pass for another field, and clips nothing", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "lines[0].materialId", value: "Citra" }, { field: "lines[0].lotCode", value: "L-1 · Unit cost $8.25" }, { field: "lines[0].unitCostCents", value: 900, unit: "cents" },
+    ] });
+    const html = renderToStaticMarkup(createElement(ProposalCard, { model }));
+    expect(html.match(/<span class="block"><span class="font-medium text-foreground">[^<]*<\/span>[^<]*<\/span>/g)?.map(line => line.replace(/<[^>]+>/g, "")))
+      .toEqual(["Lot code L-1 · Unit cost $8.25", "Unit cost $9.00"]);
+    expect(html).toContain("[&amp;_[data-slot=item-description]]:line-clamp-none");
+  });
+
+  it("names a list item with no record by its place in the list, and leaves a list of plain values alone", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "lines[1].qty", value: 2 }, { field: "tapNumbers[0]", value: 4 }, { field: "lines", value: [] },
+    ] });
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([["Lines 2", [{ label: "Qty", value: "2" }]], ["Tap numbers 1", "4"], ["Lines", ""]]);
+  });
+
+  it("keeps the warning, and shows the id, when a list item's record could not be named", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "lines[0].skuId", value: "Unrecognised record 8f3a", warning: true }, { field: "lines[0].qty", value: 2 },
+    ] });
+    expect(model.rows[0].label).toBe("Unrecognised record 8f3a");
+    expect(model.note?.role).toBe("alert");
   });
 
   it("names a record field without its id suffix, because the value is the record's name", () => {
     const labels = toProposalViewProps({ ...proposal, rows: [
-      { field: "locationId", value: "Main warehouse" }, { field: "lines[0].batch_id", value: "B-12" }, { field: "id", value: "Hazy IPA" },
+      { field: "locationId", value: "Main warehouse" }, { field: "destination.batch_id", value: "B-12" }, { field: "id", value: "Hazy IPA" },
     ] }).rows.map(row => row.label);
-    expect(labels).toEqual(["Location", "Lines 1 batch", "Editing"]);
+    expect(labels).toEqual(["Location", "Destination batch", "Editing"]);
   });
 
   it("writes command names in the undo line as words, because a person reads it", () => {
@@ -297,6 +343,6 @@ describe("a proposed purchase price with a fraction of a cent", () => {
 
   it("shows a purchase order line's cost with its fraction", () => {
     const [row] = toProposalViewProps({ ...proposal, rows: [{ field: "lines[0].unitCostCents", value: 8.25, unit: "cents" }] }).rows;
-    expect(row.value).toBe("$0.0825");
+    expect(row.value).toEqual([{ label: "Unit cost", value: "$0.0825" }]);
   });
 });
