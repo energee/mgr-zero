@@ -1,6 +1,6 @@
 // lib/mgr/close-packaging-run-view.ts — view-model for Close packaging run.
 import { isNumber, isPositive } from "./quantity-input";
-import { packagingActualsReady, type PackagingActualDraft, type PackagingClosePlan } from "./packaging-actuals";
+import { packagingActualsReady, zeroRowsAt, type PackagingActualDraft, type PackagingClosePlan } from "./packaging-actuals";
 import { submitReason } from "./submit-reason";
 import { packageQtyError } from "./schedule-packaging-run-view";
 export type ClosePackagingRunViewModel = {
@@ -51,6 +51,6 @@ export function packagingCloseReason(model: PackagingCloseFieldsModel): string |
     ...(model.packagedOn ? [] : ["a packaged-on date"]),
     ...(model.locationId ? [] : ["a finished goods location"]),
     ...(model.binId ? [] : ["a finished goods bin"]),
-    ...(packagingActualsReady(model.actuals, model.plan.materials, model.plan.planned.map(row => row.materialId), model.plan.sources) ? [] : ["complete material actuals within source stock for every planned material"]),
+    ...(packagingActualsReady(zeroRowsAt(model.actuals, model.locationId, model.binId), model.plan.materials, model.plan.planned.map(row => row.materialId), model.plan.sources) ? [] : ["complete material actuals within source stock for every planned material"]),
   ]);
 }

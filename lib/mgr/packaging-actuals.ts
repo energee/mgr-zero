@@ -78,6 +78,11 @@ export function materialRowDetail(requirement: PackagingRequirement | undefined,
 export const unsourcedRequirements = (planned: PackagingRequirement[], rows: PackagingActualDraft[]) =>
   planned.filter(requirement => !rows.some(row => row.materialId === requirement.materialId));
 
+/** Gives `rows` with no source picked and nothing used, lost or returned the finished goods bin. The close record needs
+ *  a bin on every row, and a zero row moves no stock, so there is no source to ask for. */
+export const zeroRowsAt = (rows: PackagingActualDraft[], locationId: string, binId: string) => rows.map(row =>
+  !row.binId && [row.used, row.loss, row.unused].every(value => isNumber(value) && Number(value) === 0) ? { ...row, locationId, binId } : row);
+
 /** Draft rows in the command's wire shape. */
 export const packagingActualPayload = (rows: PackagingActualDraft[]) => rows.map(row => ({
   materialId: row.materialId, locationId: row.locationId, binId: row.binId, lotId: row.lotId,

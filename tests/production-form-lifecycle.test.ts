@@ -205,7 +205,7 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   const initial = hazyCloseFields;
   const close = () => render(() => CloseRunForm({
     runId: "run", outputs: initial.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
-    locations: initial.locations, bins: initial.bins, today: initial.packagedOn, initialPlan: initial.plan,
+    locations: initial.locations, bins: initial.bins, today: initial.packagedOn, initialPlan: initial.plan, packages: [],
   }));
   close().props.onField("lotCode", "LOT");
   const response = Promise.withResolvers<unknown>();
@@ -219,4 +219,42 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   expect(action.run).not.toHaveBeenCalled();
   expect(close().props.model.plan.sources.every((source: { qty: number }) => source.qty === 0)).toBe(true);
   expect(action.setError).toHaveBeenCalledWith("The available material stock changed. Check the current sources and actuals, then close again.");
+});
+
+const closeRun = (extra: Partial<Parameters<typeof CloseRunForm>[0]> = {}) => render(() => CloseRunForm({
+  runId: "run", outputs: hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
+  locations: hazyCloseFields.locations, bins: hazyCloseFields.bins, today: hazyCloseFields.packagedOn, initialPlan: hazyCloseFields.plan, packages: [], ...extra,
+}));
+
+it("adds an unplanned package by sending every saved line, and keeps the counts already typed", async () => {
+  const packages = [...hazyCloseFields.outputs.map(row => ({ id: row.id, name: row.name })), { id: "extra", name: "Hazy sixtel" }];
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  const form = () => closeRun({ packages });
+  expect(form().props.addable).toEqual([{ value: "extra", label: "Hazy sixtel" }]);
+  const [first] = hazyCloseFields.outputs;
+  form().props.onOutput(first.id, "7");
+  // Another tab changed a plan line since this page loaded; the saved lines are what goes back.
+  const saved = hazyCloseFields.outputs.map((row, index) => ({ sku_id: row.id, qty_planned: 40 + index }));
+  const current = { ...hazyCloseFields.plan, revision: "next", planned: [...hazyCloseFields.plan.planned, tray] };
+  vi.mocked(command).mockResolvedValueOnce({ outputs: saved }).mockResolvedValueOnce(current);
+  action.run.mockResolvedValueOnce(true);
+  await form().props.onAddPackage("extra");
+  expect(action.run).toHaveBeenCalledWith("update_packaging_run", {
+    runId: "run", outputs: [...saved.map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned })), { skuId: "extra", qtyPlanned: 0 }],
+  });
+  expect(form().props.model.plan).toEqual(current);
+  expect(form().props.model.actuals.map((row: { materialId: string }) => row.materialId)).toContain("tray");
+  const outputs = [...hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
+    { id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }];
+  const after = closeRun({ packages, outputs }).props;
+  expect(after.addable).toEqual([]);
+  expect(after.model.outputs.map((row: { qty: string }) => row.qty)).toEqual(["7", ...hazyCloseFields.outputs.slice(1).map(row => String(Number(row.qty))), ""]);
+});
+
+it("leaves the materials alone when adding a package is refused", async () => {
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] });
+  action.run.mockResolvedValueOnce(false);
+  await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
+  expect(command).toHaveBeenCalledOnce();
+  expect(closeRun().props.model.plan).toEqual(hazyCloseFields.plan);
 });
