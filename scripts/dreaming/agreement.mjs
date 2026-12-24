@@ -163,7 +163,7 @@ function countEvidenceMatches(grouped, stats) {
     const [left, right] = matches;
     if (left.sides[0].isDisjointFrom(right.sides[1]) && left.sides[1].isDisjointFrom(right.sides[0])) continue;
     const [a, b] = [left.observations[0], right.observations[0]];
-    if (a.reconciled || b.reconciled || a.verdict !== 'confirmed' || b.verdict !== 'confirmed') continue;
+    if (a.verdict !== 'confirmed' || b.verdict !== 'confirmed') continue;
     stats.evidenceOnly++;
     stats.both++;
     stats.total--;

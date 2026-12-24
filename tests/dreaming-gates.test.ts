@@ -165,6 +165,10 @@ describe("dreaming evidence gates", () => {
     expect(new Set(result.findings.map(f => f.id)).size).toBe(2);
     expect(compare([[left, []], [[], right]], plan).stats.both).toBe(0);
     expect(compare([[left, [...right, ...right]]], plan).stats.both).toBe(0);
+    const refuted = { ...right[0], verdict: "refuted", confidence: "C0" };
+    expect(compare([[left, [refuted]]], plan).stats.both).toBe(0);
+    expect(compare([[[refuted], left]], plan).stats.both).toBe(0);
+    expect(compare([[left, [...right, { ...refuted, id: "other", behaviorId: "other", rule: "CON-005" }]]], plan).stats.both).toBe(0);
     candidate.evidence.reverse();
     expect(compare([[left, review()]], plan).stats.both).toBe(0);
     candidate.evidence.reverse();
