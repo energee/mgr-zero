@@ -277,6 +277,7 @@ const AUTHENTICATED_RPCS = [
   "update_staff_role(uuid,uuid,staff_role[],uuid)",
   "revoke_staff(uuid,uuid,uuid)",
   "list_customer_users(uuid,uuid)",
+  "list_customer_invitations(uuid,uuid)",
   "customers_missing_portal_email(uuid)",
   "revoke_customer_user(uuid,uuid,uuid,uuid)",
   "raise_invoice_question(uuid,uuid,text,uuid)",
