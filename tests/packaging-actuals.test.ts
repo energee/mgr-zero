@@ -162,6 +162,26 @@ it("corrects closed output stock, lot, batch packaged volume, compliance and tan
   })]);
 });
 
+it("says whether a closed run's counts can be corrected, and where its stock went", async () => {
+  const f = await fixture();
+  const read = () => runCommand("get_packaging_run", { runId: f.run.id }, f.ctx);
+  expect(await read()).toMatchObject({ counts_correctable: false, finished_bin: null });
+  await runCommand("close_packaging_run", { ...f.input, bblDrawn: 0, outputs: [{ skuId: f.catalog.skuId, qtyActual: 0 }] }, f.ctx);
+  expect(await read()).toMatchObject({ counts_correctable: true, finished_bin: null });
+  const stocked = { counts_correctable: true, finished_bin: { location_id: f.destination.id, bin_id: f.destination.binId } };
+  const first = await runCommand("correct_packaging_run_outputs", correctedOutputs(f), f.ctx) as { correction: { id: string } };
+  expect(await read()).toMatchObject(stocked);
+  // Corrected back to nothing, the run keeps the bin its stock was in: the RPC refuses any other.
+  await runCommand("correct_packaging_run_outputs", { ...correctedOutputs(f), previousCorrectionId: first.correction.id, bblDrawn: 0, outputs: [] }, f.ctx);
+  expect(await read()).toMatchObject(stocked);
+  sql(`update public.vessel_occupancies set ended_at=now(),packaging_pending_on=current_date where batch_id='${f.batch.id}'`);
+  expect(await read()).toMatchObject({ counts_correctable: false });
+  sql(`update public.vessel_occupancies set packaging_pending_on=null where batch_id='${f.batch.id}'`);
+  expect(await read()).toMatchObject(stocked);
+  sql(`update public.batches set closed_at=now() where id='${f.batch.id}'`);
+  expect(await read()).toMatchObject({ counts_correctable: false });
+});
+
 it("freezes every applied replacement quantity, with an omitted output as zero", async () => {
   const f = await fixture();
   const format = await admin.from("formats").insert({

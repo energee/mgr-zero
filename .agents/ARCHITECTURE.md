@@ -321,7 +321,8 @@ a gap to close, not a convention to trust.
    the permit-checked label; the function keeps only labels saved on an approved
    COLA and never replaces a stored copy, so no client can supply the bytes.
    `lib/email/jobs.ts` may call only `lease_order_emails`,
-   `finish_order_email`, `release_digest_rows` and `queue_release_digest`
+   `finish_order_email`, `count_undelivered_order_emails` (returns only a
+   number), `release_digest_rows` and `queue_release_digest`
    (the last two through `lib/email/digest.ts`, which is handed the client).
    These service-only RPCs expose frozen confirmation deliveries, check
    recipient membership, and require the current lease token when recording

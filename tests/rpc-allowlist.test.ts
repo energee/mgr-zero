@@ -98,6 +98,7 @@ const AUTHENTICATED_RPCS = [
   "write_off_invoice(uuid,uuid,text,uuid)",
   "record_invoice_payment(uuid,uuid,integer,date,text,text,uuid)",
   "void_invoice_payment(uuid,uuid,text,uuid)",
+  "void_fermentation_reading(uuid,uuid,text,numeric,numeric,numeric,text,uuid)",
   "has_qbo_credit_push(invoices)",
   "invoice_has_unpaid_balance(invoices)",
   "invoice_has_mgr_payment(invoices)",

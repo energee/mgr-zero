@@ -11,7 +11,7 @@ import { ShipView } from "@/components/mgr/views/ship";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
 import { ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
-import { toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
+import { shipSourceLabel, toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
 import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/shipment-done-view";
 import { toCompleteTransferViewProps } from "@/lib/mgr/complete-transfer-view";
 import type { KegShortage } from "@/lib/mgr/keg-fleet-view";
@@ -99,7 +99,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
     key: line.id, name: lineLabel(line.skus).name, qty: Number(qtys[line.id]),
     options: available.stock.filter(stock => stock.stock_id === line.sku_id).map(stock => ({
       key: `${stock.bin_id}:${stock.lot_id ?? ""}`,
-      label: `${available.bins.find(bin => bin.id === stock.bin_id)?.name ?? stock.bin_id} · ${stock.lot_code ?? "Untracked / legacy stock"} · ${stock.qty} available`,
+      label: shipSourceLabel(stock, available.bins),
     })),
   }))} allocations={allocations} onChange={value => { setError(null); setAllocations(value); }} destinationBins={available.destinationBins} disabled={busy} />;
   const needs = shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer);

@@ -28,7 +28,7 @@ type Stop = {
   delivery: {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
-    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
+    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
   };
   /** name is "Brand · Format" for an order line, alias its brand's alias (get_delivery_stop). */
@@ -78,6 +78,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
         title,
         heading,
         shipTo: transfer ? undefined : order?.ship_tos ?? null,
+        note: order?.note?.trim() || undefined,
         invoiceTiming: timing,
         lines: lines.map((l) => {
           const refused = transfer && delivery.outcome === "refused" ? l.qty : (l.refused ?? 0);

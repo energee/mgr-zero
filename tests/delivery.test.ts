@@ -48,7 +48,7 @@ beforeAll(async () => {
 });
 
 /** A shipped wholesale order for its customer and destination; returns its shipment id. */
-async function shipment(qty = 2, invoiceTiming: "now" | "on_delivery" = "now", sourceLotId?: string, destination = { customerId, shipToId }) {
+async function shipment(qty = 2, invoiceTiming: "now" | "on_delivery" = "now", sourceLotId?: string, destination: { customerId: string; shipToId: string; note?: string } = { customerId, shipToId }) {
   const { order_id: id } = await runCommand("create_order", {
     kind: "wholesale", ...destination, fromLocationId: whId, lines: [{ skuId, qty }],
   }, adminCtx) as { order_id: string };
@@ -205,7 +205,7 @@ describe("save_route and list_routes", () => {
       address1: address.address1 ?? undefined, address2: address.address2 ?? undefined,
       city: address.city ?? undefined, state: address.state ?? undefined, zip: address.zip ?? undefined,
     }, adminCtx) as { id: string };
-    const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id });
+    const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id, note: "Ring at the side door" });
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-13", driverUserId: driver.userId, stops: [{ shipmentId: sh, stopNo: 1 }],
     }, adminCtx) as { routeId: string };
@@ -213,11 +213,12 @@ describe("save_route and list_routes", () => {
     const listed = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { id: string }[] }[] };
     const deliveryId = listed.routes[0].stops[0].id;
     const detail = await runCommand("get_delivery_stop", { deliveryId }, driver) as {
-      delivery: { shipments: { orders: { customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };
+      delivery: { shipments: { orders: { note: string | null; customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };
       lines: { id: string; name: string; qty: number }[];
     };
     // Exact authorized projection: no billing/provider fields and no invented address parts.
     expect(detail.delivery.shipments.orders.ship_tos).toEqual(address);
+    expect(detail.delivery.shipments.orders.note).toBe("Ring at the side door");
     expect(detail.delivery.stock_transfers).toBeNull();
     const html = renderToStaticMarkup(createElement(ConfirmDeliveryView, { model: {
       title: "Driver stop", heading: detail.delivery.shipments.orders.customers.name,
@@ -842,6 +843,9 @@ describe("route edges", () => {
     await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
     await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
     const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    // Nothing shipped, so no invoice is owed.
+    const { unassigned } = await runCommand("list_routes", {}, adminCtx) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+    expect(unassigned.find(document => document.id === sh!.id)).toMatchObject({ not_invoiced: false });
     const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh!.id, stopNo: 1 }] }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, adminCtx);
     const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
@@ -1052,6 +1056,10 @@ it("lists beer shipped Invoice on delivery with no invoice and no stop, until it
   expect(await rows(brewer)).toEqual([]);
   expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ kind: "orders", orderId: orderOf(waiting), verb: "View order" }));
   expect(sql(`select count(*) from public.scan_chat_today_candidates('${b.id}', now()) where reason = 'shipped_not_invoiced'`)).toEqual(["0"]);
+  // Deliveries marks the same order.
+  const { unassigned } = await runCommand("list_routes", {}, warehouse) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+  expect(unassigned.find(document => document.id === waiting)).toMatchObject({ not_invoiced: true });
+  expect(unassigned.find(document => document.id === invoiced)).toMatchObject({ not_invoiced: false });
 
   await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, adminCtx);
   expect(await rows(adminCtx)).toEqual([]);

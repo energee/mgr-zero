@@ -9,7 +9,7 @@ import { Client } from "pg";
 // Opt in business tables only. New auth, job or integration tables never ride along.
 const tables = `allocations batch_additions batches bins brand_approvals brands brew_pulls brew_records
   brewery_counters brewery_state_licenses catalog_categories channel_prices customers deliveries
-  fermentation_readings format_bom format_components formats inventory_movements invoice_lines
+  fermentation_reading_voids fermentation_readings format_bom format_components formats inventory_movements invoice_lines
   invoice_payment_voids invoice_payments invoice_questions invoices keg_events keg_pools locations lots
   material_contracts material_count_lines material_counts material_lots material_movements materials
   order_deposit_lines order_events order_lines orders packaging_material_actuals packaging_material_records
