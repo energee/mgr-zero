@@ -1,0 +1,119 @@
+// tests/order-date-and-po.test.ts — set_order_date_and_po moves the requested
+// ship date and customer PO of a submitted, confirmed or picked order, records
+// what changed, and leaves lines, prices and allocations alone.
+import { beforeAll, describe, expect, it } from "vitest";
+import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { runCommand } from "@/lib/commands/registry";
+import "@/lib/commands/all";
+
+let adminCtx: Awaited<ReturnType<typeof makeStaffCtx>>;
+let breweryId: string, whId: string, customerId: string, shipToId: string, skuId: string;
+
+beforeAll(async () => {
+  breweryId = (await makeBrewery()).id;
+  adminCtx = await makeStaffCtx(breweryId, "admin");
+  const wh = await seedLocation(breweryId);
+  whId = wh.id;
+  const cat = await seedCatalog(breweryId, { sku: "Dated keg", packageType: "keg", bblPerUnit: 0.5 });
+  skuId = cat.skuId;
+  const cust = await seedCustomer(breweryId);
+  ({ customerId, shipToId } = cust);
+  await priceSku(breweryId, { saleChannelId: cust.saleChannelId, brandId: cat.brandId, formatId: cat.formatId, cents: 4000 });
+  await ins("inventory_movements", { brewery_id: breweryId, sku_id: skuId, location_id: whId, bin_id: wh.binId, qty: 100, type: "opening_balance", created_by: adminCtx.userId });
+});
+
+type Stage = "draft" | "submitted" | "confirmed" | "picked" | "shipped";
+
+/** A wholesale order moved on to `stage`, dated 2030-01-10 with PO "PO-1". */
+async function order(stage: Stage) {
+  const { order_id: orderId } = await runCommand("create_order", {
+    kind: "wholesale", customerId, shipToId, fromLocationId: whId, requestedShipDate: "2030-01-10", poNumber: "PO-1", lines: [{ skuId, qty: 2 }],
+  }, adminCtx) as { order_id: string };
+  if (stage === "draft") return orderId;
+  await runCommand("submit_order", { orderId }, adminCtx);
+  if (stage === "submitted") return orderId;
+  await runCommand("confirm_order", { orderId }, adminCtx);
+  if (stage === "confirmed") return orderId;
+  const { data: line } = await admin.from("order_lines").select("id").eq("order_id", orderId).single();
+  await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 2 }] }, adminCtx);
+  if (stage === "shipped") await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 2 }], invoiceTiming: "now" }, adminCtx);
+  return orderId;
+}
+
+const header = async (orderId: string) =>
+  (await admin.from("orders").select("requested_ship_date, po_number").eq("id", orderId).single()).data;
+const changes = async (orderId: string) =>
+  (await admin.from("order_events").select("payload").eq("order_id", orderId).eq("event", "details_changed").order("created_at")).data!.map((e) => e.payload);
+const rest = async (orderId: string) => {
+  const { data } = await admin.from("orders").select("status, ship_to_id, pickup, needs_restock, repick_since, order_lines(*)").eq("id", orderId).single();
+  const { data: allocations } = await admin.from("allocations").select("*").in("ref", data!.order_lines.map((l) => l.id)).order("id");
+  return { ...data, allocations };
+};
+
+describe("set_order_date_and_po", () => {
+  it.each(["submitted", "confirmed", "picked"] as const)("moves the date and PO of a %s order and nothing else", async (stage) => {
+    const orderId = await order(stage);
+    const before = await rest(orderId);
+    const input = { orderId, requestedShipDate: "2030-01-17", poNumber: "  PO-2 " };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const result = await runCommand("set_order_date_and_po", input, adminCtx, execution);
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: "PO-2" });
+    expect(await rest(orderId)).toEqual(before);
+    // A replay answers as before, and saving the same values again records nothing.
+    expect(await runCommand("set_order_date_and_po", input, adminCtx, execution)).toEqual(result);
+    await runCommand("set_order_date_and_po", input, adminCtx);
+    expect(await changes(orderId)).toEqual([{
+      before: { requested_ship_date: "2030-01-10", po_number: "PO-1" }, requested_ship_date: "2030-01-17", po_number: "PO-2",
+    }]);
+  });
+
+  it("clears both when they are null or blank", async () => {
+    const orderId = await order("submitted");
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: null, poNumber: " " }, adminCtx);
+    expect(await header(orderId)).toEqual({ requested_ship_date: null, po_number: null });
+  });
+
+  it("refuses a draft, which Edit draft changes, and a shipped or cancelled order", async () => {
+    const cancelled = await order("submitted");
+    await runCommand("cancel_order", { orderId: cancelled, reason: "Closed" }, adminCtx);
+    const refused = [[await order("draft"), /order is draft/], [await order("shipped"), /order is shipped/], [cancelled, /order is cancelled/]] as const;
+    for (const [orderId, reason] of refused) {
+      await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(reason);
+      expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-10", po_number: "PO-1" });
+    }
+  });
+
+  it("dates a taproom transfer, which has no customer PO", async () => {
+    const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
+    const { order_id: orderId } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: taproom.id, lines: [{ skuId, qty: 1 }] }, adminCtx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, adminCtx);
+    await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: null }, adminCtx);
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: null });
+    await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(/no customer PO/);
+  });
+
+  it("keeps a pre-order on or after its release's ship date until the batch is packaged", async () => {
+    await runCommand("set_portal_fulfillment_source", { locationId: whId }, adminCtx);
+    const { data: sku } = await admin.from("skus").select("brand_id").eq("id", skuId).single();
+    const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: sku!.brand_id, planned_on: "2030-01-02", planned_bbl: 10, created_by: adminCtx.userId });
+    const { releases: [release] } = await runCommand("release_sku", { batchId: batch.id, wholesaleBbl: 6, shipsFrom: "2030-01-16", lines: [{ skuId }] }, adminCtx) as { releases: { id: string }[] };
+    const user = await makeCustomerUser(customerId);
+    const buyer = { db: await asUser(user.email), userId: user.id, breweryId, roles: ["customer"] as ["customer"], customerId };
+    const { quoteId } = await runCommand("portal_quote_order", { shipToId, requestedShipDate: "2030-02-01", poNumber: "PO-1", lines: [{ skuId, qty: 2, releaseId: release.id }] }, buyer) as { quoteId: string };
+    const { order_id: orderId } = await runCommand("portal_submit_quote", { quoteId }, buyer) as { order_id: string };
+
+    const move = (requestedShipDate: string | null, poNumber = "PO-1") => runCommand("set_order_date_and_po", { orderId, requestedShipDate, poNumber }, adminCtx);
+    await expect(move("2030-01-15")).rejects.toThrow(/Dated keg ships from 2030-01-16; choose a requested date on or after it/);
+    await expect(move(null)).rejects.toThrow(/ships from 2030-01-16/);
+    await move("2030-01-16");
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-16", po_number: "PO-1" });
+    // A release moved later never blocks a PO-only change.
+    sql(`update public.releases set ships_from = '2030-03-01' where id = '${release.id}'`);
+    await move("2030-01-16", "PO-9");
+    await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
+    // A cancelled batch no longer sets the date: the order ships from other stock.
+    sql(`update public.batches set cancelled_at = now() where id = '${batch.id}'`);
+    await move("2030-01-12", "PO-9");
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-12", po_number: "PO-9" });
+  });
+});

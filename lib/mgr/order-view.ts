@@ -157,6 +157,18 @@ function skuQuantities(entries: unknown): (readonly [string, number])[] {
     : Object.entries(entries as Record<string, number>);
 }
 
+type OrderDateAndPo = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number">;
+const shipDateText = (date: string | null) => (date ? formatDate(date) : "Not scheduled");
+const poText = (po: string | null) => po?.trim() || "Not specified";
+
+/** What set_order_date_and_po moved: "Requested ship date Nov 2, 2026 to Nov 9, 2026", naming only the fact that changed. */
+function dateAndPoChange({ before, ...after }: OrderDateAndPo & { before: OrderDateAndPo }): string {
+  return [
+    before.requested_ship_date === after.requested_ship_date ? "" : `Requested ship date ${shipDateText(before.requested_ship_date)} to ${shipDateText(after.requested_ship_date)}`,
+    before.po_number === after.po_number ? "" : `Customer PO ${poText(before.po_number)} to ${poText(after.po_number)}`,
+  ].filter(Boolean).join("; ");
+}
+
 /** Every SKU the order's line adjustments mention, on the order now or not. */
 export function adjustedSkuIds(events: { event: string; payload: unknown }[]): string[] {
   const mentioned = events.filter((e) => e.event === "lines_adjusted").flatMap((e) => {
@@ -286,9 +298,9 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
       { label: "Fulfillment source", value: source ?? "Not specified" },
       // A transfer has no ship-to; its destination is not on this read, so it is left out rather than guessed.
       ...(order.kind === "wholesale" || order.pickup ? [{ label: "Ship-to", value: shipTo ?? "Not specified" }] : []),
-      { label: "Requested ship date", value: order.requested_ship_date ? formatDate(order.requested_ship_date) : "Not scheduled" },
+      { label: "Requested ship date", value: shipDateText(order.requested_ship_date) },
       ...(order.shipped_at ? [{ label: "Shipped", value: formatDate(order.shipped_at, timeZone) }] : []),
-      ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: order.po_number?.trim() || "Not specified" }] : []),
+      ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: poText(order.po_number) }] : []),
       ...(invoice ? [{ label: "Invoice", value: docNo("INV", invoice.invoice_no, "Invoice"), ...(backHref ? { href: `/invoices/${invoice.id}` } : {}) }] : []),
       ...(order.kind === "wholesale" && emailStatuses !== undefined ? [{ label: "Confirmation email", value: emailDeliveryWorkflow(emailStatuses).recovery, wide: true }] : []),
       ...(order.note ? [{ label: "Note", value: order.note, wide: true }] : []),
@@ -335,6 +347,8 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
         detail = `${lineChange(e.payload.before, skuNames)} to ${lineChange(e.payload.lines, skuNames)}${why ? ` (${why})` : ""}`;
       } else if (e.event === "pickup_changed") {
         detail = e.payload.pickup ? "Delivery to pickup" : "Pickup to delivery";
+      } else if (e.event === "details_changed") {
+        detail = dateAndPoChange(e.payload as Parameters<typeof dateAndPoChange>[0]);
       } else if (e.event === "reorder_created") {
         detail = docNo("ORD", typeof e.payload.order_no === "number" ? e.payload.order_no : null, "Draft");
       }

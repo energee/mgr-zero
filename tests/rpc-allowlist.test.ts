@@ -80,6 +80,7 @@ const AUTHENTICATED_RPCS = [
   "create_keg_pool(uuid,text,keg_pool_kind,uuid,integer,integer,uuid)",
   "adjust_order_lines(uuid,jsonb,text,uuid,text,jsonb)",
   "set_order_pickup(uuid,boolean,uuid)",
+  "set_order_date_and_po(uuid,date,text,uuid)",
   "begin_chat_installation(uuid,text,text,text,uuid)",
   "begin_chat_reauthorization(uuid,uuid,text,text,uuid)",
   "begin_qbo_oauth(uuid,text,text,text,uuid,text[])",

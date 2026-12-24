@@ -623,6 +623,13 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
+      command: "set_order_date_and_po", rpc: "set_order_date_and_po", allowed: ["admin", "sales"],
+      input: async () => {
+        const orderId = await submittedOrder();
+        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO" }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_po: "matrix PO" } };
+      },
+    },
+    {
       command: "cancel_order", rpc: "cancel_order", allowed: ["admin", "sales"],
       input: async () => {
         const orderId = await draftOrder();
