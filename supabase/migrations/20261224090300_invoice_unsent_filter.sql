@@ -1,0 +1,31 @@
+-- PostgREST computed field for list_invoices({ status: "unsent" }), like invoice_has_unpaid_balance.
+-- True when this document, or the sale a credit memo credits, has an unvoided payment recorded in MGR.
+-- start_qbo_push refuses to send exactly these.
+create function public.invoice_has_mgr_payment(public.invoices)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select exists (
+    select 1 from public.invoice_payments p
+    where p.brewery_id = $1.brewery_id
+      and (p.invoice_id = $1.id or p.invoice_id in (
+        select original.invoice_id from public.invoice_lines credit
+        join public.invoice_lines original
+          on original.id = credit.credited_invoice_line_id and original.brewery_id = credit.brewery_id
+        where credit.invoice_id = $1.id and credit.brewery_id = $1.brewery_id))
+      and not exists (select 1 from public.invoice_payment_voids v
+        where v.payment_id = p.id and v.brewery_id = p.brewery_id));
+$$;
+revoke all on function public.invoice_has_mgr_payment(public.invoices) from public, anon, authenticated, service_role;
+grant execute on function public.invoice_has_mgr_payment(public.invoices) to authenticated;
+
+-- QuickBooks also rejects a push for reasons that are not a mapping, such as a closed period.
+-- Only this message changes in start_qbo_push.
+do $migration$
+declare
+  definition text := pg_get_functiondef('public.start_qbo_push(uuid,uuid,text,uuid,jsonb,boolean)'::regprocedure);
+  mapping_only text := 'choose corrected after fixing the QuickBooks mapping';
+begin
+  if strpos(definition, mapping_only) = 0 then
+    raise exception 'start_qbo_push rejection message changed';
+  end if;
+  execute replace(definition, mapping_only, 'QuickBooks rejected the last push; choose corrected after fixing the cause');
+end $migration$;

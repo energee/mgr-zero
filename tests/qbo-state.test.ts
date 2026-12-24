@@ -379,7 +379,7 @@ describe("QuickBooks current invoice state", () => {
         ? new Response(null, { status: 404 })
         : Response.json({ Payment: { Id: "invalid-payment", TotalAmt: 100, UnappliedAmt: 101, Line: [] } }));
     const requestId = crypto.randomUUID();
-    await expect(syncQboInvoices(f.ctx, requestId, client)).rejects.toThrow("QuickBooks is unavailable");
+    await expect(syncQboInvoices(f.ctx, requestId, client)).rejects.toThrow(failure === "missing" ? "could not read INV-0001" : "QuickBooks is unavailable");
     expect(transport).toHaveBeenCalledTimes(2);
     expect(sql(`select result is null from private.command_requests where request_id='${requestId}'`)).toEqual(["t"]);
     expect(sql(`select qbo_remote_state || '|' || qbo_balance_cents || '|' || qbo_cash_collected_cents || '|' || (paid_at is not null)::text
@@ -745,6 +745,17 @@ describe("QuickBooks current invoice state", () => {
     expect(settledAt()).toBe("null");
     set("qbo_remote_state='voided', qbo_balance_cents=0");
     expect(settledAt()).not.toBe("null");
+  });
+
+  it("marks a 400 with fault code 610 as deleted, and leaves any other 400 unresolved", async () => {
+    const refused = (code: string) => vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({ Fault: { Error: [{ Message: "Object Not Found", code }], type: "ValidationFault" } }, { status: 400 }));
+    const f = await stateFixture();
+    const state = () => sql(`select qbo_remote_state from invoices where id='${f.invoice.id}'`);
+    await expect(syncQboInvoices(f.ctx, crypto.randomUUID(), new QboOAuthClient(config, refused("6000")))).rejects.toThrow("could not read INV-0001");
+    expect(state()).toEqual(["live"]);
+    expect(await syncQboInvoices(f.ctx, crypto.randomUUID(), new QboOAuthClient(config, refused("610")))).toMatchObject({ deleted: 1 });
+    expect(state()).toEqual(["deleted"]);
   });
 
   it("marks only a definitive 404 from the original current realm as deleted", async () => {

@@ -152,6 +152,8 @@ An Admin can write off such an invoice with `write_off_invoice` before it is ful
 
 `list_invoices` with `status: "unpaid"` keeps invoices with a positive QuickBooks balance, plus invoices not marked paid that have a positive local balance or an unknown QuickBooks-owned balance. It excludes written-off, voided and deleted invoices. A zero balance or credit is left out even when the invoice was never marked paid.
 
+`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, rejected, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment.
+
 ### Place and ship a wholesale order [#wholesale-walkthrough]
 
 Use the [request envelope](/docs/api#endpoint) with the same `breweryId`
@@ -487,12 +489,12 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices
+Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `customerId` | uuid | no |
-| `status` | unpaid | no |
+| `status` | unpaid or unsent | no |
 | `limit` | integer | no |
 | `cursor` | string | no |
 | `page` | integer | no |
