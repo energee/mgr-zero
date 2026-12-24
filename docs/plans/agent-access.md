@@ -179,7 +179,8 @@ batch, and packaging run.
   Only that person can approve or decline; the connector owner cannot approve a
   requester-assigned proposal. The proposing agent can still track its own
   proposals.
-- **Q11 Proposal life.** 24 hours, then `expired`.
+- **Q11 Proposal life.** 24 hours, then `expired`. **Changes to approve** lists it
+  under **Expired** for 7 more days, and Today counts it. Slack hears nothing.
 - **Q12 Which brewery (settled 2026-11-05).** A Supabase grant holds only the
   client, scopes and date, so it cannot store a brewery. The token reaches every
   brewery of the person's where agents are on, and the consent page lists them.
