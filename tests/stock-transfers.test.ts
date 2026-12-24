@@ -3,7 +3,7 @@ import { assert } from "vitest";
 // locations (spec 2026-09-06 Decision 3), never a third order kind; a move
 // inside one location is move_stock_bin and writes no document.
 import { afterEach, describe, it, expect } from "vitest";
-import { admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, seedCustomer, seedLocation, seedCatalog, sql, staffSession } from "./helpers";
+import { ins, admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, seedCustomer, seedLocation, seedCatalog, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -150,22 +150,23 @@ describe("receive_stock_transfer", () => {
     const { data: pool } = await admin.from("keg_pools").insert({ brewery_id: b.id, name: "Owned", kind: "owned" }).select().single();
     await admin.from("keg_events").insert({ brewery_id: b.id, pool_id: pool!.id, keg_size: "half_bbl", location_id: from.id, bin_id: from.binId, qty: 5, reason: "acquired", created_by: ctx.userId });
     const bins = { fromBinId: from.binId, toBinId: to.binId };
+    const shelf = await ins("bins", { brewery_id: b.id, location_id: to.id, name: "Shelf" });
     const { transferId } = await runCommand("create_stock_transfer", {
       fromLocationId: from.id, toLocationId: to.id,
-      // The first two lines move the same SKU between the same bins, so their ledger rows look alike.
-      lines: [{ skuId, qty: 10, ...bins }, { skuId, qty: 4, ...bins }, { materialId: material!.id, qty: 5, ...bins }, { kegPoolId: pool!.id, kegSize: "half_bbl", qty: 3, ...bins }],
+      // Three lines take the same SKU from one bin. The second goes to its own bin; the first and third go to the same one, so their ledger rows look alike.
+      lines: [{ skuId, qty: 10, ...bins }, { skuId, qty: 4, ...bins, toBinId: shelf.id }, { skuId, qty: 2, ...bins }, { materialId: material!.id, qty: 5, ...bins }, { kegPoolId: pool!.id, kegSize: "half_bbl", qty: 3, ...bins }],
     }, ctx) as { transferId: string };
     type Line = { id: string; qty: number; qty_received?: number };
     const read = async () => (await runCommand("get_stock_transfer", { transferId }, ctx) as { lines: Line[] }).lines;
     const lines = await read();
     expect(lines.every(line => line.qty_received === undefined)).toBe(true);
     await runCommand("record_stock_transfer_pick", { transferId, picks: lines.map(line => ({ lineId: line.id, qty: Number(line.qty) })) }, ctx);
-    const receipt = [10, 0, 2.5, 1];
+    const receipt = [8, 4, 0, 2.5, 1];
     await runCommand("receive_stock_transfer", { transferId, lines: lines.map((line, index) => ({ lineId: line.id, qty: receipt[index] })) }, ctx);
 
     expect((await read()).map(line => line.qty_received)).toEqual(receipt);
     const { data: onHand } = await admin.from("bin_on_hand").select("location_id, qty").eq("sku_id", skuId).order("qty");
-    expect(onHand).toEqual([{ location_id: to.id, qty: 10 }, { location_id: from.id, qty: 11 }]);
+    expect(onHand).toEqual([{ location_id: to.id, qty: 4 }, { location_id: to.id, qty: 8 }, { location_id: from.id, qty: 9 }]);
     expect(sql(`select trim_scale(sum(qty)) from inventory_movements where sku_id = '${skuId}'`)).toEqual(["21"]);
   });
 

@@ -1061,7 +1061,7 @@ For each line, enter how much came from each source in the bin. Each lot shows i
 
 **To receive less than the transfer asked for**, enter the smaller amount. Enter **0** on a line when none of it is received. A line left blank is unfinished, so **Receive** stays unavailable. If nothing at all is received, cancel the transfer instead.
 
-What you do not receive never leaves the source bin's record, and it is not added at the destination. The received transfer shows **8 of 10 units** and **2 not received** on that line. A received transfer is final. If the missing stock is still in the source bin, create a new transfer for it when it is ready to move. If it is gone, [record a loss](#inventory) at the source bin, or count a missing material there. Until you do, MGR still counts it as in stock at the source.
+What you do not receive never leaves the source bin's record, and it is not added at the destination. The received transfer shows **8 of 10 units** and **2 not received** on that line. A received transfer is final. If the missing stock is still in the source bin, create a new transfer for it when it is ready to move. If it is gone, [record a loss](#inventory) at the source bin. For a missing material, count it there. For missing empty kegs, use [Record keg event](#record-a-keg-event) with the reason **Lost** at the source bin. Until you do, MGR still counts it as in stock at the source.
 
 Select **Receive**. MGR checks lines drawing on the same stock together. If picking fails, the transfer keeps its status. A successful pick does not reserve stock: if two transfers pick the same stock, the second receipt can fail.
 
@@ -1239,7 +1239,7 @@ A pool is one group of kegs you count together: **Owned**, **Leased**, or **Pay 
 
 Deposit and per-fill cost take zero or more, in dollars and cents with at most two decimal places; exponent notation is not accepted.
 
-### Record a keg event
+### Record a keg event [#record-a-keg-event]
 
 **Kegs** must be a whole number, at least 1, without exponent notation; the button says what is still needed before you can record the event.
 

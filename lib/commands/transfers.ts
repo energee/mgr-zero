@@ -64,31 +64,35 @@ defineCommand({
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_stock_transfer", { p_transfer: i.transferId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
 
-type TransferLine = { sku_id: string | null; material_id: string | null; keg_pool_id: string | null; keg_size: string | null; from_bin_id: string; qty: number; qty_picked: number | null };
+type TransferLine = { sku_id: string | null; material_id: string | null; keg_pool_id: string | null; keg_size: string | null; from_bin_id: string; to_bin_id: string; qty: number; qty_picked: number | null };
 
-/** What each line of a received transfer moved, read from the rows its receipt wrote.
- *  Lines for the same item and source bin share those rows, so each takes up to its pick in entry order. */
+/** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
+ *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order. */
 async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<number[]> {
-  // received_at is when the receipt began, so its rows are no older; the bound lets the date indexes find them.
-  const since = transfer.received_at!;
+  const receivedAt = transfer.received_at!;
   const note = `transfer ${transfer.id}`;
   const [skus, materials, kegs] = await Promise.all([
-    completeRows("Received beer", start => ctx.db.from("inventory_movements").select("sku_id, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("ref", transfer.id).lt("qty", 0).order("id").range(start, start + PAGE_SIZE - 1)),
-    completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("note", note).eq("type", "transfer_out").order("id").range(start, start + PAGE_SIZE - 1)),
-    completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).gte("created_at", since).eq("note", note).eq("reason", "transferred_out").order("id").range(start, start + PAGE_SIZE - 1)),
+    // Beer rows carry the clock, not the transaction's start, so they come just after received_at. The next day bounds the scan.
+    lines.some(line => line.sku_id) ? completeRows("Received beer", start => ctx.db.from("inventory_movements").select("sku_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).gte("created_at", receivedAt).lt("created_at", new Date(Date.parse(receivedAt) + 86_400_000).toISOString())
+      .eq("ref", transfer.id).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    lines.some(line => line.material_id) ? completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("created_at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    lines.some(line => line.keg_pool_id) ? completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
   ]);
+  // A transfer is between two locations, so a bin is only ever a source or a destination.
   const left = new Map<string, number>();
-  const add = (item: (string | null)[], qty: number) => left.set(item.join(), (left.get(item.join()) ?? 0) + toTicks(Math.abs(qty)));
-  for (const row of skus) add([row.sku_id, null, row.bin_id], row.qty);
-  for (const row of materials) add([row.material_id, null, row.bin_id], row.qty);
-  for (const row of kegs) add([row.pool_id, row.keg_size, row.bin_id], row.qty);
+  const key = (item: string | null, kegSize: string | null, binId: string | null) => [item, kegSize, binId].join();
+  const add = (at: string, qty: number) => left.set(at, (left.get(at) ?? 0) + toTicks(Math.abs(qty)));
+  for (const row of skus) add(key(row.sku_id, null, row.bin_id), row.qty);
+  for (const row of materials) add(key(row.material_id, null, row.bin_id), row.qty);
+  for (const row of kegs) add(key(row.pool_id, row.keg_size, row.bin_id), row.qty);
   return lines.map(line => {
-    const item = [line.sku_id ?? line.material_id ?? line.keg_pool_id, line.keg_size, line.from_bin_id].join();
-    const received = Math.min(left.get(item) ?? 0, toTicks(line.qty_picked ?? line.qty));
-    left.set(item, (left.get(item) ?? 0) - received);
+    const item = line.sku_id ?? line.material_id ?? line.keg_pool_id;
+    const bins = [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)];
+    const received = Math.min(toTicks(line.qty_picked ?? line.qty), ...bins.map(bin => left.get(bin) ?? 0));
+    for (const bin of bins) left.set(bin, (left.get(bin) ?? 0) - received);
     return fromTicks(received);
   });
 }
