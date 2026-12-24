@@ -125,6 +125,20 @@ defineCommand({
 });
 
 defineCommand({
+  name: "set_order_date_and_po", description: "Set the requested ship date and customer PO of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; an order for an unpackaged release cannot move before its ship date; a draft changes both with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous date and PO.",
+  roles: [...salesRoles],
+  input: z.object({
+    orderId: z.string().uuid(),
+    requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
+    poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
+  }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
+    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
   name: "cancel_order", description: "Cancel an unshipped order and release its allocations",
   compensation: "Cannot be undone; a cancelled order is final, so start again with create_order.",
   roles: [...salesRoles], requiresConfirmation: true,
