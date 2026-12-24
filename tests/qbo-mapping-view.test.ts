@@ -115,10 +115,10 @@ describe("QuickBooks picker (#1515)", () => {
       kind: "beer_sales", company: "Demo Brewing", currentId: "19", value: "19",
       picker: { options: [], loading: false, error: "QuickBooks is unavailable" },
     }));
-    expect(html).toContain("QuickBooks is unavailable");
     expect(html).toContain("QuickBooks item 19");
-    expect(html).toContain("saved mapping is unchanged");
-    expect(html).not.toContain("Enter the ID instead");
+    // The error comes last: a server failure ends with a reference people copy.
+    expect(html).toMatch(/saved mapping is unchanged\.[^<]*QuickBooks is unavailable</);
+    expect(html).not.toContain("Enter the QuickBooks ID yourself");
     expect(html).not.toContain("QuickBooks item ID");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Review Beer Sales mapping/);
   });
