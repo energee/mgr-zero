@@ -91,7 +91,7 @@ type PosOrderVersion = { connection_id: string; external_order_id: string; sourc
 const relatedName = (relation: NamedRelation) => Array.isArray(relation) ? relation[0]?.name : relation?.name;
 
 function mappingLabel(target: PosTarget) {
-  // Packaged sales retain both the SKU and its format for volume calculations.
+  // Packaged sales keep the SKU whose stock was sold and the package sold, which can differ (a Four Pack from a Case).
   const name = relatedName(target.sku_id ? target.skus : target.formats);
   return name ? `${target.sku_id ? "SKU" : "Pour"} · ${name}` : null;
 }
