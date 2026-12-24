@@ -274,11 +274,19 @@ it("asks for a count instead of closing when a package was added since the form 
   expect(action.run).not.toHaveBeenCalled();
 });
 
-it("closes when the run's packages are the ones the form shows", async () => {
-  closeRun().props.onField("lotCode", "LOT");
-  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
-  closeRun().props.onSubmit();
-  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({ runId: "run" })));
+it("closes when the run's packages are the ones the form shows, sending the finished goods bin for a material with nothing used", async () => {
+  const [material] = hazyCloseFields.plan.planned;
+  const plan = { ...hazyCloseFields.plan, planned: [material], sources: [] };
+  const form = () => closeRun({ initialPlan: plan });
+  form().props.onField("lotCode", "LOT");
+  const [row] = form().props.model.actuals;
+  expect(row).toMatchObject({ locationId: "", binId: "" });
+  form().props.onActual(row.key, { used: "0" });
+  vi.mocked(command).mockResolvedValueOnce(plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(output => ({ sku_id: output.id })) });
+  form().props.onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
+    runId: "run", actuals: [expect.objectContaining({ materialId: material.materialId, locationId: "warehouse", binId: "dry", used: 0 })],
+  })));
 });
 
 it.each([
