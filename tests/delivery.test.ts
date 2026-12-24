@@ -943,8 +943,9 @@ describe("list_routes status", () => {
     const ctx = await makeStaffCtx(own.id, "warehouse");
     const from = await seedLocation(own.id);
     const to = await seedLocation(own.id, { name: "Taproom" });
+    const { saleChannelId } = await seedCustomer(own.id);
     const { data: order, error } = await admin.from("orders").insert({
-      brewery_id: own.id, kind: "taproom_transfer", status: "shipped", from_location_id: from.id, to_location_id: to.id, created_by: ctx.userId,
+      brewery_id: own.id, kind: "taproom_transfer", status: "shipped", from_location_id: from.id, to_location_id: to.id, sale_channel_id: saleChannelId, created_by: ctx.userId,
     }).select("id").single();
     expect(error).toBeNull();
     const shipment = await admin.from("shipments").insert({ brewery_id: own.id, order_id: order!.id, created_by: ctx.userId });
