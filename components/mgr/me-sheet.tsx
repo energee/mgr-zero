@@ -40,7 +40,8 @@ export function MeSheet({ children }: { children: ReactNode }) {
 }
 
 /** `guide` is the customer guide for this audience. Guide opens the current
- *  page's section of it, as the header "?" does, or its top when the page has none. */
+ *  page's section of it, as the header "?" does, or its top when the page has none.
+ *  The portal's Sign out returns to the portal sign-in page. */
 export function MeSheetActions({ guide, canMasquerade = false, masquerading = false }: {
   guide: "/docs/staff-guide" | "/docs/portal-guide";
   canMasquerade?: boolean;
@@ -59,6 +60,7 @@ export function MeSheetActions({ guide, canMasquerade = false, masquerading = fa
           {canMasquerade && <Button variant="outline" className="w-full md:w-fit" asChild><Link prefetch={false} href="/masquerade">Switch user</Link></Button>}
           <Button variant="outline" className="w-full md:w-fit md:self-end" asChild><Link href={`/password?next=${encodeURIComponent(pathname)}`}>Change password</Link></Button>
           <form action={logout}>
+            {guide === "/docs/portal-guide" && <input type="hidden" name="portal" value="1" />}
             <Button type="submit" variant="destructive" className="w-full md:w-fit md:self-end">Sign out</Button>
           </form>
         </>
