@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelId, insertFixture, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { allowFractionalOrders, channelId, insertFixture, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import type { Report } from "@/lib/commands/compliance";
 import type { OrderCogs } from "@/lib/commands/orders";
@@ -55,6 +55,7 @@ describe("reporting integrity", () => {
 
   it.each([{ qty: 0.5, cents: 1001, total: 1002 }, { qty: 1.15, cents: 50, total: 116 }])("rounds shipped revenue per SKU like the invoice ($qty × $cents cents)", async ({ qty, cents, total }) => {
     const brewery = await makeBrewery();
+    allowFractionalOrders(brewery.id);
     const ctx = await makeStaffCtx(brewery.id);
     const customer = await seedCustomer(brewery.id);
     const location = await seedLocation(brewery.id);
