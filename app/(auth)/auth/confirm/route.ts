@@ -1,11 +1,13 @@
 import type { Database } from "@/lib/supabase/database";
 // app/(auth)/auth/confirm/route.ts — where a Supabase Auth email link lands
 // (password recovery today). Exchanges the one-time code for a session cookie,
-// then continues to `next` (Set new password); a used or timed-out code lands
-// on Expired reset copy at /reset instead of opening the password form.
+// then continues to `next` (Set new password); a code that is used, timed out or
+// asked for by another browser lands on Expired reset copy at /reset instead of
+// opening the password form, on the portal's page when `next` is a buyer's.
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { hasPendingInvitations, inviteAudience, safeNextUrl } from "@/lib/auth/invite";
+import { expiredResetPath } from "@/lib/auth/password";
 import { publicEnv } from "@/lib/env/public";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 
@@ -49,15 +51,17 @@ export async function GET(req: NextRequest) {
     }
     return redirect("/invite-expired");
   }
+  const wanted = new URL(next);
+  const expired = expiredResetPath(wanted.pathname.startsWith("/portal") || wanted.searchParams.get("portal") === "1");
   if (code) {
     const { db, redirect } = authClient(req);
     const { data, error } = await db.auth.exchangeCodeForSession(code);
     if (!error) {
       // Recovery must reach the password form before any invitation consent.
-      if (new URL(next).pathname !== "/password" && await hasPendingInvitations(db, data.user.id)) return redirect("/invitations");
+      if (wanted.pathname !== "/password" && await hasPendingInvitations(db, data.user.id)) return redirect("/invitations");
       return redirect(next);
     }
-    return redirect("/reset?expired=1");
+    return redirect(expired);
   }
-  return NextResponse.redirect(new URL("/reset?expired=1", req.url));
+  return NextResponse.redirect(new URL(expired, req.url));
 }
