@@ -589,7 +589,7 @@ describe("action-specific offline outbox", () => {
     expect(form).toContain('addEventListener("storage", onStorage)');
     expect(form).toMatch(/function reconcileAttempt[\s\S]{0,500}readOutboxAttempt\(localStorage, attempt!?\.id\)[\s\S]{0,500}router\.refresh\(\)/);
     // The page has no button that reopens the form, so a reading sent or discarded elsewhere leaves it as a save does.
-    expect(form).toMatch(/function reconcileAttempt[\s\S]{0,500}router\.push\(returnHref\)[\s\S]{0,60}router\.refresh\(\)/);
+    expect(form).toMatch(/function reconcileAttempt[\s\S]{0,500}goNext\.current && nextHref \? nextHref : returnHref[\s\S]{0,90}router\.refresh\(\)/);
   });
 
   it("refuses to discard an in-flight reading without partially discarding its siblings", async () => {

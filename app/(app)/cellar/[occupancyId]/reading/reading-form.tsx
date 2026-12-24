@@ -136,7 +136,8 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         if (current) { setAttempt(current); return; }
         setOpenState(false);
         reset();
-        if (returnHref) router.push(returnHref);
+        const href = goNext.current && nextHref ? nextHref : returnHref;
+        if (href) router.push(href);
         router.refresh();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Offline outbox could not be read.");
@@ -149,7 +150,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
       removeEventListener("mgr-outbox-change", reconcileAttempt);
       removeEventListener("storage", onStorage);
     };
-  }, [attempt, reset, returnHref, router, setAttempt]);
+  }, [attempt, nextHref, reset, returnHref, router, setAttempt]);
 
   async function deliver(entry: OutboxAttempt) {
     setSubmitting(true); setError(null);
@@ -211,6 +212,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     if (inFlight.current || !attempt) return;
     const confirmation = outboxDiscardConfirmation([attempt]);
     if (!confirm(confirmation)) return;
+    goNext.current = false; // A discarded reading ends the round here.
     try { discardOutbox(localStorage, scope, [attempt.id], confirmation); reset(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "The queued reading was not discarded."); }
   }

@@ -351,7 +351,7 @@ export const E = {
   fld: (k: React.ReactNode, v: React.ReactNode) => (
     <dl className="flex items-center justify-between gap-4 py-2 text-sm">
       {/* A long value may not squeeze a short label ("Ship to") onto two lines. */}
-      <dt className="min-w-20 text-muted-foreground">{k}</dt>
+      <dt className="min-w-20 text-muted-foreground wrap-break-word">{k}</dt>
       <dd className="text-right">{v}</dd>
     </dl>
   ),
