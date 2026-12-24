@@ -353,7 +353,7 @@ type LotRow = {
   id: string; code: string; packaged_on: string; best_by: string | null; brands: { name: string } | null;
   packaging_runs: { id: string; run_no: number | null; bbl_drawn: number | null; vessel_occupancies: { vessels: { name: string } | null; batches: TraceBatch | null } | null; batches: TraceBatch | null } | null;
 };
-type LotMovement = { id: string; type: string; qty: number; bbl: number; sku_id: string; bin_id: string; ref: string | null; source_movement_id: string | null; created_at: string; occurred_on: string; skus: { name: string } | null; bins: { name: string } | null; locations: { name: string } | null };
+type LotMovement = { id: string; type: string; qty: number; bbl: number; sku_id: string; bin_id: string; ref: string | null; source_movement_id: string | null; compensates_id: string | null; created_at: string; occurred_on: string; skus: { name: string } | null; bins: { name: string } | null; locations: { name: string } | null };
 
 defineQuery({
   name: "trace_lot", description: "One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, unreconciled ingredient turns in those batches, every ledger movement that names the lot, and units still on hand; membership is not a proportional share",
@@ -366,7 +366,7 @@ defineQuery({
         .select("id, code, packaged_on, best_by, brands(name), packaging_runs(id, run_no, bbl_drawn, vessel_occupancies(vessels(name), batches(id, batch_no, brewed_on)), batches(id, batch_no, brewed_on))")
         .eq("id", i.lotId).eq("brewery_id", ctx.breweryId).single()) as unknown as Promise<LotRow>,
       unwrap(ctx.db.rpc("trace_lot_sources", { p_brewery: ctx.breweryId, p_lot: i.lotId })) as unknown as Promise<LotTraceSources>,
-      completeRows("Lot trace", start => ctx.db.from("inventory_movements").select("id,type,qty,bbl,sku_id,bin_id,ref,source_movement_id,created_at,occurred_on,skus(name),bins(name),locations(name)", { count: "exact" })
+      completeRows("Lot trace", start => ctx.db.from("inventory_movements").select("id,type,qty,bbl,sku_id,bin_id,ref,source_movement_id,compensates_id,created_at,occurred_on,skus(name),bins(name),locations(name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("lot_id", i.lotId).order("created_at").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<LotMovement[]>,
       unwrap(ctx.db.rpc("trace_lot_ingredients", { p_brewery: ctx.breweryId, p_lot: i.lotId })),
     ]);
@@ -383,7 +383,7 @@ defineQuery({
         id: m.id, type: m.type, qty: Number(m.qty), bbl: Number(m.bbl),
         sku_id: m.sku_id, bin_id: m.bin_id, bin: m.bins?.name ?? "",
         ref: m.ref, ref_label: reference?.ref_label ?? null, ref_kind: reference?.ref_kind ?? null,
-        source_movement_id: m.source_movement_id, created_at: m.created_at, occurred_on: m.occurred_on,
+        source_movement_id: m.source_movement_id, compensates_id: m.compensates_id, created_at: m.created_at, occurred_on: m.occurred_on,
         sku: m.skus?.name ?? "", location: m.locations?.name ?? "",
       };
     });
