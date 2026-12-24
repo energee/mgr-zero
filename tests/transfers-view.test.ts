@@ -121,12 +121,14 @@ describe("transfer source allocation", () => {
   });
 
   it("shows what a received line moved, not what was picked, and where the rest is recorded", () => {
-    const received = (qty_received: number) => toTransferDetailViewProps({
+    const received = (qty_received: number | null) => toTransferDetailViewProps({
       ...transferDetailSubmitted,
       transfer: { ...transferDetailSubmitted.transfer, status: "received" },
       lines: [{ ...transferDetailSubmitted.lines[1], qty_picked: 4, qty_received }],
     });
     expect(received(3).lines[0]).toMatchObject({ qty: "3 of 4 units", detail: "Walk-in to Cold · 1 not received" });
+    // The ledger could not tell this line from the others, so the pick is not shown as if it had arrived.
+    expect(received(null)).toMatchObject({ receivedShort: false, lines: [{ qty: "4 units", detail: "Walk-in to Cold · received quantity not known" }] });
     expect(received(3).receivedShort).toBe(true);
     expect(received(4).lines[0]).toMatchObject({ qty: "4 of 4 units", detail: "Walk-in to Cold" });
     expect(received(4).receivedShort).toBe(false);

@@ -62,8 +62,8 @@ export type TransferDetailSnapshot = {
     qty: number;
     unit: string;
     qty_picked?: number | null;
-    /** What the receipt moved, once received. */
-    qty_received?: number;
+    /** What the receipt moved, once received; null when the ledger cannot tell this line from another. */
+    qty_received?: number | null;
   }[];
   sources?: TransferSourceLine[];
   backHref?: string;
@@ -88,21 +88,22 @@ export function toTransferDetailViewProps({ transfer, lines, sources, backHref, 
     cancelBlockedReason: policy.cancelBlockedBy ? policy.recovery : undefined,
     cancelReason: transfer.cancel_reason ?? undefined,
     lines: lines.map((l) => {
-      const moved = l.qty_received ?? l.qty_picked;
+      const unknown = l.qty_received === null;
+      const moved = unknown ? null : l.qty_received ?? l.qty_picked;
       const missing = notReceived(l);
       return {
         key: l.id,
         title: l.name,
-        detail: `${l.from_bin} to ${l.to_bin}${missing > 0 ? ` · ${missing} not received` : ""}`,
+        detail: `${l.from_bin} to ${l.to_bin}${missing > 0 ? ` · ${missing} not received` : ""}${unknown ? " · received quantity not known" : ""}`,
         qty: moved == null ? `${l.qty} ${l.unit}` : `${moved} of ${l.qty} ${l.unit}`,
       };
     }),
   };
 }
 
-/** How much of a received line never moved; zero before the receipt. */
+/** How much of a received line never moved; zero before the receipt, or when that is not known. */
 const notReceived = (line: TransferDetailSnapshot["lines"][number]): number =>
-  line.qty_received === undefined ? 0 : fromTicks(toTicks(line.qty) - toTicks(line.qty_received));
+  line.qty_received == null ? 0 : fromTicks(toTicks(line.qty) - toTicks(line.qty_received));
 
 /** One receive source's quantity: what was typed, else the whole picked
  *  quantity when the line has a single source (nothing to split), else blank. */

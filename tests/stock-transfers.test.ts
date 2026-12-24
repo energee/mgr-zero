@@ -196,6 +196,30 @@ describe("receive_stock_transfer", () => {
     expect((await read()).map(line => line.qty_received)).toEqual(receipt);
   });
 
+  it.each([
+    ["received in full", [5, 5, 5, 5], [5, 5, 5, 5]],
+    ["where only one split fits", [0, 5, 5, 5], [0, 5, 5, 5]],
+    ["where several splits fit, which it does not guess", [5, 0, 0, 5], [null, null, null, null]],
+  ])("reports lines that cross between two pairs of bins, %s", async (_, receipt, reported) => {
+    const b = await makeBrewery();
+    const ctx = await makeStaffCtx(b.id, "warehouse");
+    const from = await seedLocation(b.id, { name: "WH", uses: ["warehouse"] });
+    const to = await seedLocation(b.id, { name: "Storage", uses: ["storage"] });
+    const rack = await ins("bins", { brewery_id: b.id, location_id: from.id, name: "Rack" });
+    const shelf = await ins("bins", { brewery_id: b.id, location_id: to.id, name: "Shelf" });
+    const { skuId } = await seedCatalog(b.id);
+    for (const binId of [from.binId, rack.id]) await runCommand("record_movement", { skuId, locationId: from.id, binId, qty: 10, type: "opening_balance" }, ctx);
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: from.id, toLocationId: to.id,
+      lines: [from.binId, rack.id].flatMap(fromBinId => [to.binId, shelf.id].map(toBinId => ({ skuId, qty: 5, fromBinId, toBinId }))),
+    }, ctx) as { transferId: string };
+    const read = async () => (await runCommand("get_stock_transfer", { transferId }, ctx) as { lines: { id: string; qty_received?: number | null }[] }).lines;
+    const lines = await read();
+    await runCommand("record_stock_transfer_pick", { transferId, picks: lines.map(line => ({ lineId: line.id, qty: 5 })) }, ctx);
+    await runCommand("receive_stock_transfer", { transferId, lines: lines.map((line, index) => ({ lineId: line.id, qty: receipt[index] })) }, ctx);
+    expect((await read()).map(line => line.qty_received)).toEqual(reported);
+  });
+
   it("corrects a completed wrong-destination transfer with a linked compensating transfer", async () => {
     const b = await makeBrewery();
     const ctx = await makeStaffCtx(b.id, "warehouse");

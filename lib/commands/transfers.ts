@@ -68,8 +68,8 @@ type TransferLine = { sku_id: string | null; material_id: string | null; keg_poo
 
 /** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
  *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order.
- *  The rows do not name their line, so when one item's lines cross (two source bins, each to the same two destination bins) the split is a best guess. */
-async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<number[]> {
+ *  The rows do not name their line. When one item goes from two source bins, each to the same two destination bins, more than one split can fit: those lines read null. */
+async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<(number | null)[]> {
   const receivedAt = transfer.received_at!;
   const note = `transfer ${transfer.id}`;
   const [skus, materials, kegs] = await Promise.all([
@@ -91,14 +91,21 @@ async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: st
   for (const row of kegs) add(key(row.pool_id, row.keg_size, row.bin_id), row.qty);
   const waiting = lines.map((line, index) => {
     const item = line.sku_id ?? line.material_id ?? line.keg_pool_id;
-    return { index, line, bins: [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)] };
-  }).sort((a, b) => Number(a.line.qty_picked === null) - Number(b.line.qty_picked === null)); // An unpicked line takes only what the picked ones leave.
-  const received = lines.map(() => 0);
-  while (waiting.length) {
-    // Settle a line first when one of its bins serves no other pair of bins: what that bin holds is that pair's own.
-    const certain = waiting.findIndex(({ bins }) => bins.some(bin => waiting.every(other => !other.bins.includes(bin) || other.bins.join() === bins.join())));
-    const [{ index, line, bins }] = waiting.splice(Math.max(certain, 0), 1);
-    const moved = Math.min(toTicks(line.qty_picked ?? line.qty), ...bins.map(bin => left.get(bin) ?? 0));
+    const bins = [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)];
+    return { index, picked: line.qty_picked !== null, most: toTicks(line.qty_picked ?? line.qty), bins };
+  }).sort((a, b) => Number(b.picked) - Number(a.picked)); // An unpicked line takes only what the picked ones leave.
+  /** One bin settles a line when it recorded nothing, recorded the full pick of every line using it, or serves this pair of bins alone. */
+  const settles = (bin: string, pair: string[]) => {
+    const sharing = waiting.filter(line => line.bins.includes(bin));
+    const recorded = left.get(bin) ?? 0;
+    return recorded === 0 || recorded >= sharing.reduce((sum, line) => sum + line.most, 0) || sharing.every(line => line.bins.join() === pair.join());
+  };
+  const received = lines.map((): number | null => null);
+  for (;;) {
+    const next = waiting.findIndex(({ bins }) => bins.some(bin => settles(bin, bins)));
+    if (next < 0) break;
+    const [{ index, most, bins }] = waiting.splice(next, 1);
+    const moved = Math.min(most, ...bins.map(bin => left.get(bin) ?? 0));
     for (const bin of bins) left.set(bin, (left.get(bin) ?? 0) - moved);
     received[index] = fromTicks(moved);
   }
