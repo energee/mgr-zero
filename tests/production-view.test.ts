@@ -440,17 +440,18 @@ describe("Brew day view", () => {
     expect(form).toMatch(/from "@\/components\/mgr\/views\/brew-timeline"/);
     expect(form).toMatch(/<BrewTimelineView\b/);
     expect(page).toMatch(/<RecordBrewDayForm\b/);
-    expect(page).toMatch(/<RecordBrewTimelineForm\b/);
+    expect(page).toMatch(/<PlannedBatchForms\b/);
+    expect(src("app/(app)/batches/[id]/planned-batch-forms.tsx")).toMatch(/<RecordBrewTimelineForm\b/);
   });
 
   it("the live batch page sends a planned batch's Prep tab to PrepForm, which binds BrewPrepView to save_batch_pulls", () => {
     const page = src("app/(app)/batches/[id]/page.tsx");
     const prep = src("app/(app)/batches/[id]/prep-form.tsx");
-    expect(page).toMatch(/<PrepForm\b/);
+    expect(src("app/(app)/batches/[id]/planned-batch-forms.tsx")).toMatch(/<PrepForm\b/);
     expect(page).toMatch(/openBrewTab\(tab, plan\.pulls\.length > 0\)/);
     expect(prep).toMatch(/from "@\/components\/mgr\/views\/brew-prep"/);
     expect(prep).toMatch(/<BrewPrepView\b/);
-    expect(prep).toMatch(/run\("save_batch_pulls", \{ batchId, \.\.\.brewPullsPayload\(values\) \}/);
+    expect(prep).toMatch(/run\("save_batch_pulls", \{ batchId, \.\.\.brewPullsPayload\(model\) \}/);
     expect(prep).toMatch(/onPrint=\{\(\) => window\.print\(\)\}/);
   });
 
