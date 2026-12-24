@@ -1361,8 +1361,8 @@ describe("QuickBooks durable outbound push", () => {
     }
     const noFetch = vi.fn<typeof globalThis.fetch>();
     const client = new QboOAuthClient(config, noFetch);
-    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, client)).rejects.toThrow("choose corrected");
-    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client)).rejects.toThrow("choose corrected");
+    await expect(getQboInvoiceTax(f.ctx, f.invoice.id, client)).rejects.toThrow("The last push failed; choose corrected after fixing the cause");
+    await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), client)).rejects.toThrow("The last push failed; choose corrected after fixing the cause");
     expect(noFetch).not.toHaveBeenCalled();
     const preview = await f.ctx.db.rpc("start_qbo_push", {
       p_brewery: f.brewery.id, p_invoice: f.invoice.id, p_new_attempt_reason: "corrected",
@@ -1399,7 +1399,7 @@ describe("QuickBooks durable outbound push", () => {
     expect((await admin.from("customers").update({ qbo_customer_id: "customer-42", qbo_realm_id: f.realm })
       .eq("id", f.customer.customerId)).error).toBeNull();
     await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), new QboOAuthClient(config, vi.fn())))
-      .rejects.toThrow("choose corrected");
+      .rejects.toThrow("The last push failed; choose corrected after fixing the cause");
 
     const successFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify({ Invoice: { Id: "fixed-1", SyncToken: "0" } }), { status: 200 }));
     await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), new QboOAuthClient(config, successFetch), "corrected"))

@@ -9,7 +9,7 @@ export type FrictionReport = {
 };
 
 /** Logged when a step names no operation. MCP and Ask MGR share these tool names. */
-const TOOLS = new Set(["describe_operation", "find_operations", "get_started", "leave_note", "propose_command", "run_query", "search_guide"]);
+const TOOLS = new Set(["describe_operation", "find_operations", "get_started", "leave_note", "propose_command", "read_guide", "run_query", "search_guide"]);
 
 /** A client picks its own name, so only plain characters reach the issue. */
 function clientLabel({ clientId, clientName }: FrictionReport["clients"][number]) {

@@ -9,6 +9,8 @@ import { replenishmentDemo } from "./fixtures/replenishment";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
 import { workHrefsFor } from "../components/mgr/work-tabs";
+import { defaultWorkKinds } from "../lib/commands/landings";
+import type { StaffRole } from "../lib/commands/registry";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 import { toWorkViewProps, workFromQuery } from "../lib/mgr/work-view";
 
@@ -60,6 +62,18 @@ describe("Work task layout (#1259)", () => {
     expect(sales).toContain('href="/replenishment"');
   });
 
+  it.each([
+    [["warehouse"], ["All tasks", "Orders", "Purchase orders", "Deliveries"]],
+    [["brewer"], ["All tasks", "Batches", "Packaging"]],
+    [["sales"], ["All tasks", "Orders"]],
+    [["admin"], ["All tasks", "Orders", "Batches", "Packaging", "Purchase orders", "Deliveries"]],
+  ] as [StaffRole[], string[]][])("offers %s only filters their queue can fill", (roles, names) => {
+    const html = renderToStaticMarkup(createElement(WorkList, {
+      rows: [], defaults: defaultWorkKinds(roles), clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: Object.keys(workHrefsFor(roles)),
+    }));
+    expect([...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text)).toEqual(names);
+  });
+
   it("keeps full-list destinations separate from queue filters", () => {
     const html = renderToStaticMarkup(createElement(WorkView, {
       model: { ...toWorkViewProps(workWarehouse), workHrefs: workHrefsFor(["warehouse"]) },
@@ -67,7 +81,7 @@ describe("Work task layout (#1259)", () => {
     expect(html).toContain('aria-label="Work destinations"');
     expect(html).toContain('aria-label="Filter work"');
     expect(html).toMatch(/<a\b[^>]*href="\/packaging"[^>]*>Packaging<\/a>/);
-    expect(html).not.toMatch(/<button\b[^>]*role="tab"[^>]*>Packaging<\/button>/);
+    expect(html).toMatch(/<button\b[^>]*role="tab"[^>]*>Packaging<\/button>/);
     expect(html).not.toMatch(/<button\b[^>]*role="tab"[^>]*>Transfers<\/button>/);
     expect(html).toMatch(/<a\b[^>]*href="\/pick"[^>]*>Pick<\/a>/);
     expect(html).toMatch(/<a\b[^>]*href="\/replenishment"[^>]*>Replenishment<\/a>/);

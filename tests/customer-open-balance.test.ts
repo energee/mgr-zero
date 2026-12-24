@@ -66,6 +66,7 @@ describe("the Invoices register's customer filter", () => {
     expect(invoiceStatusOptions(true, CUSTOMER).map(option => option.href)).toEqual([
       `/invoices?customerId=${CUSTOMER}`,
       `/invoices?customerId=${CUSTOMER}&status=unpaid`,
+      `/invoices?customerId=${CUSTOMER}&status=unsent`,
     ]);
   });
 

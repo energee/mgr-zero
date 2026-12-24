@@ -23,9 +23,9 @@ const total = (row: InvoiceListRow) => <Fragment key="total">
 
 /** Accounting exceptions only: an ordinary row has none and says nothing. */
 function accounting(row: InvoiceListRow) {
-  if (!row.accounting && !row.needsMapping && !row.quickbooksHref) return null;
+  if (!row.accounting && !row.needsCorrection && !row.quickbooksHref) return null;
   return <div key="accounting" className="flex min-w-0 flex-col items-start gap-1">
-    {row.needsMapping && E.status("Needs mapping", "w")}
+    {row.needsCorrection && E.status("Needs correction", "w")}
     {row.accounting}
     {/* E.btn ends a group on the right on the desk; the span keeps it on the column's left edge. */}
     {row.quickbooksHref && <span>{E.btn("Open in QuickBooks", "g", row.quickbooksHref)}</span>}
@@ -75,7 +75,9 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
 /** What an empty register says, by its filters. */
 function emptyRegister(status: InvoiceFilter | undefined, customer: string | undefined, currentPage: number) {
   if (currentPage > 1) return E.blank({ title: "No invoices on this page" });
-  if (status) return E.blank({ title: customer ? `No unpaid invoices for ${customer}` : "No unpaid invoices"});
+  const whose = customer ? ` for ${customer}` : "";
+  if (status === "unsent") return E.blank({ title: `No invoices left to send to QuickBooks${whose}` });
+  if (status) return E.blank({ title: `No unpaid invoices${whose}` });
   if (customer) return E.blank({ title: `No invoices for ${customer}` });
   return E.blank({ title: "No invoices yet" });
 }

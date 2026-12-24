@@ -15,7 +15,7 @@ export const WORK_HREFS = {
   pick: "/pick", replenishment: "/replenishment",
 };
 /** Only kinds actually returned by list_work can filter the queue. */
-export const WORK_FILTER_CHIPS: ("all" | WorkKind)[] = ["all", "orders", "batches", "POs", "routes"];
+export const WORK_FILTER_CHIPS: ("all" | WorkKind)[] = ["all", "orders", "batches", "runs", "POs", "routes"];
 export const WORK_CHIPS = Object.keys(WORK_HREFS);
 
 /** What each destination shows: "Queue", then the sidebar's name for the page the chip
@@ -77,14 +77,14 @@ export type WorkClock = { timeZone: string; now: Date };
 
 /** Whether a row is late, by the rule of the list that owns it: a reading by Today's due time (the only batch task
  *  with a due date), a purchase order by its expected day, a route by its
- *  delivery day (routeOverdue), an order by its ship day and a next stop by its route's day, as on Today. */
+ *  delivery day (routeOverdue), an order by its ship day, a run by its planned day and a next stop by its route's day, as on Today. */
 function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
   if (!row.dueAt) return false;
   if (row.kind === "batches") return pastDueTime(new Date(row.dueAt), now);
   const today = breweryDate(timeZone, now);
   if (row.kind === "POs") return purchaseOrderOverdue(row.verb, row.dueAt, today);
   if (row.routeState) return routeOverdue(row.routeState, row.dueAt, today);
-  return Boolean(row.orderId || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
+  return Boolean(row.orderId || row.kind === "runs" || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
 }
 
 export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
