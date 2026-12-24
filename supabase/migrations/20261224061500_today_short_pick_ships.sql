@@ -1,6 +1,7 @@
 -- A short-picked order now reads Ship on Today and Work, as it already does on
 -- Orders, Pick and the order page. An order is Picked only once every line has
 -- a count, and MGR keeps no owed remainder, so there is nothing left to pick.
+-- An old Picked order with an uncounted line stays on Pick, because Ship refuses it.
 -- The row's detail ends "picked short" so the shortfall is still visible.
 -- Raising or adding a line returns the order to Confirmed, and so to Pick.
 -- The view body is otherwise 20261104044054_today_order_amount.sql as written.
@@ -35,6 +36,8 @@ create or replace view private.today_candidates with (security_invoker = true) a
     -- An undated confirmed order is standing pick work; readers already keep
     -- null due dates always due and sort them after dated work.
     where o.status = 'confirmed'
+       or (o.status = 'picked' and exists (
+             select 1 from order_lines ol where ol.order_id = o.id and ol.qty_picked is null))
   union all
   -- every line counted, short or not, and nothing to put back: ship it (a taproom transfer completes)
   select o.brewery_id, 'ship_due', 'order', o.id::text,
@@ -52,6 +55,8 @@ create or replace view private.today_candidates with (security_invoker = true) a
     from orders o join breweries b on b.id = o.brewery_id
     left join customers cust on cust.id = o.customer_id
     where o.status = 'picked' and not o.needs_restock
+      and not exists (
+            select 1 from order_lines ol where ol.order_id = o.id and ol.qty_picked is null)
   union all
   -- standing work, not date-due: staged beer to put back while the flag is set
   select o.brewery_id, 'restock_due', 'order', o.id::text,

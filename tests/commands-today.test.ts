@@ -197,6 +197,9 @@ describe("get_today (registered reader)", () => {
     };
     expect(await pick(0)).toEqual([["ship_due", "ship due · ships Sep 7, 2026 · picked short"]]);
     expect(await pick(1)).toEqual([["ship_due", "ship due · ships Sep 7, 2026"]]);
+    // An old picked order with an uncounted line: Ship refuses it, so it stays on Pick.
+    await sql.query("update order_lines set qty_picked = null where id = $1", [line!.id]);
+    expect((await today(warehouse, "2026-09-07T12:00:00Z")).filter((i) => i.subjectId === id).map((i) => i.reason)).toEqual(["pick_due"]);
   });
 
   it("moves a fully picked order from pick_due to ship_due until it ships (#1514)", async () => {
