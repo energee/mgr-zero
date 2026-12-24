@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import Link from "next/link";
@@ -58,25 +58,35 @@ export function OrderForm({
   const context = useCommandContext();
   const key = orderDraftKey(context);
   // Storage is read on the first render: New order draws this form only in the browser, once its options have loaded.
-  const [{ order, notice }, setDraft] = useState<{ order: OrderDraft; notice: string | null }>(openDraft);
+  const [{ order, notice, sent }, setDraft] = useState<{ order: OrderDraft; notice: string | null; sent?: string }>(openDraft);
   const { kind, customerId, shipToId, fromLocationId, toLocationId, requestedShipDate, poNumber, pickup, lines, note } = order;
 
-  /** The kept order, else a blank one. An order already sent, with no answer yet, belongs to its saved
-   *  request: restoring it too could save it twice. */
+  /** Whether the order sent as this input still waits for an answer, held by its saved request. */
+  function unanswered(input?: string) {
+    return input !== undefined && readRecoveries(sessionStorage, context).some(request => request.name === "create_order" && JSON.stringify(request.input) === input);
+  }
+  /** The kept order, else a blank one. An order that was sent goes once its request is retried or
+   *  discarded: it may be saved by then, and restoring it could save it twice. */
   function openDraft() {
     try {
-      if (readRecoveries(sessionStorage, context).some(request => request.name === "create_order")) sessionStorage.removeItem(key);
       const kept = readOrderDraft(sessionStorage.getItem(key), { customers, locations, linkedCustomerId });
-      return kept ? { order: kept, notice: RESTORED } : { order: blank, notice: null };
+      if (kept && (kept.sent === undefined || unanswered(kept.sent))) return { order: kept.order, sent: kept.sent, notice: RESTORED };
+      if (kept) sessionStorage.removeItem(key);
+      return { order: blank, notice: null };
     } catch { return { order: blank, notice: NOT_RESTORED }; }
   }
-  function change(patch: Partial<OrderDraft>) {
-    const next = { ...order, ...patch };
-    let warning = notice;
-    try { if (!outcomeUnknown) writeOrderDraft(sessionStorage, key, next, linkedCustomerId); }
-    catch { warning = NOT_KEPT; }
-    setDraft({ order: next, notice: warning });
+  /** Keeps the order in the tab and on screen. `sending` is the input it is about to be sent as;
+   *  an earlier send that is still unanswered comes first. */
+  function keep(next: OrderDraft, sending?: string) {
+    let tied = sending;
+    let warning = notice === NOT_KEPT ? null : notice;
+    try {
+      if (unanswered(sent)) tied = sent;
+      writeOrderDraft(sessionStorage, key, { order: next, linkedCustomerId, sent: tied });
+    } catch { warning = NOT_KEPT; }
+    setDraft({ order: next, sent: tied, notice: warning });
   }
+  function change(patch: Partial<OrderDraft>) { keep({ ...order, ...patch }); }
 
   const customer = customers.find((c) => c.id === customerId);
   const shipTos = customer?.shipTos ?? [];
@@ -103,29 +113,37 @@ export function OrderForm({
     setDraft({ order: blank, notice: null });
   }
 
+  const build = () => ({
+    kind,
+    customerId: kind === "wholesale" ? customerId : undefined,
+    shipToId: kind === "wholesale" ? shipToId : undefined,
+    fromLocationId,
+    toLocationId: kind === "taproom_transfer" ? toLocationId : undefined,
+    requestedShipDate: requestedShipDate || undefined,
+    // A transfer has no customer, so no customer PO.
+    poNumber: kind === "wholesale" && poNumber || undefined,
+    note: note.trim() || undefined,
+    pickup: kind === "wholesale" && pickup,
+    lines: lines
+      .filter(line => !isBlankLine(line))
+      .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
+  });
   const form = useCommandForm("create_order", {
-    build: () => ({
-      kind,
-      customerId: kind === "wholesale" ? customerId : undefined,
-      shipToId: kind === "wholesale" ? shipToId : undefined,
-      fromLocationId,
-      toLocationId: kind === "taproom_transfer" ? toLocationId : undefined,
-      requestedShipDate: requestedShipDate || undefined,
-      // A transfer has no customer, so no customer PO.
-      poNumber: kind === "wholesale" && poNumber || undefined,
-      note: note.trim() || undefined,
-      pickup: kind === "wholesale" && pickup,
-      lines: lines
-        .filter(line => !isBlankLine(line))
-        .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
-    }),
+    build,
     reset,
     onSuccess: data => router.push(`/orders/${(data as { order_id: string }).order_id}`),
   });
 
-  // Once a save gets no answer, its saved request holds the order, so the tab stops keeping it (see openDraft).
-  const outcomeUnknown = form.failure?.kind === "unknown";
-  useEffect(() => { if (outcomeUnknown) sessionStorage.removeItem(key); }, [outcomeUnknown, key]);
+  /** Marks the order as sent before sending it, so a reload mid-send knows. A refused save was not
+   *  sent, so its mark comes off again. */
+  async function save(event: FormEvent) {
+    keep(order, JSON.stringify(build()));
+    await form.submit(event);
+    try {
+      const kept = readOrderDraft(sessionStorage.getItem(key), { customers, locations });
+      if (kept?.sent !== undefined && !unanswered(kept.sent)) writeOrderDraft(sessionStorage, key, { ...kept, sent: undefined });
+    } catch { setDraft(current => ({ ...current, notice: NOT_KEPT })); }
+  }
 
   function updateLine(index: number, patch: Partial<OrderDraft["lines"][number]>) {
     change({ lines: lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
@@ -141,7 +159,7 @@ export function OrderForm({
     <form onSubmit={event => {
       // Guard keyboard/programmatic submits too; a disabled button alone is not the boundary.
       if (blocked) { event.preventDefault(); event.stopPropagation(); return; }
-      void form.submit(event);
+      void save(event);
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
       <NewOrderView feedback={<>
         {feedback}

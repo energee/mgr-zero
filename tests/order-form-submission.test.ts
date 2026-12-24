@@ -1,15 +1,17 @@
 // Exercises the real OrderForm submit boundary with controlled hook state, without a database.
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { beginRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[], reset: () => {}, failure: null as { kind: string } | null }));
+const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[], reset: () => {},
+  state: undefined as { notice: string | null } | undefined, answer: (() => {}) as (input: unknown) => void, pending: null as RecoveryAttempt | null }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useEffect: (run: () => void) => { if (harness.renderingOrder) run(); }, useState: (initial: unknown) => {
+vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useEffect: vi.fn(), useState: (initial: unknown) => {
   // Only OrderForm fields use the queue; shared child controls keep their own defaults.
   if (!harness.renderingOrder) return [typeof initial === "function" ? initial() : initial, vi.fn()];
   if (harness.values.length === 0) throw new Error("OrderForm test exhausted its field-state queue");
-  return [harness.values.shift(), vi.fn()];
+  return [harness.values.shift(), (next: typeof harness.state) => { harness.state = next; }];
 } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: [
@@ -17,19 +19,19 @@ vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ da
 ] }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, opts: { build: () => unknown; reset: () => void }) => {
   harness.reset = opts.reset;
-  return { submit: () => { harness.sent.push(opts.build()); }, submitting: false, error: null, failure: harness.failure };
+  return { submit: async () => { harness.sent.push(opts.build()); harness.answer(opts.build()); }, submitting: false, error: null };
 } }));
 import { OrderForm } from "@/app/(app)/orders/order-form";
 
 const tab = new Map<string, string>();
 beforeEach(() => {
-  harness.values = []; harness.sent = []; harness.failure = null; tab.clear();
-  vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
+  harness.values = []; harness.sent = []; harness.state = undefined; harness.answer = () => {}; tab.clear();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
 const complete = { skuId: "sku-1", qty: "12" };
-function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string } = {}) {
-  harness.values = [{ notice: null, order: {
+function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string } = {}, state?: unknown) {
+  harness.values = [state ?? { notice: null, order: {
     kind, customerId: "customer", shipToId: "dock", fromLocationId: "source", toLocationId: typed.to ?? "", requestedShipDate: "",
     poNumber: typed.po ?? "", pickup: false, lines, note: typed.note ?? "",
   } }];
@@ -116,22 +118,55 @@ it("asks for a destination location in sentence case", () => {
   expect(render([complete], "taproom_transfer").props.children.props.reason).toBe("Still needed: a destination location.");
 });
 
-it("keeps the order in the tab on every change, until it is saved or sent without an answer", () => {
-  const controls = render([complete]).props.children.props.controls;
-  controls.po("PO-9");
-  const kept = () => [...tab.values()].map(value => JSON.parse(value).order);
-  expect(kept()).toEqual([expect.objectContaining({ poNumber: "PO-9", customerId: "customer", lines: [complete] })]);
-  // useCommandForm runs reset once the save has answered.
-  harness.reset();
-  expect(kept()).toEqual([]);
+describe("the order kept in the tab", () => {
+  const actor = { actorId: "actor", breweryId: "brewery" };
+  const key = "mgr:new-order:actor:brewery";
+  const kept = () => tab.has(key) ? JSON.parse(tab.get(key)!) : null;
+  const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent;
+  const send = (input: unknown) => beginRecovery(sessionStorage, actor, "/orders/new", "create_order", input).attempt;
+  /** Renders with the state the last change left behind, as React would. */
+  const again = () => render([complete], "wholesale", false, {}, harness.state);
+  const type = (po: string) => again().props.children.props.controls.po(po);
 
-  controls.lineQty(0, "3");
-  expect(kept()).toEqual([expect.objectContaining({ lines: [{ skuId: "sku-1", qty: "3" }] })]);
-  harness.failure = { kind: "definitive" };
-  render([complete]);
-  expect(kept()).toHaveLength(1);
-  // The order may be saved already; Retry saved request holds it from here.
-  harness.failure = { kind: "unknown" };
-  render([complete]).props.children.props.controls.po("PO-10");
-  expect(kept()).toEqual([]);
+  it("follows every change and goes once the order is saved", () => {
+    type("PO-9");
+    expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-9", customerId: "customer", lines: [complete] }) });
+    // useCommandForm runs reset once the save has answered.
+    harness.reset();
+    expect(kept()).toBeNull();
+  });
+
+  it("stays through a refused save, and through one that an earlier unanswered order blocks", async () => {
+    type("PO-9");
+    await again().props.onSubmit(event);
+    expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-9" }) });
+    send({ customerId: "earlier" });
+    await again().props.onSubmit(event);
+    expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-9" }) });
+  });
+
+  it("is tied to an unanswered save, also after an edit, until that request is discarded", async () => {
+    harness.answer = input => { harness.pending = send(input); };
+    type("PO-9");
+    await again().props.onSubmit(event);
+    const sent = JSON.stringify(harness.pending!.input);
+    expect(kept().sent).toBe(sent);
+    // A changed save is refused while the first is unanswered, and must not untie it.
+    harness.answer = () => {};
+    type("PO-10");
+    await again().props.onSubmit(event);
+    expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-10" }), sent });
+    finishRecovery(sessionStorage, harness.pending!);
+    type("PO-11");
+    expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-11" }) });
+  });
+
+  it("stops warning once the order can be kept again", () => {
+    const write = vi.spyOn(sessionStorage, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+    type("PO-9");
+    expect(harness.state?.notice).toMatch(/could not be kept/);
+    type("PO-10");
+    expect(harness.state?.notice).toBeNull();
+    write.mockRestore();
+  });
 });

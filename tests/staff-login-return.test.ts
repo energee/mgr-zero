@@ -29,6 +29,7 @@ vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw n
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { exchangeCodeForSession, verifyOtp, signOut } }) }));
 
 import { getActiveBrewery } from "@/lib/brewery";
+import { getActiveCustomer } from "@/lib/portal";
 import LoginPage from "@/app/(auth)/login/page";
 import { LoginForm } from "@/components/login-form";
 import { GET } from "@/app/(auth)/auth/confirm/route";
@@ -44,6 +45,11 @@ describe("staff deep-link sign-in (#1399)", () => {
   it("encodes the requested staff path and query in the signed-out redirect", async () => {
     requestHeaders.set("x-mgr-path", "/settings/team?tab=invites");
     await expect(getActiveBrewery()).rejects.toThrow("redirect:/login?next=%2Fsettings%2Fteam%3Ftab%3Dinvites");
+  });
+
+  it("sends a signed-out buyer back to the portal page they asked for", async () => {
+    requestHeaders.set("x-mgr-path", "/portal/invoices?page=2");
+    await expect(getActiveCustomer()).rejects.toThrow("redirect:/portal/login?next=%2Fportal%2Finvoices%3Fpage%3D2");
   });
 
   it("passes next from the page to the existing shared form", async () => {

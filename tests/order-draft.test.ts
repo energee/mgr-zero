@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
 import { BreweryProvider } from "@/lib/brewery-provider";
-import { beginRecovery } from "@/lib/commands/recovery";
+import { beginRecovery, finishRecovery } from "@/lib/commands/recovery";
 import { command } from "@/lib/commands/client";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -30,26 +30,26 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
-const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options });
+const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options })?.order ?? null;
 const open = (linkedCustomerId?: string) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
   createElement(OrderForm, { customers, locations, skus: [{ id: "keg", label: "Pils · Keg" }], timeZone: "UTC", linkedCustomerId })));
 
 it("gives back every field, private to this person and brewery", () => {
   expect(orderDraftKey(actor)).toBe(key);
   expect(read()).toBeNull();
-  writeOrderDraft(sessionStorage, key, typed);
+  writeOrderDraft(sessionStorage, key, { order: typed });
   expect(read()).toEqual(typed);
 });
 
 it("drops a customer, ship-to or location no longer offered, and keeps the lines", () => {
-  writeOrderDraft(sessionStorage, key, { ...typed, toLocationId: "closed" });
+  writeOrderDraft(sessionStorage, key, { order: { ...typed, toLocationId: "closed" } });
   // A lost ship-to is asked for again, never swapped for the customer's default.
   expect(read({ customers: [{ id: "buyer", shipTos: [{ id: "door" }] }] })).toEqual({ ...typed, shipToId: "" });
   expect(read({ customers: [], locations: [] })).toEqual({ ...typed, customerId: "", shipToId: "", fromLocationId: "" });
 });
 
 it("starts a new order for another customer's link, but survives a reload of the link it was typed under", () => {
-  writeOrderDraft(sessionStorage, key, typed, "other");
+  writeOrderDraft(sessionStorage, key, { order: typed, linkedCustomerId: "other" });
   expect(read({ linkedCustomerId: "third" })).toBeNull();
   expect(read({ linkedCustomerId: "buyer" })).toEqual(typed);
   expect(read({ linkedCustomerId: "other" })).toEqual(typed);
@@ -57,7 +57,7 @@ it("starts a new order for another customer's link, but survives a reload of the
 
 it("New order opens on the kept order, says so and offers a fresh start", () => {
   expect(open()).not.toContain("Start over");
-  writeOrderDraft(sessionStorage, key, typed);
+  writeOrderDraft(sessionStorage, key, { order: typed });
   const html = open();
   expect(html).toContain("Restored the order you had not saved");
   expect(html).toContain("Start over");
@@ -73,11 +73,23 @@ it("says when the kept order cannot be read, and opens a blank form", () => {
   expect(html).not.toContain("Start over");
 });
 
-it("does not restore an order that was sent and may already be saved", () => {
-  writeOrderDraft(sessionStorage, key, typed);
-  beginRecovery(sessionStorage, actor, "/orders/new", "create_order", {});
+it("brings back an order sent without an answer until its request is settled, then starts blank", () => {
+  // Saving it again unchanged resumes the same request, so it cannot be saved twice.
+  const input = { customerId: "buyer" };
+  writeOrderDraft(sessionStorage, key, { order: typed, sent: JSON.stringify(input) });
+  const { attempt } = beginRecovery(sessionStorage, actor, "/orders/new", "create_order", input);
+  expect(open()).toContain("Restored the order");
+  finishRecovery(sessionStorage, attempt);
   expect(open()).not.toContain("Restored the order");
   expect(tab.has(key)).toBe(false);
+});
+
+it("never drops an order that was not sent, whatever happens to an earlier one", () => {
+  writeOrderDraft(sessionStorage, key, { order: typed });
+  const { attempt } = beginRecovery(sessionStorage, actor, "/orders/new", "create_order", { customerId: "other" });
+  expect(open()).toContain("Restored the order");
+  finishRecovery(sessionStorage, attempt);
+  expect(open()).toContain("Restored the order");
 });
 
 it.each([
