@@ -26,6 +26,7 @@ export function cappedDb(tables: Record<string, Row[]>, options: { failure?: Pag
         lt(column: string, value: number) { rows = rows.filter(row => Number(row[column]) < value); return query; },
         regexIMatch(column: string, value: string) { rows = rows.filter(row => new RegExp(value, "i").test(String(row[column]))); return query; },
         maybeSingle() { single = true; return query; },
+        single() { return query.maybeSingle(); },
         in(column: string, values: unknown[]) { rows = rows.filter(row => values.includes(row[column])); return query; },
         is(column: string, value: null) { rows = rows.filter(row => row[column] === value); return query; },
         not(column: string, _op: "is", value: null) { rows = rows.filter(row => row[column] !== value); return query; },

@@ -68,6 +68,11 @@ describe("record_historical_order", () => {
     });
   });
 
+  it("keeps part of a case as it was sold, though new orders take whole units", async () => {
+    const r = await record({ lines: [{ skuId, qty: 2.5, unitPriceCents: 4500 }] });
+    expect(sql(`select qty_ordered, qty_picked, qty_shipped from public.order_lines where order_id = '${r.order_id}'`)).toEqual(["2.50|2.50|2.50"]);
+  });
+
   it("queues no buyer email, chat notification, or Today item", async () => {
     const r = await record();
     expect(count("private.order_email_deliveries", `order_id = '${r.order_id}'`)).toBe(0);
