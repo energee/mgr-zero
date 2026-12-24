@@ -4,8 +4,9 @@ import { countUnansweredSlackRequests } from "@/lib/chat/jobs";
 
 export const maxDuration = 240;
 
-// The hourly recovery run. 503 means a request from the last day still has no
-// answer: Claude refused it, never finished it, or MGR never sent it.
+// The hourly recovery run. 503 means bot replies are on and a request from the
+// last day still has no answer: Claude refused it, never finished it, or MGR
+// never sent it. With replies off, unanswered requests are expected.
 export async function POST(request: Request) {
   if (!authorizeJob(request, process.env.SLACK_AGENT_JOB_SECRET)) return new Response(null, { status: 401 });
   await processSlackThread();

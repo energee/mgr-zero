@@ -551,6 +551,15 @@ describe("Slack routine dispatch", () => {
     expect(await unanswered()).toHaveLength(1);
   });
 
+  it("always lists an unanswered request, but fails the hourly job only while replies are on", async () => {
+    const { unanswered, job, settings } = await firedRequest(500, false);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(204);
+    await settings(true, channel, true);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+  });
+
   it("reports a run that never finished without posting about it", async () => {
     const { posts, unanswered, job, changeRun } = await firedRequest(200);
     expect(await unanswered()).toEqual([]);

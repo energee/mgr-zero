@@ -270,7 +270,7 @@ manual review. On uncertain delivery, stop and report it. Never replay.
 MGR starts Claude and hears back only through the connector. It cannot see
 inside a Claude session. These are the failures it can detect:
 
-| What happened | Slack thread | Chat settings | Hourly job |
+| What happened | Slack thread | Chat settings | Hourly job, while replies are on |
 | --- | --- | --- | --- |
 | Fire answered 3xx or 4xx, such as a revoked token or a rate limit | “I couldn’t start on that. Ask again later, or do it in MGR.” Nothing while **Bot replies and reactions** is off | Listed | 503 |
 | Fire answered 5xx | Nothing, because Claude may have started | Listed | 503 |
@@ -290,6 +290,10 @@ threads from the last 24 hours (`count_unanswered_slack_requests`). That fails
 the hosted jobs run, and the workflow watcher opens “Hosted job failing:
 slack-agent”. The issue closes when the requests are answered or a day old.
 The run's log holds the count only, because the repository is public.
+
+While **Bot replies and reactions** is off, the count is 0 and the job does not
+fail, even if Fire is refused. Claude then leaves requests for a person, so an
+unanswered one is expected. Chat settings still lists it.
 
 A refused Fire logs `slack_routine_failed` with the HTTP status. On 401 or 403,
 create a new token and save it as `CLAUDE_ROUTINE_TOKEN`. On 429, check usage in

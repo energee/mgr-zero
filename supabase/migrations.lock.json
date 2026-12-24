@@ -387,5 +387,5 @@
   "20261224096110_cancel_started_run.sql": "e99a52743c97bd0ccaa7fa75aa540c0b260da985af8e0fc9c92408c2aa7c3eeb",
   "20261224096120_customer_invitations.sql": "dd5aacef74093c4f4c8ec2504883eb0080598ac3e00e2724b14fae9a3844302d",
   "20261224096130_buyer_email_names_account.sql": "3ab8469acb616293a6ba78c28b4ff7686598df3c765a65f5aa911f68bc3ef146",
-  "20261224096180_unanswered_slack_requests.sql": "cfa536d743e9fda3b3d82898c7d688bfa4793107a28ea409b4e1f47a1c5d3b7d"
+  "20261224096180_unanswered_slack_requests.sql": "2532a5ab8d21d54b7f85df5d1bbd7ed86201d95ab15023398d56948a1dabee23"
 }

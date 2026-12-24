@@ -39,10 +39,12 @@ begin
       from private.unanswered_slack_requests(p_brewery,interval '7 days') u));
 end $$;
 
--- For the hourly job's status. One day, so its alert closes by itself.
+-- For the hourly job's status. One day, so its alert closes by itself. 0 while
+-- replies are off: Claude then leaves requests for a person, so none is a fault.
 create function public.count_unanswered_slack_requests(p_brewery uuid) returns integer
 language sql stable security definer set search_path = '' as $$
   select count(*)::integer from private.unanswered_slack_requests(p_brewery,interval '24 hours')
+  where exists (select 1 from private.slack_bot_settings where brewery_id=p_brewery and replies_enabled)
 $$;
 
 -- MGR's own line in the thread of a run that failed. No row means replies are
