@@ -16,7 +16,7 @@ export function QuestionForm({ invoiceId, label, breweryName }: { invoiceId: str
     if (!next) { setBody(""); setSent(false); action.setError(null); }
   }
   return <CommandForm open={open} onOpenChange={next => { if (!action.busy) changeOpen(next); }} title="Question invoice"
-    trigger={<Button variant="outline" size="sm">Ask about this invoice</Button>}>
+    trigger={<Button variant="outline" size="sm" className="md:w-fit md:self-end">Ask about this invoice</Button>}>
     <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
       if (!sent && !action.busy && body.trim()) void action.run("raise_invoice_question", { invoiceId, body }, () => setSent(true));
