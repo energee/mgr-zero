@@ -123,16 +123,18 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_order_date_and_po", description: "Set the requested ship date and customer PO of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; an order for an unpackaged release cannot move before its ship date; a draft changes both with update_draft_order",
-  compensation: "Reverse with set_order_date_and_po and the previous date and PO.",
+  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address QuickBooks uses for sales tax; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous date, PO and ship-to.",
   roles: [...salesRoles],
   input: z.object({
     orderId: z.string().uuid(),
     requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
     poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
+    shipToId: z.string().uuid().optional().describe("Another ship-to of the same customer; a taproom transfer has none"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
-    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null, p_request_id: execution.requestId,
+    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null,
+    p_ship_to: i.shipToId ?? null, p_request_id: execution.requestId,
   })),
 });
 

@@ -1,13 +1,14 @@
 // tests/order-date-and-po.test.ts — set_order_date_and_po moves the requested
-// ship date and customer PO of a submitted, confirmed or picked order, records
-// what changed, and leaves lines, prices and allocations alone.
+// ship date, customer PO and ship-to of a submitted, confirmed or picked order,
+// records what changed, and leaves lines, prices and allocations alone.
+import { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { DB, admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 let adminCtx: Awaited<ReturnType<typeof makeStaffCtx>>;
-let breweryId: string, whId: string, customerId: string, shipToId: string, skuId: string;
+let breweryId: string, whId: string, customerId: string, shipToId: string, ohioId: string, skuId: string;
 
 beforeAll(async () => {
   breweryId = (await makeBrewery()).id;
@@ -18,6 +19,7 @@ beforeAll(async () => {
   skuId = cat.skuId;
   const cust = await seedCustomer(breweryId);
   ({ customerId, shipToId } = cust);
+  ohioId = (await ins("ship_tos", { brewery_id: breweryId, customer_id: customerId, label: "Ohio dock", state: "OH" })).id;
   await priceSku(breweryId, { saleChannelId: cust.saleChannelId, brandId: cat.brandId, formatId: cat.formatId, cents: 4000 });
   await ins("inventory_movements", { brewery_id: breweryId, sku_id: skuId, location_id: whId, bin_id: wh.binId, qty: 100, type: "opening_balance", created_by: adminCtx.userId });
 });
@@ -63,7 +65,7 @@ describe("set_order_date_and_po", () => {
     expect(await runCommand("set_order_date_and_po", input, adminCtx, execution)).toEqual(result);
     await runCommand("set_order_date_and_po", input, adminCtx);
     expect(await changes(orderId)).toEqual([{
-      before: { requested_ship_date: "2030-01-10", po_number: "PO-1" }, requested_ship_date: "2030-01-17", po_number: "PO-2",
+      before: { requested_ship_date: "2030-01-10", po_number: "PO-1", ship_to: "main" }, requested_ship_date: "2030-01-17", po_number: "PO-2", ship_to: "main",
     }]);
   });
 
@@ -81,7 +83,7 @@ describe("set_order_date_and_po", () => {
     await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-10", poNumber: "" }, adminCtx);
     expect(await changes(orderId)).toEqual([]);
     await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "" }, adminCtx);
-    expect(await changes(orderId)).toEqual([{ before: { requested_ship_date: "2030-01-10", po_number: null }, requested_ship_date: "2030-01-17", po_number: null }]);
+    expect(await changes(orderId)).toEqual([{ before: { requested_ship_date: "2030-01-10", po_number: null, ship_to: "main" }, requested_ship_date: "2030-01-17", po_number: null, ship_to: "main" }]);
   });
 
   it("does not hold beer released from packaged stock to the release's date", async () => {
@@ -117,6 +119,7 @@ describe("set_order_date_and_po", () => {
     await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17" }, adminCtx);
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: null });
     await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(/no customer PO/);
+    await expect(runCommand("set_order_date_and_po", { orderId, shipToId }, adminCtx)).rejects.toThrow(/no ship-to/);
   });
 
   it("keeps a pre-order on or after its release's ship date until the batch is packaged or cancelled", async () => {
@@ -152,5 +155,73 @@ describe("set_order_date_and_po", () => {
     sql(`update public.batches set cancelled_at = now() where id = '${batch.id}'`);
     await move("2030-01-12", "PO-9");
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-12", po_number: "PO-9" });
+  });
+});
+
+describe("set_order_date_and_po ship-to", () => {
+  const shipTo = async (orderId: string) => (await admin.from("orders").select("ship_to_id").eq("id", orderId).single()).data!.ship_to_id;
+  const removedTo = async (orderId: string) =>
+    (await admin.from("inventory_movements").select("dest_state").eq("ref", orderId).eq("type", "sale_removal")).data!.map((m) => m.dest_state);
+  const shipLines = async (orderId: string) =>
+    (await admin.from("order_lines").select("id").eq("order_id", orderId)).data!.map((l) => ({ line_id: l.id, qty_shipped: 2 }));
+
+  it.each(["submitted", "confirmed", "picked"] as const)("moves only the ship-to of a %s order", async (stage) => {
+    const orderId = await order(stage);
+    const before = await rest(orderId);
+    await runCommand("set_order_date_and_po", { orderId, shipToId: ohioId }, adminCtx);
+    expect(await rest(orderId)).toEqual({ ...before, ship_to_id: ohioId });
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-10", po_number: "PO-1" });
+    expect(await changes(orderId)).toEqual([{
+      before: { requested_ship_date: "2030-01-10", po_number: "PO-1", ship_to: "main" }, requested_ship_date: "2030-01-10", po_number: "PO-1", ship_to: "Ohio dock",
+    }]);
+    // An omitted ship-to keeps the saved one.
+    await runCommand("set_order_date_and_po", { orderId, poNumber: "PO-2" }, adminCtx);
+    expect(await shipTo(orderId)).toBe(ohioId);
+  });
+
+  it("moves the ship-to of a pickup order, which stays a pickup", async () => {
+    const orderId = await order("confirmed");
+    await runCommand("set_order_pickup", { orderId, pickup: true }, adminCtx);
+    const before = await rest(orderId);
+    await runCommand("set_order_date_and_po", { orderId, shipToId: ohioId }, adminCtx);
+    expect(await rest(orderId)).toEqual({ ...before, ship_to_id: ohioId });
+  });
+
+  it("refuses another customer's ship-to, and any ship-to once the order is shipped", async () => {
+    const other = await seedCustomer(breweryId, { name: "Other bar" });
+    const orderId = await order("submitted");
+    await expect(runCommand("set_order_date_and_po", { orderId, shipToId: other.shipToId }, adminCtx)).rejects.toThrow(/ship-to not found/);
+    const shipped = await order("shipped");
+    await expect(runCommand("set_order_date_and_po", { orderId: shipped, shipToId: ohioId }, adminCtx)).rejects.toThrow(/order is shipped/);
+    expect([await shipTo(orderId), await shipTo(shipped)]).toEqual([shipToId, shipToId]);
+  });
+
+  // Whichever takes the order first finishes first, so the removal's state is always the shipped order's.
+  it.each(["the change", "Ship"] as const)("agrees with the removal when %s runs first and the other is waiting", async (first) => {
+    const orderId = await order("picked");
+    const change = { text: "select public.set_order_date_and_po(p_order => $1, p_requested => null, p_clear_requested => false, p_po => null, p_ship_to => $2, p_request_id => $3)", values: [orderId, ohioId, crypto.randomUUID()] };
+    const ship = { text: "select public.ship_order(p_order => $1, p_ship => $2::jsonb, p_carrier => null, p_tracking => null, p_request_id => $3)", values: [orderId, JSON.stringify(await shipLines(orderId)), crypto.randomUUID()] };
+    const [leading, waiting] = first === "Ship" ? [ship, change] : [change, ship];
+    const holder = new Client({ connectionString: DB }), waiter = new Client({ connectionString: DB });
+    await Promise.all([holder.connect(), waiter.connect()]);
+    let pending: Promise<unknown> | undefined;
+    try {
+      for (const client of [holder, waiter]) {
+        await client.query("set statement_timeout='8s'; set role authenticated");
+        await client.query("select set_config('request.jwt.claim.sub',$1,false)", [adminCtx.userId]);
+      }
+      const pid = (await waiter.query("select pg_backend_pid() pid")).rows[0].pid;
+      await holder.query("begin");
+      await holder.query(leading);
+      pending = waiter.query(waiting).then(() => "done", (error: Error) => error.message);
+      await expect.poll(() => sql(`select wait_event_type from pg_stat_activity where pid=${pid}`), { timeout: 3000 }).toContain("Lock");
+      await holder.query("commit");
+      expect(await pending).toBe(first === "Ship" ? "order is shipped" : "done");
+    } finally {
+      await holder.query("rollback");
+      await Promise.allSettled([pending, holder.end(), waiter.end()]);
+    }
+    expect(await shipTo(orderId)).toBe(first === "Ship" ? shipToId : ohioId);
+    expect(await removedTo(orderId)).toEqual([first === "Ship" ? "PA" : "OH"]);
   });
 });
