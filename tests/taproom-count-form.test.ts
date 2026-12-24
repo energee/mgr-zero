@@ -75,10 +75,16 @@ it("says why a count was refused when new stock arrived while it was being sent"
   expect(draw(snapshot("two", line("a", 5))).state.attempt).toEqual({ kind: "idle" });
 });
 
-it("moves to a new day even when stock is unchanged", () => {
-  const today = snapshot("one", line("a", 4));
+it("moves to a new day even when stock is unchanged, and says so when that clears counts", () => {
+  const today = snapshot("one", line("a", 4)), tomorrow = { ...today, counted_on: "2026-12-25" };
   draw(today);
-  expect(draw({ ...today, counted_on: "2026-12-25" }).state.draft.countedOn).toBe("2026-12-25");
+  expect(draw(tomorrow).state).toMatchObject({ attempt: { kind: "idle" }, draft: { countedOn: "2026-12-25" } });
+  reload();
+  const view = draw(today);
+  view.onQuantity(view.state.draft.lines[0].key, "4");
+  const moved = draw(tomorrow);
+  expect(quantities(moved)).toEqual([""]);
+  expect(moved.state.attempt).toMatchObject({ kind: "error", message: expect.stringMatching(/some counts were cleared/) });
 });
 
 it("gives the counts back after a reload, and drops them once the count is saved", async () => {
