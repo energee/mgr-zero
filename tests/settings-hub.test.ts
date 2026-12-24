@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SettingsPageView, SettingsView } from "@/components/mgr/views/settings";
 import "@/lib/commands/all";
-import type { Ctx } from "@/lib/commands/registry";
+import { runCommand, type Ctx } from "@/lib/commands/registry";
 import { canOpen, navTitle } from "@/lib/mgr/nav";
 import { optionalPageQuery } from "@/lib/mgr/page-query";
 import { searchDestinations } from "@/lib/mgr/search-palette-state";
@@ -86,6 +86,7 @@ describe("Settings row states", () => {
     const query = { select: () => query, eq: () => query, maybeSingle: async () => failed };
     const ctx = { db: { from: () => query, rpc: async () => failed }, roles: ["admin"], breweryId: "00000000-0000-4000-8000-000000000001", userId: "00000000-0000-4000-8000-000000000002" } as unknown as Ctx;
     await expect(optionalPageQuery(name, {}, ctx)).resolves.toBeUndefined();
+    await expect(runCommand(name, {}, ctx)).rejects.toMatchObject({ code: "db_error" });
     vi.restoreAllMocks();
   });
 
