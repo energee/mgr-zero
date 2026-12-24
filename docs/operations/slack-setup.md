@@ -255,6 +255,7 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    Active batches expire after three minutes. A follow-up in the same thread
    can start once the previous batch finishes or expires. If Claude does not
    finish, its messages remain available for manual handling. Never replay a partial run.
+   See [Unanswered requests](#unanswered-requests).
 5. The audit records Fire's HTTP status and the Claude session ID when
    available. A missing ID or lost response does not prove the task failed.
    Check Claude's task history before acting manually. MGR keeps the original
@@ -263,6 +264,36 @@ manual review. On uncertain delivery, stop and report it. Never replay.
    **Automatic Claude agent** to cancel the queue and refuse further routine
    steps. This does not terminate an already started Claude cloud session.
    To retire the integration, also disable its trigger and revoke the grant.
+
+### Unanswered requests
+
+MGR starts Claude and hears back only through the connector. It cannot see
+inside a Claude session. These are the failures it can detect:
+
+| What happened | Slack thread | Chat settings | Hourly job |
+| --- | --- | --- | --- |
+| Fire answered 3xx or 4xx, such as a revoked token or a rate limit | “I couldn’t start on that. Ask again later, or do it in MGR.” | Listed | 503 |
+| Fire answered 5xx | Nothing, because Claude may have started | Listed | 503 |
+| Fire's response was lost, or Claude did not finish in 3 minutes | Nothing, for the same reason | Listed after 3 minutes | 503 |
+| MGR never sent the request for an hour, such as with a partial routine configuration | Nothing | Listed | 503 |
+
+A request is answered when MGR confirms a reply or a check mark on that
+message or a later one in the thread. An eyes reaction is not an answer.
+Handling the message with `mark_slack_message_handled` also clears it, and so
+does turning off **Automatic Claude agent** before the run fails.
+
+**Settings → Chat settings** lists the threads for 7 days. The job,
+`POST /api/chat/jobs/slack-agent`, answers 503 with the number of `unanswered`
+threads from the last 24 hours (`count_unanswered_slack_requests`). That fails
+the hosted jobs run, and the workflow watcher opens “Hosted job failing:
+slack-agent”. The issue closes when the requests are answered or a day old.
+The run's log holds the count only, because the repository is public.
+
+A refused Fire logs `slack_routine_failed` with the HTTP status. On 401 or 403,
+create a new token and save it as `CLAUDE_ROUTINE_TOKEN`. On 429, check usage in
+Claude. If MGR could not post its line in the thread, it logs
+`slack_run_notice_failed`. The dormant direct worker posts no such line, but its
+failed runs are listed and counted the same way.
 
 ### Feature requests
 
@@ -355,7 +386,8 @@ events, proposal IDs and provider-specific usage or session ID) with `private.sl
 text, Slack timestamp) by brewery, channel and thread. A missing post timestamp
 means delivery was not confirmed. A row with `outcome` set is MGR's own “Done”,
 “Declined” or “Didn’t go through”: it keeps the announcing agent's actor and
-client, and `proposal_id` links both rows. Disconnect does not erase audit history.
+client, and `proposal_id` links both rows. “I couldn’t start on that” is MGR's own
+too, with no actor or client. Disconnect does not erase audit history.
 
 # Slack notifications
 

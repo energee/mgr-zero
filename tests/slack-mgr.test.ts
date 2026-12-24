@@ -11,7 +11,8 @@ import { proposeCommand } from "@/lib/agent/mcp-tools";
 import { issueChatLinkProof } from "@/lib/chat/linking";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { claimSlackRun, leaseSlackGrant, recordSlackRun, saveSlackGrant } from "@/lib/chat/jobs";
-import { mgrBotConfig, postInSlack, SLACK_REPLY_MAX, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { mgrBotConfig, postInSlack, SLACK_NOT_STARTED, SLACK_REPLY_MAX, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import type { SlackBotSettings } from "@/lib/commands/chat";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { runCommand, unwrap } from "@/lib/commands/registry";
 import { sha256 } from "@/lib/hash";
@@ -452,6 +453,7 @@ describe("Slack routine dispatch", () => {
     try {
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Expected a loopback server");
+      const posts = interceptProviders([]);
       const original = fetch;
       vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
         original(String(url) === routineUrl ? `http://127.0.0.1:${address.port}/fire` : url, init));
@@ -460,6 +462,7 @@ describe("Slack routine dispatch", () => {
       await processSlackThread(root);
       expect(paths).toEqual(["/fire"]);
       expect(sql(`select status,events->-1->>'httpStatus' from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["failed|302"]);
+      expect(posts).toHaveLength(1);
     } finally {
       await server[Symbol.asyncDispose]();
     }
@@ -468,6 +471,7 @@ describe("Slack routine dispatch", () => {
   it.each(["rejected", "rate limited"])(
     "fails safely once without draining queued batches after %s", async mode => {
       const { breweryId, age, pending } = await setup(true, true);
+      const posts = interceptProviders([]);
       const original = fetch;
       const fires = vi.fn(async () => {
         return Response.json({ error: routineToken }, { status: mode === "rate limited" ? 429 : 401 });
@@ -489,17 +493,112 @@ describe("Slack routine dispatch", () => {
       expect(sql(`select queued,count(*) from private.slack_messages where brewery_id='${breweryId}' group by queued order by queued`)).toEqual(["f|1", "t|1"]);
       await processSlackThread(run.thread_ts);
       expect(fires).toHaveBeenCalledOnce();
+      expect(posts).toMatchObject([{ channel, thread_ts: run.thread_ts, text: SLACK_NOT_STARTED, reply_broadcast: false }]);
       // Recovery may claim untouched work, but never the failed trigger's batch.
       fires.mockImplementationOnce(async () => Response.json(routineAcceptance));
       vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
       expect((await recover(new Request("https://mgr.test", {
         method: "POST", headers: { authorization: "Bearer recovery-test" },
-      }))).status).toBe(204);
+      }))).status).toBe(503);
       expect(fires).toHaveBeenCalledTimes(2);
       expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}' order by created_at`)).toEqual(["failed", "running"]);
       expect(await pending()).toHaveLength(2);
     },
   );
+
+  /** One request whose Fire answers `status`, and what Slack, Chat settings and the hourly job then say. */
+  async function firedRequest(status: number, replies = true) {
+    const bot = await setup(true, true);
+    if (!replies) await bot.settings(true, channel, false);
+    const posts = interceptProviders([]);
+    const original = fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === routineUrl ? Promise.resolve(Response.json(status < 300 ? routineAcceptance : {}, { status })) : original(url, init));
+    await deliver(); bot.age();
+    await processSlackThread(root);
+    vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+    const job = () => recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } }));
+    const unanswered = async () => (await runCommand("get_slack_bot_settings", {}, bot.owner) as SlackBotSettings).unanswered;
+    const changeRun = (change: string) => sql(`update private.slack_agent_runs set ${change} where brewery_id='${bot.breweryId}'`);
+    return { ...bot, posts, job, unanswered, changeRun };
+  }
+
+  it("tells the thread, the Admin and the hourly job about a refused trigger, until someone answers", async () => {
+    const { ctx, pending, posts, job, unanswered } = await firedRequest(401);
+    expect(posts).toMatchObject([{ thread_ts: root, text: SLACK_NOT_STARTED }]);
+    expect(SLACK_NOT_STARTED.length).toBeLessThanOrEqual(SLACK_REPLY_MAX);
+    expect(await unanswered()).toEqual([{ thread: root, askedAt: expect.any(String) }]);
+    const failing = await job();
+    expect(failing.status).toBe(503);
+    expect(await failing.json()).toEqual({ unanswered: 1 });
+    // MGR's own line is not an answer and does not use the agent's reply slot.
+    await postInSlack(ctx, (await pending())[0].messageId, { purpose: "clarify", text: "Which warehouse?" });
+    expect(await unanswered()).toEqual([]);
+    expect((await job()).status).toBe(204);
+  });
+
+  it("does not claim a server error never started, but still reports it in MGR", async () => {
+    const { posts, unanswered, job } = await firedRequest(500);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+  });
+
+  it("posts nothing about a refused trigger while replies are off", async () => {
+    const { posts, unanswered } = await firedRequest(401, false);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("reports a run that never finished without posting about it", async () => {
+    const { posts, unanswered, job, changeRun } = await firedRequest(200);
+    expect(await unanswered()).toEqual([]);
+    expect((await job()).status).toBe(204);
+    changeRun("created_at=now()-interval '181 seconds'");
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("leaves out handled, cancelled and old requests, and stops alerting after a day", async () => {
+    const { ctx, breweryId, pending, unanswered, job, changeRun } = await firedRequest(500);
+    changeRun("status='cancelled'");
+    expect(await unanswered()).toEqual([]);
+    changeRun("status='failed'");
+    const asked = (ago: string) => sql(`update private.slack_messages set created_at=now()-interval '${ago}' where brewery_id='${breweryId}'`);
+    asked("25 hours");
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(204);
+    asked("8 days");
+    expect(await unanswered()).toEqual([]);
+    asked("1 minute");
+    expect(await unanswered()).toHaveLength(1);
+    await unwrap(ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: (await pending())[0].messageId }));
+    expect(await unanswered()).toEqual([]);
+  });
+
+  it("does not count an answer to an earlier message as an answer to a later one", async () => {
+    const { ctx, breweryId, pending, unanswered } = await firedRequest(500);
+    const first = (await pending())[0].messageId;
+    await deliver({ ts: reply, thread_ts: root, text: "And one more" });
+    sql(`update private.slack_messages set queued=false,run_id=(select run_id from private.slack_messages where id='${first}') where brewery_id='${breweryId}' and ts='${reply}'`);
+    await postInSlack(ctx, first, { purpose: "clarify", text: "Which warehouse?" });
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("reports a request the automatic agent never picked up", async () => {
+    const { breweryId, owner } = await setup(true, true);
+    await deliver();
+    const unanswered = async () => (await runCommand("get_slack_bot_settings", {}, owner) as SlackBotSettings).unanswered;
+    expect(await unanswered()).toEqual([]);
+    sql(`update private.slack_messages set created_at=now()-interval '61 minutes' where brewery_id='${breweryId}'`);
+    expect(await unanswered()).toHaveLength(1);
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", "");
+    vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+    expect((await recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } }))).status).toBe(503);
+  });
 
   it.each(["expiry", "completed first", "cancelled"])("keeps a follow-up's wakeup when the routine is busy: %s", async mode => {
     const { breweryId, age, settings } = await setup(true, true);

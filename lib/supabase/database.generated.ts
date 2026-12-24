@@ -5609,6 +5609,9 @@ isOneToOne: false
 "correct_taproom_count":
 { Args: { "p_brewery": string,"p_corrections": Json,"p_count": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
+"count_unanswered_slack_requests":
+{ Args: { "p_brewery": string }; Returns: number
+                           },
 "count_undelivered_order_emails":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
@@ -6388,6 +6391,9 @@ isOneToOne: false
                            },
 "reserve_slack_post":
 { Args: { "p_brewery": string,"p_message": string,"p_proposal"?: string,"p_reaction": boolean,"p_text": string }; Returns: Json
+                           },
+"reserve_slack_run_notice":
+{ Args: { "p_run": string,"p_text": string }; Returns: Json
                            },
 "resolve_chat_actor":
 { Args: { "p_external_installation_id": string,"p_external_user_id": string,"p_provider": string }; Returns: Json
