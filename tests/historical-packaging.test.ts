@@ -53,6 +53,7 @@ describe("record_historical_packaging_run", () => {
     const outputs = (await admin.from("packaging_run_outputs").select("qty_actual, movement_id").eq("run_id", result.run.id).throwOnError()).data!;
     expect(outputs).toEqual([{ qty_actual: 4.5, movement_id: null }]);
     expect((await admin.from("inventory_movements").select("id").eq("brewery_id", breweryId).throwOnError()).data).toEqual([]);
+    expect(await runCommand("get_packaging_run", { runId: result.run.id }, brewer)).toMatchObject({ counts_correctable: false, finished_bin: null });
     const runs = await runCommand("list_packaging_history", {}, brewer) as { rows: { id: string; closed_at: string | null }[] };
     expect(runs.rows.find((r) => r.id === result.run.id)!.closed_at).not.toBeNull();
     expect(await runCommand("list_batch_packaging_runs", { batchId }, brewer)).toMatchObject([

@@ -16,14 +16,14 @@
 // recipe's efficiency and attenuation.
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
-import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
+import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
-import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
+import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS, readingReplacementInput } from "@/lib/composer/offline-policy";
 import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
@@ -1148,7 +1148,7 @@ defineCommand({
 defineCommand({
   name: "record_fermentation_reading",
   description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); this is the only current operation eligible for exact offline replay",
-  compensation: "Cannot be undone; the reading stays in the log, so record a corrected one.",
+  compensation: "Correct or void it with void_fermentation_reading; both keep the original in the log.",
   input: fermentationReadingInput,
   roles: [...fermentationReadingOfflinePolicy.roles],
   idempotency: fermentationReadingOfflinePolicy.idempotency,
@@ -1160,14 +1160,49 @@ defineCommand({
   })),
 });
 
-// A plain read: fermentation_readings carries the staff_read policy, so
-// PostgREST already scopes this to the caller's brewery.
+// The only way to fix a reading (docs: staff guide, "Correct a reading"). The row
+// moves to fermentation_reading_voids, so no reader of fermentation_readings has
+// to skip it. A completed batch takes no new reading, but it can be corrected here.
+defineCommand({
+  name: "void_fermentation_reading",
+  description: "Void a mistyped or misplaced fermentation reading with a reason, on an open or a completed batch. Every gravity, ABV and attenuation figure, reading-overdue reminder and backdating check stops using it; the log keeps it marked voided. With replacement, its temperature, gravity, pH and note are recorded in its place at the same time and tank; a value left out is blank, not copied. Returns readingId and replacementId (null with no replacement)",
+  compensation: "Cannot be undone. Record the reading again while its tank holds the beer, or by batchId on a batch that was never in a tank; any other completed batch takes no new reading.",
+  input: z.object({
+    readingId: z.string().uuid().describe("The reading's id, from list_fermentation_readings"),
+    reason: z.string().trim().min(1).max(500).describe("Why the reading is wrong"),
+    replacement: readingReplacementInput.optional().describe("The right values; leave it out to void the reading only"),
+  }),
+  roles: ["admin", "brewer"], requiresConfirmation: true,
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("void_fermentation_reading", {
+    p_brewery: ctx.breweryId, p_reading: i.readingId, p_reason: i.reason, p_temp_f: i.replacement?.tempF ?? null,
+    p_gravity_plato: i.replacement?.gravityPlato ?? null, p_ph: i.replacement?.ph ?? null, p_note: i.replacement?.note ?? null,
+    p_request_id: execution.requestId,
+  })),
+});
+
+// The staff_read policies on both tables scope this to the caller's brewery.
+const READING_COLUMNS = "id, occupancy_id, at, temp_f, gravity_plato, ph, note, vessel_occupancies(vessels(name))";
 defineQuery({
-  name: "list_fermentation_readings", description: "Readings logged against one occupancy, newest first",
-  input: z.object({ occupancyId: z.string().uuid() }), roles: ["admin", "brewer"],
-  handler: (ctx, i) => unwrap(ctx.db.from("fermentation_readings")
-    .select("id, occupancy_id, at, temp_f, gravity_plato, ph, note")
-    .eq("brewery_id", ctx.breweryId).eq("occupancy_id", i.occupancyId).order("at", { ascending: false })),
+  name: "list_fermentation_readings",
+  description: "Readings logged against one occupancy, or against one batch in any tank, newest first, each with its vessel_name (null when it names no tank). voided adds the voided readings, each with its void_reason; no figure uses those",
+  input: z.object({
+    occupancyId: z.string().uuid().optional(), batchId: z.string().uuid().optional(),
+    voided: z.boolean().optional().describe("True adds voided readings"),
+  }).refine((i) => i.occupancyId || i.batchId, { message: "name a tank or a batch" }),
+  roles: ["admin", "brewer"],
+  handler: async (ctx, i): Promise<LoggedReading[]> => {
+    const scope = { ...(i.occupancyId && { occupancy_id: i.occupancyId }), ...(i.batchId && { batch_id: i.batchId }) };
+    const [live, voided] = await Promise.all([
+      completeRows("Fermentation readings", start => ctx.db.from("fermentation_readings").select(READING_COLUMNS, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).match(scope).order("at", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1)),
+      i.voided ? completeRows("Voided readings", start => ctx.db.from("fermentation_reading_voids").select(`${READING_COLUMNS}, reason`, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).match(scope).order("at", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    ]);
+    const row = ({ vessel_occupancies: tank, ...reading }: (typeof live)[number]) => ({ ...reading, vessel_name: tank?.vessels.name ?? null });
+    // A replacement shares its voided reading's time and comes first: the sort keeps this order.
+    return [...live.map(row), ...voided.map(({ reason, ...reading }) => ({ ...row(reading), void_reason: reason }))]
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  },
 });
 
 export {};

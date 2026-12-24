@@ -105,6 +105,18 @@ describe("labelProposal", () => {
     expect(await row("record_movement", { lotId }, "lotId")).toMatchObject({ value: "L-260901-HZ" });
   });
 
+  it("names a reading to void by its time, values and batch, and still does once it is voided", async () => {
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 10, intendedBrandId: brandId }, adminCtx) as { id: string };
+    const tank = await runCommand("upsert_vessel", { name: "FV Label", kind: "fermenter", capacityBbl: 20 }, adminCtx) as { id: string };
+    const day = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: tank.id, initialBbl: 10, brewedOn: "2026-10-01" }, adminCtx) as { occupancy: { id: string } };
+    const reading = await runCommand("record_fermentation_reading", { occupancyId: day.occupancy.id, at: "2026-10-02T12:00:00Z", tempF: 66, gravityPlato: 24 }, adminCtx) as { id: string };
+    const input = { readingId: reading.id, reason: "Typed wrong" };
+    const named = { value: expect.stringMatching(/^Oct 2, 2026.* UTC: 24\.0 °P · 66 °F on B-\d{4} · Hazy IPA$/) };
+    expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
+    await runCommand("void_fermentation_reading", input, adminCtx);
+    expect(await row("void_fermentation_reading", input, "readingId")).toMatchObject(named);
+  });
+
   it("reads what an edited record's fields hold now, so the card can show what changes", async () => {
     const rows = await labelProposal(adminCtx, "upsert_brand", { id: brandId, name: "Renamed", hops: "Citra", style: "IPA" });
     expect(rows.find(r => r.field === "name")).toMatchObject({ value: "Renamed", before: "Hazy IPA" });

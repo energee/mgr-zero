@@ -671,6 +671,7 @@ The matrix shows which roles may call each operation.
 | `upsert_vendor` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
 | `upsert_vessel` | Production | ✓ |  |  |  |  |  |
 | `upsert_water_profile` | Production | ✓ |  |  | ✓ |  |  |
+| `void_fermentation_reading` | Production | ✓ |  |  | ✓ |  |  |
 | `void_invoice_payment` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
 | `withdraw_release` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
 | `write_off_invoice` | Orders & invoicing | ✓ |  |  |  |  |  |
@@ -1066,8 +1067,8 @@ The routine also needs **Bot replies and reactions** on to propose changes.
    `proposal` or `feature` only after that step succeeded, and that reply is
    then required before the batch can be marked handled. After a failed
    `request_feature`, reply with `confirm` and do not call it again. Never
-   start a reply with “I proposed” or “Logged a feature request”: MGR writes
-   those words. MGR binds
+   start a reply with “I proposed”, “Logged a feature request”, “Done”,
+   “Declined” or “Didn’t go through”: MGR writes those words. MGR binds
    the brewery, message, thread and proposal. Don't pass `breweryId`,
    `messageId`, `slackMessageId` or `proposalId`. The same text and reaction
    limits apply.
@@ -1113,6 +1114,9 @@ only when creating a proposal; existing proposals keep their assignment.
 A routed proposal appears in the requester's MGR approval queue with the linked
 requester and Slack thread. The connector's authorizing Admin cannot approve it
 instead. Slack replies and reactions never approve a proposal.
+
+When the reviewer decides, MGR posts the outcome in the Slack thread that
+announced the proposal. Agents do not post it.
 
 One agent can have 50 proposals waiting at a brewery, including Slack proposals
 assigned to other reviewers. Further proposals return `bad_request` until an
