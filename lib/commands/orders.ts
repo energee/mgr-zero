@@ -521,7 +521,7 @@ defineQuery({
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, rejected, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
+    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);

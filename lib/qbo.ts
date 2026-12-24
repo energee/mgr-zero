@@ -640,7 +640,7 @@ export async function pushInvoiceToQbo(
     };
   }
   if (start.alreadyFinished && start.status === "push_failed") {
-    throw new CommandError(start.error ?? "QuickBooks rejected the invoice", 400);
+    throw new CommandError(start.error ?? "The last push failed", 400);
   }
   if (!start.pushId || !start.finishRequestId || !start.requestBody
     || !start.entityType || !start.realmId || !start.connectionId) {

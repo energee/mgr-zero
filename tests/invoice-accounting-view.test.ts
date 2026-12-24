@@ -37,7 +37,7 @@ describe("Invoice accounting actions", () => {
   it.each([
     ["push", "frozen document details", "Confirm push"],
     ["retry", "exact saved request", "Confirm exact retry"],
-    ["corrected_push", "Check the mapping and sales tax", "Confirm corrected push"],
+    ["corrected_push", "Fix what caused the last push to fail, and check the mapping and sales tax, before sending.", "Confirm corrected push"],
     ["repush", "prior QuickBooks document was deleted", "Confirm re-push"],
   ] satisfies [QboRemoteCreateAction, string, string][])("explains and confirms %s without sending when opened", (action, detail, label) => {
     const confirm = vi.fn();

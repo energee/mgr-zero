@@ -152,7 +152,7 @@ An Admin can write off such an invoice with `write_off_invoice` before it is ful
 
 `list_invoices` with `status: "unpaid"` keeps invoices with a positive QuickBooks balance, plus invoices not marked paid that have a positive local balance or an unknown QuickBooks-owned balance. It excludes written-off, voided and deleted invoices. A zero balance or credit is left out even when the invoice was never marked paid.
 
-`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, rejected, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets earlier invoices to never pushed, so they are listed again, including paid ones.
+`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets earlier invoices to never pushed, so they are listed again, including paid ones.
 
 ### Place and ship a wholesale order [#wholesale-walkthrough]
 

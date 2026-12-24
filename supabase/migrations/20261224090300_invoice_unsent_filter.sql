@@ -22,7 +22,8 @@ $$;
 revoke all on function public.invoice_has_mgr_payment(public.invoices) from public, anon, authenticated, service_role;
 grant execute on function public.invoice_has_mgr_payment(public.invoices) to authenticated;
 
--- QuickBooks also rejects a push for reasons that are not a mapping, such as a closed period.
+-- A push also fails for reasons that are not a mapping: QuickBooks rejects it, for example for a
+-- closed period, or MGR stops it at the sales tax check before sending.
 -- Only this message changes in start_qbo_push.
 do $migration$
 declare
@@ -32,5 +33,5 @@ begin
   if strpos(definition, mapping_only) = 0 then
     raise exception 'start_qbo_push rejection message changed';
   end if;
-  execute replace(definition, mapping_only, 'QuickBooks rejected the last push; choose corrected after fixing the cause');
+  execute replace(definition, mapping_only, 'The last push failed; choose corrected after fixing the cause');
 end $migration$;
