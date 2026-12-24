@@ -44,15 +44,15 @@ export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChang
   </form>;
 }
 
-/** Resend and Cancel for one pending invitation on Team. The live adapter (InvitationActions)
- *  passes the commands and their shared busy/error.
- *  Cancel confirms first in the shared sheet. */
-export function PendingInvitationActionsView({ email, onResend, onCancel, busy = false, error }: {
-  email: string; onResend?: () => void; onCancel?: () => Promise<boolean>; busy?: boolean; error?: string | null;
+/** Resend and Cancel for one pending invitation, on Team and on a customer's Portal users. The live
+ *  adapters (invitation-actions.tsx) pass the commands and their shared busy/error. Resend is
+ *  Admin only, so `canResend` is false for Sales. Cancel confirms first in the shared sheet. */
+export function PendingInvitationActionsView({ email, onResend, onCancel, canResend = true, busy = false, error }: {
+  email: string; canResend?: boolean; onResend?: () => void; onCancel?: () => Promise<boolean>; busy?: boolean; error?: string | null;
 }) {
   return <div className="flex flex-col items-end gap-2">
     <div className="flex gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onResend}>Resend</Button>
+      {canResend && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onResend}>Resend</Button>}
       <ConfirmDeleteControl title="Cancel invitation" triggerLabel="Cancel" size="sm" busy={busy} error={error} onDelete={onCancel}
         busyLabel="Cancelling…" dismissLabel="Keep invitation"
         name={<>Cancel the invitation for <strong>{email}</strong>?</>}

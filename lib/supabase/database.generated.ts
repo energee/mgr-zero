@@ -6016,6 +6016,11 @@ isOneToOne: false
 "list_compliance_active_months":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: (string)[]
                            },
+"list_customer_invitations":
+{ Args: { "p_brewery": string,"p_customer": string }; Returns: {
+              "email": string,"expired": boolean,"invite_id": string,"sent_at": string,"user_id": string
+            }[]
+                           },
 "list_customer_users":
 { Args: { "p_brewery": string,"p_customer": string }; Returns: {
               "created_at": string,"email": string,"user_id": string
