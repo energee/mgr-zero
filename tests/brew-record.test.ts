@@ -70,6 +70,42 @@ describe("ingredients pending", () => {
     expect(await runCommand("list_occupancies", {}, f.brewer)).toMatchObject([{ bbl: 4 }]);
   });
 
+  it("keeps a pending turn's brew-day ingredients required in Planning until it is reconciled", async () => {
+    const f = await plannedBrew(1000);
+    const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+    const vendor = await runCommand("upsert_vendor", { name: "Planning supply", leadTimeDays: 0 }, warehouse) as { id: string };
+    const material = async (name: string, category: string) =>
+      (await runCommand("upsert_material", { name, category, baseUom: "lb", purchaseUom: "lb", defaultVendorId: vendor.id }, warehouse) as { id: string }).id;
+    const malt = await material("Planning malt", "malt"), hop = await material("Planning hop", "hop");
+    const version = await runCommand("create_recipe_version", { recipeId: f.recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+      ingredients: [{ materialId: malt, perBblQty: 60, stage: "mash" }, { materialId: hop, perBblQty: 1, stage: "whirlpool" }, { materialId: hop, perBblQty: 3, stage: "dry_hop" }] }, f.brewer) as { id: string };
+    // The fixture's batch follows the recipe to this version; only the two batches below are planned.
+    await runCommand("cancel_batch", { batchId: f.batch.id }, f.brewer);
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 6, recipeVersionId: version.id }, f.brewer) as { id: string };
+    await runCommand("schedule_batch", { plannedOn: nextWeek, plannedBbl: 2, recipeVersionId: version.id }, f.brewer);
+    const required = async (ctx = f.brewer) => {
+      const rows = await runCommand("get_material_requirements", {}, ctx) as { material_id: string; required: number; needed_by: string; out_of_reach: boolean }[];
+      return Object.fromEntries(rows.map(row => [row.material_id, row]));
+    };
+    expect(await required()).toMatchObject({ [malt]: { required: 480 }, [hop]: { required: 32 } });
+
+    // Two of the six barrels: this turn's own knockout counts, and its later dry hop does not.
+    const pending = { batchId: batch.id, vesselId: f.vessel.id, initialBbl: 2, brewedOn: "2026-10-01", ingredientsPending: true };
+    const first = await runCommand("record_brew_day", pending, f.brewer) as { record: { id: string } };
+    // The brew is past, so the next batch dates the need and the shortage can still be drafted.
+    const outstanding = { [malt]: { required: 240, needed_by: nextWeek, out_of_reach: false }, [hop]: { required: 10 } };
+    for (const ctx of [f.brewer, warehouse, f.owner]) expect(await required(ctx)).toMatchObject(outstanding);
+    const drafted = await runCommand("draft_purchase_order_from_requirements", { materialIds: [malt] }, warehouse);
+    expect(drafted).toMatchObject({ purchaseOrderIds: [expect.any(String)], skipped: [] });
+
+    // A second turn with its use confirmed adds nothing; reconciling the first leaves only the next batch.
+    await runCommand("record_brew_day", { ...pending, brewedOn: "2026-10-02", ingredientsPending: undefined, actuals: [], confirmEmpty: true }, f.brewer);
+    expect(await required()).toMatchObject(outstanding);
+    await runCommand("correct_brew_record", { recordId: first.record.id, reason: "Sheet arrived", initialBbl: 2, actuals: [], confirmEmpty: true }, f.brewer);
+    expect(await required()).toMatchObject({ [malt]: { required: 120 }, [hop]: { required: 8 } });
+  });
+
   it("rejects contradictory pending requests even at the direct RPC and preserves capacity guards", async () => {
     const f = await plannedBrew();
     const pending = { ...f.input, actuals: undefined, ingredientsPending: true };
