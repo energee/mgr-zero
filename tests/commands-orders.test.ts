@@ -316,6 +316,34 @@ describe("taproom pars", () => {
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 0 }, adminCtx);
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
   });
+
+  it("does not suggest what open orders already bring to this taproom", async () => {
+    const tap = await seedLocation(b.id, { name: "Tap restock", uses: ["taproom"] });
+    const other = await seedLocation(b.id, { name: "Other tap", uses: ["taproom"] });
+    await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 6 }, adminCtx);
+    const suggestion = async () => {
+      const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onOrder: number; suggested: number }[];
+      return [row.onOrder, row.suggested];
+    };
+    const replenish = async (toLocationId: string, qty: number) => (await runCommand("create_replenishment_order",
+      { fromLocationId: whId, toLocationId, lines: [{ skuId, qty }] }, adminCtx) as { order_id: string }).order_id;
+    await replenish(other.id, 5);
+    expect(await suggestion()).toEqual([0, 6]);
+
+    const orderId = await replenish(tap.id, 4);
+    expect(await suggestion()).toEqual([4, 2]);
+    // A short pick brings only what was picked.
+    const { lines } = await runCommand("get_order", { orderId }, adminCtx) as { lines: { id: string }[] };
+    await runCommand("record_pick", { orderId, picks: [{ lineId: lines[0].id, qty: 3 }] }, adminCtx);
+    expect(await suggestion()).toEqual([3, 3]);
+
+    const { order_id: draft } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId, qty: 9 }] }, adminCtx) as { order_id: string };
+    expect(await suggestion()).toEqual([3, 3]);
+    await runCommand("submit_order", { orderId: draft }, adminCtx);
+    expect(await suggestion()).toEqual([12, 0]);
+    await runCommand("cancel_order", { orderId: draft, reason: "Not needed" }, adminCtx);
+    expect(await suggestion()).toEqual([3, 3]);
+  });
 });
 
 describe("standing taproom allocations", () => {

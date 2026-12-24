@@ -24,8 +24,7 @@ export function ReplenishForm({ model, skus, workHrefs }: {
   const form = useCommandForm("create_replenishment_order", {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
     reset: () => setQtys(initialQtys()),
-    // Suggestions come from taproom stock, which an unshipped order leaves alone:
-    // the page looks the same after a create, so this message is the only sign one exists.
+    // The page only moves the quantities to On order; this message links the order itself.
     onSuccess: data => toast.success("Replenishment order created", {
       description: "Confirmed and ready to pick.",
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },

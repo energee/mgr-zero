@@ -18,7 +18,7 @@ import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 
 it("toasts that the order was created, with a way to open it", () => {
   renderToStaticMarkup(createElement(ReplenishForm, {
-    model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: true },
+    model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, onOrder: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: true },
     skus: [],
     workHrefs: {},
   }));

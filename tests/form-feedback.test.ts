@@ -524,7 +524,7 @@ describe("live forms withhold their submit with the reason", () => {
 
   it("Create replenishment order, with no source and no quantity above zero", () => {
     withheld(html(createElement(ReplenishForm, {
-      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
       skus: [],
       workHrefs: {},
     })), "Still needed: a location to send from and a transfer quantity above zero.");
