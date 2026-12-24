@@ -34,21 +34,22 @@ defineCommand({
   })),
 });
 
-type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: { label: string } | null } | null };
+type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: { label: string } | null; order_lines?: { id: string }[] } | null };
 type TransferRow = { id: string; transfer_no: number | null; to_location: { name: string } | null };
 type RouteRow = { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; vehicle: string | null; note: string | null; departed_at: string | null; returned_at: string | null };
 export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
 /** A document a stop can deliver, with its one line of copy: "ORD-0012 · Ridgeline · Dock" / "TRF-0003 · Storage".
- *  not_invoiced: an On delivery shipment, whose invoice confirm_delivery raises at its stop. */
+ *  not_invoiced: an On delivery shipment that shipped something, whose invoice confirm_delivery raises at its stop. */
 export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"; not_invoiced?: boolean };
 
 /** A stop with the document it delivers embedded, so its label never depends on a brewery-wide read. */
 type StopRow = DeliveryRow & { shipments: ShipmentRow | null; stock_transfers: TransferRow | null };
 // Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup and orders.kind.
-const SHIPMENT_LABEL = "orders!inner(order_no, customers(name), ship_tos(label))";
+const ORDER_LABEL = "order_no, customers(name), ship_tos(label)";
+const SHIPMENT_LABEL = `orders!inner(${ORDER_LABEL})`;
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
 
-const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", not_invoiced: s.invoice_timing === "on_delivery", label: [docNo("ORD", s.orders?.order_no ?? null, "Order"), s.orders?.customers?.name, s.orders?.ship_tos?.label].filter(Boolean).join(" · ") });
+const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", label: [docNo("ORD", s.orders?.order_no ?? null, "Order"), s.orders?.customers?.name, s.orders?.ship_tos?.label].filter(Boolean).join(" · ") });
 const transferDoc = (t: TransferRow): StopDoc => ({ id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · ") });
 
 defineQuery({
@@ -71,7 +72,8 @@ defineQuery({
     // Nor does a taproom_transfer order: Complete transfer already put its beer in the taproom.
     const [routes, shipments, transfers, team, today, returnedRoutes] = await Promise.all([
       completeRows<RouteRow>("Routes", start => q.range(start, start + PAGE_SIZE - 1)),
-      completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, invoice_timing, ${SHIPMENT_LABEL}, deliveries(id)`, { count: "exact" })
+      completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, invoice_timing, orders!inner(${ORDER_LABEL}, order_lines(id)), deliveries(id)`, { count: "exact" })
+        .gt("orders.order_lines.qty_shipped", 0).limit(1, { referencedTable: "orders.order_lines" }) // One line that shipped says an invoice is owed.
         .eq("brewery_id", ctx.breweryId).is("deliveries", null).eq("orders.pickup", false).eq("orders.kind", "wholesale").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<ShipmentRow[]>,
       completeRows("Unrouted transfers", (start) => ctx.db.from("stock_transfers").select(`id, ${TRANSFER_LABEL}, deliveries(id)`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("status", ["picked", "in_transit"]).is("deliveries", null).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<TransferRow[]>,
@@ -103,7 +105,7 @@ defineQuery({
         })),
       })),
       anyReturned: returnedRoutes.length > 0,
-      unassigned: [...shipments.map(shipmentDoc), ...transfers.map(transferDoc)],
+      unassigned: [...shipments.map(s => ({ ...shipmentDoc(s), not_invoiced: s.invoice_timing === "on_delivery" && !!s.orders?.order_lines?.length })), ...transfers.map(transferDoc)],
       drivers: team.filter((m) => hasAnyRole(m.roles, ROLES))
         .map((m) => ({ user_id: m.userId, email: m.email, roles: m.roles })),
       today,

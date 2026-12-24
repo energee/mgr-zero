@@ -843,6 +843,9 @@ describe("route edges", () => {
     await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
     await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
     const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    // Nothing shipped, so no invoice is owed.
+    const { unassigned } = await runCommand("list_routes", {}, adminCtx) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+    expect(unassigned.find(document => document.id === sh!.id)).toMatchObject({ not_invoiced: false });
     const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh!.id, stopNo: 1 }] }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, adminCtx);
     const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
@@ -986,14 +989,12 @@ describe("list_routes past one PostgREST page", () => {
       brewery_id: big.id, status: "shipped", customer_id: cust.customerId, ship_to_id: cust.shipToId,
       from_location_id: locationId, sale_channel_id: cust.saleChannelId, created_by: ctx.userId,
     }).select("id").single();
-    const { data: sh } = await admin.from("shipments").insert({ brewery_id: big.id, order_id: fresh!.id, invoice_timing: "on_delivery", created_by: ctx.userId }).select("id").single();
+    const { data: sh } = await admin.from("shipments").insert({ brewery_id: big.id, order_id: fresh!.id, created_by: ctx.userId }).select("id").single();
     // a thousand rows in one statement outruns autovacuum; stale stats pick a nested-loop plan hosted never sees
     sql("analyze public.orders; analyze public.shipments; analyze public.deliveries;", true);
 
     const listed = await runCommand("list_routes", {}, ctx) as { unassigned: { id: string }[] };
-    expect(listed.unassigned).toMatchObject([{ id: sh!.id, not_invoiced: true }]);
-    await admin.from("shipments").update({ invoice_timing: "now" }).eq("id", sh!.id).throwOnError();
-    expect(await runCommand("list_routes", {}, ctx)).toMatchObject({ unassigned: [{ id: sh!.id, not_invoiced: false }] });
+    expect(listed.unassigned.map((d) => d.id)).toEqual([sh!.id]);
     const history = await runCommand("list_routes", { id: done!.id }, ctx) as { routes: { stops: { stop_no: number; label: string }[] }[] };
     expect(history.routes[0].stops).toHaveLength(n);
     expect(history.routes[0].stops.map((s) => s.stop_no)).toEqual(Array.from({ length: n }, (_, k) => k + 1));
@@ -1055,6 +1056,10 @@ it("lists beer shipped Invoice on delivery with no invoice and no stop, until it
   expect(await rows(brewer)).toEqual([]);
   expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ kind: "orders", orderId: orderOf(waiting), verb: "View order" }));
   expect(sql(`select count(*) from public.scan_chat_today_candidates('${b.id}', now()) where reason = 'shipped_not_invoiced'`)).toEqual(["0"]);
+  // Deliveries marks the same order.
+  const { unassigned } = await runCommand("list_routes", {}, warehouse) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+  expect(unassigned.find(document => document.id === waiting)).toMatchObject({ not_invoiced: true });
+  expect(unassigned.find(document => document.id === invoiced)).toMatchObject({ not_invoiced: false });
 
   await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, adminCtx);
   expect(await rows(adminCtx)).toEqual([]);
