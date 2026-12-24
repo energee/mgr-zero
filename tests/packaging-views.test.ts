@@ -179,6 +179,8 @@ describe("packaging views", () => {
     const [first, ...rest] = hazyCloseFields.outputs;
     const html = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, outputs: [{ ...first, qty: "1.005", whole: false }, ...rest] } }));
     expect(html).toContain("Enter at most two decimal places.");
+    const describedBy = html.match(/aria-label="Actual units to record · [^>]*aria-describedby="([^" ]+)/)?.[1];
+    expect(html).toContain(`id="${describedBy}"`);
   });
 
   it("draws each output as one row: its plan, its saved status and its actual field, with no table or card", () => {
@@ -452,6 +454,8 @@ describe("packaging views", () => {
     const draft = { brandId: "b", occupancyId: "", plannedOn: "2026-10-25", qty: { keg: "1.5", case: "2" } };
     expect(scheduleRunReason(toSchedulePackagingRunView(data, draft))).not.toBeNull();
     expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { keg: "2", case: "1.5" } }))).toBeNull();
+    // A typed count that is refused is one problem, not also a missing one.
+    expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { case: "1.005" } }))).toMatch(/^Still needed: valid planned quantities/);
     for (const keg of ["1e1", "-1", "NaN"]) {
       expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { keg, case: "2" } }))).not.toBeNull();
     }
