@@ -530,11 +530,11 @@ Empty sections say **No inventory recorded yet** or **No movements recorded yet*
 
 On an **Adjustment**, set **Counted on** to the day you counted. Reports count the difference in that day's period. The movement log still lists the entry at the time you recorded it.
 
-For example, you count on December 31 and enter the differences on January 2. With **Counted on** set to December 31, they land in the old quarter. The new quarter then begins at the counted stock.
+For example, you count on December 31 and enter the differences on January 2. With **Counted on** set to December 31, they land in the old quarter. The new quarter then begins at the counted stock, unless you also enter a late loss, sample or other movement in step 1.
 
 MGR shows on hand as of now. No screen shows what was on hand on a past day. Work out each difference in this order:
 
-1. Finish the late paperwork first. Enter every shipment, packaging run and other movement from before the count. Set **Shipped on** or **Packaged on** to the real day.
+1. Finish the late paperwork first. Enter every shipment, packaging run and other movement from before the count. Set **Shipped on** or **Packaged on** to the real day. Other movements, such as a loss, sample or depletion, count on the day you record them. One of those entered late stays out of the old quarter, so that quarter ends above your count by that amount.
 2. Find what MGR shows on hand now for the SKU, in the bin and lot you counted. **Contents** on the [location's page](#locations) lists it.
 3. Open the SKU's movement history. Find the entries for beer that moved after you counted. Add back what went out, and subtract what came in. The result is what MGR should have held when you counted.
 4. Subtract that result from your count. If your count is higher, choose **Add stock**. If it is lower, choose **Remove stock**.
