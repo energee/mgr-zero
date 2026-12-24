@@ -76,15 +76,6 @@ it.each([
   else expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*type="submit"[^>]*>Record count<\/button>/);
 });
 
-it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", () => {
-  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 0 }] }, null);
-  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
-  expect(html).toContain("No count entered yet.");
-  expect(html).toContain("0 of 1 counted");
-  expect(html).toMatch(/<input[^>]*value=""/);
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
-});
-
 it("keeps correction permission and explicit slot suppression in the shared page", () => {
   const render = (role: "admin" | "warehouse") => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, roles: [role] }, draft: null }));
   expect(render("admin")).toContain("Correct count");

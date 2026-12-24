@@ -198,7 +198,7 @@ async function movement(f: Fixture, qty: number, lotId: string | null = null) {
     lot_id: lotId, qty, type: qty > 0 ? "opening_balance" : "adjustment", created_by: f.ctx.userId });
 }
 
-it("prints only current positive tracked and untracked buckets at their original worksheet rows", async () => {
+it("prints current positive tracked and untracked buckets at their worksheet rows", async () => {
   const f = await fixture(0);
   const binId = (lead: string) => `${lead}${f.brewery.id.slice(1)}`;
   const zeroBin = binId("0"), untrackedBin = binId("1"), trackedBin = binId("2");
@@ -223,7 +223,7 @@ it("prints only current positive tracked and untracked buckets at their original
 
   const snapshot = await prepare(f);
   expect(snapshot.lines.map(line => [line.bin_id, line.qty_before])).toEqual([
-    [zeroBin, 0], [untrackedBin, 3], [trackedBin, 2],
+    [untrackedBin, 3], [trackedBin, 2],
   ]);
   expect((await admin.from("brands").update({ name: "Renamed IPA" }).eq("id", f.cat.brandId)).error).toBeNull();
   expect((await admin.from("skus").update({ name: "Renamed keg" }).eq("id", f.cat.skuId)).error).toBeNull();
@@ -231,10 +231,10 @@ it("prints only current positive tracked and untracked buckets at their original
   const labels = await runCommand("get_taproom_print_labels", { locationId: f.location.id, revision: snapshot.revision }, f.ctx) as PrintLabel[];
 
   expect(labels).toEqual([
-    { worksheet_row: 2, bin_id: untrackedBin, bin_name: "C untracked", sku_id: f.cat.skuId, sku_name: "Renamed keg",
+    { worksheet_row: 1, bin_id: untrackedBin, bin_name: "C untracked", sku_id: f.cat.skuId, sku_name: "Renamed keg",
       brand_id: f.cat.brandId, brand_name: "Renamed IPA", package_volume_label: "keg 0.5 bbl",
       lot_id: null, lot_code: null, qty: 3 },
-    { worksheet_row: 3, bin_id: trackedBin, bin_name: "B tracked", sku_id: f.cat.skuId, sku_name: "Renamed keg",
+    { worksheet_row: 2, bin_id: trackedBin, bin_name: "B tracked", sku_id: f.cat.skuId, sku_name: "Renamed keg",
       brand_id: f.cat.brandId, brand_name: "Renamed IPA", package_volume_label: "keg 0.5 bbl",
       lot_id: trackedLot, lot_code: "PRINT-260909", qty: 2 },
   ]);
@@ -693,23 +693,51 @@ it("snapshot carries authoritative brand volume and a pre-submit format change s
   expect(state(f)).toEqual(["0:0:1:0"]);
 });
 
-it("A4/B2/NULL0 counts A3/B2/NULL0: only A loses one, no raw lot metadata", async () => {
+it("A4/B2/NULL0 counts A3/B2 without asking for NULL: only A loses one, no raw lot metadata", async () => {
   const f = await fixture(0); const a = await lot(f, "SECRET-A"), b = await lot(f, "SECRET-B");
   await movement(f, 4, a); await movement(f, 2, b); await movement(f, 1); await movement(f, -1);
-  const input = await args(f); expect(input.p_lines).toHaveLength(3);
+  const input = await args(f); expect(input.p_lines).toHaveLength(2);
   input.p_lines.find(l => l.lot_id === a)!.qty_counted = 3;
   const saved = await f.ctx.db.rpc("record_taproom_count", input); expect(saved.error).toBeNull();
   assert(saved.data !== null);
-  expect(saved.data.lines).toHaveLength(3);
-  expect(saved.data.lines.map((line: { lot_id: string | null }) => line.lot_id)).toEqual([null, ...[a, b].sort()]);
+  expect(saved.data.lines.map((line: { lot_id: string | null }) => line.lot_id)).toEqual([a, b].sort());
   const movements = await admin.from("inventory_movements").select("qty,lot_id").eq("ref", saved.data.id);
   expect(movements.data).toEqual([{ qty: -1, lot_id: a }]);
   const snapshot = await prepare(f);
-  expect(snapshot.lines.map(l => [l.lot_id, l.qty_before])).toEqual([[null, 0], ...[a, b].sort().map(id => [id, id === a ? 3 : 2])]);
+  expect(snapshot.lines.map(l => [l.lot_id, l.qty_before])).toEqual([a, b].sort().map(id => [id, id === a ? 3 : 2]));
   expect(JSON.stringify(snapshot)).not.toContain("SECRET");
   expect(Object.keys(snapshot.lines[0]).sort()).toEqual(["bbl_per_unit", "bin_id", "bin_name", "brand_id", "brand_name", "lot_id", "qty_before", "sku_id", "sku_name"]);
   expect((await f.ctx.db.from("lots").select("*")).data).toEqual([]);
   expect((await f.ctx.db.from("packaging_runs").select("*")).data).toEqual([]);
+});
+
+it("leaves a lot out of the next count once it is counted to zero, and still corrects and compares from the saved count", async () => {
+  const f = await fixture(0); const kept = await lot(f, "KEPT"), drained = await lot(f, "DRAINED");
+  await movement(f, 4, kept); await movement(f, 2, drained);
+  const input = await args(f);
+  const saved = await f.ctx.db.rpc("record_taproom_count", { ...input,
+    p_lines: input.p_lines.map(line => ({ ...line, qty_counted: line.lot_id === kept ? 3 : 0 })) });
+  expect(saved.error).toBeNull(); assert(saved.data !== null);
+  const root = saved.data;
+  expect((await prepare(f)).lines.map(line => [line.lot_id, line.qty_before])).toEqual([[kept, 3]]);
+
+  // The saved count still holds the drained lot, so Admin can put a unit back.
+  const adminCtx = await makeStaffCtx(f.brewery.id, "admin");
+  const corrected = await runCommand("correct_taproom_count", { countId: root.id,
+    corrections: [{ lineId: root.lines.find(line => line.lot_id === drained)!.id, qtyCounted: 1 }], reason: "One was behind the door" }, adminCtx) as { effective_id: string; lines: { lot_id: string; qty_before: number; qty_counted: number }[] };
+  expect(corrected.lines.find(line => line.lot_id === drained)).toMatchObject({ qty_before: 2, qty_counted: 1 });
+  const next = await prepare(f);
+  expect(next.prior_count?.id).toBe(corrected.effective_id);
+  expect(next.lines.map(line => [line.lot_id, line.qty_before])).toEqual([kept, drained].sort().map(id => [id, id === kept ? 3 : 1]));
+  expect(await runCommand("list_taproom_counts", { locationId: f.location.id }, f.ctx)).toMatchObject([{ observations: 2, depleted_units: 2 }]);
+});
+
+it("keeps a bucket below zero in the count, where it still needs Warehouse", async () => {
+  const f = await fixture(); const oversold = await lot(f, "OVERSOLD"); await movement(f, -1, oversold);
+  const input = await args(f);
+  expect(input.p_lines.map(line => [line.lot_id, line.qty_counted])).toEqual([[null, 7], [oversold, -1]]);
+  const refused = await f.ctx.db.rpc("record_taproom_count", { ...input, p_lines: input.p_lines.map(line => ({ ...line, qty_counted: Math.max(line.qty_counted, 0) })) });
+  expect(refused.error?.message).toBe("stock needs Warehouse review before counting");
 });
 
 it("untracked positive stock is a separate exact bucket", async () => {
