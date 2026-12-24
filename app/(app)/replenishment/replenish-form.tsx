@@ -19,12 +19,18 @@ export function ReplenishForm({ model, skus, workHrefs }: {
   const initialQtys = () => Object.fromEntries(model.suggestions.map(s => [s.skuId, String(s.suggested)]));
   const [fromLocationId, setFromLocationId] = useState(model.sources[0]?.id ?? "");
   const [qtys, setQtys] = useState<Record<string, string>>(initialQtys);
+  // An order just created, or new stock, changes the suggestions: refill the quantities and keep the chosen source.
+  const suggested = JSON.stringify(model.suggestions);
+  const [filledFrom, setFilledFrom] = useState(suggested);
+  if (filledFrom !== suggested) {
+    setFilledFrom(suggested);
+    setQtys(initialQtys());
+  }
   const router = useRouter();
   const lines = replenishmentLines(model.suggestions, qtys);
   const form = useCommandForm("create_replenishment_order", {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
     reset: () => setQtys(initialQtys()),
-    // The page only moves the quantities to On order; this message links the order itself.
     onSuccess: data => toast.success("Replenishment order created", {
       description: "Confirmed and ready to pick.",
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },

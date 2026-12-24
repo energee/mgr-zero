@@ -1,6 +1,5 @@
 // tests/replenishment-confirmation.test.ts — a created replenishment order says
-// so. The suggestions come from taproom stock, which an unshipped order does not
-// change, so the page is identical afterwards and a second tap made a duplicate.
+// so and links the order. Without that, a second tap made a duplicate.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";

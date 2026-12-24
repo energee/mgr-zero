@@ -77,5 +77,5 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     skuFilter: sku,
     allShortfallsHref: `/replenishment${location ? `?location=${location}` : ""}#shortfalls`,
   };
-  return <ReplenishForm key={`${toLocationId}-${JSON.stringify(suggestions)}`} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
+  return <ReplenishForm key={toLocationId} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
 }

@@ -83,11 +83,13 @@ it("subtracts what is on order as exactly as what is on hand", async () => {
     "orders.kind": "taproom_transfer", "orders.to_location_id": taproom, "orders.status": status });
   const [row] = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
     breweries: [{ id: brewery, fractional_order_quantities: false }],
-    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.4, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.7, skus: { name: "Pils case", formats: { package_type: "case" } } }],
     // Raised after its pick, so the 0.5 already staged is not what it will bring.
-    order_lines: [line("a", .7, .5, "confirmed"), line("b", 2, .7, "picked"), line("c", 9, 9, "shipped")],
+    order_lines: [line("a", .7, .5, "confirmed"), line("b", 2, .7, "picked"), line("c", 9, 9, "shipped"),
+      // Lowered after its pick: the extra goes back to the shelf, not to the taproom.
+      line("d", .3, .5, "picked")],
   })) as { onOrder: number; suggested: number }[];
-  expect(row).toMatchObject({ onOrder: 1.4, suggested: 3 });
+  expect(row).toMatchObject({ onOrder: 1.7, suggested: 3 });
 });
 
 it("totals two-decimal on-hand and reserved shortfall quantities exactly", async () => {
