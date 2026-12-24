@@ -3,7 +3,7 @@
 // (list_brands, list_occupancies, list_skus) plus the form's draft.
 import { nameWithAlias } from "./labels";
 import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
-import { bblExact, formatVolume } from "@/lib/volume";
+import { formatVolume } from "@/lib/volume";
 import { isPastDay } from "@/lib/date-format";
 import { submitReason } from "./submit-reason";
 import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
@@ -45,10 +45,10 @@ export type ScheduleRunDraft = { brandId: string; occupancyId: string; plannedOn
 const bblPerUnit = (sku: ScheduleRunData["skus"][number]) =>
   sku.format_volume?.bbl_per_unit == null ? undefined : Number(sku.format_volume.bbl_per_unit);
 
-/** The planned count of a package, or 0 when the field is blank or not a number. */
+/** The planned count of a package, or 0 when the field is blank, not a number, or finer than the column stores. */
 export const plannedPackageQty = (value: string | undefined) => {
   const qty = Number(value);
-  return value && isNumber(value) && qty > 0 ? qty : 0;
+  return value && isNumber(value) && qty > 0 && hasAtMostTwoDecimals(qty) ? qty : 0;
 };
 
 /** A package count's error, planned (Schedule) or actual (Close, #1477): plain
@@ -86,9 +86,6 @@ export function plannedDrawBbl(rows: PlannedPackage[]): number | undefined {
   return bbl.every((value) => value !== undefined) ? bbl.reduce<number>((sum, value) => sum + value!, 0) : undefined;
 }
 
-/** A planned volume: a barrel or more to three decimals, as an even count of kegs rarely is one of barrels. */
-const plannedVolume = (bbl: number) => bbl >= 1 ? bblExact(bbl, 3) : formatVolume(bbl);
-
 export function toSchedulePackagingRunView(data: ScheduleRunData, draft: ScheduleRunDraft, today?: string): SchedulePackagingRunViewModel {
   const skus = data.skus.filter((sku) => sku.brand_id === draft.brandId);
   const occupancy = data.occupancies.find((o) => o.occupancy_id === draft.occupancyId);
@@ -104,9 +101,9 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
     sourceOptions: [{ value: "", label: "No source yet" }, ...data.occupancies.map((o) => ({ value: o.occupancy_id, label: `${tank(o)} · ${formatVolume(o.bbl)}` }))],
     source: occupancy ? tank(occupancy) : "",
     sourceDetail: occupancy ? `${batNo(occupancy.batch_no)} · ${formatVolume(occupancy.bbl)}` : "",
-    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? plannedVolume(planned[i]) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
+    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i], 3) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
     ...(occupancy && drawn !== undefined
-      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: plannedVolume(occupancy.bbl - drawn) }
+      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: formatVolume(occupancy.bbl - drawn, 3) }
       : {}),
     sourceWarning: occupancy && drawn !== undefined && drawn > Number(occupancy.bbl)
       ? "This plan needs more beer than the selected tank currently holds. You can save the plan; it does not reserve or move beer."

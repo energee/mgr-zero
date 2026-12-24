@@ -12,7 +12,7 @@ import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from 
 import { hazyCloseFields } from "./fixtures/production";
 import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toPackagingRunsViewProps, toReadyToPackage } from "../lib/mgr/packaging-runs-view";
-import { scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
+import { plannedPackageQty, scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
 import { breweryDate } from "../lib/date-format";
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
@@ -421,6 +421,11 @@ describe("packaging views", () => {
     const uneven = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils sixtel", brand_id: "b1", format_volume: { bbl_per_unit: 0.16129032 } }] },
       { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "48" } });
     expect([uneven.outputs[0].detail, uneven.leftInSource]).toEqual(["7.742 bbl", "12.258 bbl"]);
+    const over = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils case", brand_id: "b1", format_volume: { bbl_per_unit: 0.09677419 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "240" } });
+    expect(over.leftInSource).toBe("−3.226 bbl");
+    // A count the field refuses plans nothing, so it does not ask for materials either.
+    expect(plannedPackageQty("1.005")).toBe(0);
     // A planned SKU with no known barrels per unit leaves the remainder unknown, not guessed.
     expect(toSchedulePackagingRunView(data, { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s2: "3" } }).leftInSource).toBeUndefined();
   });
