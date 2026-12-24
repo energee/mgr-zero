@@ -423,6 +423,7 @@ const MASQUERADE_BLOCKED_COMMANDS: Partial<Record<string, true>> = {
   invite_staff: true,
   invite_customer_user: true,
   resend_staff_invite: true,
+  resend_customer_invite: true,
   update_staff_role: true,
   revoke_staff: true,
   revoke_customer_user: true,

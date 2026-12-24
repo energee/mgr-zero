@@ -300,7 +300,7 @@ export function supplyWorkflow(name: string, data: unknown): WorkflowDecision | 
       return {
         state: "movement_history",
         actions: [
-          ...(rows.some(canReverseMovement) ? [{ command: "reverse_inventory_movement", label: "Reverse a standalone adjustment or loss", blockedBy: "select_movement" }] : []),
+          ...(rows.some(canReverseMovement) ? [{ command: "reverse_inventory_movement", label: "Reverse a standalone movement", blockedBy: "select_movement" }] : []),
           ...(nextCursor ? [{ command: "list_movements", label: "Read the next movement page", blockedBy: "next_cursor_required" }] : []),
         ],
         recovery: "Correct compound movements through the document that created them.",
