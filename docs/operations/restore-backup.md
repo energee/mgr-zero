@@ -13,6 +13,7 @@ Keep the files, and any copy you restore, private and out of Git.
 1. Name the target and confirm it is empty. Never restore over Production without the owner's go-ahead.
 2. Check the files: `shasum -c SHA256SUMS`.
 3. Find the commit Production was running when the backup was taken. Step 5 needs it.
+4. Check out the commit the restored site will run, normally `origin/main`. Step 5 applies every migration in that checkout, so a `dev` checkout would apply unreleased ones.
 
 Set `DB` to the target's connection string, then define:
 
@@ -40,7 +41,14 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
    done
    ```
 
-3. **Schema.** `load -1 -f schema.sql`
+3. **Schema.** Load it, take back the grant from step 2, then add the invite trigger.
+   The backup leaves out Supabase's own `auth` schema, so it lacks the trigger, and staff and buyer invites would fail without it.
+
+   ```sh
+   load -1 -f schema.sql
+   load -c 'revoke mgr_chat_sdk from postgres'
+   load -c 'create trigger bind_invited_auth_user after insert or update of invited_at on auth.users for each row execute function private.bind_invited_auth_user()'
+   ```
 
 4. **Data.** Only Supabase may write `storage.buckets_vectors` and `storage.vector_indexes`.
    Confirm both `COPY` blocks in `data.sql` are empty, remove them from a copy, then load it with `load -1 -f data.filtered.sql`.
@@ -50,10 +58,13 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
    Mark every migration in the backup's commit as applied, then apply the newer ones:
 
    ```sh
-   git ls-tree --name-only <commit> supabase/migrations/ | sed 's:.*/::; s/_.*//' \
-     | xargs bunx supabase migration repair --status applied "--remote=$DB"
+   git ls-tree --name-only <commit> supabase/migrations/ | sed 's:.*/::; s/_.*//' > versions.txt
+   wc -l versions.txt
+   xargs bunx supabase migration repair --status applied "--remote=$DB" < versions.txt
    bunx supabase migration up "--remote=$DB"
    ```
+
+   Stop if `versions.txt` is empty. With no versions named, `repair` marks every local migration as applied and the newer ones never run.
 
    Each command prints its target. Read it, then repeat with `--yes`.
 
@@ -70,7 +81,10 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
 - A staff member can sign in and open an order.
 
 Set the restored site's environment values too (`.env.example`).
-Slack tokens are encrypted with `CHAT_SDK_ENCRYPTION_KEY`: with a different key, Slack must be connected again.
+Slack needs two of them:
+
+- `CHAT_SDK_ENCRYPTION_KEY` must be the same key as before, or Slack must be connected again.
+- The backup has no password for the `mgr_chat_runtime` login. Set one with `\password mgr_chat_runtime` and put it in `CHAT_STATE_DATABASE_URL` ([`slack-setup.md`](slack-setup.md)).
 
 ## Rehearsal, 2026-12-24
 
@@ -82,6 +96,7 @@ The backup taken on 2026-12-21 was restored into an empty local Supabase stack.
 | Row counts | All 181 tables matched the backup |
 | 25 later migrations, 7 of them unreleased | All applied; no existing value changed |
 | Schema compared with one built from migrations | Same, except the two differences below |
+| Triggers, policies, roles and buckets outside that schema | Only the invite trigger was missing; step 3 adds it |
 
 - Production has `public.rls_auto_enable()`, which no migration creates.
 - Production lacks 13 column grants on `chat_installations` that the baseline migration makes. No page reads that table as a signed-in user.
