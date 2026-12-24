@@ -251,6 +251,28 @@ describe("Square packaged (Four Pack) publication", () => {
       where o.brewery_id='${f.brewery.id}' and o.catalog_group='packaged'`)).toEqual([`${f.caseSkuId}:-`]);
   });
 
+  it("counts a sold Four Pack as one Four Pack, and a sold Case as one Case", async () => {
+    const f = await caseFixture();
+    await publishSquareMenu(f.ctx, { posLocationId: "L1" }, crypto.randomUUID(), new SquareClient(config, createCatalogFetch().fetch));
+    const [fourPack] = sql(`select external_item_id||':'||external_variation_id from public.pos_catalog_ownership
+      where brewery_id='${f.brewery.id}' and catalog_group='packaged'`);
+    // A Square item MGR did not publish, mapped by staff to the same Case SKU.
+    expect((await admin.from("pos_item_mappings").insert({ brewery_id: f.brewery.id, connection_id: f.connectionId,
+      external_item_id: "CASE", external_variation_id: "CASE-VAR", sku_id: f.caseSkuId })).error).toBeNull();
+    const expected = async (item: string, qty: number) => {
+      const [itemId, variationId] = item.split(":");
+      const sale = await admin.from("pos_sales").insert({ brewery_id: f.brewery.id, connection_id: f.connectionId,
+        external_order_id: crypto.randomUUID(), external_line_id: "line", external_item_id: itemId, external_variation_id: variationId,
+        external_location_id: "L1", sold_at: new Date(Date.now() + 1000).toISOString(), qty }).select("id").single();
+      expect(sale.error).toBeNull();
+      expect(sql(`select private.reconcile_pos_sale('${f.brewery.id}','${sale.data!.id}')::text`)).toEqual(["true"]);
+      const row = await admin.from("pos_sale_expectations").select("sku_id,format_id,expected_bbl").eq("sale_id", sale.data!.id).single();
+      return row.data;
+    };
+    expect(await expected(fourPack!, 1)).toEqual({ sku_id: f.caseSkuId, format_id: f.fourId, expected_bbl: 0.01612903 });
+    expect(await expected("CASE:CASE-VAR", 1)).toMatchObject({ sku_id: f.caseSkuId, expected_bbl: 0.09677419 });
+  });
+
   it("removes the Four Pack from the location when the cases run out", async () => {
     const f = await caseFixture();
     const { bodies, fetch } = createCatalogFetch();
