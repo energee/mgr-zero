@@ -54,6 +54,37 @@ it("previews and records several materials at one bin as one count", async () =>
   expect(new Set(counts.data[0].material_count_lines.map(line => line.material_id))).toEqual(new Set([f.material.id, salt.id]));
 });
 
+it("refuses to count a material a pending brew turn used until that turn is reconciled", async () => {
+  const f = await fixture();
+  const owner = await makeStaffCtx(f.b.id, "admin");
+  const material = async (name: string) =>
+    (await runCommand("upsert_material", { name, category: "other", baseUom: "g", purchaseUom: "g" }, f.ctx) as { id: string }).id;
+  const salt = await material("Pending gypsum"), cellar = await material("Pending finings");
+  const recipe = await runCommand("create_recipe", { name: "Pending count" }, owner) as { id: string };
+  const version = await runCommand("create_recipe_version", { recipeId: recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+    ingredients: [{ materialId: f.material.id, perBblQty: 1, stage: "boil" }, { materialId: cellar, perBblQty: 1, stage: "fermentation" }],
+    water: { additions: [{ materialId: salt, qty: 5, unit: "g", stage: "mash" }] } }, owner) as { id: string };
+  const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 10, recipeVersionId: version.id }, owner) as { id: string; batch_no: number };
+  const vessel = await runCommand("upsert_vessel", { name: "Pending count tank", kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
+  const plan = await runCommand("get_material_count_preview", f.input, f.ctx) as Plan;
+  const brew = await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: "2026-10-01", ingredientsPending: true }, owner) as { record: { id: string } };
+
+  // The warehouse counter is told which brew to reconcile, on the preview and on a count previewed before the brew.
+  const refusal = new RegExp(`Reconcile ingredients on B-${String(batch.batch_no).padStart(4, "0")} turn 1 before counting Preview hops`);
+  await expect(runCommand("get_material_count_preview", f.input, f.ctx)).rejects.toMatchObject({ status: 400, message: expect.stringMatching(refusal) });
+  await expect(runCommand("record_material_count", { ...f.input, revision: plan.revision }, f.ctx)).rejects.toThrow(refusal);
+  const count = (materialId: string) => runCommand("get_material_count_preview", { ...f.input, lines: [{ materialId, qty: 1 }] }, f.ctx);
+  await expect(count(salt)).rejects.toThrow(/before counting Pending gypsum/);
+  // Cellar additions are recorded on their own, so a pending brew day does not hold them.
+  expect(await count(cellar)).toMatchObject({ lines: [{ material_id: cellar }] });
+
+  await runCommand("correct_brew_record", { recordId: brew.record.id, reason: "Sheet arrived", initialBbl: 10,
+    actuals: [{ materialId: f.material.id, stage: "boil", locationId: f.wh.id, binId: f.wh.binId, lotId: f.lots[0], qty: 10 }] }, owner);
+  const reconciled = await runCommand("get_material_count_preview", f.input, f.ctx) as Plan;
+  expect(reconciled.lines[0]).toMatchObject({ qty_expected: 50, qty_counted: 45 });
+  await runCommand("record_material_count", { ...f.input, revision: reconciled.revision }, f.ctx);
+});
+
 it("rejects changed stock and lot metadata without recording a count", async () => {
   const f = await fixture();
   const plan = await runCommand("get_material_count_preview", f.input, f.ctx) as Plan;
