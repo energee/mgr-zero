@@ -32,8 +32,10 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ? await Promise.all([runCommand("get_first_run_state", {}, ctx) as Promise<FirstRun>, runCommand("get_today", {}, ctx) as Promise<TodayItem[]>])
     : [null, null];
   if (state && firstRunNeedsSetup(state)) return <FirstRunChecklist brewery={brewery.name} state={state} />;
-  const proposalNotice = (proposals: { status: string }[]) => proposals.length > 0
-    && E.nav(proposalsNotice(proposals), "Proposed by your agents", "", undefined, "/proposals");
+  const proposalNotice = (proposals: { status: string }[]) => ({
+    notice: proposals.length > 0 && E.nav(proposalsNotice(proposals), "Proposed by your agents", "", undefined, "/proposals"),
+    noticeWaiting: proposals.some(({ status }) => status !== "expired"),
+  });
   if (onlyRoles(brewery.roles, ["taproom"])) {
     const locations = (await runCommand("list_locations", { use: "taproom" }, ctx)) as { id: string; name: string }[];
     const location = locations[0];
@@ -53,7 +55,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ]);
     return (
       <>
-        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows notice={proposalNotice(proposals)} />
+        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows {...proposalNotice(proposals)} />
         <RefreshOnReturn />
       </>
     );
@@ -66,7 +68,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
-        notice={proposalNotice(proposals)} />
+        {...proposalNotice(proposals)} />
       {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
