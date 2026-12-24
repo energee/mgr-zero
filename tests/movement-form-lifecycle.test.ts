@@ -46,7 +46,7 @@ const history = {
 };
 function render() {
   state.cursor = 0;
-  return MovementForm({ skus: [], locations: [], bins: [], channels: [], onHand: [], skusHref: null }) as Dialog;
+  return MovementForm({ skus: [], locations: [], bins: [], channels: [], onHand: [], skusHref: null, timeZone: "UTC" }) as Dialog;
 }
 beforeEach(() => {
   state.values = [];
@@ -107,7 +107,7 @@ it("chooses the SKU each newer deep link names in a form already mounted (#1507)
   type FormDialog = Dialog & { props: { children: ReactElement<{ children: ReactElement<{ model: { skuId: string } }> }> } };
   const dialog = () => {
     state.cursor = 0;
-    return MovementForm({ skus, locations: [], bins: [], channels: [], onHand: [], skusHref: null }) as FormDialog;
+    return MovementForm({ skus, locations: [], bins: [], channels: [], onHand: [], skusHref: null, timeZone: "UTC" }) as FormDialog;
   };
   // React re-renders at once after a render-phase update; this mock needs a second call.
   function sku() {
@@ -140,7 +140,7 @@ it("a close while the movement is being recorded keeps the form and its URL, so 
     state.cursor = 0;
     return MovementForm({
       skus: [{ id: "s1", label: "Hazy · Keg", bblPerUnit: 0.5 }], locations: [{ id: "l1", name: "Warehouse", uses: [] }], bins: [{ id: "b1", location_id: "l1", name: "Cold" }],
-      channels: [], onHand: [], skusHref: null, initial: { skuId: "s1", locationId: "l1", binId: "b1", qty: 2, type: "production_in" },
+      channels: [], onHand: [], skusHref: null, timeZone: "UTC", initial: { skuId: "s1", locationId: "l1", binId: "b1", qty: 2, type: "production_in" },
     }) as Dialog & { props: { children: ReactElement<{ onSubmit: (event: unknown) => void }> } };
   };
   dialog();
