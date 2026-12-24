@@ -111,12 +111,12 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_delivery_stop", description: "One delivery stop: route, ship-to or destination, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first",
+  name: "get_delivery_stop", description: "One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first",
   roles: [...READ],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to read") }),
   handler: async (ctx, i) => {
     const delivery = await unwrap(ctx.db.from("deliveries")
-      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, ship_to_id, customers(name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, status, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
+      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, note, ship_to_id, customers(name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, status, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
       .eq("id", i.deliveryId).single());
     // to-one embeds come back as objects; without generated types supabase-js says array
     const { shipments, stock_transfers } = delivery as unknown as { shipments: { id: string; orders: { id: string; ship_to_id: string | null } } | null; stock_transfers: { id: string } | null };
