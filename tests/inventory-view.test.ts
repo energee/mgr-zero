@@ -313,7 +313,8 @@ describe("Movement receipt line", () => {
 describe("Reverse movement view", () => {
   it("maps the +1 adjustment onto the exact opposite", () => {
     const model = toReverseMovementViewProps(reverseMovementAdjustment);
-    expect(model.movement).toBe("+1 adjustment · Warehouse / Cold · Untracked");
+    expect(model.movement).toBe("+1 Adjustment · Warehouse / Cold · Untracked");
+    expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -2, type: "festival_removal" }).movement).toBe("−2 Festival removal · Warehouse / Cold · Untracked");
     expect(model.exactReversal).toBe("−1 unit · −0.5 bbl");
     expect(model.note).toBe("Entered twice");
   });
