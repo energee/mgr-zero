@@ -148,9 +148,23 @@ describe("Order detail view", () => {
     expect(model).toMatchObject({ status: "Confirmed", ships: "Sep 10, 2026", requested: undefined });
     expect(model.po).toBe("4471");
     expect(model.note).toBe("dock closed Mondays");
-    expect(model.adjusted).toMatch(/adjusted this order/);
+    expect(model.adjusted).toMatch(/adjusted this order.*what ships/);
     expect(model.invoice).toBeUndefined();
     expect(model.reorder).toBe(false);
+  });
+
+  it("keeps an adjustment in the history without promising shipment after cancellation", () => {
+    const model = toPortalOrderViewProps({
+      ...portalOrderShipped,
+      order: { ...portalOrderShipped.order, status: "cancelled" },
+      lines: portalOrderShipped.lines.map(line => ({ ...line, qty_shipped: null })),
+      events: [{ id: "edit", event: "lines_adjusted", created_at: "2026-08-26T12:00:00Z" }],
+      shipment: null,
+    });
+    const html = htmlOf(createElement(PortalOrderView, { model }));
+    expect(html).toContain("Cancelled");
+    expect(html).toMatch(/adjusted this order.*Nothing will ship/);
+    expect(html).not.toContain("what ships");
   });
 
   it("separates cancelled fulfillment from the unpaid invoice balance", () => {

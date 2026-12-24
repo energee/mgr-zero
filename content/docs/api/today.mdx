@@ -37,10 +37,11 @@ The channel bot does not receive approvals.
 Notification `reason` is `submitted_order`, `pick_due`, `restock_due`,
 `delivery_next`, `fermentation_reading_overdue`, `invoice_question`, or
 `operations_digest`. A preference enables or mutes one reason for the calling
-member. Personal quiet hours use `HH:MM` start and end
-with an optional timezone. Brewery quiet hours use `HH:MM` start and end in
-brewery time, with no timezone field; an admin sets them, and they apply on top
-of the personal ones.
+member. Personal quiet hours use `HH:MM` start and end with an optional
+timezone. Without a timezone, a personal window uses brewery time. An admin
+sets brewery quiet hours in brewery time. Set both personal times to `null`
+to follow the brewery window and its timezone instead, even if the request
+includes a personal timezone.
 
 `search_entities` takes at most one `kinds` entry per searchable kind: a longer
 array is rejected before any search reads, and repeats count toward that limit.

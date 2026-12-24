@@ -110,6 +110,18 @@ it.each([
   expect(markup.includes('href="/catalog"')).toBe(canCreate);
   if (!canCreate) expect(markup).toContain("An admin or sales member can add a brand in Catalog.");
 });
+it.each([
+  { roles: ["brewer"], allowed: false },
+  { roles: ["warehouse"], allowed: true },
+  { roles: ["brewer", "warehouse"], allowed: true },
+  { roles: ["admin"], allowed: true },
+])("gates the Repack action and its inputs for $roles", async ({ roles, allowed }) => {
+  state.roles = roles;
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(render(page.props.actions).includes(">Repack<")).toBe(allowed);
+  expect(state.calls.includes("list_repack_parents")).toBe(allowed);
+});
+
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
 // that page lets in (upsert_brand, the /pricing reads, list_water_profiles).
 it.each([
