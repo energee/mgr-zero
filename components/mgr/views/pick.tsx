@@ -27,7 +27,7 @@ export function PickView({ model, footer, quantities, onQuantity, onShort, onPri
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
     {E.polite(model.subtitle)}
-    {model.note && E.fld("Note", model.note)}
+    {model.note && E.fld("Note", <span className="wrap-anywhere">{model.note}</span>)}
     {model.lines.map((line, i) => <Fragment key={line.key}>
       {startsGroup(model.lines, i) && E.ttl(line.group)}
       {E.row(<BrandedName name={line.name} alias={line.alias} />, <>Ordered {line.ordered}{line.available && ` · ${line.available}`}</>,

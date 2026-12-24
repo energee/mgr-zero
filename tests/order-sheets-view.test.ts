@@ -204,6 +204,8 @@ describe("Pick view", () => {
     const model = toPickViewProps({ ...orderPick, order: { ...orderPick.order, pickup: true, note: " Leave by the side door " } });
     expect(model.subtitle).toBe("Ridgeline Tap Room · ships Sep 10, 2026 · pickup");
     expect(html(createElement(PickView, { model }))).toContain("Leave by the side door");
+    // A pasted link has no spaces, so it must be allowed to break on a phone.
+    expect(html(createElement(PickView, { model }))).toContain('<span class="wrap-anywhere">Leave by the side door</span>');
     expect(toPickViewProps({ ...orderPick, order: { ...orderPick.order, note: " " } }).note).toBeUndefined();
   });
 });
