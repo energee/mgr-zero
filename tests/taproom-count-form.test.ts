@@ -84,7 +84,9 @@ it("moves to a new day even when stock is unchanged, and says so when that clear
   view.onQuantity(view.state.draft.lines[0].key, "4");
   const moved = draw(tomorrow);
   expect(quantities(moved)).toEqual([""]);
-  expect(moved.state.attempt).toMatchObject({ kind: "error", message: expect.stringMatching(/some counts were cleared/) });
+  expect(moved.state.attempt).toEqual({ kind: "idle", cleared: true });
+  reload();
+  expect(draw(tomorrow).state.attempt).toEqual({ kind: "idle", cleared: true });
 });
 
 it("gives the counts back after a reload, and drops them once the count is saved", async () => {

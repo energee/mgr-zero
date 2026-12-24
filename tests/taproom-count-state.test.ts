@@ -268,7 +268,7 @@ describe("taproom count controlled state", () => {
 
     const fresh = { ...snapshot, revision: "revision-two", lines: snapshot.lines.map((line) => ({ ...line, qty_before: 3 })) };
     state = replaceCountSnapshot(state, fresh);
-    expect(state.attempt).toEqual({ kind: "idle" });
+    expect(state.attempt).toEqual({ kind: "idle", cleared: true });
     expect(state.draft.revision).toBe("revision-two");
     expect(state.draft.lines.map((line) => line.quantity)).toEqual(["", ""]);
   });
@@ -282,7 +282,7 @@ describe("taproom count controlled state", () => {
       { ...snapshot.lines[0], bin_id: "new-bin", qty_before: 1 }, snapshot.lines[0], { ...snapshot.lines[1], qty_before: 3 },
     ] };
     state = replaceCountSnapshot(failCountAttempt(state, "stale", "Stock changed"), moved);
-    expect(state.attempt).toEqual({ kind: "idle" });
+    expect(state.attempt).toEqual({ kind: "idle", cleared: true });
     expect(state.draft.revision).toBe("revision-two");
     expect(state.draft.lines.map(({ quantity, disposition }) => [quantity, disposition])).toEqual([["", "sold"], ["3", "destroyed"], ["", "sold"]]);
     expect(countSubmitReason(state)).toBe("Still needed: a count for 2 of 3 buckets.");

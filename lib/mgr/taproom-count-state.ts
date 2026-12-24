@@ -51,7 +51,8 @@ export type CountDraftLine = {
 };
 
 type FrozenAttempt = { kind: "submitting" | "unknown"; requestId: string; payload: TaproomCountInput; message?: string };
-type CountAttempt = FrozenAttempt | { kind: "idle" } | { kind: "stale" | "error"; message: string };
+/** `cleared`: moving to this worksheet dropped typed counts (restoreCount); the next change resets it. */
+type CountAttempt = FrozenAttempt | { kind: "idle"; cleared?: boolean } | { kind: "stale" | "error"; message: string };
 export type CountFailureKind = "unknown" | "stale" | "error";
 
 export type TaproomCountState = {
@@ -175,14 +176,18 @@ function keepCount({ countedOn, priorCount, lines }: TaproomCountState["draft"])
 }
 
 /** Puts kept counts back on a new worksheet. A bucket whose recorded stock changed, or that is new, is
- *  left as it was. A newer saved count or another day starts a different count, so nothing is put back. */
+ *  left as it was. A newer saved count or another day starts a different count, so nothing is put back.
+ *  A typed count that was not put back marks the attempt `cleared`, so the page can say so. */
 export function restoreCount(state: TaproomCountState, kept: KeptCount): TaproomCountState {
   const { draft } = state;
-  if (kept.countedOn !== draft.countedOn || kept.priorCountId !== (draft.priorCount?.id ?? null)) return state;
-  return { ...state, draft: { ...draft, lines: draft.lines.map(line => {
+  const sameCount = kept.countedOn === draft.countedOn && kept.priorCountId === (draft.priorCount?.id ?? null);
+  const lines = draft.lines.map(line => {
     const typed = kept.lines[line.key];
-    return typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
-  }) } };
+    return sameCount && typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
+  });
+  const typedCount = (entries: { quantity: string }[]) => entries.filter(entry => entry.quantity !== "").length;
+  const cleared = typedCount(lines) < typedCount(Object.values(kept.lines));
+  return { ...state, draft: { ...draft, lines }, attempt: cleared && state.attempt.kind === "idle" ? { kind: "idle", cleared } : state.attempt };
 }
 
 /** An unfinished count is private to this actor, brewery, taproom and browser tab. */

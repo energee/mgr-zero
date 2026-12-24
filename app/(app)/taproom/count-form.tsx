@@ -119,8 +119,6 @@ export function TaproomPrintWorksheet({ breweryId, locationId, locationName, rev
   </>;
 }
 
-const clearedCountsMessage = "The day, the recorded stock or the last saved count changed, so some counts were cleared. Count the blank buckets again.";
-
 export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, roles, timeZone, print }: {
   breweryId: string;
   /** breweries.timezone, from the server page: SSR and hydration format the same times (#442). */
@@ -140,9 +138,7 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   const [shownVersion, setShownVersion] = useState(version);
   if (shownVersion !== version && !action.busy) {
     setShownVersion(version);
-    const moved = replaceCountSnapshot(state, snapshot, projection);
-    const typed = ({ draft }: TaproomCountState) => draft.lines.filter(line => line.quantity !== "").length;
-    setState(moved.attempt.kind === "idle" && typed(moved) < typed(state) ? { ...moved, attempt: { kind: "error", message: clearedCountsMessage } } : moved);
+    setState(current => replaceCountSnapshot(current, snapshot, projection));
   }
   const draftKey = countDraftKey(useCommandContext(), snapshot.location_id);
   useEffect(() => {

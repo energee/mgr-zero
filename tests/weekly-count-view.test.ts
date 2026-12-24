@@ -322,6 +322,13 @@ it("explains a count put back after a reload without waiting for a touch, and le
   expect(html).not.toContain("Count every displayed bucket explicitly");
 });
 
+it("says that counts were cleared without marking the kept ones invalid", () => {
+  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id: null, qty_before: 4 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: { ...state, attempt: { kind: "idle", cleared: true } }, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
+  expect(html).toContain("some counts were cleared");
+  expect(html).not.toContain('aria-invalid="true"');
+});
+
 it("tells Taproom exactly which stock is over, by the lot code Warehouse looks up", () => {
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["private-lot-id", null].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Amber · Sixtel", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "5");
