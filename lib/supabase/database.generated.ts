@@ -5559,6 +5559,9 @@ isOneToOne: false
 "correct_taproom_count":
 { Args: { "p_brewery": string,"p_corrections": Json,"p_count": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
+"count_undelivered_order_emails":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "create_agent_proposal":
 { Args: { "p_brewery": string,"p_command": string,"p_input": Json,"p_permit"?: string,"p_slack_message"?: string }; Returns: Json
                            },

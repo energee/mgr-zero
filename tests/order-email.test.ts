@@ -128,6 +128,34 @@ it("blocks uncertainty beyond the provider dedupe window", async () => {
   expect(sql(`select state||':'||last_error from private.order_email_deliveries where id='${deliveryId}'`, true)).toEqual(["blocked:retry_window_expired"]);
 });
 
+it("counts mail an outage holds or lost, never a bad address, and clears by itself", async () => {
+  const count = async () => {
+    const result = await rawDatabase(admin).rpc("count_undelivered_order_emails");
+    expect(result.error).toBeNull();
+    return result.data as number;
+  };
+  const { deliveryId } = await confirmed();
+  // The queue is shared by every brewery on the test stack, so compare with what is already there.
+  const before = await count();
+  const added = async (state: string, error: string | null, firstAttempt: string) => {
+    sql(`update private.order_email_deliveries set state='${state}',last_error=${error ? `'${error}'` : "null"},
+      first_attempt_at=now()-interval '${firstAttempt}',next_attempt_at=now(),lease_token=null,lease_expires_at=null where id='${deliveryId}'`);
+    return await count() - before;
+  };
+  expect(await added("pending", "provider_uncertain", "10 minutes")).toBe(0);
+  expect(await added("pending", "provider_uncertain", "2 hours")).toBe(1);
+  expect(await added("accepted", null, "2 hours")).toBe(0);
+  // The run that gives up returns no email to send, and still counts it for a day.
+  expect(await added("pending", "provider_uncertain", "23 hours 5 minutes")).toBe(1);
+  expect(await lease(deliveryId)).toBeUndefined();
+  expect(await count() - before).toBe(1);
+  expect(await added("blocked", "retry_window_expired", "46 hours")).toBe(1);
+  expect(await added("blocked", "retry_window_expired", "48 hours")).toBe(0);
+  expect(await added("blocked", "provider_rejected", "2 hours")).toBe(0);
+  expect(await added("blocked", "no_recipient", "2 hours")).toBe(0);
+  expect((await rawDatabase(staff.db).rpc("count_undelivered_order_emails")).error?.code).toBe("42501");
+});
+
 it("rechecks buyer access and never retargets a changed email", async () => {
   const { deliveryId } = await confirmed();
   await admin.from("customer_users").delete().eq("customer_id", customer.customerId).eq("user_id", buyer.id);

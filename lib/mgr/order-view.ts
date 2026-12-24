@@ -62,6 +62,8 @@ export type OrderViewModel = {
   restockNote?: string;
   /** Set while a picked order awaits the re-pick of lines changed after it was picked (#811). */
   repickNote?: string;
+  /** A confirmation email MGR gave up on, on an order still open. */
+  emailNote?: string;
   putBackHref?: string;
   confirmHref?: string;
   editHref?: string;
@@ -264,6 +266,15 @@ function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | 
   return cogs.margin_pct === null ? money(cogs.cost_cents) : `${money(cogs.cost_cents)} · margin ${cogs.margin_pct}%`;
 }
 
+/** Warns while an open order's buyer may not know it is confirmed. A customer with no portal buyer never gets the email, so that is no warning. */
+function emailNoteFor(order: OrderSnapshot["order"], emailStatuses: OrderSnapshot["emailStatuses"]): string | undefined {
+  const open = order.status === "confirmed" || order.status === "picked";
+  const stopped = emailStatuses?.some((email) => email.state === "blocked" && email.last_error !== "no_recipient");
+  return open && stopped
+    ? "MGR stopped sending a buyer’s confirmation email, so it may not have arrived. Read the reason in Confirmation email under Order details, then tell the buyer the order is confirmed."
+    : undefined;
+}
+
 /** Map a get_order payload onto OrderView's model. Inventory frames pass a
  *  fixture snapshot through this same function. */
 export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, locations, deliveryOutcome, invoice, backHref, timeZone, cogs, deposits, actorNames, emailStatuses }: OrderSnapshot): OrderViewModel {
@@ -297,6 +308,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
     costLine: costLineFor(order, cogs),
     restockNote: restockNoteFor(order, lines),
     repickNote: orderNeedsRepick(order) ? "Changed after pick: count the added or raised lines; the rest is already staged." : undefined,
+    emailNote: emailNoteFor(order, emailStatuses),
     putBackHref: order.needs_restock ? (backHref ? `/orders/${order.id}/restock` : "#") : undefined,
     editHref: orderAllows("update_draft_order", order.status) ? (backHref ? `/orders/${order.id}/edit` : "#") : undefined,
     confirmHref: orderAllows("confirm_order", order.status) ? (backHref ? `/orders/${order.id}/confirm` : "#") : undefined,

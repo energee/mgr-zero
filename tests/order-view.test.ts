@@ -87,6 +87,23 @@ describe("Order view loop", () => {
     expect(html).toContain("Blocked: retry window expired");
   });
 
+  it("warns on an open order when MGR gave up on a confirmation email, not when the customer has no portal buyer", () => {
+    type Email = NonNullable<OrderSnapshot["emailStatuses"]>[number];
+    const html = (last_error: string, status: "confirmed" | "picked" | "shipped" | "cancelled" = "confirmed", state: Email["state"] = "blocked") =>
+      renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps({ ...orderConfirmedWholesale,
+        order: { ...orderConfirmedWholesale.order, status }, emailStatuses: [{ state: "accepted", last_error: null }, { state, last_error }] }) }));
+    const warning = "then tell the buyer the order is confirmed";
+    for (const reason of ["provider_rejected", "retry_window_expired"]) {
+      expect(html(reason)).toContain(warning);
+      expect(html(reason, "picked")).toContain(warning);
+      expect(html(reason, "shipped")).not.toContain(warning);
+      expect(html(reason, "cancelled")).not.toContain(warning);
+    }
+    expect(html("no_recipient")).not.toContain(warning);
+    expect(html("provider_uncertain", "confirmed", "pending")).not.toContain(warning);
+    expect(html("recipient_changed", "confirmed", "suppressed")).not.toContain(warning);
+  });
+
   it("distinguishes no recorded confirmation from unauthorized diagnostics and internal transfers", () => {
     expect(toOrderViewProps({ ...orderConfirmedWholesale, emailStatuses: [] }).facts)
       .toContainEqual({ label: "Confirmation email", value: "No confirmation email recorded", wide: true });

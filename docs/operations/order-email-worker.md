@@ -75,12 +75,26 @@ response exists. A validated opaque `deliveryId` identifies a leased delivery;
 logs never include recipients, message contents, credentials, raw provider
 payloads, or exception messages. The status API keeps its existing generic
 `provider_uncertain` / `provider_rejected` codes; detailed causes are operator
-logs, not customer-facing fields. A batch with retries or blocked emails and no
-provider acceptances returns HTTP 503 with `ok: false` and the delivery counts.
-The hosted-jobs workflow's `curl --fail-with-body` fails that run, so the existing
-workflow watcher can report it. Empty and partially successful batches return
-HTTP 200; partial failures remain visible in the counts and on each order.
-Fatal worker failures return a generic HTTP 500.
+logs, not customer-facing fields. The hosted-jobs workflow's
+`curl --fail-with-body` fails a run that is not HTTP 200, so the workflow watcher
+reports it. The deliver route answers:
+
+| Status | When |
+| --- | --- |
+| 503 | Every email in the batch is waiting for a retry, or `undelivered` is above zero |
+| 200 | Otherwise, including an empty batch and a batch where the provider refused an address |
+| 500 | The worker itself failed |
+
+`undelivered` counts mail an outage is holding or has lost: emails still waiting
+an hour after their first attempt, and emails that passed the 23-hour cutoff in
+the last day (`count_undelivered_order_emails`). The alert therefore stays open
+after the last retry, and closes by itself a day after the last lost email. Use
+that day to find the affected orders and tell those buyers.
+
+An address the provider refused never fails this route. Its order warns Admin
+and Sales while the order is confirmed or picked. The digest route still fails
+when every digest was refused, because no order shows a digest. A digest left
+for the hourly run and refused there appears only in the log, as `rejected`.
 
 A 401 from `/api/email/jobs/deliver` itself fails before any worker log.
 It means the deployed `ORDER_EMAIL_JOB_SECRET` is unset or differs from the
