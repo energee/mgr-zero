@@ -34,7 +34,6 @@ export function ChannelView({
   const feeError = oneWayKegFeeError(model.oneWayKegFee);
   const save = E.submit("Save channel", { submitting, reason: feeError ?? submitReason(model.name.trim() ? [] : ["a channel name"]) });
   const onTaxTreatment = controls.taxTreatment;
-  const onPallets = controls.pallets;
   return (
     <>
       {E.edit("Channel name", model.name, "text", undefined, { id: nameId, onChange: controls.name, required: Boolean(controls.name), error: nameError ?? undefined })}
@@ -46,9 +45,7 @@ export function ChannelView({
         {E.edit("One-way keg fee ($)", model.oneWayKegFee, "number", undefined, { onChange: controls.oneWayKegFee, id: feeId, min: 0, max: 21474836.47, step: 0.01, error: feeError, "aria-describedby": `${feeId}-help` })}
         <FieldDescription id={`${feeId}-help`}>Charged for each one-way keg on this channel&apos;s wholesale orders. Blank or 0 means no fee. A change applies to lines added later. A saved draft keeps its fee until it is saved again or its buyer submits it.</FieldDescription>
       </div>
-      {E.ttl("Ships on pallets")}
-      {E.chips(["Yes", "No"], model.pallets ? 0 : 1, onPallets ? { onChange: index => onPallets(index === 0), label: "Ships on pallets" } : undefined)}
-      {E.info("No turns off the pallet fit, the pallet line and Fill the pallet for this channel's portal buyers.")}
+      {E.row("Ships on pallets", "When off, this channel's portal buyers see no pallet fit, pallet line or Fill the pallet.", E.sw(model.pallets, "Ships on pallets", controls.pallets))}
       {messages}
       {footer !== undefined ? footer?.(save) : save}
     </>

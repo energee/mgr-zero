@@ -247,6 +247,14 @@ describe("Channel view", () => {
     expect(html).toMatch(/Blank or 0 means no fee/);
   });
 
+  it("sets Ships on pallets with a switch, as other on/off settings are", () => {
+    for (const pallets of [true, false]) {
+      const html = htmlOf(createElement(ChannelView, { model: { ...toChannelViewProps(channelExport), pallets } }));
+      expect(html).toMatch(new RegExp(`role="switch" aria-checked="${pallets}"[^>]*aria-label="Ships on pallets"`));
+      expect(html).not.toMatch(/>(Yes|No)<\/button>/);
+    }
+  });
+
   it("withholds Save for a fee that is not whole cents", () => {
     const html = htmlOf(createElement(ChannelView, { model: { ...toChannelViewProps(channelExport), oneWayKegFee: "1.234" } }));
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save channel<\/button>/);

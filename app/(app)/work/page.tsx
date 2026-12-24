@@ -13,7 +13,6 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { WorkList } from "./work-list";
 import { navTitle } from "@/lib/mgr/nav";
-import { breweryDate } from "@/lib/date-format";
 import { ORDER_SHEET_PARAM, sheetId } from "@/lib/mgr/order-sheet";
 import { OrderSheetFromAddress } from "../orders/order-sheet";
 
@@ -27,7 +26,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
   return (
     <>
       <WorkList
-        rows={rows} defaults={defaultWorkKinds(brewery.roles)} clock={{ timeZone: brewery.timeZone, today: breweryDate(brewery.timeZone) }}
+        rows={rows} defaults={defaultWorkKinds(brewery.roles)} clock={{ timeZone: brewery.timeZone, now: new Date() }}
         chips={Object.keys(workHrefsFor(brewery.roles))}
         createAction={canCreate ? <Button size="sm" asChild><Link href="/orders/new">New order</Link></Button> : null}
       />

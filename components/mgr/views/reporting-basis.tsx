@@ -43,12 +43,12 @@ export function ReportingBasisView({ basis, history, timeZone, busy = false, err
     }}>
       <FieldGroup>
         {E.edit("Corrected books opened on", date, "date", undefined, { id: `${id}-date`, onChange: setDate, disabled: busy || locked })}
-        <Button type="button" variant="outline" disabled={busy || locked || !date} onClick={() => setDate("")}>Clear date · count all history</Button>
+        {E.btn("Clear date · count all history", busy || locked || !date ? "g disabled" : "g", undefined, () => setDate(""))}
         {E.edit("Correction reason", reason, "text", undefined, { id: `${id}-reason`, onChange: setReason, required: true, disabled: busy || locked })}
         {E.row("I understand affected filed periods need amendment outside MGR", "", E.sw(confirmed, "Confirm amendment responsibility", setConfirmed, busy || locked))}
         {error && <CommandFormMessage error={error} />}
-        {locked ? <Button type="button" disabled={busy || !onRetry} onClick={onRetry}>{busy ? "Saving…" : "Retry unchanged correction"}</Button>
-          : E.submit("Record correction and flag amendments", { reason: reportingBasisReason(basis, date, reason, confirmed), submitting: busy, className: "h-auto whitespace-normal py-2" })}
+        {E.pin(locked ? <Button type="button" disabled={busy || !onRetry} onClick={onRetry}>{busy ? "Saving…" : "Retry unchanged correction"}</Button>
+          : E.submit("Record correction and flag amendments", { reason: reportingBasisReason(basis, date, reason, confirmed), submitting: busy, className: "h-auto whitespace-normal py-2" }))}
       </FieldGroup>
     </form>
     <h4 className="text-sm font-medium">Reporting basis history</h4>

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { E } from "@/components/mgr/e";
+import { BRIGHT_ON, E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { OrderQuantity } from "./new-order";
@@ -35,15 +35,15 @@ export function ShipView({ model, sources, footer, tape, invoiceTiming, quantiti
     {E.edit("Shipped on", shippedOn, "date", undefined, { onChange: onShippedOn, max: today, required: true })}
     {E.edit("Carrier", carrier, "text", undefined, { onChange: onCarrier, placeholder: "optional" })}
     {E.edit("Tracking", tracking, "text", undefined, { onChange: onTracking, placeholder: "optional" })}
-    <ToggleGroup type="single" variant="outline" size="sm" className="flex-wrap justify-start" value={onInvoiceTiming ? String(timing) : undefined} defaultValue={onInvoiceTiming ? undefined : String(timing)}
+    <ToggleGroup type="single" size="sm" className="flex-wrap justify-start" value={onInvoiceTiming ? String(timing) : undefined} defaultValue={onInvoiceTiming ? undefined : String(timing)}
       onValueChange={value => { if (value !== "") onInvoiceTiming?.(value === "1" ? "on_delivery" : "now"); }}>
-      <ToggleGroupItem value="0">Invoice now</ToggleGroupItem>{!model.pickup && <ToggleGroupItem value="1">On delivery</ToggleGroupItem>}
+      <ToggleGroupItem value="0" className={BRIGHT_ON}>Invoice now</ToggleGroupItem>{!model.pickup && <ToggleGroupItem value="1" className={BRIGHT_ON}>On delivery</ToggleGroupItem>}
     </ToggleGroup>
     {model.pickup && E.info("A pickup order is invoiced when it ships.")}
     {E.tape(tape ?? model.tape)}
     {sources}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : <IrreversibleSubmit label="Ship order" reason={reason} submitting={submitting} busy="Shipping…" className="w-full md:w-fit md:self-end" />}
+    {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Ship order" reason={reason} submitting={submitting} busy="Shipping…" />)}
   </>;
 }

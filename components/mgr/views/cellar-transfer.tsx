@@ -4,7 +4,7 @@
 // the barrels moving, the blend or transfer preview, and what happens to the beer left in the source. The form wraps it in cellar-transfer-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
-import { E, type PickEmpty } from "@/components/mgr/e";
+import { BRIGHT_ON, E, type PickEmpty } from "@/components/mgr/e";
 import { Qty } from "@/components/mgr/qty";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -61,14 +61,14 @@ export function CellarTransferView({ model, onChange, messages, footer, submitti
       {source && E.fld(`Remainder in ${source.vessel_name ?? "source"}`, remainderText(source, preview.remainder))}
       {source && preview.valid && held !== undefined && held > 0 && <Field>
         <FieldLabel id={restId}>What happens to the remainder</FieldLabel>
-        <ToggleGroup type="single" variant="outline" size="sm" className="flex-wrap justify-start" aria-labelledby={restId}
+        <ToggleGroup type="single" size="sm" className="flex-wrap justify-start" aria-labelledby={restId}
           value={allLost ? "loss" : keeping ? "hold" : ""}
           onValueChange={value => {
             if (value === "loss") onChange?.({ loss: String(held), keepBbl: null });
             if (value === "hold") onChange?.(allLost ? { loss: "", keepBbl: held } : { keepBbl: preview.remainder });
           }}>
-          <ToggleGroupItem value="hold">Leave in {source.vessel_name ?? "source"}</ToggleGroupItem>
-          <ToggleGroupItem value="loss" disabled={earlier}>Record as loss</ToggleGroupItem>
+          <ToggleGroupItem value="hold" className={BRIGHT_ON}>Leave in {source.vessel_name ?? "source"}</ToggleGroupItem>
+          <ToggleGroupItem value="loss" disabled={earlier} className={BRIGHT_ON}>Record as loss</ToggleGroupItem>
         </ToggleGroup>
         {earlier && <FieldDescription>For an earlier transfer, leave the beer in the tank first. Then choose Record remaining loss from the Transfer menu.</FieldDescription>}
       </Field>}

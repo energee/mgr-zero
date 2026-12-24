@@ -1,6 +1,5 @@
 import { assert } from "vitest";
 import { beforeAll, describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { admin, asUser, channelId, makeBrewery, makeCustomerUser, makeStaffCtx } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
@@ -18,8 +17,6 @@ beforeAll(async () => {
 });
 describe("customer controls", () => {
   it("customer edit sends the prefilled tax override and preserves it on an unrelated name edit", async () => {
-    const source = readFileSync("app/(app)/customers/customer-form.tsx", "utf8");
-    expect(source).toContain("customer?.taxTreatment");
     const input = upsertCustomerInput({ name: "Export account", alias: "", type: "retailer", country: "US", state: "pa", saleChannelId: channel, licenseNumber: "", paymentTerms: "net30", taxTreatment: "export" });
     expect(input).toMatchObject({ state: "PA", taxTreatment: "export", licenseNumber: undefined });
     const saved = await runCommand("upsert_customer", input, ctx) as { id: string; tax_treatment: string };

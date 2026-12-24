@@ -17,6 +17,7 @@ const snapshot: VendorDetailSnapshot = {
     { id: "po1", po_no: 141, status: "partially_received", closed_at: null, ordered_on: "2026-09-01", expected_on: null, lines_open: 1 },
     { id: "po2", po_no: 143, status: "draft", closed_at: null, ordered_on: null, expected_on: null, lines_open: 2 },
   ],
+  today: "2026-09-10",
   materials: [
     { id: "m1", name: "Citra", category: "hop", purchase_uom: "lb", active: true },
     { id: "m2", name: "Galaxy & co", category: "hop", purchase_uom: "each", pack_name: "box", active: false },
@@ -93,8 +94,8 @@ describe("toVendorDetailViewProps", () => {
 
   it("names each open order by number, status and next action, linking its page", () => {
     expect(toVendorDetailViewProps(snapshot).purchaseOrders?.rows).toEqual([
-      { key: "po1", title: "PO-0141", detail: "Partially received · 1 line still due", verb: "Receive", tone: "attention", warning: true, href: "/purchase-orders/po1" },
-      { key: "po2", title: "PO-0143", detail: "Draft", verb: "Mark sent", tone: "info", warning: false, href: "/purchase-orders/po2" },
+      { key: "po1", title: "PO-0141", detail: "Partially received · 1 line still due", verb: "Receive", tone: "attention", warning: true, overdue: false, href: "/purchase-orders/po1" },
+      { key: "po2", title: "PO-0143", detail: "Draft", verb: "Mark sent", tone: "info", warning: false, overdue: false, href: "/purchase-orders/po2" },
     ]);
   });
 

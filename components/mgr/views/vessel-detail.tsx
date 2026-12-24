@@ -62,7 +62,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
         })}
       </FieldGroup>
       {messages}
-      {footer !== undefined ? footer : E.submit("Save vessel", { submitting, reason })}
+      {footer !== undefined ? footer : E.pin(E.submit("Save vessel", { submitting, reason }))}
       {remove && <DeleteSection title="Delete vessel" rule="A vessel that has held beer is retired instead, and its batch history stays.">{remove}</DeleteSection>}
     </Facts> : <>
       {E.group("Vessel facts")}
