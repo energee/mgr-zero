@@ -10,6 +10,7 @@
 
 import { PackagingSourcePicker, type PackagingSourceOccupancy as Occupancy } from "@/components/mgr/views/plan-actions";
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PackagingCloseFields } from "@/components/mgr/views/close-packaging-run";
@@ -40,10 +41,13 @@ export function StartRunButton({ runId }: { runId: string }) {
   );
 }
 
-/** Recheck the material plan before submitting the close. `packages` are the active packages of the run's brand. */
+const PLAN_CHANGED = "The material plan changed. Check the material actuals against it, then close again.";
+
+/** Recheck the packages and material plan before submitting the close. `packages` are the active packages of the run's brand. */
 export function CloseRunForm({ runId, outputs, packages, locations, bins, today, initialPlan }: { runId: string; outputs: Output[]; packages: { id: string; name: string }[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan }) {
   const breweryId = useBrewery();
   const context = useCommandContext();
+  const router = useRouter();
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: row.qty_planned, bblPerUnit: row.bbl_per_unit ?? undefined })));
   // close_packaging_run records the draw to three decimals.
   const [fields, setFields] = useState({ bblDrawn: draw === undefined ? "" : String(Number(draw.toFixed(3))), lotCode: "", packagedOn: today, bestBy: "", ...finishedGoodsStart(locations, bins) });
@@ -56,7 +60,8 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const retry = pending?.name === "close_packaging_run" && !busy;
   const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id] ?? "", planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
   /** Save an unplanned package at 0 planned. update_packaging_run replaces every output, so the saved ones are read
-   *  again and sent back with it. The new plan's materials join the ones already being filled in. */
+   *  again and sent back with it. The new plan's materials join the ones already being filled in. At 0 planned it adds
+   *  no amounts, so a different amount for a material already listed means the plan changed since the page loaded. */
   async function addPackage(skuId: string) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -68,6 +73,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       setPlan(current);
       setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })]);
+      if (plan.planned.some(row => current.planned.find(next => next.materialId === row.materialId)?.qty !== row.qty)) setError(PLAN_CHANGED);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");
     } finally {
@@ -75,17 +81,26 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       setReviewing(false);
     }
   }
-  /** Re-read the material plan, then close against it. A plan that changed since the page loaded is shown instead of
-   *  sent, so the actuals are reviewed against it first; close_packaging_run would refuse the old revision anyway. */
+  /** Re-read the material plan and packages, then close against them. A plan that changed since the page loaded is shown
+   *  instead of sent, so the actuals are reviewed against it first; close_packaging_run would refuse the old revision
+   *  anyway. It would record a package this form does not list as 0, so changed packages reload the page instead. */
   async function reviewAndClose() {
     if (inFlight.current) return;
     inFlight.current = true;
     setReviewing(true); setError(null);
     try {
-      const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
+      const [current, saved] = await Promise.all([
+        command(breweryId, "get_packaging_close_plan", { runId }, undefined, context),
+        command(breweryId, "get_packaging_run", { runId }, undefined, context),
+      ]) as [PackagingClosePlan, { outputs: Output[] }];
       setPlan(current);
+      if (saved.outputs.length !== outputs.length || saved.outputs.some(row => !outputs.some(shown => shown.sku_id === row.sku_id))) {
+        router.refresh();
+        setError("The packages on this run changed. Check the counts and material actuals, then close again.");
+        return;
+      }
       if (current.revision !== plan.revision) {
-        setError("The material plan changed. Check the material actuals against it, then close again.");
+        setError(PLAN_CHANGED);
         return;
       }
       if (packagingCloseReason({ ...model, plan: current })) {

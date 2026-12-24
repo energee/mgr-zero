@@ -209,13 +209,12 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   }));
   close().props.onField("lotCode", "LOT");
   const response = Promise.withResolvers<unknown>();
-  vi.mocked(command).mockReturnValueOnce(response.promise);
+  vi.mocked(command).mockReturnValueOnce(response.promise).mockResolvedValueOnce({ outputs: initial.outputs.map(row => ({ sku_id: row.id })) });
   const submit = close().props.onSubmit;
   submit(); submit();
-  expect(command).toHaveBeenCalledOnce();
+  expect(command).toHaveBeenCalledTimes(2); // One read each of the plan and the packages.
   response.resolve({ ...initial.plan, sources: initial.plan.sources.map(source => ({ ...source, qty: 0 })) });
-  await response.promise;
-  await Promise.resolve();
+  await vi.waitFor(() => expect(action.setError).toHaveBeenLastCalledWith(expect.any(String)));
   expect(action.run).not.toHaveBeenCalled();
   expect(close().props.model.plan.sources.every((source: { qty: number }) => source.qty === 0)).toBe(true);
   expect(action.setError).toHaveBeenCalledWith("The available material stock changed. Check the current sources and actuals, then close again.");
@@ -244,6 +243,7 @@ it("adds an unplanned package by sending every saved line, and keeps the counts 
   });
   expect(form().props.model.plan).toEqual(current);
   expect(form().props.model.actuals.map((row: { materialId: string }) => row.materialId)).toContain("tray");
+  expect(action.setError).toHaveBeenLastCalledWith(null);
   const outputs = [...hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
     { id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }];
   const after = closeRun({ packages, outputs }).props;
@@ -257,4 +257,28 @@ it("leaves the materials alone when adding a package is refused", async () => {
   await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
   expect(command).toHaveBeenCalledOnce();
   expect(closeRun().props.model.plan).toEqual(hazyCloseFields.plan);
+});
+
+it("asks for a count instead of closing when a package was added since the form opened", async () => {
+  const saved = [...hazyCloseFields.outputs.map(row => ({ sku_id: row.id })), { sku_id: "extra" }];
+  closeRun().props.onField("lotCode", "LOT");
+  // A package with no materials leaves the plan revision as it was, so only the packages show the change.
+  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: saved });
+  closeRun().props.onSubmit();
+  await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledOnce());
+  expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("packages on this run changed"));
+  expect(action.run).not.toHaveBeenCalled();
+
+  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: saved.slice(0, -1) });
+  closeRun().props.onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({ runId: "run" })));
+});
+
+it("says the material plan changed when adding a package brings in new amounts for the planned ones", async () => {
+  const [material, ...rest] = hazyCloseFields.plan.planned;
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] })
+    .mockResolvedValueOnce({ ...hazyCloseFields.plan, revision: "next", planned: [{ ...material, qty: material.qty * 2 }, ...rest] });
+  action.run.mockResolvedValueOnce(true);
+  await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
+  expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material plan changed"));
 });

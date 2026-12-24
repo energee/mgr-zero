@@ -32,6 +32,9 @@ it("closes a started run with a package added after the start", async () => {
   await runCommand("update_packaging_run", { runId: run.id, startedAt: "2026-09-03T15:00:00Z" }, ctx);
 
   await runCommand("update_packaging_run", { runId: run.id, outputs: [{ skuId: planned.skuId, qtyPlanned: 100 }, { skuId: extra.id, qtyPlanned: 0 }] }, ctx);
+  const { outputs } = await runCommand("get_packaging_run", { runId: run.id }, ctx) as { outputs: { sku_name: string }[] };
+  const names = outputs.map(row => row.sku_name);
+  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   const plan = await runCommand("get_packaging_close_plan", { runId: run.id }, ctx) as PackagingClosePlan;
   expect(plan.planned).toMatchObject([{ materialId: carrier, qty: 0 }]);
   await runCommand("close_packaging_run", {
