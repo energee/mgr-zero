@@ -160,13 +160,13 @@ describe("Slack proposal ownership", () => {
     expect(sql(`select name from public.bins where brewery_id='${breweryId}' and name='Pantry'`)).toEqual([]);
   });
 
-  async function announcedProposal() {
+  async function announcedProposal(words = "adding Pantry") {
     const bot = await linkedThread();
     await deliver({}, bot.team);
     const messageId = (await bot.pending())[0].messageId;
     const { proposalId } = await proposeCommand(bot.ctx, { ...bot.bin, slackMessageId: messageId });
     const posts = interceptProviders([]);
-    await postInSlack(bot.ctx, messageId, { purpose: "proposal", text: "adding Pantry", proposalId });
+    await postInSlack(bot.ctx, messageId, { purpose: "proposal", text: words, proposalId });
     scheduled.mockClear();
     /** Run what the decision scheduled for after its response, then return what the thread heard. */
     const heard = async () => {
@@ -185,6 +185,12 @@ describe("Slack proposal ownership", () => {
     await runCommand(command, { proposalId, ...input }, requester);
     expect(await heard()).toMatchObject([{ channel, thread_ts: root, text, reply_broadcast: false }]);
     expect(sql(`select text from private.slack_posts where proposal_id='${proposalId}' and outcome and ts is not null`)).toEqual([text]);
+  });
+
+  it("leaves the next steps out of an outcome", async () => {
+    const { requester, proposalId, heard } = await announcedProposal("packaging 0.5 bbl of Pils from BT2. Its counts are next, then Stout.");
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toMatchObject([{ text: "Declined: packaging 0.5 bbl of Pils from BT2." }]);
   });
 
   it("tells the thread a change failed without giving the reason", async () => {

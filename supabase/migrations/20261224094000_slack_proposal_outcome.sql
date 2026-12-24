@@ -27,7 +27,8 @@ begin
   return jsonb_build_object('id',post_id,'channel',dest,'thread',m.thread_ts,'ts',m.ts);
 end $$;
 
--- Reuse the words the thread already saw, so an outcome shares nothing new. No
+-- Reuse the words the thread already saw, so an outcome shares nothing new. Keep
+-- only the first sentence: a later one names next steps, not this change. No
 -- row means nothing to say: never announced, replies off or channel changed. Only
 -- a confirmed post counts. An agent can call reserve_slack_post directly with text
 -- MGR never checked, but only MGR's server can record a Slack timestamp.
@@ -36,7 +37,7 @@ language sql security definer set search_path = '' as $$
   insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction,proposal_id,outcome)
   select brewery_id,actor_id,client_id,channel,thread_ts,message_id,p_lead || ': ' || change || '.',false,proposal_id,true
   from (
-    select p.*,substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$') as change
+    select p.*,regexp_replace(substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$'),'\. [[:upper:]].*$','') as change
     from private.slack_posts p
     join private.slack_bot_settings s on s.brewery_id=p.brewery_id and s.channel=p.channel and s.replies_enabled
     where p.proposal_id=p_proposal and not p.outcome and p.ts is not null

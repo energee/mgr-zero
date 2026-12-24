@@ -63,7 +63,7 @@ export const SLACK_SHARE_RULE = "A reply may state production records that a que
 
 /** The words MGR itself puts in front of a proposal, its outcome or a feature request. A model never writes them. */
 export const SLACK_CLAIM = /^(i proposed|logged a feature request|done[:,]|declined:|didn[’']t go through:)/i;
-export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed”, “Logged a feature request”, “Done:”, “Declined:” and “Didn’t go through:”. MGR writes them.";
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed”, “Logged a feature request”, “Done”, “Declined” and “Didn’t go through”. MGR writes them.";
 
 /** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
 export function plainLine(max: number) {

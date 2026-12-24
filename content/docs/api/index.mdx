@@ -1063,8 +1063,8 @@ The routine also needs **Bot replies and reactions** on to propose changes.
    `proposal` or `feature` only after that step succeeded, and that reply is
    then required before the batch can be marked handled. After a failed
    `request_feature`, reply with `confirm` and do not call it again. Never
-   start a reply with “I proposed” or “Logged a feature request”: MGR writes
-   those words. MGR binds
+   start a reply with “I proposed”, “Logged a feature request”, “Done”,
+   “Declined” or “Didn’t go through”: MGR writes those words. MGR binds
    the brewery, message, thread and proposal. Don't pass `breweryId`,
    `messageId`, `slackMessageId` or `proposalId`. The same text and reaction
    limits apply.
