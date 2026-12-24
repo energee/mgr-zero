@@ -103,7 +103,6 @@ import { toPortalInvoiceViewProps } from "../lib/mgr/portal-invoice-view";
 import { invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
 import { toFormatsViewProps } from "../lib/mgr/formats-view";
 import { toFormatViewProps } from "../lib/mgr/format-view";
-import { toMoreViewProps } from "../lib/mgr/more-view";
 import { toPortalMeViewProps } from "../lib/mgr/portal-me-view";
 import { toPlanningViewProps } from "../lib/mgr/planning-view";
 import { toTodayViewProps } from "../lib/mgr/today-view";
@@ -767,7 +766,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("keeps setup in Settings, not standing-work navigation", () => {
-    const more = markup(createElement(MoreView, { model: toMoreViewProps(moreNavs) }));
+    const more = markup(createElement(MoreView, { rows: moreNavs }));
     for (const label of ["Vendors", "Formats", "Price group", "Settings"]) expect(more).toContain(label);
     for (const label of ["Sale channels", "Locations", "Chat"]) expect(more).not.toContain(label);
     const settings = markup(createElement(SettingsView, { model: settingsDemo }));

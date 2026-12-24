@@ -31,9 +31,26 @@ describe("desktop rail", () => {
     }
   });
 
-  it("heads More's sub-items with their areas (#1159)", () => {
+  const openLists = (pathname: string) => {
+    route.pathname = pathname;
     const html = shell(true);
-    for (const area of ["Sales", "Production", "Setup", "Menu"]) expect.soft(html).toContain(`>${area}</li>`);
+    route.pathname = "/";
+    return html.match(/<ul[^>]*data-sidebar="menu-sub"[^>]*>.*?<\/ul>/g) ?? [];
+  };
+
+  it("opens only the section holding the current page", () => {
+    expect(openLists("/")).toHaveLength(0);
+    for (const [pathname, sibling] of [["/beer", "/kegs"], ["/orders/abc", "/transfers"], ["/more", "/settings"]]) {
+      const lists = openLists(pathname);
+      expect.soft(lists, pathname).toHaveLength(1);
+      expect.soft(lists[0], pathname).toContain(`href="${sibling}"`);
+    }
+  });
+
+  it("draws only links under a tab, with no headings between them", () => {
+    const more = openLists("/more")[0] ?? "";
+    expect(more).not.toBe("");
+    expect(more.match(/<li\b/g)?.length).toBe(more.match(/<a\b/g)?.length);
   });
 
   it("wraps the label so the collapsed width can hide it", () => {
