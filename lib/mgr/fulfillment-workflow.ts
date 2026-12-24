@@ -59,15 +59,23 @@ export type RouteWorkflowFacts = {
   stops: readonly { delivered_at: string | null }[];
 };
 
-export function routeSummaryState(route: Pick<RouteWorkflowFacts, "departed_at"> & { returned_at?: string | null }, hasOpenStop: boolean) {
+export type RouteState = "returned" | "planned" | "in_progress" | "ready_to_return";
+
+export function routeSummaryState(route: Pick<RouteWorkflowFacts, "departed_at"> & { returned_at?: string | null }, hasOpenStop: boolean): RouteState {
   if (route.returned_at) return "returned";
   if (!route.departed_at) return "planned";
   return hasOpenStop ? "in_progress" : "ready_to_return";
 }
 
 /** Stop outcomes, not refused-stock check-in, determine when a route can return. */
-export function routePhase(route: RouteWorkflowFacts): string {
+export function routePhase(route: RouteWorkflowFacts): RouteState {
   return routeSummaryState(route, route.stops.some(stop => !stop.delivered_at));
+}
+
+/** A route is late once its delivery day has passed before every stop has an outcome.
+ *  Deliveries and Work both ask here. Both days are calendar dates in the brewery's zone. */
+export function routeOverdue(state: RouteState, deliveryDate: string, today: string): boolean {
+  return (state === "planned" || state === "in_progress") && deliveryDate < today;
 }
 
 export function routeDeparturePolicy(route: Pick<RouteWorkflowFacts, "driver_user_id">, stopCount: number, actor?: WorkflowActor) {
