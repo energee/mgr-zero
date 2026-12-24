@@ -5,6 +5,7 @@ import { SquareMark } from "@/components/mgr/brand-icons";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
 import { E } from "@/components/mgr/e";
+import { ConfirmDeleteControl } from "./confirm-delete";
 import { Button } from "@/components/ui/button";
 import type { DisconnectStatus } from "@/lib/mgr/integration-disconnect";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
@@ -67,7 +68,7 @@ export function ConnectSquareView({ configured = true, reconnect = false, blocke
 }) {
   return <div className="flex flex-col gap-2">
     {E.note("Connecting does not publish a menu, import old sales, or change inventory.")}
-    {E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect })}
+    {E.pin(E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect }))}
     <CommandFormMessage error={error ?? null} />
   </div>;
 }
@@ -87,22 +88,21 @@ function useSavedPick<Row>(row: Row, saved: string, onSave?: (row: Row, value: s
   return [value, pick] as const;
 }
 
-function LocationMappingRow({ row, locations, onSave, onRetire, busy }: {
+function LocationMappingRow({ row, locations, onSave, onRetire, busy, error }: {
   row: PosLocationRow; locations: { id: string; name: string }[];
   onSave?: (row: PosLocationRow, locationId: string) => Promise<boolean>;
   onRetire?: (row: PosLocationRow) => Promise<boolean>;
-  busy?: boolean;
+  busy?: boolean; error?: string | null;
 }) {
   const [locationId, pick] = useSavedPick(row, row.mgrLocationId, onSave, busy);
   return <div className="flex flex-col gap-3 rounded-lg border p-3">
     {E.group(row.name)}
     <SelectField id={`pos-location-${row.externalLocationId}`} label="MGR location" value={locationId}
       options={locations.map(location => ({ value: location.id, label: location.name }))} onChange={pick} disabled={busy} />
-    {row.mgrLocationId && <details>
-      <summary className="cursor-pointer text-sm">Retire mapping</summary>
-      {E.info("Keep existing sales at their saved location. Remove this menu and release the mapping so an Admin can map it correctly for future sales.")}
-      {E.btn("Retire mapping", busy ? "del disabled" : "del", undefined, () => void onRetire?.(row))}
-    </details>}
+    {row.mgrLocationId && <div><ConfirmDeleteControl title={`Retire mapping for ${row.name}`} triggerLabel="Retire mapping" size="sm" busy={busy} error={error} busyLabel="Retiring…"
+      onDelete={onRetire && (() => onRetire(row))}
+      name={<>Retire the mapping for <strong>{row.name}</strong>? This deletes its menu, price overrides and public menu address.</>}
+      warning="The address cannot be brought back. Past sales stay at their saved location. To replace the mapping, pick an MGR location again and set up a new menu." /></div>}
   </div>;
 }
 
@@ -116,7 +116,7 @@ export function SquareLocationsView({ rows, locations, busy, error, onSave, onRe
 }) {
   return <>
     {E.info("Locations come from Square. Each can map to one MGR location. Retire a mistaken mapping before replacing it; historical sales stay at their saved location.")}
-    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
+    {rows.length ? rows.map(row => <LocationMappingRow key={`${row.externalLocationId}:${row.mgrLocationId}`} row={row} locations={locations} onSave={onSave} onRetire={onRetire} busy={busy} error={error} />) : E.blank(posLocationsWorkflow(rows).recovery!, undefined, E.btn("Point of sale", "p", posHref))}
     <SettingsSaveStatus busy={busy} />
     <CommandFormMessage error={error ?? null} />
   </>;
@@ -158,18 +158,19 @@ function VariationMappingRow({ row, targets, busy, saving, onSave }: {
 
 export function PosSaleDetailView({ title, sale, revisions, backHref, backLabel = "Point of sale" }: {
   title: string; sale: PosSaleRow & { location: string; soldAt: string; quantity: string; expected: string; source: string };
-  revisions: { label: string; detail: string; current: boolean }[]; backHref?: string; backLabel?: string;
+  revisions: { id: string; label: string; detail: string; current: boolean }[]; backHref?: string; backLabel?: string;
 }) {
   const workflow = posSaleWorkflow({ mappingStatus: sale.status });
   return <>
     {E.back(backLabel, title, undefined, backHref)}
     {E.row(`${sale.location} · ${sale.soldAt}`, sale.detail, sale.amount, sale.status === "mapped" ? "ok" : "w", SquareMark)}
+    {E.fld("Item", sale.label)}
     {E.fld("Source identity", sale.source)}
     {E.fld("Quantity", sale.quantity)}
     {E.fld("Expected consumption", sale.expected)}
     {workflow.recovery && E.note(workflow.recovery)}
     {E.ttl("Source revisions")}
-    {revisions.map(revision => <div key={revision.label}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
+    {revisions.map(revision => <div key={revision.id}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}
     {E.info("Square supplied expected consumption only. No inventory movement was posted by this sale or return.")}
   </>;
 }
@@ -206,7 +207,7 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
       {E.ttl(`Configure ${model.locationName}`)}
       <SelectField id="pos-menu-bin" label="MGR bin" value={binId} options={bins.map(bin => ({ value: bin.id, label: bin.name }))} onChange={setBinId} />
       <SelectField id="pos-menu-channel" label="Sales channel" value={channelId} options={channels.map(channel => ({ value: channel.id, label: channel.name }))} onChange={setChannelId} />
-      <Button disabled={busy || !binId || !channelId}>{busy ? "Saving…" : "Configure menu"}</Button>
+      {E.pin(<Button disabled={busy || !binId || !channelId}>{busy ? "Saving…" : "Configure menu"}</Button>)}
     </form>}
     {model.binName && <>{E.fld("Availability source", `${model.locationName} · ${model.binName}`)}{E.fld("Price source", model.channelName ?? "Not configured")}</>}
     {model.items.map(item => <div key={`${item.brandId}:${item.formatId}`}>{item.href ? E.nav(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "ok", undefined, item.href) : E.row(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "", "ok")}</div>)}
@@ -224,7 +225,7 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
         <div className="mt-3">{unpublishedPackages.map(packageRow)}</div>
       </details>}
     </>}
-    {model.binName && <Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>}
+    {model.binName && E.pin(<Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>)}
     {notice}
     <CommandFormMessage error={error ?? null} />
     {model.externalItems.length > 0 && <>
@@ -254,7 +255,8 @@ export function PosItemView({ item, price, busy, blockedReason, error, notice, o
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
     </form>
     {blockedReason && E.note(blockedReason)}
-    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || websiteBlocked} /></label>
+    {E.row("Publish on website", "Shows this row on the public taproom feed.", E.sw(website, "Publish on website",
+      next => { if (onWebsite) void reconcileBooleanChange(website, next, onWebsite, setWebsite); }, !onWebsite || busy || Boolean(blockedReason) || websiteBlocked))}
     {websiteBlocked && availability.recovery && E.note(availability.recovery)}
     {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
     {notice}<CommandFormMessage error={error ?? null} />

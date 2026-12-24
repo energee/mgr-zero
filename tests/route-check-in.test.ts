@@ -6,16 +6,15 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
-import { ReturnRouteView } from "@/components/mgr/views/return-route";
-import { canRun, type Ctx, type StaffRole } from "@/lib/commands/registry";
+import { runCommand, type Ctx, type StaffRole } from "@/lib/commands/registry";
+import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import "@/lib/commands/all";
-import { formatDate } from "@/lib/date-format";
 import { formatTime } from "@/lib/time-window";
 import { isUuid } from "@/lib/uuid";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
+import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, type Route, type RouteList, type Stop } from "@/app/(app)/routes/labels";
+import { driverLabel, routeTitle, type Route, type RouteList, type Stop } from "@/app/(app)/routes/labels";
 import { driverRouteA, returnRouteA } from "./fixtures/delivery";
 
 const ROUTE_ID = "afffffff-ffff-4fff-8fff-ffffffffffff";
@@ -33,7 +32,7 @@ const { outputText } = ts.transpileModule(declarations, {
 type Phase = "open stops" | "all stops done" | "returned";
 type Timing = "now" | "on_delivery";
 
-async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2) {
+async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver") {
   const refused = returnRouteA.stops[1];
   const stop: Stop = {
     id: refused.key, route_id: ROUTE_ID, stop_no: 2, label: refused.title,
@@ -41,7 +40,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
     invoice_timing: invoiceTiming, shipment_id: "shipment", stock_transfer_id: null,
   };
   const route: Route = {
-    id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", driver_email: "sam@example.test",
+    id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: driverId, driver_email: driverId ? "sam@example.test" : null,
     vehicle: "Box truck 2", note: null, departed_at: "2026-09-10T12:10:00Z",
     returned_at: phase === "returned" ? "2026-09-10T15:00:00Z" : null,
     stops: phase === "open stops" ? [stop, {
@@ -52,8 +51,8 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   const ctx: Ctx = { db: null as unknown as Ctx["db"], userId: "driver", breweryId: "brewery", roles };
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
   const bindings = {
-    cache, isUuid, orNotFound, canRun, formatDate, formatTime, driverLabel, routeReturnPolicy, deliveryOutcomeLabel,
-    E, DriverRouteView, ReturnRouteView,
+    cache, isUuid, orNotFound, refusedReturnHref, formatTime, driverLabel, routeTitle, routeReturnPolicy, deliveryOutcomeLabel,
+    E, DriverRouteView, driverBlock,
     getActiveBrewery: async () => ({ id: ctx.breweryId, timeZone: "UTC" }),
     buildContext: async () => ctx,
     runCommand: async () => list,
@@ -63,6 +62,21 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   new Function("exports", "require", ...Object.keys(bindings), outputText)(page, require, ...Object.values(bindings));
   return renderToStaticMarkup(await page.default({ params: Promise.resolve({ id: ROUTE_ID }) }));
 }
+
+it.each([
+  { roles: ["sales"], assigned: "driver", allowed: false },
+  { roles: ["warehouse"], assigned: "someone-else", allowed: false },
+  { roles: ["warehouse"], assigned: null, allowed: false },
+  { roles: ["warehouse"], assigned: "driver", allowed: true },
+  { roles: ["sales", "warehouse"], assigned: "driver", allowed: true },
+  { roles: ["admin"], assigned: null, allowed: true },
+  { roles: ["admin"], assigned: "someone-else", allowed: true },
+] satisfies { roles: StaffRole[]; assigned: string | null; allowed: boolean }[])("shows Next to $roles with driver $assigned, Deliver allowed=$allowed", async ({ roles, assigned, allowed }) => {
+  const html = await renderRoute(roles, "open stops", "now", 2, assigned);
+  expect(html).toContain(">Next<");
+  expect(html.includes(">Deliver<")).toBe(allowed);
+  expect(html.includes(`href="/work/deliveries/${driverRouteA.stops[0].key}"`)).toBe(allowed);
+});
 
 const permissions: { roles: StaffRole[]; timing: Timing; allowed: boolean }[] = [
   { roles: ["sales"], timing: "on_delivery", allowed: false },
@@ -95,4 +109,27 @@ describe.each(["open stops", "all stops done", "returned"] as const)("route chec
     expect(html).not.toContain("awaiting check-in");
     expect(html).toContain(">Done<");
   });
+});
+
+/** A chainable read that answers every filter with the same rows. */
+function read(rows: unknown[]) {
+  const answer = Promise.resolve({ data: rows, error: null, count: rows.length });
+  const query: unknown = new Proxy({}, { get: (_target, key) => {
+    if (key === "then") return answer.then.bind(answer);
+    if (key === "single") return () => Promise.resolve({ data: rows[0], error: null });
+    return () => query;
+  } });
+  return query;
+}
+
+it("list_routes adds a stop's refused hundredths without a binary remainder", async () => {
+  const tables: Record<string, unknown[]> = {
+    routes: [{ id: ROUTE_ID, name: "North", delivery_date: "2026-10-22", driver_user_id: null }],
+    deliveries: [{ id: "stop", route_id: ROUTE_ID, stop_no: 1, shipments: null, stock_transfers: null }],
+    refused_delivery_returns: [0.1, 0.2].map(outstanding_qty => ({ delivery_id: "stop", outstanding_qty })),
+    staff_brewery: [{ timezone: "America/New_York" }],
+  };
+  const db = { from: (table: string) => read(tables[table] ?? []), rpc: () => read([]) } as unknown as Ctx["db"];
+  const list = await runCommand("list_routes", {}, { db, userId: "user", breweryId: "brewery", roles: ["admin"] }) as RouteList;
+  expect(list.routes[0].stops[0].outstanding_qty).toBe(0.3);
 });

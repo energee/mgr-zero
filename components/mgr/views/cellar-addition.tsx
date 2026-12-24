@@ -4,7 +4,7 @@
 // cellar-addition-form.tsx.
 "use client";
 import { useId, type ReactNode } from "react";
-import { E } from "@/components/mgr/e";
+import { BRIGHT_ON, E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { Qty } from "@/components/mgr/qty";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -35,8 +35,8 @@ export function CellarAdditionView({ model, onChange, messages, footer, submitti
       {/* The visible heading is the chip group's name (#1115). */}
       <Field>
         <FieldLabel id={stageId}>Stage</FieldLabel>
-        <ToggleGroup type="single" variant="outline" size="sm" className="flex-wrap justify-start" aria-labelledby={stageId} {...sel("stage")} onValueChange={(v) => { if (v) onChange?.({ stage: v as AdditionStage }); }}>
-          {Object.entries(ADDITION_STAGES).map(([id, label]) => <ToggleGroupItem key={id} value={id}>{label}</ToggleGroupItem>)}
+        <ToggleGroup type="single" size="sm" className="flex-wrap justify-start" aria-labelledby={stageId} {...sel("stage")} onValueChange={(v) => { if (v) onChange?.({ stage: v as AdditionStage }); }}>
+          {Object.entries(ADDITION_STAGES).map(([id, label]) => <ToggleGroupItem key={id} value={id} className={BRIGHT_ON}>{label}</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
       {E.edit("Added on", model.on, "date", undefined, { onChange: onChange ? (nextValue: string) => onChange({ on: nextValue }) : undefined, max: model.today, required: true })}

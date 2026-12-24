@@ -122,7 +122,8 @@ const buyerShipDate = (status: string, requestedShipDate?: string | null) => {
 };
 
 /** "Placed · requested Sep 10, 2026", "Confirmed · ships Sep 10, 2026" or
- *  "Shipped Oct 30, 2026" — the one line both portal order surfaces print.
+ *  "Shipped Oct 30, 2026" — the line Order history prints. The order page
+ *  splits it into a status badge and date facts (lib/mgr/portal-order-view.ts).
  *  shippedOn is the shipped day, already formatted in the brewery's zone. Only
  *  an open order carries its date: a shipped order says when it shipped, and a
  *  cancelled one says neither. A placed order with a line from a release is a

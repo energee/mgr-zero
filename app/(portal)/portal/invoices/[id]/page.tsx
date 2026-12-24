@@ -5,6 +5,7 @@ import { PortalInvoiceView } from "@/components/mgr/views/portal-invoice";
 import { getPortalContext } from "@/lib/portal";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import { invoiceTitle } from "@/lib/mgr/invoice-view";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "@/lib/mgr/portal-invoice-view";
 import { QuestionForm } from "./question-form";
@@ -17,8 +18,8 @@ const getInvoiceData = cache(async function getInvoiceData(id: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getInvoiceData(id);
-  return {};
+  const { invoice } = await getInvoiceData(id);
+  return { title: invoiceTitle(invoice) };
 }
 
 export default async function PortalInvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ payment?: string }> }) {

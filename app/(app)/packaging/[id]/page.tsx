@@ -23,13 +23,12 @@ import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/m
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
-import { navTitle } from "@/lib/mgr/nav";
-import { packagingPhase } from "@/lib/mgr/production-workflow";
+import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getPackagingRunPageData(id);
-  return { title: navTitle("/packaging") };
+  const { data } = await getPackagingRunPageData(id);
+  return { title: runTitle(data.run) };
 }
 
 type Run = {
@@ -37,6 +36,10 @@ type Run = {
   cancelled_at: string | null; started_at: string | null; closed_at: string | null; bbl_drawn: number | null; note: string | null;
   brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
+
+/** The run's heading and its browser tab. */
+const runTitle = (run: Pick<Run, "run_no" | "brand_name">) => `${runNo(run.run_no)} · ${run.brand_name ?? "—"}`;
+
 type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
@@ -52,8 +55,9 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const { brewery, ctx, data } = await getPackagingRunPageData(id);
   const { run, outputs, lot } = data;
+  const title = runTitle(run);
   if (run.packaging_pending) return <>
-    {E.hd(runNo(run.run_no))}
+    {E.hd(title)}
     {E.info("This tank was emptied. An admin or brewer must reconcile the final package counts before the batch can be completed.")}
     {E.link("Back to Packaging", canRun(ctx, "list_late_packaging_sources") ? "/packaging#pending-reconciliation" : "/packaging")}
   </>;
@@ -75,13 +79,12 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
-  const title = runNo(run.run_no);
   if (run.closed_at) {
     const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
         model={{
-          title, backTo: "Packaging", backHref: "/packaging", brand: run.brand_name ?? "—", source: run.vessel_name ?? "No source yet",
+          title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
           plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, timeZone: brewery.timeZone,
           heel: heel?.text,
         }}
@@ -97,7 +100,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   return (
     <ClosePackagingRunView
       model={{
-        title, backTo: "Packaging", backHref: "/packaging", brand: run.brand_name ?? "—",
+        title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging",
         plannedOn: run.planned_on, cancelled: !!run.cancelled_at, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}

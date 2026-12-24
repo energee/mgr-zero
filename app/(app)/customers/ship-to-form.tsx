@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormMessage, sheetTrigger } from "@/components/mgr/command-form";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { shipToFormFields, shipToReason, toShipToViewProps, type ShipToRecord } from "@/lib/mgr/ship-to-view";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -29,7 +28,7 @@ export function ShipToForm({ customerId, customerCountry, shipTo, shipTos }: { c
   const model = toShipToViewProps({ ...fields, id: shipTo?.id, shipTos });
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={shipTo ? "Edit ship-to" : "New ship-to"}
-      trigger={<Button variant="outline" size="sm">{shipTo ? "Edit" : "New ship-to"}</Button>}>
+      trigger={sheetTrigger(!!shipTo, "New ship-to", shipTo?.label)}>
       <form noValidate onSubmit={event => {
         if (shipToReason(model)) { event.preventDefault(); event.stopPropagation(); return; }
         void form.submit(event);

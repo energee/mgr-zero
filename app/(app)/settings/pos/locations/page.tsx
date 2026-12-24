@@ -4,7 +4,7 @@ import { E } from "@/components/mgr/e";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import type { PosLocationRow } from "@/lib/mgr/pos-view";
 import "@/lib/commands/all";
-import { PosRouteSheet, SquareLocationsControl } from "@/components/mgr/views/pos-controls";
+import { SquareLocationsControl } from "@/components/mgr/views/pos-controls";
 import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/settings/pos/locations") };
@@ -23,5 +23,5 @@ export default async function SquareLocationsPage() {
     externalLocationId: row.externalLocationId, name: row.name ?? row.externalLocationId,
     mgrLocationId: row.mgrLocationId ?? "",
   }));
-  return <>{E.back("Point of sale", "Square locations", undefined, "/settings/pos")}<PosRouteSheet title="Square locations" backHref="/settings/pos"><SquareLocationsControl rows={rows} locations={locations} posHref="/settings/pos" /></PosRouteSheet></>;
+  return <>{E.back("Point of sale", "Square locations", undefined, "/settings/pos")}<SquareLocationsControl rows={rows} locations={locations} posHref="/settings/pos" /></>;
 }

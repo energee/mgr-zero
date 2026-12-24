@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { PackagingMaterialHistory, PackagingMaterialCorrection } from "./packaging-materials";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
+import { bblExact } from "@/lib/volume";
 import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 
 export type { RunClosedViewModel };
@@ -20,13 +21,12 @@ export function RunClosedView({
 }) {
   return (
     <>
-      {E.back(model.backTo ?? "Packaging", model.title, undefined, model.backHref)}
+      {E.back(model.backTo ?? "Packaging", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.state)}</span>, undefined, model.backHref)}
       {model.heel ? <>{E.info(model.heel)}{complete}</> : null}
-      {E.fld("Brand", model.brand)}
       {E.fld("Source", model.source)}
       {E.fld("Planned", formatDate(model.plannedOn))}
       {E.fld("Closed", formatDate(model.closedAt, model.timeZone))}
-      {model.bblDrawn !== undefined ? E.fld("Barrels drawn", model.bblDrawn === null ? "Not recorded" : model.bblDrawn) : null}
+      {model.bblDrawn !== undefined ? E.fld("Barrels drawn", model.bblDrawn === null ? "Not recorded" : bblExact(model.bblDrawn, 3)) : null}
       {model.lot !== undefined ? <>
         {E.fld("Lot", model.lot?.code ?? "Not recorded")}
         {model.lot ? E.fld("Packaged on", formatDate(model.lot.packaged_on)) : null}

@@ -6,11 +6,9 @@
 // sign-in stay on portal pages. Distinct from joining a brewery: no role, no “Join”.
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { E } from "@/components/mgr/e";
 import { EntrySurface } from "@/components/mgr/entry-surface";
 import { EntryView } from "@/components/mgr/views/entry";
 import { passwordReturnHref, toPasswordSavedViewProps, toSetPasswordViewProps } from "@/lib/mgr/entry-view";
-import { MgrIcon } from "@/components/mgr-icon";
 import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, signInPath } from "@/lib/auth/password";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { createServerClient } from "@/lib/supabase/server";
@@ -29,7 +27,6 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
   // The already-saved result must not require the session it just attempted to end.
   if (saved === "1" && cookieStore.has(PASSWORD_SAVED_COOKIE)) {
     return <EntrySurface>
-      {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
       <EntryView model={toPasswordSavedViewProps(error, !!user)} primaryHref={user ? null : signInPath(portal === "1")} extraAction={user ? endPasswordSessions : undefined} />
     </EntrySurface>;
   }
@@ -39,7 +36,6 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
   const model = toSetPasswordViewProps(user.email ?? "signed in", error, recovery);
   const backHref = passwordReturnHref(next ?? (buyer ? "/portal" : "/"));
   return <EntrySurface>
-    {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
     <EntryView model={model} action={savePassword} linkHref={buyer ? "/reset?portal=1" : "/reset"} secondaryHref={backHref} hidden={<input type="hidden" name="next" value={backHref} />} />
   </EntrySurface>;
 }

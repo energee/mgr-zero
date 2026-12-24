@@ -26,7 +26,7 @@ export function PickSheetView({
   printAction?: ReactNode;
   /** Pass null to hide the chips. */
   filters?: ReactNode;
-  /** Live list: the whole row is the order link. */
+  /** Live list: a row with a next step links only its button; a row without one links to the order. */
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;
@@ -54,11 +54,11 @@ export function PickSheetView({
                 <h3 className="text-sm font-medium">Orders</h3>
                 {group.rows.map((row) => (
                   <div key={row.key} className="print:break-inside-avoid">
-                    {row.verb
+                    {row.action
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.verb, "primary", linkRows ? row.actionHref : undefined),
+                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
                       )
                       : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}

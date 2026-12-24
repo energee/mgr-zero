@@ -4,7 +4,7 @@ import "@/lib/commands/chat";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import {
   assertPortableNotification,
-  notificationReasonSchema,
+  PERSONAL_NOTIFICATION_REASONS,
   type ChatCapabilitySet,
   type PortableAction,
   type PortableNotification,
@@ -22,16 +22,18 @@ const validNotification: PortableNotification = {
   actions: [{ id: "open_mgr", label: "Open order in MGR", url: "/orders/order-0231", enabled: true }],
 };
 
-it("lets staff configure every notification reason and rejects unknown ones", () => {
+it("restricts personal preferences and destinations to personal reminders", () => {
   const preference = getCommandDefinition("set_notification_preference")!.input;
   const destination = getCommandDefinition("set_notification_destination")!.input;
   const personalDestinationId = "18c2c6f4-4526-4af8-ab6b-36056f3757b3";
-  for (const reason of notificationReasonSchema.options) {
+  for (const reason of PERSONAL_NOTIFICATION_REASONS) {
     expect(preference.parse({ reason, enabled: false })).toMatchObject({ reason });
     expect(destination.parse({ reason, personalDestinationId })).toMatchObject({ reason });
   }
-  expect(preference.safeParse({ reason: "unknown", enabled: false }).success).toBe(false);
-  expect(destination.safeParse({ reason: "unknown", personalDestinationId }).success).toBe(false);
+  for (const reason of ["operations_digest", "unknown"]) {
+    expect(preference.safeParse({ reason, enabled: false }).success).toBe(false);
+    expect(destination.safeParse({ reason, personalDestinationId }).success).toBe(false);
+  }
 });
 
 describe("portable chat presentation contracts", () => {

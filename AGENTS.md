@@ -27,14 +27,12 @@ Each one has cost a revert or a rework here before.
 2. **Don't reinvent.** Before writing a helper, component, query, table,
    trigger, or validator, search for one that exists (`lib/mgr`,
    `components/mgr/e.tsx`, `supabase/migrations`) and say what you found.
-   A second copy is a defect. (The POS tables were already in the baseline;
-   #482 merged four copies of one helper; #484 moved a copied `monthOver`
-   into one compliance period module, now `lib/compliance-period.ts`.)
+   A second copy is a defect.
 3. **Don't write code Haiku can't explain.** After one read, a smaller model
    should be able to say what a function or doc paragraph does and why. If
    it can't, split or rename it. For prose: one idea per sentence, one
-   concept per table row. The check, run in step 5 beside `/simplify` (the
-   built-in does not run it): give all changed functions to one Haiku
+   concept per table row. The check, run in step 5 beside `/simplify` (which
+   does not run it in Claude Code): give all changed functions to one Haiku
    subagent and ask for two sentences each on what and why. A wrong or
    hedged answer is a finding.
 4. **Don't trust one search or truncated output.** Try a second pattern
@@ -85,8 +83,7 @@ Each one has cost a revert or a rework here before.
     twice because a later grep in the chain succeeded.)
 18. **Don't act on a PR's remembered state.** Before acting on or pushing to
     a PR, read it live: `gh pr view <n> --json state,mergedAt,headRefName`,
-    and push fixes to that PR's own head branch. (#907 was treated as open
-    after it merged.)
+    and push fixes to that PR's own head branch.
 19. **Don't merge the PR base by hand.** Never GitHub's "Update branch"
     or a plain merge of the base; `scripts/land-pr.sh` does that merge and
     regenerates `supabase/migrations.lock.json`. ("Update branch" corrupted
@@ -102,10 +99,10 @@ The live application is the UI source of truth. Start at the route or trigger,
 follow its authorized queries and commands, and change the existing form or
 view. Keep product rules in their current owners. Never invent missing data or
 permissions. Record unresolved product or schema decisions in the relevant plan.
-Use shared E controls first (`E.pick`, `E.edit`, `E.sw`), plus Qty,
-VolumeField, TimeWindowField and Palette. Lint rejects native selects and number
-inputs in product screens. Preserve responsive layout, accessibility, validation,
-request IDs, busy states and error recovery.
+Before writing markup, pick the control from "Choosing a screen control" in
+`.agents/ARCHITECTURE.md`. Lint rejects native selects and number inputs in
+product screens. Preserve responsive layout, accessibility, validation, request
+IDs, busy states and error recovery.
 
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
@@ -128,14 +125,14 @@ what a user is allowed to see.
 | Why v1 (`~/Repos/mgr`) was left behind | `.agents/superpowers/specs/2026-08-31-mgr-v1-review.md` |
 | Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md` |
 | Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; the public explainer is `content/docs/how-mgr-works.mdx` |
-| Plan for a shipped or in-flight feature (Sells as, Square 4-packs, table sort, QuickBooks Bills, multi-role staff, Lolev orders and history, brew-day revamp, invoice payments without QuickBooks, production needs attention, UX density and reach, data rows like Today, recipe manager, recipe brewsheet, recipe run sheet, recipe SRM, hosted latency, portal releases, Jev suggestions and use cases, near-duplicate names, close packaging run layout, material price, mash temperature and attenuation, cellar split and backdated transfers, recipe base, label orders, QuickBooks Beer Sales item) | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
+| Plan for a shipped or in-flight feature | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
 | UI layout, navigation, input model (chat + forms) | Start with the live route in `app/`, its form and `components/mgr/views/`. `lib/mgr/nav.ts` owns navigation. See `docs/plans/screen-inventory-retirement.md` for cutover decisions and `README.md` for local walkthroughs. |
 | Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md`; plan: `.agents/superpowers/plans/2026-09-01-chat-notifications.md` |
 | Dreaming audit kit, calibration, dashboard | `scripts/dreaming/README.md` (prompts `investigate.md`, `verify.md`) |
 | What's done | `.agents/PROGRESS.md` (dated log) |
 | What's next | `TODO.md`; in flight is the open PR list |
 | Past decisions and lessons | `.agents/MEMORY.md` |
-| Simplifying recently modified code without behavior changes | `/simplify` — Claude Code's built-in; Pi's `.pi/prompts/simplify.md` also runs the Haiku check (Negative 3) |
+| Simplifying recently modified code without behavior changes | `/simplify` in Claude Code; Pi's `.pi/prompts/simplify.md` also runs the Haiku check (Negative 3) |
 | HTTP API / command-docs sync | `.agents/agents/http-api.md` — the reference is `content/docs/api/` (an index plus one page per area), served at `/docs/api`, with each area's operations generated by `bun run docs:api` (`lib/mgr/api-operations.ts`); in Pi `/http-api` |
 | Next.js APIs | `node_modules/next/dist/docs/` (this version differs from training data) |
 | Driving a browser (view the running app, reproduce a UI bug, E2E) | `.agents/skills/browse/SKILL.md` — `/browse` in Claude Code; wraps `agent-browser`, the only browser tool here (never `mcp__claude-in-chrome__*`) |
@@ -143,7 +140,8 @@ what a user is allowed to see.
 ## Operating loop
 
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
-   Code) — report worktree, branch, status, PR base, then wait for confirmation.
+   Code) — report worktree, branch, status, PR base, then continue unless it
+   names a red flag.
 1. On Apple Silicon use `bash scripts/native-db.sh start` for dev and
    `bash scripts/test-db.sh` for database suites. Native projects are shared
    across worktrees. Never start Docker on their ports. On other platforms
@@ -154,11 +152,9 @@ what a user is allowed to see.
    not the plan. Before the first edit, settle each of these (each one is a
    fix `/simplify` has had to make here):
    - **Reuse:** name the helper, component, query, or pattern you build on
-     (Negative 2). (#764 had to switch three callers to `bblFixed` and
-     `isUuid`.)
+     (Negative 2).
    - **Derive, don't store:** compute a value from state you already have
-     instead of adding a field, prop, or flag. (Invoice-history "unpaid" was
-     derived from its status.)
+     instead of adding a field, prop, or flag.
    - **Trust the guard:** skip a check that an upstream type, guard, or
      constraint already made. (Optional chaining after a `QueryResponse`
      guard; a NaN test after a JSON number check.)
@@ -192,7 +188,9 @@ what a user is allowed to see.
    Then give only the simplify diff to one read-only agent and ask what
    behavior it changed (identity, caching, loops, dropped data); fix any
    answer that is not "none". (Simplify passes introduced an infinite loop, a
-   cache miss, and dropped offline data.) Then `git diff`: a stray NUL byte
+   cache miss, and dropped offline data.) When the PR's code diff is under about
+   20 lines and touches no SQL, auth or money, do this check and the Haiku
+   check (Negative 3) yourself instead of starting agents. Then `git diff`: a stray NUL byte
    once made a file binary.
 6. Do not edit `.agents/PROGRESS.md`, `.agents/MEMORY.md`, or `.agents/DRIFT.md`
    in a feature PR — every PR inserting at the top of the same log conflicts
@@ -214,8 +212,9 @@ push; it is the merge gate.
 
 ## Authority
 
-Do freely: edit code, `supabase db reset` on the app stack, reseed, create worktrees under
-`.agents/worktrees/<branch>`.
+Do freely: edit code, reseed a demo database, create worktrees under
+`.agents/worktrees/<branch>`. Ask before resetting the dev database: every
+worktree shares it, and it can hold a copy of production.
 
 Never edit a committed migration. `supabase db push` applies a version once and
 never reads that file again, so an edit reaches CI — which builds a database
@@ -233,8 +232,7 @@ migration's timestamp must be later than every migration on the PR base:
 `supabase db push` refuses an older one, and the same guard rejects it.
 
 Ask first: provisioning hosted Supabase or Vercel, any deploy, adding a
-dependency, anything that would `DELETE` production data (there is none yet —
-keep it that way by asking).
+dependency, anything that would `DELETE` production data.
 
 Do not move, rename, or delete files outside the explicit scope of the
 request. If a restructure seems necessary, list the proposed moves and wait for

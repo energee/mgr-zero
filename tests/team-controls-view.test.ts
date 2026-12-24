@@ -122,7 +122,7 @@ it("keeps the sent email while the sheet closes, so the empty-email error never 
 it("locks both membership actions during either pending write and retains errors", () => {
   const html = renderToStaticMarkup(createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"], removing: true, error: "Cannot remove the last admin" }));
   expect(html).toContain("Cannot remove the last admin");
-  expect(html).toContain("ends this brewery membership");
+  expect(html).toMatch(/<section aria-label="Remove member"[^>]*>[\s\S]*ends this brewery membership[\s\S]*Remove Actual Brewer[\s\S]*<\/section>/);
   // Remove opens the confirm sheet; its trigger is held while either write runs.
   expect(html).toContain("Remove Actual Brewer");
   expect(html).not.toContain("/mock/");

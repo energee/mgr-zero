@@ -242,7 +242,17 @@ describe("Channel view", () => {
     expect(model.oneWayKegFee).toBe("10.00");
     const html = htmlOf(createElement(ChannelView, { model }));
     expect(html).toContain("One-way keg fee ($)");
+    // Drafts keep the captured fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
+    expect(html).toContain("A saved draft keeps its fee until it is saved again or its buyer submits it.");
     expect(html).toMatch(/Blank or 0 means no fee/);
+  });
+
+  it("sets Ships on pallets with a switch, as other on/off settings are", () => {
+    for (const pallets of [true, false]) {
+      const html = htmlOf(createElement(ChannelView, { model: { ...toChannelViewProps(channelExport), pallets } }));
+      expect(html).toMatch(new RegExp(`role="switch" aria-checked="${pallets}"[^>]*aria-label="Ships on pallets"`));
+      expect(html).not.toMatch(/>(Yes|No)<\/button>/);
+    }
   });
 
   it("withholds Save for a fee that is not whole cents", () => {

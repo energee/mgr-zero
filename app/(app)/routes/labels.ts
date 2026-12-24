@@ -1,7 +1,9 @@
 // app/(app)/routes/labels.ts — the list_routes result shape as the pages read
-// it, the one driver label, and the Driver picker's options. A driver shows as
-// their roster email (list_team_members), preserving the Driver picker's identity.
+// it, the route's title, the one driver label, and the Driver picker's options. A
+// driver shows as their roster email (list_team_members), preserving the Driver
+// picker's identity.
 import type { DeliveryRow, StopDoc } from "@/lib/commands/delivery";
+import { formatDate } from "@/lib/date-format";
 import { staffRolesLabel } from "@/lib/mgr/labels";
 
 export type Stop = DeliveryRow & { label: string };
@@ -11,6 +13,9 @@ export type Route = {
 };
 export type RouteList = { routes: Route[]; anyReturned: boolean; unassigned: StopDoc[]; drivers: Driver[]; today: string };
 export type Driver = { user_id: string; email: string; roles: string[] };
+
+/** A saved route's heading and browser tab: "North loop · Dec 23, 2026". */
+export const routeTitle = (route: Pick<Route, "name" | "delivery_date">) => `${route.name ?? "Route"} · ${formatDate(route.delivery_date)}`;
 
 /** A route's driver: their roster email, or plainly why there is none. A
  *  driver no longer on the team has no roster email and is never named. */

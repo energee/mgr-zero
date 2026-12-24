@@ -1,13 +1,11 @@
 // lib/mgr/driver-route-view.ts — view-model for Driver route (departed run).
-export type DriverStopView = {
+import type { ReturnRouteStopView } from "./return-route-view";
+
+type OpenStop = {
   key: string;
   title: string;
-  detail: string;
-  verb?: string;
-  href?: string;
-  warning?: boolean;
-  ok?: boolean;
-  trailing?: string;
+  next: boolean;
+  deliverHref?: string;
 };
 
 export type DriverRouteViewModel = {
@@ -15,5 +13,5 @@ export type DriverRouteViewModel = {
   title: string;
   driverVehicle: string;
   departed: string;
-  stops: DriverStopView[];
+  stops: (OpenStop | ReturnRouteStopView)[];
 };

@@ -9,11 +9,12 @@
 // (docs/plans/list-filters.md), newest first when no sort is given;
 // ListControls draws them as a GET form and labeled Sort and Category picks
 // whose options are links (toCatalogScopes).
+import Link from "next/link";
 import { z } from "zod";
+import { Button } from "@/components/ui/button";
 import { CatalogView } from "@/components/mgr/views/catalog";
 import { toCatalogScopes, toCatalogViewProps, type CatalogBrandRow } from "@/lib/mgr/catalog-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
-import { E } from "@/components/mgr/e";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -28,6 +29,7 @@ import { ColaReview } from "./cola-review";
 import { ColaImage } from "./cola-image";
 import { BRAND_SHEET_PARAM, sheetId } from "@/lib/mgr/order-sheet";
 import { BrandSheetFromAddress } from "./brand-sheet";
+import { PRICING_READS } from "./brands/[id]/brand-detail";
 
 export const metadata = { title: navTitle("/catalog") };
 
@@ -35,11 +37,6 @@ type PriceGroup = { id: string; name: string };
 type Sku = { id: string; name: string; format_id: string; active: boolean; upc: string | null };
 type Brand = { id: string; name: string; alias: string | null; abv: number | null; description: string | null; category: string | null; price_group_id: string | null; hops: string | null; styles: { name: string } | null; skus: Sku[]; pours: { id: string }[]; colas: CatalogBrandRow["colas"] };
 type Format = { id: string; name: string; basis: "packaged" | "poured"; package_type: string | null; keg_size: string | null; units_per_case: number | null; bbl_per_unit: string | null };
-
-/** The reads app/(app)/pricing/page.tsx runs; a role must pass them all or it
- *  lands on No access. Keep in step with that page; tests/main214-page-assembly.test.ts
- *  fails when the two differ for any staff role. */
-const PRICING_READS = ["list_sale_channels", "list_price_groups", "list_formats", "list_channel_prices", "list_price_group_barcodes"];
 
 const catalogParams = z.object({
   q: searchQuery,
@@ -76,7 +73,7 @@ export default async function CatalogPage({ searchParams }: { searchParams?: Pro
       images={Object.fromEntries(model.brands.flatMap(brand => brand.image ? [[brand.key, <ColaImage key={`${brand.key}:${brand.image.url}`} ttbId={brand.image.ttbId} url={brand.image.url} label={`${brand.name} · COLA ${brand.image.ttbId}`} compact />]] : []))}
       previews={Object.fromEntries(model.brands.flatMap(brand => brand.image ? [[brand.key, <ColaImage key={`${brand.key}:${brand.image.url}`} ttbId={brand.image.ttbId} url={brand.image.url} label={`${brand.name} · COLA ${brand.image.ttbId}`} />]] : []))}
       controls={controls}
-      createAction={canWrite ? E.btn("New brand", "p", "/catalog/brands/new") : null}
+      createAction={canWrite ? <Button size="sm" asChild><Link href="/catalog/brands/new">New brand</Link></Button> : null}
       links={{
         brands: canOpenBrand,
         priceGroups: PRICING_READS.every(name => canRun(ctx, name)),

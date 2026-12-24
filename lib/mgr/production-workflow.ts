@@ -20,6 +20,11 @@ export function packagingPhase(run: RunLifecycle, hasSource: boolean) {
   return hasSource ? "planned" : "needs_source";
 }
 
+/** A run's phase in words, on its own page and in its batch's Packaging history. */
+export const PACKAGING_STATE: Record<ReturnType<typeof packagingPhase>, string> = {
+  needs_source: "Scheduled", planned: "Scheduled", started: "Started", closed: "Closed", cancelled: "Cancelled",
+};
+
 /** An active vessel is not known to be empty until its occupancy was reviewed. */
 export function vesselPhase(active: boolean, occupied?: boolean) {
   if (!active) return "retired";

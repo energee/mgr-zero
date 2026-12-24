@@ -84,7 +84,7 @@ describe("Keg fleet", () => {
     const unavailable = htmlOf(createElement(KegFleetView, { model: toKegFleetViewProps({ pools, navRows: [], eventUnavailable: "Recording a keg event needs a location." }), eventForm: null }));
     expect(unavailable.indexOf("Recording a keg event needs a location.")).toBeLessThan(unavailable.indexOf("Owned pool"));
     // No bordered buttons: a row's Edit is ghost, like the other row Edits; Add keg pool is filled.
-    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toContain('trigger={pool ? <Button size="sm" variant="ghost">Edit</Button> : <Button size="sm">Add keg pool</Button>}');
+    expect(readFileSync("app/(app)/kegs/pool-form.tsx", "utf8")).toContain('trigger={pool ? editTrigger(pool.name) : <Button size="sm">Add keg pool</Button>}');
   });
 
   it("renders pool stock and real fleet navigation", () => {

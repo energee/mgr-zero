@@ -302,7 +302,7 @@ describe("a split batch on its own pages", () => {
       startedFrom: { label, href: `/batches/${sourceBatchId}`, bbl: startedFrom!.bbl },
     } }));
     expect(html).toContain("Started from");
-    expect(html).toContain(`<a href="/batches/${sourceBatchId}"`);
+    expect(html).toMatch(new RegExp(`<a [^>]*href="/batches/${sourceBatchId}"[^>]*>${label}</a>`));
     expect(html).toContain(label);
     expect(html).toContain("8 bbl by transfer");
     expect(html).toContain("Started on");

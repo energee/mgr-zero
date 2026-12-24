@@ -5,6 +5,7 @@
 // runs only from the confirm button. Wrappers (customer, format, bin, …)
 // supply the copy. `tone: "irreversible"` draws a one-time commit, not a loss.
 // The trigger is a SubmitButton, so a `reason` holds it closed and is printed beside it.
+// DeleteSection places a record's own removal under its form.
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
@@ -52,12 +53,25 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
       <p>{name}</p>
       <p className="text-sm text-muted-foreground">{warning}</p>
       <CommandFormMessage error={failed ? error : null} />
-      <div className="flex justify-end gap-2">
+      {/* The label can hold a long name, so it wraps rather than push Cancel off the sheet. */}
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={() => toggle(false)}>{dismissLabel}</Button>
         {irreversible
           ? <IrreversibleSubmit label={title} busy={busyLabel} submitting={busy} />
-          : <Button type="submit" variant="destructive" disabled={busy}>{busy ? busyLabel : title}</Button>}
+          : <Button type="submit" variant="destructive" className="h-auto min-h-8 max-w-full shrink whitespace-normal wrap-anywhere" disabled={busy}>{busy ? busyLabel : title}</Button>}
       </div>
     </form>
   </CommandForm>;
+}
+
+/** A record's removal in its own section below its form, apart from Save, so neither is hit for the other (#1481).
+ *  `rule` is one line on what may be removed or what follows. */
+export function DeleteSection({ title, rule, children }: { title: string; rule: string; children: ReactNode }) {
+  return <section aria-label={title} className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
+    <div>
+      <h2 className="text-sm font-medium">{title}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{rule}</p>
+    </div>
+    <div className="shrink-0 self-start">{children}</div>
+  </section>;
 }

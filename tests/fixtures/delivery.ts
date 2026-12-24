@@ -1,6 +1,5 @@
 import type { ConfirmDeliveryViewModel } from "@/lib/mgr/confirm-delivery-view";
 import type { DriverRouteViewModel } from "@/lib/mgr/driver-route-view";
-import type { ReturnRouteViewModel } from "@/lib/mgr/return-route-view";
 import type { RouteViewModel } from "@/lib/mgr/route-view";
 import type { RoutesSnapshot } from "@/lib/mgr/routes-view";
 
@@ -34,7 +33,7 @@ export const routeAPlan: RouteViewModel = {
   ],
 };
 
-export const returnRouteA: ReturnRouteViewModel = {
+export const returnRouteA: DriverRouteViewModel = {
   title: "Route A · Sep 10, 2026",
   driverVehicle: "sam@example.test · Box truck 2",
   departed: "8:10 AM",
@@ -50,9 +49,9 @@ export const driverRouteA: DriverRouteViewModel = {
   driverVehicle: "sam@example.test · Box truck 2",
   departed: "8:10 AM",
   stops: [
-    { key: "s1", title: "Stop 1 · ORD-0231 · Ridgeline · Tap Room", detail: "Next", verb: "Deliver", warning: true },
-    { key: "s2", title: "Stop 2 · ORD-0233 · Al’s Bar · Dock", detail: "Later" },
-    { key: "s3", title: "Stop 3 · TRF-0004 · Storage", detail: "Later" },
+    { key: "s1", title: "Stop 1 · ORD-0231 · Ridgeline · Tap Room", next: true, deliverHref: "/work/deliveries/s1" },
+    { key: "s2", title: "Stop 2 · ORD-0233 · Al’s Bar · Dock", next: false },
+    { key: "s3", title: "Stop 3 · TRF-0004 · Storage", next: false },
   ],
 };
 

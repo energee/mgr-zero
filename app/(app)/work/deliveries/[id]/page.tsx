@@ -7,7 +7,7 @@
 import { ConfirmDeliveryView, type DeliveryReadout } from "@/components/mgr/views/confirm-delivery";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { canRun } from "@/lib/commands/registry";
+import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { docNo } from "@/lib/mgr/doc-no";
@@ -16,13 +16,12 @@ import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-stat
 import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
 import { DeliveredForm } from "./delivered-form";
-import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getDeliveryData(id);
-  return { title: navTitle("/work/deliveries") };
+  const { title } = await getDeliveryData(id);
+  return { title };
 }
 
 type Stop = {
@@ -41,13 +40,13 @@ const getDeliveryData = cache(async function getDeliveryData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const stop = await orNotFound(runCommand("get_delivery_stop", { deliveryId: id }, ctx) as Promise<Stop>);
-  return { ctx, stop };
+  return { ctx, stop, title: `${stop.delivery.routes?.name ?? "Route"} · Stop ${stop.delivery.stop_no}` };
 });
 
 
 export default async function DeliveryStopPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, stop: { delivery, lines, invoice, signers } } = await getDeliveryData(id);
+  const { ctx, stop: { delivery, lines, invoice, signers }, title } = await getDeliveryData(id);
   const order = delivery.shipments?.orders;
   const transfer = delivery.stock_transfers;
   const timing = transfer ? "None · stock transfer" : delivery.shipments?.invoice_timing === "on_delivery" ? "On delivery · saved" : "At ship";
@@ -62,7 +61,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
       transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
-      checkInHref: canRun(ctx, delivery.shipments?.invoice_timing === "now" ? "return_shipment" : "check_in_refused_return") ? `/work/deliveries/${delivery.id}/return` : null,
+      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };
@@ -76,7 +75,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
       model={{
         backTo: delivery.routes?.name ?? "Route",
         backHref: delivery.routes ? `/routes/${delivery.routes.id}` : "/routes",
-        title: `${delivery.routes?.name ?? "Route"} · Stop ${delivery.stop_no}`,
+        title,
         heading,
         shipTo: transfer ? undefined : order?.ship_tos ?? null,
         invoiceTiming: timing,

@@ -8,7 +8,7 @@ import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { VendorView } from "@/components/mgr/views/vendor";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -38,9 +38,9 @@ export function VendorForm({ vendor }: { vendor?: Vendor }) {
     // or terms leaves the list looking the same.
     onSuccess: () => toast.success("Vendor saved"),
   });
-  const trigger = vendor ? <Button variant="ghost" size="sm">Edit</Button> : <Button size="sm">Add vendor</Button>;
+  const trigger = vendor ? editTrigger(vendor.name) : <Button size="sm">Add vendor</Button>;
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={vendor ? "Edit vendor" : "New vendor"} trigger={trigger}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={vendor ? "Edit vendor" : "Add vendor"} trigger={trigger}>
       <form noValidate onSubmit={event => {
         event.preventDefault();
         event.stopPropagation();

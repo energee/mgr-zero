@@ -43,7 +43,7 @@ export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGr
       title={groupId ? "Edit price group" : "New price group"}
       trigger={groupId
         ? <Button variant="link" size="sm" className="px-0 font-medium">{model.name}</Button>
-        : <Button>New price group</Button>}
+        : <Button size="sm">New price group</Button>}
     >
       <form noValidate onSubmit={event => {
         setValidationAttempted(true);
@@ -68,12 +68,10 @@ export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGr
           renderBarcode={groupId ? (b) => <BarcodeForm key={b.upc} priceGroupId={groupId} groupName={model.name} formatId={b.formatId} format={b.format} upc={b.upc} /> : undefined}
           messages={<CommandFormMessage error={form.error} />}
           footer={<CommandFormFooter>
-            {groupId && (
-              <DeletePriceGroupControl group={model.name} busy={form.busy} error={form.error}
-                onDelete={() => form.run("delete_price_group", { priceGroupId: groupId }, undefined, { target: groupId })} />
-            )}
             {E.submit("Save price group", { submitting: form.submitting, disabled: form.busy, reason: priceGroupReason(draft) })}
           </CommandFormFooter>}
+          remove={groupId && <DeletePriceGroupControl group={model.name} busy={form.busy} error={form.error}
+            onDelete={() => form.run("delete_price_group", { priceGroupId: groupId }, undefined, { target: groupId })} />}
         />
       </form>
     </CommandForm>

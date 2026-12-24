@@ -6,6 +6,7 @@
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { z } from "zod";
 import { docNo, trfNo } from "@/lib/mgr/doc-no";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ROUTE_STATUSES } from "@/lib/mgr/routes-view";
 import type { TeamMember } from "./invites";
@@ -87,7 +88,7 @@ defineQuery({
       .select("delivery_id, outstanding_qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
       .order("order_line_id").range(start, start + PAGE_SIZE - 1)))]);
     const outstandingByStop = new Map<string | null, number>();
-    for (const r of outstanding) outstandingByStop.set(r.delivery_id, (outstandingByStop.get(r.delivery_id) ?? 0) + Number(r.outstanding_qty));
+    for (const r of outstanding) outstandingByStop.set(r.delivery_id, fromTicks(toTicks(outstandingByStop.get(r.delivery_id) ?? 0) + toTicks(Number(r.outstanding_qty))));
     deliveries.sort((a, b) => a.stop_no - b.stop_no);
     const stopsByRoute = Map.groupBy(deliveries, (d) => d.route_id);
     const emails = new Map(team.map((m) => [m.userId, m.email]));

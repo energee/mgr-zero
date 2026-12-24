@@ -85,6 +85,9 @@ or vendor credit. Bill payments are QuickBooks-only and are not included in
 `sync_qbo_payments`. Reconnecting another company cannot retarget a pending Bill; after a definitive
 rejection, `newAttemptReason: "corrected"` posts to the currently connected company.
 
+Each contract in `list_vendors_and_contracts` includes `material_name` and
+`purchase_uom` even when the material is inactive. Contract quantities use that purchase unit.
+
 With `vendorId`, `list_vendors_and_contracts` includes `lead_time_evidence`.
 It shows the marked-sent date and receipt dates for the ten most recent completed
 orders and up to ten partial orders. Only completed orders contribute to observed
