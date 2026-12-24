@@ -1,6 +1,6 @@
 // lib/mgr/nav.ts — the navigation manifests both shells consume (plan §3):
 // the four staff tabs with their desktop-rail children, the staff pages
-// reached only from Settings or the Me sheet (UNLISTED_NAV), the portal's tabs,
+// with no rail or More entry (UNLISTED_NAV), the portal's tabs,
 // and the pure helpers AppShell needs — role filtering (a hidden entry
 // leaves no gap), shipped filtering, and active tab/child
 // resolution — plus navTitle, which names each staff page's browser tab. Planned
@@ -92,9 +92,10 @@ export const STAFF_NAV: readonly NavItem[] = [
 ];
 
 /**
- * Staff pages with no rail or More entry (#1513): Settings is the one home of
- * the admin setup pages, and the Me sheet links Chat. They are listed here so
- * each keeps its role gate (canOpen), browser-tab title (navTitle), about line
+ * Staff pages with no rail or More entry (#1513). Most are reached from
+ * Settings or the Me sheet; Water profiles is also linked from Catalog and
+ * Recipes, for a Brewer who cannot open Settings. They are listed here so each
+ * keeps its role gate (canOpen), browser-tab title (navTitle), about line
  * (navAbout) and Search match.
  */
 export const UNLISTED_NAV: readonly NavItem[] = [
