@@ -174,6 +174,8 @@ it("preserves tracked identity and refuses borrowing other lots or bins", async 
   await expect(reverse(ctx, original.id)).rejects.toThrow(/insufficient/);
   await ins("inventory_movements", { ...base, qty: 3, type: "adjustment" });
   expect(await reverse(ctx, original.id)).toMatchObject({ lot_id: lot.id, bin_id: location.binId, qty: -4, bbl: -2 });
+  const trace = await runCommand("trace_lot", { lotId: lot.id }, ctx) as { movements: { compensates_id: string | null }[] };
+  expect(trace.movements.map(movement => movement.compensates_id)).toContain(original.id);
 });
 
 it("nets losses and negative adjustments in their original report outflow side", async () => {
