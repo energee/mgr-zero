@@ -148,6 +148,7 @@ const pureTests = [
   "tests/qbo-pay-route.test.ts",
   "tests/integration-failure.test.ts",
   "tests/qbo-sync-failure.test.ts",
+  "tests/slack-guide.test.ts",
   "tests/slack-oauth-route.test.ts",
   "tests/qbo-oauth-route.test.ts",
   "tests/pos-oauth-route.test.ts",

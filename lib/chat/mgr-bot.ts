@@ -43,16 +43,19 @@ export function humanSlackMessage(payload: unknown) {
   return event;
 }
 
-/** A cap this low leaves room for a question or a result, not for restating the request. */
-export const SLACK_REPLY_MAX = 200;
+/** A cap this low leaves room for a question, a result or where to click, not for an explanation. */
+export const SLACK_REPLY_MAX = 140;
 
 /** How every reply reads. The reply schema and the direct worker's prompt share it; the routine prompt in docs/operations/slack-setup.md repeats it. */
 export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line that starts with the question or the result. "
+  + "Use plain words and contractions. Name the beer and the tank, not batch or run numbers, unless the person used them. "
+  + "Give one fact or ask one thing, with no brackets and no reasons why. "
   + "Do not greet, restate the request, or open with “Got it”, “Understood” or “Happy to help”. "
   + "Ask one question with at most two options, and ask for details only after the person picks. "
   + "When you cannot do a request, say only that. Do not add other limits, what did not change, or a workaround nobody asked for. "
   + "Say only what a tool result confirmed. "
-  + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Yes, I’m here.”";
+  + "Never suggest recording something that did not happen to get around a limit. "
+  + "Examples: “Which tank?”, “Record additions now, or change the page?”, “Cellar, Addition, set Stage to Dry hop.”, “Yes, I’m here.”";
 
 /** What a reply may carry out of MGR. Every Slack prompt and tool description shares it; the routine prompt in docs/operations/slack-setup.md repeats it. Only the prompt enforces it. */
 export const SLACK_SHARE_RULE = "A reply may state production records that a query returned: batches, tanks and packaging runs, with their dates, counts and barrels. "
