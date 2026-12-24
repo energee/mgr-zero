@@ -21,8 +21,8 @@ export function ChangePlan({ kind, id, plannedOn }: { kind: keyof typeof COMMAND
     onCancel={() => run(cancel, { [idKey]: id })} />;
 }
 
-/** Cancel run on a started run's page, for a run started by mistake. */
+/** Cancel run on a started run's page, for a run started by mistake. It shares the run's lock with the close form. */
 export function CancelRun({ runId }: { runId: string }) {
-  const { busy, error, run } = useCommandAction();
+  const { busy, error, run } = useCommandAction(runId);
   return <CancelStartedRun busy={busy} error={error} onCancel={() => run("cancel_packaging_run", { runId })} />;
 }
