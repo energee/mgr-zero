@@ -138,10 +138,11 @@ export function OrderView({
         </div>
       </header>
 
-      {model.restockNote || model.repickNote || complianceNote ? (
+      {model.restockNote || model.repickNote || model.emailNote || complianceNote ? (
         <div className="flex flex-col gap-2">
           {model.restockNote ? E.note(model.restockNote) : null}
           {model.repickNote ? E.note(model.repickNote) : null}
+          {model.emailNote ? E.note(model.emailNote) : null}
           {complianceNote ? E.note(complianceNote) : null}
         </div>
       ) : null}

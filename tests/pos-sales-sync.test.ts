@@ -398,6 +398,38 @@ describe("Square durable sales sync", () => {
       .toEqual(["keep", "remove"]);
   });
 
+  it("imports an order without a version, and lets any real version outrank it", async () => {
+    const f = await fixture();
+    const at = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+    const createdAt = at(300);
+    const order = (updatedAt: string, qty: string, version?: number) =>
+      ({ ...saleOrder({ id: "REGISTER", createdAt, updatedAt, lines: [line("beer", "V1", qty)] }), version });
+    const sync = (value: Order) => syncSquareSales(f.ctx, crypto.randomUUID(),
+      new SquareClient(config, squareFetch(f.merchantId, () => response({ orders: [value] }))));
+    const facts = () => sql(`select count(*) from public.pos_sales where brewery_id='${f.brewery.id}' and external_order_id='REGISTER'`);
+    const expectQuantity = (qty: number) => expect(currentExpected(f.brewery.id)).toBeCloseTo(qty * 16 / 3968, 10);
+
+    const first = order(at(240), "1");
+    await sync(first);
+    expectQuantity(1);
+    const listing = await runCommand("list_pos_sales", {}, f.ctx) as { sales: { sourceVersion: string | null; current: boolean }[] };
+    expect(listing.sales).toEqual([expect.objectContaining({ sourceVersion: null, current: true })]);
+
+    const second = order(at(180), "2");
+    await sync(second);
+    expectQuantity(2);
+    expect(facts()).toEqual(["2"]);
+
+    for (const seen of [second, first]) await sync(seen);
+    expectQuantity(2);
+    expect(facts()).toEqual(["2"]);
+
+    await sync(order(at(120), "3", 1));
+    expectQuantity(3);
+    await sync(order(at(60), "4"));
+    expectQuantity(3);
+  });
+
   it("resumes the exact failed page/window and records coverage only after all locations and pages complete", async () => {
     const f = await fixture();
     const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${index + 1}`, name: `Location ${index + 1}`,
@@ -463,6 +495,7 @@ describe("Square durable sales sync", () => {
     { name: "invalid version", patch: { version: -1 }, field: "version" },
     { name: "invalid sale time", patch: { created_at: "invalid" }, field: "created_at" },
     { name: "invalid update time", patch: { updated_at: "invalid" }, field: "updated_at" },
+    { name: "missing version and update time", patch: { version: undefined, updated_at: undefined }, field: "updated_at" },
     { name: "sale after update", patch: { created_at: "2099-01-01T00:00:00Z" }, field: "created_at" },
     { name: "incomplete order", patch: { state: "OPEN" }, field: "state" },
     { name: "duplicate sale uid", patch: { line_items: [line("same", "V1", "1"), line("same", "V1", "2")] }, field: "line_items.uid" },
