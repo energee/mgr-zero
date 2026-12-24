@@ -4,7 +4,7 @@
 // and list_order_changes filters the staff report by reason, staff member and
 // customer in the query.
 import { beforeAll, describe, expect, it } from "vitest";
-import { orderLineBaseline, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers"
+import { admin, orderLineBaseline, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers"
 import { runCommand, type Ctx } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -108,6 +108,47 @@ describe("list_order_changes (staff report)", () => {
     await expect(list({}, warehouseCtx)).rejects.toMatchObject({ status: 403 });
     expect((await salesCtx.db.rpc("order_change_rows", { p_brewery: adminCtx.breweryId })).data).toHaveLength(3);
     expect((await warehouseCtx.db.rpc("order_change_rows", { p_brewery: adminCtx.breweryId })).data).toEqual([]);
+  });
+});
+
+describe("a short pick is a change after confirm", () => {
+  let shortId: string, lineId: string;
+  const buyerChanges = async () => (await runCommand("portal_order", { orderId: shortId }, buyerCtx) as { changes: Record<string, unknown>[] }).changes;
+  const staffChanges = async () => (await runCommand("list_order_changes", { reasonCode: "short_pick" }, salesCtx) as { rows: Record<string, unknown>[] }).rows;
+
+  beforeAll(async () => {
+    shortId = await confirmedOrder(first);
+    lineId = (await admin.from("order_lines").select("id").eq("order_id", shortId).eq("sku_id", skuId).single()).data!.id;
+    await runCommand("resolve_short_pick", { orderId: shortId, lineId, qtyPicked: 4, reason: "Two cans crushed by the forklift", resolution: "adjust_down" }, warehouseCtx);
+  });
+
+  it("tells Sales who, why and how many were cut, under its own reason", async () => {
+    expect(await staffChanges()).toEqual([expect.objectContaining({
+      order_id: shortId, reason_code: "short_pick", actor: warehouseCtx.userId, note: "Two cans crushed by the forklift", customer_name: "First Taproom",
+      changes: [{ sku_id: skuId, name: expect.any(String), delta: -2 }],
+    })]);
+    const all = await runCommand("list_order_changes", { customerId: first.customerId }, salesCtx) as { rows: { reason_code: string }[] };
+    expect(all.rows.map(r => r.reason_code)).toContain("short_pick");
+  });
+
+  it("tells the buyer how many were cut, and never the staff reason or who counted", async () => {
+    const changes = await buyerChanges();
+    expect(changes).toEqual([{ id: expect.any(String), created_at: expect.any(String), reason_code: "short_pick", changes: [{ sku_id: skuId, name: expect.any(String), delta: -2 }] }]);
+    expect(JSON.stringify(changes)).not.toMatch(/forklift/);
+  });
+
+  it("shows only the new count for a short pick recorded before the old quantity was kept", async () => {
+    const { data: order } = await admin.from("orders").select("brewery_id").eq("id", shortId).single();
+    const older = (payload: Record<string, unknown>) => admin.from("order_events").insert({
+      brewery_id: order!.brewery_id, order_id: shortId, actor: warehouseCtx.userId, event: "short_pick", created_at: "2026-01-02T00:00:00Z", payload: { line_id: lineId, qty_picked: 5, reason: "Older note", ...payload },
+    });
+    expect((await older({ resolution: "adjust_down" })).error).toBeNull();
+    // keep_owed (retired) left the ordered quantity alone, so it changed nothing the buyer ordered.
+    expect((await older({ resolution: "keep_owed" })).error).toBeNull();
+    const changes = await buyerChanges();
+    expect(changes.map(c => c.changes)).toEqual([[{ sku_id: skuId, name: expect.any(String), qty: 5 }], [{ sku_id: skuId, name: expect.any(String), delta: -2 }]]);
+    expect(JSON.stringify(changes)).not.toMatch(/Older note/);
+    expect((await staffChanges()).map(r => r.note)).toEqual(["Two cans crushed by the forklift", "Older note"]);
   });
 });
 

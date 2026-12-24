@@ -1,6 +1,6 @@
 // lib/mgr/order-changes-view.ts — changes made to orders after confirm (Phase C
 // of docs/plans/portal-release-windows.md). Each is a lines_adjusted event with
-// a reason code; order_change_rows (staff) and portal_order_change_rows (buyer)
+// a reason code, or a short pick; order_change_rows (staff) and portal_order_change_rows (buyer)
 // return its per-SKU deltas. This module words those deltas once for both, and
 // maps the staff report (list_order_changes) onto its rows and filters.
 import { z } from "zod";
@@ -8,18 +8,21 @@ import type { ScopeOption } from "@/components/mgr/scope-pick";
 import { formatDateTime } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import type { EmptyState } from "./empty-state";
-import { ORDER_CHANGE_REASONS } from "./enums";
-import { ORDER_CHANGE_REASON_OPTIONS, sentenceCase } from "./labels";
+import { ORDER_CHANGE_FILTERS } from "./enums";
+import { sentenceCase } from "./labels";
 import { listParams } from "./list-params";
 
-/** One SKU's change: the new quantity minus the old one (negative: fewer units). */
-export type OrderLineChange = { sku_id: string; name: string | null; delta: number };
+/** One SKU's change: `delta` is the new quantity minus the old one (negative: fewer units). A short pick from
+ *  before the old quantity was kept has `qty` instead, the new count alone. */
+export type OrderLineChange = { sku_id: string; name: string | null } & ({ delta: number } | { qty: number });
 
-/** "Monarch 1/6 bbl −2, Pils +3": each changed line with its signed quantity (a true minus). */
+/** "Monarch 1/6 bbl −2, Pils +3": each changed line with its signed quantity (a true minus), or "Pils now 5" with only a new count. */
 export function lineChangesText(changes: OrderLineChange[]) {
   return changes.map((c) => {
+    const name = c.name ?? "Item";
+    if ("qty" in c) return `${name} now ${Number(c.qty)}`;
     const delta = Number(c.delta);
-    return `${c.name ?? "Item"} ${delta < 0 ? `−${-delta}` : `+${delta}`}`;
+    return `${name} ${delta < 0 ? `−${-delta}` : `+${delta}`}`;
   }).join(", ");
 }
 
@@ -108,7 +111,7 @@ type Named = { id: string; name: string };
 
 /** A param that is not a known code or one uuid filters nothing. */
 const changeParams = z.object({
-  reason: z.enum(ORDER_CHANGE_REASONS).optional().catch(undefined),
+  reason: z.enum(ORDER_CHANGE_FILTERS).optional().catch(undefined),
   staff: z.uuid().optional().catch(undefined),
   customer: z.uuid().optional().catch(undefined),
 });
@@ -122,7 +125,7 @@ export function orderChangesScope(searchParams: Record<string, string | string[]
     ...params,
     reasonOptions: (): ScopeOption[] => [
       { value: "all", label: "All reasons", href: hrefWith(path, { reason: undefined }) },
-      ...ORDER_CHANGE_REASON_OPTIONS.map((o) => ({ ...o, href: hrefWith(path, { reason: o.value }) })),
+      ...ORDER_CHANGE_FILTERS.map((value) => ({ value, label: sentenceCase(value), href: hrefWith(path, { reason: value }) })),
     ],
     staffOptions: (team: Named[]): ScopeOption[] => [
       { value: "all", label: "All staff", href: hrefWith(path, { staff: undefined }) },

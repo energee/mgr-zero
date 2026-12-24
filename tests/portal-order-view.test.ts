@@ -12,6 +12,15 @@ const change = (reason_code: string, changes: { name: string | null; delta: numb
   ({ id: crypto.randomUUID(), created_at: "2026-08-26T15:00:00.000Z", reason_code, changes: changes.map(c => ({ sku_id: crypto.randomUUID(), ...c })) });
 
 describe("Order detail: changes after confirm", () => {
+  it("tells the buyer the order was adjusted, and by how much, after a short pick", () => {
+    const model = toPortalOrderViewProps({ ...portalOrderShipped,
+      events: [{ id: "e", event: "short_pick", created_at: "2026-08-26T15:00:00.000Z" }],
+      changes: [change("short_pick", [{ name: "Monarch 1/6 bbl", delta: -2 }])],
+    });
+    expect(model.adjusted).toBe("The brewery adjusted this order. Quantities above are what ships.");
+    expect(model.changes).toEqual(["Changed after confirm: Short pick, Monarch 1/6 bbl −2"]);
+  });
+
   it("names each change by its reason, then each line's change with a true minus", () => {
     const model = toPortalOrderViewProps({ ...portalOrderShipped, changes: [
       change("damaged", [{ name: "Monarch 1/6 bbl", delta: -2 }]),
