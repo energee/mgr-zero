@@ -126,6 +126,8 @@ describe("saved password outcome with the installed SDK sign-out", () => {
     boundary.db = createSSR("https://password-outcome.supabase.co", "synthetic-publishable-key", { cookies: { getAll: () => [], setAll: () => {} } });
     await expect(PasswordPage({ searchParams: Promise.resolve({ saved: "1" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1"));
     await expect(PasswordPage({ searchParams: Promise.resolve({ portal: "1" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1&portal=1"));
+    // Change password in the portal, and a refused save, name only the page to return to.
+    await expect(PasswordPage({ searchParams: Promise.resolve({ next: "/portal/account" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1&portal=1"));
   });
 
   it("sends a buyer's saved outcome to the portal sign-in", async () => {

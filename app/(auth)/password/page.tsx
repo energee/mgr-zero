@@ -30,7 +30,7 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
       <EntryView model={toPasswordSavedViewProps(error, !!user)} primaryHref={user ? null : signInPath(portal === "1")} extraAction={user ? endPasswordSessions : undefined} />
     </EntrySurface>;
   }
-  if (!user) redirect(expiredResetPath(portal === "1"));
+  if (!user) redirect(expiredResetPath(portal === "1" || !!next?.startsWith("/portal")));
   const recovery = !claimsError && hasRecentRecovery(verified?.claims ?? null, user.id);
   const buyer = (await homePath(createRequestAuthContext(() => Promise.resolve(db)))) === "/portal";
   const model = toSetPasswordViewProps(user.email ?? "signed in", error, recovery);
