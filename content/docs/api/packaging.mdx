@@ -48,7 +48,7 @@ The entry adds a lot and stock, not a replacement for prior outputs. It preserve
 
 `command` · admin, brewer, warehouse
 
-Cancel an unstarted packaging run plan; retains history and refuses recorded physical work
+Cancel a packaging run that has nothing recorded on it, including one started by mistake; keeps the run and its start time in history and refuses recorded physical work
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -275,7 +275,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer, warehouse
 
-One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates
+One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none
 
 | Field | Type | Required |
 | --- | --- | --- |

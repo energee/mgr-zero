@@ -47,6 +47,10 @@ export function finishSlackPost(id: string, ts: string) {
   return unwrap(serviceClient().rpc("finish_slack_post", { p_id: id, p_ts: ts }));
 }
 
+export function reserveSlackOutcome(proposalId: string, outcome: string) {
+  return unwrap(serviceClient().rpc("reserve_slack_outcome", { p_proposal: proposalId, p_lead: outcome }));
+}
+
 export function claimSlackRun(breweryId: string, thread?: string) {
   return unwrap(serviceClient().rpc("claim_slack_run", { p_brewery: breweryId, p_thread: thread }));
 }

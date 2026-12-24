@@ -43,6 +43,13 @@ balance to date and omit that field; this is not a forecast of their period end.
 Older saved filings and correction records without that field retain their
 original filing-time or correction-time tank quantities; they are never rewritten.
 
+`figures` also carries four direct sums for the TTB form. `beerProduced` adds each
+current brew turn's `initial_bbl` on its `brewed_on` date. `returnedToBrewery` adds
+`return_in` movements. `countOverage` and `countShortage` add finished-goods
+`adjustment` movements that added or removed stock; a reversal stays with its
+original's figure. These three use the movement's `occurred_on` date and are already
+inside the lines' `in` or `out`. Saved filings from before these figures omit them.
+
 `search_colas` reads TTB's public COLA registry live, under the brewery's TTB
 registry number from Settings; nothing it returns is stored. It answers
 `{ permit, rows }`, each row carrying `ttbId`, `serial` (or `null`),

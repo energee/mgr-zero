@@ -142,7 +142,7 @@ describe("saved password outcome with the installed SDK sign-out", () => {
 describe("Sign out when Auth cannot revoke the session", () => {
   it("still clears this browser's session and lands on sign-in", async () => {
     const { db, removed } = await signedInBoundary("global");
-    await expect(logout()).rejects.toThrow("redirect:/login");
+    await expect(logout(new FormData())).rejects.toThrow("redirect:/login");
     expect(removed.some(name => name.includes("auth-token"))).toBe(true);
     expect((await db.auth.getSession()).data.session).toBeNull();
   });

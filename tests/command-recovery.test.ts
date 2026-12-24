@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { beginRecovery, discardRecovery, finishRecovery, hasRecoveryForTarget, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
+import { beginRecovery, discardRecovery, finishRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
 const context = { actorId: "a", breweryId: "b" };
 function storage() {
   const values = new Map<string, string>();
@@ -96,7 +96,7 @@ it("rejects reusing an unresolved request identity for another row or operation"
 it("blocks competing packaging writes by run identity until explicit discard, without locking other runs", () => {
   const disk = storage();
   const saved = beginRecovery(disk, context, "/packaging/run-a", "close_packaging_run", { runId: "run-a", lotCode: "Exact lot" }, { target: "run-a", exclusiveTarget: true }).attempt;
-  expect(hasRecoveryForTarget(disk, context, "run-a")).toBe(true);
+  expect(readRecoveries(disk, context).map(attempt => attempt.target)).toEqual(["run-a"]);
   expect(() => beginRecovery(disk, context, "/packaging/run-a", "correct_packaging_material_record", { recordId: "record" }, { target: "run-a", exclusiveTarget: true })).toThrow("earlier request");
   expect(() => beginRecovery(disk, context, "/packaging/run-a", saved.name, saved.input, { target: "run-a", requestId: "replacement", exclusiveTarget: true })).toThrow("earlier request");
   expect(() => beginRecovery(disk, context, "/packaging/run-b", "close_packaging_run", { runId: "run-b" }, { target: "run-b", exclusiveTarget: true })).not.toThrow();
@@ -106,8 +106,7 @@ it("blocks competing packaging writes by run identity until explicit discard, wi
   try { expect(() => discardRecovery(disk, context, saved.requestId)).toThrow("still being sent"); }
   finally { inFlightRequests.delete(saved.requestId); }
   expect(discardRecovery(disk, context, saved.requestId)).toBe(true);
-  expect(hasRecoveryForTarget(disk, context, "run-a")).toBe(false);
-  expect(readRecoveries(disk, context)).toHaveLength(1);
+  expect(readRecoveries(disk, context).map(attempt => attempt.target)).toEqual(["run-b"]);
   const fresh = beginRecovery(disk, context, "/packaging/run-a", saved.name, { runId: "run-a", lotCode: "Changed" }, { target: "run-a", exclusiveTarget: true }).attempt;
   expect(fresh.requestId).not.toBe(saved.requestId);
 });

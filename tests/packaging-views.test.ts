@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
-import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
+import { PackagingCloseFields, PackagingCountCorrection } from "../components/mgr/views/close-packaging-run";
 import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
@@ -311,6 +311,34 @@ describe("packaging views", () => {
     const retry = htmlOf(createElement(PackagingCloseFields, { model, disabled: true, retry: true }));
     expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged close<\/button>/);
     expect(retry).not.toContain("an actual count for every output");
+  });
+
+  it("Correct counts edits the recorded counts and draw, and asks for a bin only when the run made no stock", () => {
+    const model = { ...hazyCloseFields, reason: "Counted the pallet again", choosesBin: false, bblDrawn: "0", outputs: [
+      { id: "cases", name: "Pale cases", planned: 20, recorded: 20, qty: "0" },
+      { id: "kegs", name: "Pale kegs", planned: 4, recorded: 0, qty: "0", whole: true },
+    ] };
+    const render = (patch: Partial<typeof model> = {}) => htmlOf(createElement(PackagingCountCorrection, { model: { ...model, ...patch } }));
+    const ready = render();
+    expect(ready).toMatch(/Pale cases[\s\S]*20 planned · 20 recorded[\s\S]*aria-label="Actual units to record · Pale cases"[^>]*value="0"/);
+    expect(ready).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct counts<\/button>/);
+    expect(ready).not.toContain("Finished goods");
+    for (const [patch, message] of [
+      [{ reason: " " }, "Still needed: a correction reason."],
+      [{ bblDrawn: "" }, "Still needed: barrels drawn of zero or more."],
+      [{ bblDrawn: "-1" }, "Still needed: barrels drawn of zero or more."],
+      [{ outputs: [{ ...model.outputs[0], qty: "" }] }, "Still needed: an actual count for every output."],
+      [{ outputs: [{ ...model.outputs[1], qty: "1.5" }] }, "Still needed: valid actual counts (whole numbers for kegs, at most two decimal places for the rest)."],
+      [{ choosesBin: true, locationId: "", binId: "" }, "Still needed: a finished goods location and a finished goods bin."],
+    ] as const) {
+      const html = render(patch as Partial<typeof model>);
+      expect(html).toContain(message);
+      expect(html).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct counts<\/button>/);
+    }
+    expect(render({ choosesBin: true })).toContain("Finished goods bin");
+    const retry = htmlOf(createElement(PackagingCountCorrection, { model: { ...model, reason: "" }, disabled: true, retry: true }));
+    expect(retry).not.toContain("Still needed");
+    expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged correction<\/button>/);
   });
 
   it("requires a correction reason and complete replacement material actuals", () => {

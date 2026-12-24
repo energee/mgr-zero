@@ -42,6 +42,8 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Read the plan again with `get_packaging_close_plan` or `get_late_packaging_plan`, review the quantities and actuals, and save with the new `planRevision` or `reviewKey` and a new requestId." },
   { code: "context_changed", status: 409, meaning: "The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation, or the Switch user session ended or changed.",
     remedy: "Return to the original signed-in context to retry the unchanged action; otherwise review the current state before starting a new request." },
+  { code: "invite_email_confirmed", status: 409, meaning: "An invitation cannot be emailed again because the person confirmed the address without signing in.",
+    remedy: "Do not retry. Ask the person to reset their password from the sign-in page and sign in." },
   { code: "request_too_large", status: 413, meaning: "The JSON request body exceeded the 8 MiB transport limit.",
     remedy: "Send a smaller batch. CSV imports still allow up to 5,000 rows, but unusually large string cells may require splitting the file." },
   { code: "unsupported_media_type", status: 415, meaning: "The request did not declare application/json as its Content-Type.",

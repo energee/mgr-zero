@@ -5,11 +5,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
 
-it("offers correction only for a structurally standalone unreversed adjustment or loss", () => {
+it("offers correction only for a hand-entered adjustment or removal that is not yet reversed", () => {
   const original = INVENTORY_DETAIL.movements[0];
   expect(canReverseMovement(original)).toBe(true);
-  expect(canReverseMovement({ ...original, type: "loss" })).toBe(true);
-  for (const type of ["depletion", "sale_removal", "production_in", "return_in", "repack", "location_transfer"]) expect(canReverseMovement({ ...original, type })).toBe(false);
+  for (const type of ["loss", "sample", "destruction", "festival_removal", "depletion"]) expect(canReverseMovement({ ...original, type })).toBe(true);
+  for (const type of ["opening_balance", "sale_removal", "production_in", "return_in", "repack", "location_transfer"]) expect(canReverseMovement({ ...original, type })).toBe(false);
   for (const field of ["ref", "source_movement_id", "compensates_id", "reversed_by"]) expect(canReverseMovement({ ...original, [field]: "id" })).toBe(false);
 });
 it("keeps zero-stock historical SKUs and never invents a location or live fixture path", () => {
