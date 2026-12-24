@@ -72,7 +72,7 @@ export function QboMappingView({ kind, label, value, defaultValue = "", currentI
       {E.note(`${pick ? "Pick the intended record from the connected QuickBooks company." : "Verify the intended record in the connected QuickBooks company and enter its exact ID."} MGR never chooses automatically from a matching name.`)}
     </>}
     {kind === "purchase_account" && E.info("One brewery-wide purchase account is used for every receipt Bill. Payments are managed only in QuickBooks.")}
-    {picker?.error && <CommandFormMessage error={`${picker.error}. ${beerSales ? "The saved mapping is unchanged. Close and reopen to try again." : "Enter the ID instead."}`} />}
+    {picker?.error && <CommandFormMessage error={`${beerSales ? "The saved mapping is unchanged. Close and reopen to try again." : "Enter the QuickBooks ID yourself."} ${picker.error}`} />}
     {confirming && selected
       ? E.note(`Confirm ${selected.name} · ID ${remoteId} as Beer Sales for ${company}. This affects new invoices and credits, not already-pushed documents or exact retries. Check the income account and tax category first.`)
       : pick
