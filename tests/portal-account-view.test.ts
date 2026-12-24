@@ -42,6 +42,11 @@ describe("Account view", () => {
     expect(toPortalAccountViewProps({ ...portalAccountRidgeline, shipTos }).shipTos[0]?.detail).toBe("Phoenixville, PA");
   });
 
+  it("prints a stored keg size the way staff read it", () => {
+    const model = toPortalAccountViewProps({ ...portalAccountRidgeline, deposits: [{ kegSize: "half_bbl", kegsOnDeposit: 1, depositCents: 3000 }] });
+    expect(model.deposits[0]?.detail).toBe("1 × ½ bbl");
+  });
+
   it("omits keg-deposit rows when the snapshot has none", () => {
     const model = toPortalAccountViewProps({ ...portalAccountRidgeline, deposits: [] });
     expect(model.deposits).toEqual([]);

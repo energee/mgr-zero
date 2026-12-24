@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { transferReceiveReason, transferReceiveSources, transferSourceQty, type TransferReceiveLine, type TransferSourceLine } from "@/lib/mgr/transfer-detail-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
@@ -52,22 +53,23 @@ export function TransferActionsView({ lines, busy = false, blocked = false, canc
         </div>
       ))}
       {blocked && E.note("An earlier transfer action may have completed. Use Retry saved request before receiving or cancelling.")}
-      {receiveReason && E.note(receiveReason)}
-      {E.btn("Receive", disabled || receiveReason ? "irr disabled" : "irr", undefined, () => { if (!disabled && !receiveReason) onReceive?.(transferReceiveSources(lines, quantities)); })}
       {cancelBlockedReason && E.note(cancelBlockedReason)}
-      <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", disabled || cancelBlockedReason ? "g disabled" : "g")}>
-        <form className="flex flex-col gap-4" onSubmit={async event => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (disabled || cancelBlockedReason || reasonMissing) return;
-          if (onCancel && await onCancel(trimmedReason)) changeCancelOpen(false);
-        }}>
-          {E.edit("Reason", reason, "text", undefined, { required: true, maxLength: 500, disabled, onChange: setReason })}
-          <p className="text-sm text-muted-foreground">Nothing has left the source bin, so no stock moves.</p>
-          <CommandFormMessage error={error} />
-          <CommandFormFooter>{E.submit("Cancel transfer", { variant: "destructive", submitting: busy, busy: "Cancelling…", reason: blocked ? "Resolve the saved request first." : submitReason(reasonMissing ? ["a reason"] : []) })}</CommandFormFooter>
-        </form>
-      </CommandForm>
+      {E.pin(<>
+        <IrreversibleSubmit label="Receive" type="button" disabled={disabled} reason={receiveReason} onClick={() => onReceive?.(transferReceiveSources(lines, quantities))} />
+        <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", disabled || cancelBlockedReason ? "g disabled" : "g")}>
+          <form className="flex flex-col gap-4" onSubmit={async event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (disabled || cancelBlockedReason || reasonMissing) return;
+            if (onCancel && await onCancel(trimmedReason)) changeCancelOpen(false);
+          }}>
+            {E.edit("Reason", reason, "text", undefined, { required: true, maxLength: 500, disabled, onChange: setReason })}
+            <p className="text-sm text-muted-foreground">Nothing has left the source bin, so no stock moves.</p>
+            <CommandFormMessage error={error} />
+            <CommandFormFooter>{E.submit("Cancel transfer", { variant: "destructive", submitting: busy, busy: "Cancelling…", reason: blocked ? "Resolve the saved request first." : submitReason(reasonMissing ? ["a reason"] : []) })}</CommandFormFooter>
+          </form>
+        </CommandForm>
+      </>)}
       {!cancelOpen && <CommandFormMessage error={error} />}
     </div>
   );
