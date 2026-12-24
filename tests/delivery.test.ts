@@ -937,6 +937,20 @@ describe("list_routes status", () => {
     expect((await listed({ status: "open" })).anyReturned).toBe(true);
     expect((await listed({ status: "returned" })).routes.map((r) => r.name)).toEqual(["Newer", "Older"]);
   });
+
+  it("never offers a completed taproom replenishment as a stop: its beer is already in the taproom", async () => {
+    const own = await makeBrewery();
+    const ctx = await makeStaffCtx(own.id, "warehouse");
+    const from = await seedLocation(own.id);
+    const to = await seedLocation(own.id, { name: "Taproom" });
+    const { data: order, error } = await admin.from("orders").insert({
+      brewery_id: own.id, kind: "taproom_transfer", status: "shipped", from_location_id: from.id, to_location_id: to.id, created_by: ctx.userId,
+    }).select("id").single();
+    expect(error).toBeNull();
+    const shipment = await admin.from("shipments").insert({ brewery_id: own.id, order_id: order!.id, created_by: ctx.userId });
+    expect(shipment.error).toBeNull();
+    expect(await runCommand("list_routes", {}, ctx)).toMatchObject({ unassigned: [] });
+  });
 });
 
 // #473: list_routes read every shipment and delivery of the brewery in one
