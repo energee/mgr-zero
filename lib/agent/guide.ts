@@ -21,7 +21,8 @@ export async function readGuide(section?: string) {
     const { headings, contents } = source.getPage([guide])!.data.structuredData;
     return headings.map(({ id, content: title }) => ({
       section: `${guide}#${id}`, title,
-      text: contents.filter(({ heading }) => heading === id).map(({ content }) => content).join("\n"),
+      // Tables are padded to line up, which can double a section's length.
+      text: contents.filter(({ heading }) => heading === id).map(({ content }) => content).join("\n").replace(/ {2,}/g, " ").replace(/-{4,}/g, "---"),
     }));
   });
   if (section === undefined) return { sections: sections.map(entry => ({ section: entry.section, title: entry.title })) };

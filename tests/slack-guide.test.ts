@@ -32,6 +32,12 @@ describe("Slack guide sections", () => {
     expect((await readGuide(section) as { text: string }).text).toContain(words);
   });
 
+  it("drops the padding that lines up a table", async () => {
+    const { text } = await readGuide("staff-guide#order-actions") as { text: string };
+    expect(text).toContain("| --- |");
+    expect(text).not.toMatch(/ {2}|-{4}/);
+  });
+
   it("refuses an unknown section with a way forward", async () => {
     await expect(readGuide("staff-guide#nope")).rejects.toMatchObject({ code: "not_found", message: "No such section. Call read_guide without one to list them." });
   });
