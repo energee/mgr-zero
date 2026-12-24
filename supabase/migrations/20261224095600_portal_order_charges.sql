@@ -4,7 +4,8 @@
 -- deposit's name and price. A line has at most one deposit (unique
 -- order_line_id). Charge quantities follow the line's own quantity, as invoices
 -- do. Once an invoice exists it decides the one-way fee: a recorded historical
--- order has the fee on its line, but its invoice never billed one.
+-- order has the fee on its line, but its invoice never billed one. A line the
+-- buyer refused in full keeps its fee, since an invoice may leave that line out.
 -- Copied from 20261211220000_portal_shipped_date.sql; only those three keys
 -- and their join are new, and the signature, view and grants stay as they are.
 
@@ -29,7 +30,7 @@ language sql stable security definer set search_path = '' as $$
                      'one_way_fee_cents', (select l.one_way_fee_cents where l.one_way_fee_cents is not null and not exists (
                        select 1 from public.shipments sh
                        join public.invoices i on i.shipment_id = sh.id and i.kind = 'invoice'
-                       where sh.order_id = o.id and not exists (
+                       where sh.order_id = o.id and l.qty_shipped > l.qty_refused and not exists (
                          select 1 from public.invoice_lines il
                          where il.invoice_id = i.id and il.order_line_id = l.id and il.kind = 'one_way_keg_fee'))),
                      'deposit_name', d.description, 'deposit_cents', d.unit_price_cents,
