@@ -21,6 +21,7 @@ vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: 
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
 import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
+import type { ShipSources } from "@/lib/commands/orders";
 import type { ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 
 const key = "mgr:ship:actor:brewery:order";
@@ -28,7 +29,7 @@ const line = { id: "a", sku_id: "sku", qty_ordered: 6, qty_picked: 6, qty_shippe
 const order = { id: "order", order_no: 7, kind: "wholesale", from_location_id: "w", to_location_id: null };
 const snapshot = { order, lines: [line], locations: [{ id: "w", name: "Warehouse" }] } as ShippingSnapshot;
 const lot = (lotId: string, qty: number) => ({ stock_id: "sku", bin_id: "bin", lot_id: lotId, kind: "sku" as const, keg_size: null, name: "Hazy IPA case", unit: "case", lot_code: lotId, qty });
-const available = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], destinationBins: [], stock: [lot("one", 4), lot("two", 5)] };
+const available: ShipSources = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], destinationBins: [], stock: [lot("one", 4), lot("two", 5)] };
 
 type View = {
   quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
@@ -105,7 +106,7 @@ it("Start over brings back the defaults, and clears a refused ship's error and w
 });
 
 it("keeps what was entered when a destination bin is only renamed, and drops it when one is added", () => {
-  const to = (...ids: string[]) => ({ ...available, destinationBins: ids.map(id => ({ id, name: id })) });
+  const to = (...ids: string[]) => ({ ...available, destinationBins: ids.map(id => ({ id, name: id, location_id: "t" })) });
   const enterWith = () => load(snapshot, to("x", "y")).onCarrier("Own truck");
   enterWith();
   expect(load(snapshot, to("y", "x")).carrier).toBe("Own truck"); // A new name sorts the bins differently.
