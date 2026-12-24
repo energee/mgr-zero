@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { RefusedReturnFormView, refusedReturnOverage, type RefusedReturnModel } from "@/components/mgr/views/refused-return";
+import { RefusedReturnFormView, RefusedReturnStatusView, refusedReturnOverage, type RefusedReturnModel } from "@/components/mgr/views/refused-return";
 import { TransferActionsView } from "@/components/mgr/views/transfer-actions";
 
 const model: RefusedReturnModel = {
@@ -30,6 +30,14 @@ describe("physical refused-beer check-in", () => {
     expect(refusedReturnOverage(model, { first: receipt(0.5) })).toBeNull();
     const kegs: RefusedReturnModel = { ...model, lines: model.lines.map(line => ({ ...line, sources: line.sources.map(source => ({ ...source, packageType: "keg" as const })) })) };
     expect(refusedReturnOverage(kegs, { first: receipt(0.5) })).toContain("whole kegs");
+  });
+
+  it("keeps a heading and the way back when nothing is left to check in, or the beer was invoiced at ship", () => {
+    for (const invoiceNow of [false, true]) {
+      const page = renderToStaticMarkup(createElement(RefusedReturnStatusView, { invoiceNow, backHref: "/work/deliveries/stop" }));
+      expect(page.match(/<h1\b/g)).toHaveLength(1);
+      expect(page).toMatch(/<a[^>]*href="\/work\/deliveries\/stop"/);
+    }
   });
 
   it("freezes a pending check-in and both transfer actions until the exact request is resolved", () => {
