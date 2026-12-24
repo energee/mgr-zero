@@ -66,6 +66,7 @@ export function OrderView({
   reasonCode,
   onReasonCode,
   lineActions,
+  detailsEdit,
   pickup,
   onReorderRefused,
   reordering = false,
@@ -90,6 +91,8 @@ export function OrderView({
   onReasonCode?: (value: string) => void;
   /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
   lineActions?: ReactNode;
+  /** Opens the date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
+  detailsEdit?: ReactNode;
   /** Present only when staff may change fulfillment before shipping. */
   pickup?: { value: boolean; onChange?: (value: boolean) => void; busy?: boolean; error?: string | null };
   onReorderRefused?: () => void;
@@ -146,7 +149,10 @@ export function OrderView({
 
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:gap-8">
         <section aria-labelledby="order-details" className="min-w-0">
-          <h2 id="order-details" className={H2}>Order details</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="order-details" className={H2}>Order details</h2>
+            {detailsEdit}
+          </div>
           <FactsGrid facts={model.facts} />
           {pickup ? (
             <div className="mt-4">

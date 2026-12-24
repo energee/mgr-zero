@@ -82,9 +82,18 @@ describe("command quantities stay above zero once stored", () => {
     { command: "replace_format_components", path: ["components", 0, "qty"], min: 0.000001, under: 0.0000001, message: "Enter a quantity of at least 0.000001." },
     { command: "replace_format_bom", path: ["lines", 0, "qtyPerUnit"], min: 0.000001, under: 0.0000001, message: "Enter a quantity of at least 0.000001." },
     { command: "update_sku", path: ["batchShare"], min: 0.0001, under: 0.00001, message: "Enter a batch share of at least 0.0001 (0.01%)." },
+    { command: "upsert_format", path: ["bblPerUnit"], min: 0.00000001, under: 0.000000001, message: "Enter a volume of at least 0.00000001 bbl." },
   ])("$command $path takes $min and refuses $under", ({ command, path, min, under, message }) => {
     expect(messages(command, path, min)).toEqual([]);
     expect(messages(command, path, under)).toEqual([message]);
+  });
+
+  it.each([
+    ["schedule_packaging_run", "qtyPlanned"], ["get_late_packaging_plan", "qtyActual"], ["record_late_packaging", "qtyActual"],
+    ["record_historical_packaging_run", "qty"], ["close_packaging_run", "qtyActual"], ["correct_packaging_run_outputs", "qtyActual"],
+  ])("%s takes package units to two decimals and refuses a third", (command, field) => {
+    for (const qty of [0.01, 1.15, 480, 9_999_999_999.99]) expect(messages(command, ["outputs", 0, field], qty)).toEqual([]);
+    for (const qty of [0.004, 1.005]) expect(messages(command, ["outputs", 0, field], qty)).toEqual(["Enter package units with at most two decimal places."]);
   });
 
   it("upsert_format takes the same serving sizes as the Pour form, with its message", () => {

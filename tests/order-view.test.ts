@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
-import { orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import { changedDateAndPo, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -50,6 +50,23 @@ describe("Order view loop", () => {
       events: [{ id: "pickup", event: "pickup_changed", actor: "staff", payload: { before: !pickup, pickup }, created_at: "2026-10-30T12:00:00Z" }],
     });
     expect(model.events[0]).toMatchObject({ event: "Pickup changed", detail: pickup ? "Delivery to pickup" : "Pickup to delivery" });
+  });
+
+  it("names what a date or PO change moved in order history, and blanks as the facts name them", () => {
+    const detail = (payload: Record<string, unknown>) => toOrderViewProps({
+      ...orderConfirmedWholesale,
+      events: [{ id: "moved", event: "details_changed", actor: "staff", payload, created_at: "2026-10-30T12:00:00Z" }],
+    }).events[0];
+    expect(detail({ before: { requested_ship_date: "2026-11-02", po_number: "PO-1" }, requested_ship_date: "2026-11-09", po_number: "PO-1" }))
+      .toMatchObject({ event: "Details changed", detail: "Requested ship date Nov 2, 2026 to Nov 9, 2026" });
+    expect(detail({ before: { requested_ship_date: "2026-11-02", po_number: null }, requested_ship_date: null, po_number: "PO-2" }).detail)
+      .toBe("Requested ship date Nov 2, 2026 to Not scheduled; Customer PO Not specified to PO-2");
+  });
+
+  it("draws the date and PO edit beside Order details only when supplied", () => {
+    const model = toOrderViewProps(orderConfirmedWholesale);
+    expect(renderToStaticMarkup(createElement(OrderView, { model, detailsEdit: "Edit date and PO" }))).toContain("Edit date and PO");
+    expect(renderToStaticMarkup(createElement(OrderView, { model }))).not.toContain("Edit date and PO");
   });
 
   it("offers refused-beer recovery only when a shipped wholesale order has refused quantities", () => {
@@ -636,5 +653,17 @@ describe("Order page quantity correction", () => {
     const html = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "-3" }, quantityErrors: { [key]: "Enter a quantity above zero." }, onQuantity: () => {} }));
     // The table (desk) and the list (phone) each draw the field.
     expect(html.match(/Enter a quantity above zero\./g)).toHaveLength(2);
+  });
+});
+
+describe("changedDateAndPo", () => {
+  const opened = { date: "2030-01-10", po: "PO-1", openedDate: "2030-01-10", openedPo: "PO-1" };
+  it("sends only the field that was changed, so the other keeps what is saved", () => {
+    expect(changedDateAndPo({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
+    expect(changedDateAndPo({ ...opened, po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
+    expect(changedDateAndPo(opened)).toEqual({ requestedShipDate: undefined, poNumber: undefined });
+  });
+  it("clears a field that was emptied", () => {
+    expect(changedDateAndPo({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
   });
 });

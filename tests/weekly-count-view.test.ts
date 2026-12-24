@@ -101,6 +101,8 @@ it("#1382 labels count corrections by their saved lot code without displaying th
   }]);
   const html = renderToStaticMarkup(createElement(WeeklyCountCorrectionView, { state, open: true }));
   expect(html).toContain("Cold · Lot COUNTED-TO-ZERO · counted 0 of 7 recorded");
+  // Each field and its two step buttons name the product, bin and lot, not only "Corrected units".
+  expect(html.match(/aria-label="[^"]*Corrected units · Hazy · ½ bbl keg · Cold · Lot COUNTED-TO-ZERO"/g)).toHaveLength(3);
   expect(html).not.toContain("saved row");
   expect(html).not.toContain(lotId);
   expect(html).not.toMatch(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i);
