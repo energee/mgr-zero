@@ -33,6 +33,11 @@ export function classifyCommandFailure(error: unknown, resumed = false): Command
   return { message, kind: definitive ? "definitive" : "unknown", ...(status === undefined ? {} : { status }), ...(code ? { code } : {}), ...(error instanceof CommandResponseError && error.issues ? { issues: error.issues } : {}) };
 }
 
+/** A server failure names the correlation ID its log line carries, worded as RouteErrorView words a page's. */
+function withReference(message: string, status: number, correlationId?: string) {
+  return status >= 500 && correlationId ? `${message.replace(/\.$/, "")}. Reference: ${correlationId}` : message;
+}
+
 export type CommandProvenance = { origin: Exclude<CommandOrigin, "chat"> }
   | { origin: "chat"; conversationId: string; previewToken: string };
 
@@ -46,7 +51,7 @@ export async function command(breweryId: string, name: string, input: unknown, r
     if (!signal) notifyDataChanged(breweryId);
     throw error;
   });
-  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; error?: Partial<PublicError> } | null;
+  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; correlationId?: string; error?: Partial<PublicError> } | null;
   // Successful query envelopes omit requestId. Unknown outcomes may have
   // committed, so invalidate on failures too; never automatically retry writes.
   const validStatus = res.status >= 200 && res.status < 300;
@@ -61,6 +66,6 @@ export async function command(breweryId: string, name: string, input: unknown, r
     throw new CommandResponseError("session expired", 401);
   }
   if (typeof json?.ok !== "boolean" || json.ok && !validStatus) throw new Error(`malformed response (${res.status})`);
-  if (!json.ok) throw new CommandResponseError(json.error?.message ?? `request failed (${res.status})`, res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
+  if (!json.ok) throw new CommandResponseError(withReference(json.error?.message ?? `request failed (${res.status})`, res.status, json.correlationId), res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
   return json.data;
 }
