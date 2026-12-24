@@ -228,13 +228,14 @@ date, so historical reports do not move. Later timezone changes do not re-bucket
 
 **FG correction identity (resolved):** `inventory_movements.compensates_id`
 links a compensating row to its original (a composite FK, unique per original).
-`reverse_inventory_movement` reverses one standalone `adjustment` or `loss`
-with an exact linked opposite entry; see
+`reverse_inventory_movement` reverses one standalone `adjustment`, `loss`,
+`depletion`, `destruction`, `sample` or `festival_removal` with an exact linked
+opposite entry, which reports count on the day it is saved; see
 `2026-09-09-program12-completion-and-count-correction.md`. Compound movements
 and counts keep their own correction owner. **SCHEMA-GATE remains** for a
-generic reversal of `sale_removal` and the other removal types: those still
-need legal sign/type rules and report-generator semantics before any command
-reverses them.
+generic reversal of `sale_removal`, `opening_balance`, `production_in` and
+`return_in`: those still need legal sign/type rules and report-generator
+semantics before any command reverses them.
 
 ### `lots` — new (slice 5)
 `packaging_run_id → packaging_runs unique not null` (1:1), `product_id → products`,

@@ -388,7 +388,7 @@ a gap to close, not a convention to trust.
   marked `agentHidden` is excluded. No preview hook is required. Approval
   rechecks eligibility and runs the command on the reviewer's session. See
   `docs/plans/agent-access.md` (Q4).
-- **Inventory correction needs durable identity.** The FG ledger links exact standalone adjustment/loss reversals through
+- **Inventory correction needs durable identity.** The FG ledger links exact reversals of hand-entered adjustments and removals through
   unique same-tenant `compensates_id`; the trigger preserves original bucket,
   classification and frozen BBL. `source_movement_id` remains shipped-return
   provenance. Inventory SKU detail exposes only eligible standalone corrections.

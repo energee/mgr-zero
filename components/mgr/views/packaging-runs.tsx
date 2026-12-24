@@ -83,7 +83,7 @@ function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
         cells: [
           row.runNo,
           row.brand ?? "No brand",
-          row.status === "Cancelled" ? <Fragment key="status">{E.status("Cancelled")}</Fragment> : <OutputMix key="output" row={row} />,
+          row.status && row.status !== "Closed" ? <Fragment key="status">{E.status(row.status)}</Fragment> : <OutputMix key="output" row={row} />,
           ...(packaged ? [row.packaged === undefined ? undefined : <PackagedOfPlanned key="packaged" row={row} />] : []),
         ],
       }))}
