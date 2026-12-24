@@ -134,6 +134,14 @@ it("captures one reading before React rerenders and does not let a second submit
   expect(router.push).not.toHaveBeenCalledWith("/cellar");
 });
 
+it("refreshes after Save and next tank, so Back does not show the saved tank as still due", async () => {
+  prepareReading();
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event(true));
+  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.refresh).toHaveBeenCalledOnce();
+});
+
 it("reuses an offline reading captured before the next render rather than minting a second request", async () => {
   vi.stubGlobal("navigator", { onLine: false });
   prepareReading();
@@ -144,6 +152,16 @@ it("reuses an offline reading captured before the next render rather than mintin
   await submit(event());
   expect(readOutbox(localStorage).map(row => row.id)).toEqual([first.id]);
   expect(command).toHaveBeenCalledWith(context.breweryId, "record_fermentation_reading", first.input, first.requestId, context);
+});
+
+it("still goes on to the next tank when Save and next tank is finished by Retry", async () => {
+  vi.stubGlobal("navigator", { onLine: false });
+  prepareReading();
+  await reading().props.children.props.onSubmit(event(true));
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event());
+  expect(readOutbox(localStorage)).toEqual([]);
+  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
 });
 
 it("locks a loss allocation before render and does not reinterpret an uncertain response as a fresh allocation", async () => {
