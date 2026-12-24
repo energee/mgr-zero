@@ -5792,6 +5792,14 @@ isOneToOne: false
 "get_late_packaging_plan":
 { Args: { "p_brand": string,"p_brewery": string,"p_loss": string,"p_occupancy": string,"p_outputs": Json,"p_packaged_on": string }; Returns: Json
                            },
+"get_late_work_items":
+{ Args: { "p_brewery": string,"p_now": string }; Returns: unknown[]
+                          SetofOptions: {
+        from: "*"
+        to: "today_candidates"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "get_loss_review":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: Json
                            },

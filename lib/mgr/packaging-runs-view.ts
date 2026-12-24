@@ -148,7 +148,7 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
   const verb = shortfall ? "Resolve" : phase === "started" ? "Close" : phase === "planned" ? "Start" : "Pick source";
   return {
     ...common,
-    overdue: phase !== "started" && run.planned_on < today,
+    overdue: run.planned_on < today,
     shortfall,
     verb,
     tone: shortfall || phase === "started" ? "attention" : "info",
@@ -161,7 +161,7 @@ function finished(run: PackagingRunSnapshot): boolean {
   return phase === "closed" || phase === "cancelled";
 }
 
-/** `timeZone` is breweries.timezone: an unstarted run is overdue once the brewery's own day passes its planned date.
+/** `timeZone` is breweries.timezone: an open run, started or not, is overdue once the brewery's own day passes its planned date, as on Today.
  *  Label orders use the query's brewery-local `late` flag.
  *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.
  *  `labels` are list_label_needs rows and whether this member may run draft_label_order.
