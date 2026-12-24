@@ -126,7 +126,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
+Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
 
 | Field | Type | Required |
 | --- | --- | --- |

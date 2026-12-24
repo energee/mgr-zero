@@ -19,6 +19,11 @@ export async function makeBrewery(name = `b-${crypto.randomUUID().slice(0, 8)}`)
   return data;
 }
 
+/** Turns on Settings' Allow fractional quantities, for tests that order part of a case. */
+export function allowFractionalOrders(breweryId: string) {
+  sql(`update public.breweries set fractional_order_quantities = true where id = '${breweryId}'`);
+}
+
 async function makeAuthUser() {
   const email = `${crypto.randomUUID()}@test.local`;
   const { data, error } = await admin.auth.admin.createUser({ email, password: "test-password-1", email_confirm: true });

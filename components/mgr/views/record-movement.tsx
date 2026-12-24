@@ -13,7 +13,7 @@ import { noSkus } from "./new-transfer";
 export type { RecordMovementViewModel };
 
 export type RecordMovementControls = Partial<Record<
-  "kind" | "sku" | "location" | "bin" | "channel" | "destState" | "direction" | "lot" | "qty" | "note",
+  "kind" | "sku" | "location" | "bin" | "channel" | "destState" | "direction" | "lot" | "qty" | "countedOn" | "note",
   (value: string) => void
 >>;
 
@@ -56,6 +56,7 @@ export function RecordMovementView({
       {model.directionOptions ? <Pick label="Direction" value={model.direction ?? ""} options={model.directionOptions} onChange={controls.direction} /> : null}
       {model.lotOptions ? E.pick("Lot", model.lotId ?? "", model.lotOptions, { id: `${id}-lot`, onChange: controls.lot, displayValue: model.lot || undefined }) : null}
       {E.edit("Quantity", model.qty, "number", undefined, { id: `${id}-qty`, onChange: controls.qty, onBlur: () => touched.touch(QTY), error: qtyError, required: Boolean(controls.qty), min: "0.01", step: "0.01" })}
+      {model.countedOn ? E.edit("Counted on", model.countedOn.day, "date", undefined, { onChange: controls.countedOn, max: model.countedOn.today, required: true }) : null}
       {model.note !== undefined ? E.edit("Note", model.note, "text", undefined, { onChange: controls.note }) : null}
       {model.preview ? E.info(model.preview) : null}
       {messages}

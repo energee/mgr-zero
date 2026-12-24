@@ -157,15 +157,10 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     try {
       const result = await sendOutboxAttempt(localStorage, entry.id, scope, command);
       if (result.status === "sent") {
-        if (goNext.current && nextHref) {
-          setOpenState(false);
-          reset();
-          router.push(nextHref);
-          return;
-        }
+        const href = goNext.current && nextHref ? nextHref : returnHref;
         setOpenState(false);
         reset();
-        if (returnHref) router.push(returnHref);
+        if (href) router.push(href);
         router.refresh();
         return;
       }

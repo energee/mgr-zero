@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runSlackClaude } from "@/lib/agent/slack-claude";
-import { SLACK_SHARE_RULE } from "@/lib/chat/mgr-bot";
+import { SLACK_REPLY_MAX, SLACK_REPLY_STYLE, SLACK_SHARE_RULE } from "@/lib/chat/mgr-bot";
 import type { operationsFor } from "@/lib/agent/operations";
 
 type Options = Parameters<typeof runSlackClaude>[0];
@@ -55,9 +55,11 @@ describe("Slack Claude tool loop", () => {
     expect(system).toContain(SLACK_SHARE_RULE);
     expect(system).toContain("to answer a question from production records (purpose confirm)");
     expect(system).not.toContain("or query results");
-    // The live routine's prompt is pasted from this runbook, so it must carry the same rule.
+    // The live routine's prompt is pasted from this runbook, so it must carry the same rules.
     const runbook = readFileSync("docs/operations/slack-setup.md", "utf8").replace(/\s+/g, " ");
     expect(runbook).toContain(SLACK_SHARE_RULE);
+    expect(runbook).toContain(SLACK_REPLY_STYLE);
+    expect(runbook).toContain(`under ${SLACK_REPLY_MAX} characters`);
     expect(runbook).not.toContain("private records or query results");
   });
 
@@ -147,12 +149,12 @@ describe("Slack Claude tool loop", () => {
 
   it("returns an over-length reply to be shortened and posts only the short one", async () => {
     const short = toolUse("reply_in_slack_thread", { purpose: "clarify", text: "Which tank?" }, "reply-2");
-    const run = setup([[reply("clarify", "x".repeat(201))], [short], [toolUse("mark_slack_message_handled")]]);
+    const run = setup([[reply("clarify", "x".repeat(SLACK_REPLY_MAX + 1))], [short], [toolUse("mark_slack_message_handled")]]);
     await runSlackClaude(run.options);
     expect(run.calls.map(({ name, input }) => [name, input.text])).toEqual([["reply_in_slack_thread", "Which tank?"], ["mark_slack_message_handled", undefined]]);
-    expect(JSON.stringify(run.requests[1].body.messages)).toContain("over 200 characters");
+    expect(JSON.stringify(run.requests[1].body.messages)).toContain(`over ${SLACK_REPLY_MAX} characters`);
     const tools = run.requests[0].body.tools as { name: string; input_schema: { properties: { text?: { maxLength: number } } } }[];
-    expect(tools.find(({ name }) => name === "reply_in_slack_thread")!.input_schema.properties.text!.maxLength).toBe(200);
+    expect(tools.find(({ name }) => name === "reply_in_slack_thread")!.input_schema.properties.text!.maxLength).toBe(SLACK_REPLY_MAX);
   });
 
   it("rejects a second reply without sending it", async () => {
@@ -290,14 +292,14 @@ describe("Slack Claude tool loop", () => {
   it("keeps a round for handling when a proposal's reply had to be shortened once", async () => {
     const reads = Array.from({ length: 8 }, (_, i) => [toolUse("run_query", { name: "get_stock", input: { sku: "hazy" } }, `read-${i}`)]);
     const short = toolUse("reply_in_slack_thread", { purpose: "proposal", text: "moving two hazy units" }, "reply-2");
-    const run = setup([...reads, [proposal()], [reply("proposal", "x".repeat(201))], [short], [toolUse("mark_slack_message_handled")]]);
+    const run = setup([...reads, [proposal()], [reply("proposal", "x".repeat(SLACK_REPLY_MAX + 1))], [short], [toolUse("mark_slack_message_handled")]]);
     await runSlackClaude(run.options);
     expect(run.fetcher).toHaveBeenCalledTimes(12);
     expect(run.calls.slice(8).map(({ name }) => name)).toEqual(["propose_command", "reply_in_slack_thread", "mark_slack_message_handled"]);
   });
 
   it("fails the run on a second over-length reply, which the proposal budget does not cover", async () => {
-    const run = setup([[reply("clarify", "x".repeat(201))], [reply("clarify", "y".repeat(201))]]);
+    const run = setup([[reply("clarify", "x".repeat(SLACK_REPLY_MAX + 1))], [reply("clarify", "y".repeat(201))]]);
     await expect(runSlackClaude(run.options)).rejects.toThrow(/second reply/i);
     expect(run.calls).toEqual([]);
   });

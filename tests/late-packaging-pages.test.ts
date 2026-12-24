@@ -1,5 +1,6 @@
 // What the run and batch pages offer once a tank is emptied, by role: the
 // reconciliation link, and Complete batch when no tank is left to hold it.
+// A batch in two tanks names both, and no tank is picked for the brewer.
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as ContextModule from "@/lib/commands/context";
@@ -16,6 +17,8 @@ vi.mock("@/lib/commands/registry", async (original) => ({
 }));
 
 import BatchPage from "@/app/(app)/batches/[id]/page";
+import { RecordBrewDayForm } from "@/app/(app)/batches/[id]/record-brew-day-form";
+import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import RunPage from "@/app/(app)/packaging/[id]/page";
 
@@ -39,8 +42,9 @@ it.each([
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
 });
 
-function openBatch(batch: object, occupancy: object | null) {
+function openBatch(batch: object, occupancy: object | null, tanks: object[] = []) {
   state.answers = {
+    list_occupancies: tanks,
     get_brew_day: {
       batch: { id, batch_no: 12, brand_name: "Pils", intended_brand_id: "brand", recipe_version_id: null, planned_on: "2026-12-01", planned_bbl: 10,
         brewed_on: "2026-12-01", closed_at: null, cancelled_at: null, note: null, ...batch },
@@ -63,4 +67,14 @@ it("offers it once while a tank holds beer, and never after completion or to a r
   expect(completions(await openBatch({ closed_at: "2026-12-10T00:00:00Z" }, null))).toEqual([]);
   state.roles = ["warehouse"];
   expect(completions(await openBatch({}, null))).toEqual([]);
+});
+
+it("names every tank a batch is in and links each one, instead of offering the oldest tank's verbs", async () => {
+  const tank = (vessel_id: string, vessel_name: string, bbl: number, batch_id = id) => ({ occupancy_id: vessel_id, vessel_id, vessel_name, batch_id, batch_no: 12, brand_name: "Pils", bbl });
+  const small = { id: "small", vessel_id: "small", initial_bbl: 4.5, started_at: "2026-12-01", vessel_name: "FV1" };
+  const page = elements(await openBatch({}, small, [tank("small", "FV1", 4.5), tank("large", "BT2", 17.5), tank("other", "FV9", 8, "other-batch")]));
+  expect(page.filter(element => element.type === OccupancyActions)).toEqual([]);
+  expect(page.map(element => element.props.href).filter(Boolean)).toEqual(["/cellar/vessels/small", "/cellar/vessels/large"]);
+  expect(page.find(element => element.type === RecordBrewDayForm)?.props.model).toMatchObject({ vesselName: "FV1 and BT2", vesselHref: "/cellar" });
+  expect(page.filter(element => element.type === BatchCompletionForm)).toHaveLength(1);
 });

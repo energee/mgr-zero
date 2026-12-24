@@ -24,7 +24,7 @@ import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
+import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
@@ -194,12 +194,18 @@ defineQuery({
   name: "list_material_lots", description: "Lots with quantity on hand and crop year when recorded, oldest received first, for one material or all of them",
   input: z.object({ materialId: z.string().uuid().optional() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
-    let onHandQ = ctx.db.from("material_lot_on_hand").select("material_id, lot_id, received_on, qty").eq("brewery_id", ctx.breweryId).gt("qty", 0).order("received_on", { nullsFirst: false });
-    let lotsQ = ctx.db.from("material_lots").select("id, lot_code, crop_year").eq("brewery_id", ctx.breweryId);
-    if (i.materialId) { onHandQ = onHandQ.eq("material_id", i.materialId); lotsQ = lotsQ.eq("material_id", i.materialId); }
-    const [onHand, lots] = await Promise.all([unwrap(onHandQ), unwrap(lotsQ)]);
-    const lot = new Map((lots ?? []).map((x) => [x.id as string, x]));
-    return (onHand ?? []).map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: lot.get(l.lot_id as string)?.lot_code ?? "", crop_year: lot.get(l.lot_id as string)?.crop_year ?? null, qty: Number(l.qty), received_on: l.received_on as string | null }));
+    const [onHand, lots] = await Promise.all([
+      completeRows("Material lots on hand", start => {
+        const q = ctx.db.from("material_lot_on_hand").select("material_id, lot_id, received_on, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).gt("qty", 0);
+        return (i.materialId ? q.eq("material_id", i.materialId) : q).order("received_on", { nullsFirst: false }).order("lot_id").range(start, start + PAGE_SIZE - 1);
+      }),
+      completeRows("Material lots", start => {
+        const q = ctx.db.from("material_lots").select("id, lot_code, crop_year", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+        return (i.materialId ? q.eq("material_id", i.materialId) : q).order("id").range(start, start + PAGE_SIZE - 1);
+      }),
+    ]);
+    const lot = new Map(lots.map((x) => [x.id as string, x]));
+    return onHand.map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: lot.get(l.lot_id as string)?.lot_code ?? "", crop_year: lot.get(l.lot_id as string)?.crop_year ?? null, qty: Number(l.qty), received_on: l.received_on as string | null }));
   },
 });
 
@@ -1043,12 +1049,16 @@ defineQuery({
 
 defineQuery({
   name: "get_batch_completion_preview",
-  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold",
+  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold. today is the brewery's current day, the latest completedOn that complete_batch accepts",
   input: z.object({ batchId: z.string().uuid() }),
   roles: ["admin", "brewer"],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_batch_completion_preview", {
-    p_brewery: ctx.breweryId, p_batch: i.batchId,
-  })),
+  handler: async (ctx, i) => {
+    const [preview, today] = await Promise.all([
+      unwrap(ctx.db.rpc("get_batch_completion_preview", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
+      breweryToday(ctx),
+    ]);
+    return { ...preview as object, today };
+  },
 });
 
 defineCommand({
