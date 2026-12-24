@@ -18,7 +18,7 @@ export function PutBackButton({ orderId, label }: { orderId: string; label: stri
   return (
     <div className="flex flex-col gap-2">
       <Button
-        className="w-full md:w-fit"
+        className="w-full md:w-fit md:self-end"
         disabled={busy || done}
         onClick={() => run("confirm_restock", { orderId }, () => { setDone(true); router.push(`/orders/${orderId}`); })}
       >

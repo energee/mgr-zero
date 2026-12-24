@@ -1,5 +1,6 @@
 // lib/mgr/portal-account-view.ts — view-model for portal Account.
 // Maps get_portal_account onto PortalAccountView. Empty deposits omit rows.
+import { SIZE_LABEL } from "./keg-labels";
 import { money } from "./money";
 import { shipToPlace } from "./ship-to-view";
 import { buyerAccountWorkflow } from "./commerce-workflow";
@@ -59,7 +60,7 @@ export function toPortalAccountViewProps({
     deposits: deposits.filter((d) => d.kegsOnDeposit !== 0).map((d) => ({
       key: d.kegSize ?? "all",
       title: "Keg deposits held",
-      detail: `${d.kegsOnDeposit} × ${d.kegSize ?? "keg"}`,
+      detail: `${d.kegsOnDeposit} × ${SIZE_LABEL[d.kegSize ?? ""] ?? d.kegSize ?? "keg"}`,
       amount: money(d.depositCents),
     })),
     info: workflow?.recovery ?? "Contact the brewery to change account details.",

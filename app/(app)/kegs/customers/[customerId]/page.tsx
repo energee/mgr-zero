@@ -14,6 +14,7 @@ import { toKegBalanceViewProps } from "@/lib/mgr/keg-balance-view";
 import "@/lib/commands/all";
 import { money } from "@/lib/mgr/money";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
+import { plural } from "@/lib/mgr/plural";
 import type { KegSize } from "@/lib/mgr/keg-fleet-view";
 import { canReturnKegs, KEG_RETURN_POOL_RECOVERY } from "@/lib/mgr/supply-workflow";
 import { KegEventForm } from "../../event-form";
@@ -53,7 +54,7 @@ export default async function CustomerKegBalancePage({ params }: { params: Promi
       model={toKegBalanceViewProps({
         backHref: "/kegs",
         customer: customer.name,
-        kegs: `${balance.kegs_out} kegs`,
+        kegs: plural(balance.kegs_out, "keg"),
         deposits: `${money(balance.deposit_cents)} deposits held`,
         rows: balance.rows.map((r) => ({
           key: `${r.pool_id}-${r.keg_size}`,
