@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc }) }));
+// link_order_emails runs before every lease and is answered here, so each test queues only the calls it is about.
+const { link } = vi.hoisted(() => ({ link: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: (name: string, ...args: unknown[]) => (name === "link_order_emails" ? link : rpc)(name, ...args) }) }));
 import { runOrderEmailBatch } from "@/lib/email/jobs";
 import { POST } from "@/app/api/email/jobs/deliver/route";
 import { POST as digestPOST } from "@/app/api/email/jobs/digest/route";
@@ -11,6 +13,8 @@ beforeEach(() => {
   rpc.mockResolvedValue({ data: 0, error: null }); // count_undelivered_order_emails, unless a test queues more
   vi.stubEnv("RESEND_API_KEY", "test-key");
   vi.stubEnv("ORDER_EMAIL_FROM", "MGR <orders@example.test>");
+  vi.stubEnv("APP_URL", "https://mgr.test/");
+  link.mockReset().mockResolvedValue({ data: null, error: null });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 // The digest route's RPCs: no digest rows, the next lease from `nextLease`, and finish_order_email keeping its lease.
@@ -29,6 +33,18 @@ function digestRpc(nextLease: () => unknown) {
 }
 
 describe("order email job", () => {
+  it("adds the site's address to saved confirmations before leasing any", async () => {
+    rpc.mockImplementation(async () => { expect(link).toHaveBeenCalledExactlyOnceWith("link_order_emails", { p_origin: "https://mgr.test" }); return { data: [], error: null }; });
+    await expect(runOrderEmailBatch()).resolves.toEqual({ accepted: 0, retry: 0, blocked: 0 });
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+  it("sends nothing when the address cannot be added", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    link.mockResolvedValue({ data: null, error: { message: "buyer@example.test" } });
+    await expect(runOrderEmailBatch()).rejects.toMatchObject({ message: "buyer@example.test" });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(log.mock.calls).toEqual([["Order email delivery failure", { stage: "link", category: "database" }]]);
+  });
   it.each([[401, "authentication", true], [403, "authentication", true], [429, "rate_limit", true], [503, "outage", true], [422, "rejected", false], [409, "concurrent_request", true], [409, "rejected", false]] as const)("logs sanitized provider category for HTTP %i without changing retry safety", async (status, category, retryable) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     rpc.mockResolvedValueOnce({ data: [delivery], error: null }).mockResolvedValueOnce({ data: true, error: null });

@@ -285,7 +285,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   timezone: { meaning: "An IANA timezone name, such as America/New_York." },
   ttb: { meaning: "The brewery's TTB registry number." },
   ttbRegistryNo: { meaning: "The brewery's TTB registry number." },
-  customerPhone: { meaning: "The customer-facing phone number the portal prints." },
+  customerPhone: { meaning: "The customer-facing phone number buyers see in the portal and in order confirmation emails." },
   readingDueHours: { meaning: "How long until a fermentation reading is overdue.", unit: "hours" },
   model: { meaning: "The AI Gateway model Ask MGR uses, as provider/model." },
   userId: { meaning: "A person's sign-in account.", entity: "user" },

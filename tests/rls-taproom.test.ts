@@ -539,7 +539,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
     lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null], count_undelivered_order_emails: [],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
-    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()],
+    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()], link_order_emails: ["https://mgr.test"],
     store_integration_tokens: [B,"square",pos,f.owner.id,"fixture-access","fixture-refresh"], read_integration_tokens: [B,"square",pos,f.owner.id],
     read_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id], finish_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id,R(),0],
     read_portal_quote_tax_tokens: [B,f.customer.customerId,R(),f.taproom.id],

@@ -6004,6 +6004,9 @@ isOneToOne: false
 "leave_delivery_for_later":
 { Args: { "p_delivery": string,"p_request_id": string,"p_route": string }; Returns: Json
                            },
+"link_order_emails":
+{ Args: { "p_origin": string }; Returns: undefined
+                           },
 "list_agent_sessions":
 { Args: { "p_brewery": string,"p_session"?: string }; Returns: Json
                            },
@@ -6351,7 +6354,7 @@ isOneToOne: false
                            },
 "release_digest_rows":
 { Args: Record<PropertyKey, never>; Returns: {
-              "badge": string,"bbl_per_unit": number,"brand": string,"brewery_id": string,"brewery_name": string,"customer_id": string,"digest_week": string,"lift_days": number,"limit_left_bbl": number,"limit_lifts_on": string,"new_this_week": boolean,"orders_close_on": string,"package": string,"release_id": string,"ships_from": string,"sku_id": string,"suggested_qty": number,"today": string,"user_id": string
+              "badge": string,"bbl_per_unit": number,"brand": string,"brewery_id": string,"brewery_name": string,"customer_id": string,"customer_name": string,"digest_week": string,"lift_days": number,"limit_left_bbl": number,"limit_lifts_on": string,"new_this_week": boolean,"orders_close_on": string,"package": string,"release_id": string,"ships_from": string,"sku_id": string,"suggested_qty": number,"today": string,"user_id": string
             }[]
                            },
 "release_qbo_token_refresh":
