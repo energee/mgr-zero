@@ -60,7 +60,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const retry = pending?.name === "close_packaging_run" && !busy;
   const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id] ?? "", planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
   /** Save an unplanned package at 0 planned. update_packaging_run replaces every output, so the saved ones are read
-   *  again and sent back with it. The new plan's materials join the ones already being filled in. At 0 planned it adds
+   *  again and sent back with it. The new plan's materials join the ones already being filled in, with Used blank. At 0 planned it adds
    *  no amounts, so a different amount for a material already listed means the plan changed since the page loaded. */
   async function addPackage(skuId: string) {
     if (inFlight.current) return;
@@ -72,7 +72,8 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       setPlan(current);
-      setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })]);
+      setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })
+        .map(row => ({ ...row, used: "" }))]);
       if (plan.planned.some(row => current.planned.find(next => next.materialId === row.materialId)?.qty !== row.qty)) setError(PLAN_CHANGED);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");

@@ -242,7 +242,8 @@ it("adds an unplanned package by sending every saved line, and keeps the counts 
     runId: "run", outputs: [...saved.map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned })), { skuId: "extra", qtyPlanned: 0 }],
   });
   expect(form().props.model.plan).toEqual(current);
-  expect(form().props.model.actuals.map((row: { materialId: string }) => row.materialId)).toContain("tray");
+  // Its count is not known yet, so neither is what it used: both start blank.
+  expect(form().props.model.actuals.at(-1)).toMatchObject({ materialId: "tray", used: "" });
   expect(action.setError).toHaveBeenLastCalledWith(null);
   const outputs = [...hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
     { id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }];
