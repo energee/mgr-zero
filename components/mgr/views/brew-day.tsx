@@ -10,10 +10,11 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, knockoutNeeds, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
+import { submitReason } from "@/lib/mgr/submit-reason";
 import { CellarPlan } from "./brew-prep";
 import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
 
@@ -84,9 +85,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const errors = processErrors(value.process ?? {});
   const currentRecords = currentBrewRecords(model.records ?? []);
   const reconciling = value.records?.find(record => record.id === value.correctionRecordId)?.ingredients_pending;
-  let knockoutBaseline: ReactNode = "Choose a vessel, positive barrels and a brew date";
-  if (value.correctionRecordId) knockoutBaseline = `${value.initialBbl} bbl · recorded turn`;
-  else if (ready) knockoutBaseline = <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
+  const knockoutBaseline = value.correctionRecordId ? `${value.initialBbl} bbl · recorded turn`
+    : submitReason(knockoutNeeds(value)) ?? <>{value.initialBbl} bbl {E.arrow()} {vessel?.name}</>;
   const header = <>
     {E.back("Batches", model.title, undefined, model.backHref)}
     {model.planned && E.fld(model.cancelled ? "Cancelled" : "Planned", model.planned)}
@@ -129,8 +129,10 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
           {processFields.map(([key, label]) => record.process[key] === undefined ? null : <Fragment key={key}>{E.fld(label, String(record.process[key]))}</Fragment>)}
         </section>;
       })}
-      {currentRecords.map(record => <Fragment key={record.id}>{E.act(record.ingredients_pending ? `Reconcile ingredients · Turn ${record.turn}` : `Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
-      {!model.completion && model.vesselId && model.records?.length ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
+      {currentRecords.length > 0 && E.pin(<>
+        {currentRecords.map(record => <Fragment key={record.id}>{E.act(record.ingredients_pending ? `Reconcile ingredients · Turn ${record.turn}` : `Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
+        {!model.completion && model.vesselId ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
+      </>, "md:flex-wrap")}
       {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
       {reconciling && <>
@@ -138,7 +140,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {E.note("Enter actual ingredient use or explicitly confirm none were used, and give a correction reason. This creates a new revision; the recorded process is kept. Packaging costs already frozen without ingredient costs stay uncosted.")}
       </>}
       {value.correctionRecordId ? E.fld("Vessel", "Fixed by the recorded turn") : E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy || Boolean(value.addingTurn), required: true, placeholder: "Choose vessel", id: id + "-vessel" })}
-      {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: (nextValue: string) => change({ initialBbl: nextValue }), id: id + "-bbl", disabled: busy, required: true, min: "0", step: "any" })}
+      {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: (nextValue: string) => change({ initialBbl: nextValue }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: busy, required: true, min: "0", step: "any" })}
       <fieldset disabled={busy || Boolean(value.correctionRecordId)}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>
       {E.fld("Knockout baseline", knockoutBaseline)}
       {value.correctionRecordId && E.edit("Correction reason", value.correctionReason ?? "", "text", undefined, { onChange: correctionReason => change({ correctionReason }), required: true, disabled: busy })}

@@ -37,6 +37,8 @@ export function useExactCommand(actionTarget?: string): ExactCommand {
     clear: () => { setAttempt(null); setResult(null); action.setError(null); } };
 }
 
+/** A sheet that is its own page: closing it goes to `backHref`. Pass `busy` while a command runs, because leaving then
+ *  would hide a refusal. So the control that owns the command draws the sheet. */
 export function PosRouteSheet({ title, backHref, busy, children }: { title: string; backHref: string; busy?: boolean; children: ReactNode }) {
   const router = useRouter();
   return <CommandForm open onOpenChange={open => { if (!open && !busy) router.push(backHref); }} title={title}><div className="flex flex-col gap-2">{children}</div></CommandForm>;
@@ -104,9 +106,9 @@ export function SquareSyncControls() {
 
 export function SquareLocationsControl({ rows, locations, posHref }: { rows: PosLocationRow[]; locations: { id: string; name: string }[]; posHref: string }) {
   const action = useCommandAction();
-  return <SquareLocationsView rows={rows} locations={locations} posHref={posHref} busy={action.busy} error={action.error}
+  return <PosRouteSheet title="Square locations" backHref={posHref} busy={action.busy}><SquareLocationsView rows={rows} locations={locations} posHref={posHref} busy={action.busy} error={action.error}
     onSave={(row, mgrLocationId) => action.run("set_pos_location_mapping", { posLocationId: row.externalLocationId, mgrLocationId }, undefined, { target: row.externalLocationId })}
-    onRetire={row => action.run("retire_pos_location_mapping", { posLocationId: row.externalLocationId }, undefined, { target: row.externalLocationId })} />;
+    onRetire={row => action.run("retire_pos_location_mapping", { posLocationId: row.externalLocationId }, undefined, { target: row.externalLocationId })} /></PosRouteSheet>;
 }
 
 /** A publication's outcome. A confirmed publish reads out in the always-mounted
@@ -121,8 +123,8 @@ export function PublicationResult({ action, onRetry, onCorrected }: { action: Ex
   return <div className="flex flex-col gap-2">
     <div role="status">{E.polite(notice?.tone === "success" ? text : null)}</div>
     {notice && notice.tone !== "success" && E.note(text, "alert")}
-    {notice?.retry && <Button variant="outline" disabled={action.busy} onClick={onRetry}>Retry exact attempt</Button>}
-    {notice && (status === "rejected" || status === "superseded") && <Button variant="outline" disabled={action.busy} onClick={onCorrected}>Start corrected attempt</Button>}
+    {notice?.retry && E.pin(<Button variant="outline" disabled={action.busy} onClick={onRetry}>Retry exact attempt</Button>)}
+    {notice && (status === "rejected" || status === "superseded") && E.pin(<Button variant="outline" disabled={action.busy} onClick={onCorrected}>Start corrected attempt</Button>)}
   </div>;
 }
 

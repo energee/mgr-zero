@@ -161,8 +161,9 @@ function runFlow(session: string, engine: Engine, customerEmail: string) {
   const orderId = orderPath.split("/").at(-1);
   assert(isUuid(orderId) && orderPath === `/portal/orders/${orderId}`, `Submission did not open an order detail: ${submitted.url}`);
   const heading = ab(session, ["find", "role", "heading", "text", "--name", "ORD-"]) as { text: string };
-  const orderNumber = heading.text.trim();
-  assert.match(orderNumber, /^ORD-\d+$/, "Submitted order must have an assigned order number");
+  // The heading also holds the status badge.
+  const orderNumber = heading.text.match(/ORD-\d+/)?.[0];
+  assert(orderNumber, `Submitted order must have an assigned order number: ${heading.text}`);
 
   // The shell has another Order history link. Use the detail's exact
   // accessible link from its scoped snapshot, not an arbitrary first match.

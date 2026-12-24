@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "Pacific/Kiritimati" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); } }));
@@ -110,6 +110,7 @@ it("supplies actual source options and redirects a transfer to its own flow", as
   expect(page.type).toBe(ShipForm);
   expect(page.props.available).toBe(available);
   expect(page.props.snapshot.lines).toBe(lines);
+  expect(page.props.timeZone).toBe("Pacific/Kiritimati");
   await expect(CompleteTransferPage({ params })).rejects.toThrow("/orders/order");
 });
 

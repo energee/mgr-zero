@@ -6,6 +6,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from "react-dom/server";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import type * as CommandFormModule from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { AiModelSettingsView } from "@/components/mgr/views/ai-model-settings";
 import { PortalFulfillmentView } from "@/components/mgr/views/portal-fulfillment";
@@ -19,14 +20,29 @@ import { PointOfSaleView, PosItemView, PosMenuView, PosSyncActions, SquareLocati
 import { PosItemControl, PosRouteSheet, SquareDisconnectControl, SquareSyncControls } from "@/components/mgr/views/pos-controls";
 import { QboDisconnectAction } from "@/app/(app)/settings/accounting/qbo-controls";
 import { ChatDeliveryView, ChatLinkedPeopleView, ChatSettingsFieldsView, ChatSettingsView } from "@/components/mgr/views/chat";
-import { ChatSettingsControls } from "@/app/(app)/settings/chat/chat-settings-client";
+import { ChatDisconnect, ChatSettingsControls } from "@/app/(app)/settings/chat/chat-settings-client";
+import SquareLocationsPage from "@/app/(app)/settings/pos/locations/page";
+import DisconnectChatPage from "@/app/(app)/settings/chat/disconnect/page";
 import { chatConnected, linkedChatPeople } from "./fixtures/chat";
 
 const action = vi.hoisted(() => ({ busy: false, error: null, succeeded: null, failure: null, fieldErrors: {}, setError: () => {}, run: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/", redirect: vi.fn() }));
+vi.mock("@/lib/commands/all", () => ({}));
+vi.mock("@/lib/brewery", () => ({ requireAdminContext: async () => ({ ctx: {} }) }));
+const reads = vi.hoisted(() => ({
+  get_square_connected: { connected: true }, list_pos_locations: [], list_locations: [],
+  get_chat_integration_health: { installation: { id: "installation", lastError: null } as object | null },
+}));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: keyof typeof reads) => reads[name] }));
+// The last command form drawn, so a page test can press its Close.
+const drawnForm = vi.hoisted(() => ({ onOpenChange: undefined as ((open: boolean) => void) | undefined }));
+vi.mock("@/components/mgr/command-form", async original => {
+  const real = await original<typeof CommandFormModule>();
+  return { ...real, CommandForm: (props: Parameters<typeof real.CommandForm>[0]) => { drawnForm.onOpenChange = props.onOpenChange; return createElement(real.CommandForm, props); } };
+});
 
 /** Renders `make` inside a component, so its hooks run, and returns what it drew. */
 function capture<T extends ReactElement>(make: () => T): T {
@@ -162,6 +178,38 @@ describe("Square: one Sync Square, mappings save on pick (#1509 item 5)", () => 
       pick.mock.calls.at(-1)![3]!.onChange!("format:pint");
       expect(onMap).toHaveBeenCalledWith(variation, "format:pint");
     } finally { pick.mockRestore(); }
+  });
+});
+
+describe("Square locations and Disconnect Slack sheets", () => {
+  async function pressClose(page: () => Promise<ReactElement>, busy: boolean) {
+    router.push.mockClear();
+    action.busy = busy;
+    try { renderToStaticMarkup(await page()); } finally { action.busy = false; }
+    drawnForm.onOpenChange!(false);
+  }
+
+  it.each([
+    ["Square locations", SquareLocationsPage, "/settings/pos"],
+    ["Disconnect Slack", DisconnectChatPage, "/settings/chat"],
+  ])("%s stays while its command runs and returns to its parent page once idle", async (_name, page, backHref) => {
+    await pressClose(page, true);
+    expect(router.push).not.toHaveBeenCalled();
+    await pressClose(page, false);
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(backHref);
+  });
+
+  it("Disconnect Slack returns to Chat once the disconnect succeeds, and closes when Slack is not connected", async () => {
+    const view = capture(() => ChatDisconnect({ installationId: "installation" })).props.children;
+    action.run.mockClear();
+    router.push.mockClear();
+    view.props.onDisconnect();
+    (action.run.mock.calls[0][2] as (data: unknown) => void)({ credentialDeleted: true });
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/chat");
+    const saved = reads.get_chat_integration_health.installation;
+    reads.get_chat_integration_health.installation = null;
+    try { await pressClose(DisconnectChatPage, false); } finally { reads.get_chat_integration_health.installation = saved; }
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/chat");
   });
 });
 

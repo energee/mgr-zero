@@ -8,12 +8,12 @@ import { toTransferDetailViewProps } from "@/lib/mgr/transfer-detail-view";
 import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { TransferActions } from "./transfer-actions";
-import { navTitle } from "@/lib/mgr/nav";
+import { trfNo } from "@/lib/mgr/doc-no";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getTransferPageData(id);
-  return { title: navTitle("/transfers") };
+  const { data } = await getTransferPageData(id);
+  return { title: trfNo(data.transfer.transfer_no) };
 }
 
 type Detail = {

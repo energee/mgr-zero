@@ -2,7 +2,7 @@
 // Server-only contract: SUPABASE_SECRET_KEY plus the public values, and an
 // optional VERCEL_ENV. Command admission is keyed by the verified Auth user in
 // Postgres and needs no caller-address or HMAC configuration here.
-import { readPublicEnv, type PublicEnv } from "./public";
+import { readPublicEnv, required, type Environment, type PublicEnv } from "./public";
 
 export interface ServerEnv extends PublicEnv {
   supabaseSecretKey: string;
@@ -23,14 +23,6 @@ export interface SquareEnv {
   applicationSecret: string;
   redirectUri: string;
   environment: "sandbox" | "production";
-}
-
-type Environment = Record<string, string | undefined>;
-
-function required(env: Environment, name: string) {
-  const value = env[name]?.trim();
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
 }
 
 export function readQboEnv(env: Environment = process.env): QboEnv {

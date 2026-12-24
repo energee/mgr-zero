@@ -86,7 +86,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
             {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
             {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
             {line.lot !== undefined && <fieldset className="contents" disabled={skipped}>
-              {E.edit(lotRequired ? "Lot code · Required" : "Lot code", line.lot, "text", undefined, {
+              {E.edit("Lot code", line.lot, "text", undefined, {
                 id: `receipt-${line.key}-lot`, onChange: value => controls.lot(line.key, value),
                 onBlur: () => touchedLots.touch(index),
                 required: lotRequired, placeholder: "Lot code off the package", "aria-label": `${line.title} lot`,
@@ -94,7 +94,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
               })}
               <div className="grid gap-3 sm:grid-cols-2">
                 <DatePicker label="Best by" value={line.bestBy ?? ""} onChange={value => controls.bestBy(line.key, value)} />
-                {line.cropYear !== undefined && E.edit("Crop year (optional)", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
+                {line.cropYear !== undefined && E.edit("Crop year · optional", line.cropYear, "number", undefined, { onChange: value => controls.cropYear(line.key, value), min: 1900, max: 2100, placeholder: "Optional", "aria-label": `${line.title} crop year` })}
               </div>
             </fieldset>}
           </section>;

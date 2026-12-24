@@ -17,7 +17,7 @@ without creating packaging runs, reservations, or stock.
 
 Phase A projects order shortfall. Phase B uses `skus.batch_share`, the
 optional fraction of a batch's planned volume normally packaged into that
-SKU. A share must be greater than 0 and at most 1. All shares of one brand,
+SKU. A share must be from 0.0001 (0.01%) to 1. All shares of one brand,
 including inactive SKUs, total at most 1. They need not total exactly 1.
 Only active SKUs with a share project batch units.
 

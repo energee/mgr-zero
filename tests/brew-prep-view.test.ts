@@ -93,11 +93,22 @@ describe("timeline", () => {
     expect(timelineReason({ ...sourced, initialBbl: "26" })).toBe("Still needed: at most 25.5 bbl into FV1.");
     expect(timelineReason({ ...sourced, initialBbl: "25.5" })).toBeNull();
   });
+  it("refuses knockout barrels finer than the three decimals the ledger stores", () => {
+    expect(timelineReason({ ...sourced, initialBbl: "10.333" })).toBeNull();
+    expect(timelineReason({ ...sourced, initialBbl: "10.3333" })).toBe("Still needed: knockout barrels with at most three decimal places.");
+    const page = (initialBbl: string) => renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, initialBbl } }));
+    expect(page("10.3333")).toContain("Enter knockout barrels with at most three decimal places.");
+    expect(page("10.333")).not.toContain("Enter knockout barrels");
+    // The vessel, barrels and date are all given here, so the hint must not ask for them.
+    expect(page("10.3333")).toContain("Shows once the vessel, barrels and brew date can be recorded");
+  });
   it("refuses a pulled ingredient without a source, but not one pulled to zero", () => {
     expect(timelineReason(timeline)).not.toBeNull();
     expect(timelineReason({ ...timeline, ingredients: [{ ...chit, packs: "0", loose: "", confirmed: true }, { ...hops, confirmed: true }] })).toBeNull();
   });
-  it("refuses a negative or non-numeric pull", () => {
+  it("refuses a negative or non-numeric pull, or one in exponent notation", () => {
+    expect(timelineReason({ ...sourced, ingredients: [{ ...hops, packs: "0", loose: "4e1", confirmed: true }] })).toBe("Still needed: pulled amounts of zero or more for Nelson.");
+    expect(timelineReason({ ...sourced, ingredients: [{ ...hops, loose: "", confirmed: true }] })).toBeNull();
     expect(timelineReason({ ...sourced, ingredients: [{ ...hops, packs: "-1", confirmed: true }] })).not.toBeNull();
     expect(timelineReason({ ...sourced, ingredients: [{ ...hops, loose: "abc", confirmed: true }] })).not.toBeNull();
   });
@@ -123,6 +134,12 @@ describe("timeline", () => {
   it("counts a stage's confirmed ingredients, and says nothing for a stage without any", () => {
     expect(stageProgress([{ ...chit, confirmed: true }, oats])).toBe("1 of 2 confirmed");
     expect(stageProgress([])).toBeUndefined();
+  });
+  it("shows the pulled amount of a closed line whenever it differs from plan, over as well as short", () => {
+    const lineText = (row: BrewIngredient) => renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, ingredients: [row] } })).replace(/<[^>]*>/g, "");
+    expect(lineText({ ...oats, packs: "5", loose: "0", confirmed: true })).toContain("pulled 5 × 50 lb");
+    expect(lineText({ ...oats, packs: "3", loose: "0", confirmed: true })).toContain("pulled 3 × 50 lb");
+    expect(lineText({ ...oats, confirmed: true })).not.toContain("pulled 4 × 50 lb");
   });
   it("confirms every ingredient at its current amount", () => {
     const rows = confirmAll([oats, { ...hops, packs: "0", loose: "30" }]);
@@ -202,13 +219,14 @@ describe("timeline ingredients pending", () => {
 
 describe("brewTargets", () => {
   const version = { version: 1, mash_schedule: [{ name: "Protein", tempF: 122, minutes: 15 }, { name: "Sacc", tempF: 152, minutes: 45 }],
-    mash_temp_f: 152, target_mash_ph: 5.3, pre_boil_bbl: 25, boil_minutes: 60, whirlpool_temp_f: 180, whirlpool_minutes: 20, knockout_temp_f: 66 };
+    mash_temp_f: 152, target_mash_ph: 5.3, pre_boil_bbl: 25, boil_minutes: 60, whirlpool_temp_f: 180, whirlpool_minutes: 20, whirlpool_rest_minutes: 15, knockout_temp_f: 66 };
   it("reads each stage's target from the pinned version", () => {
-    expect(brewTargets({ version })).toEqual({ mash: "152 °F · 60 min · pH 5.3", lauter: "pre-boil 25 bbl", boil: "60 min", whirlpool: "180 °F · 20 min", knockout: "66 °F" });
+    expect(brewTargets({ version })).toEqual({ mash: "152 °F · 60 min · pH 5.3", lauter: "pre-boil 25 bbl", boil: "60 min", whirlpool: "180 °F · 20 min · 15 min rest", knockout: "66 °F" });
   });
   it("omits what the version leaves blank, and a stage with nothing set", () => {
     const sparse = { mash_schedule: [], mash_temp_f: null, target_mash_ph: 5.3, pre_boil_bbl: null, boil_minutes: null, whirlpool_temp_f: null, whirlpool_minutes: 20, knockout_temp_f: null };
     expect(brewTargets({ version: sparse })).toEqual({ mash: "pH 5.3", whirlpool: "20 min" });
+    expect(brewTargets({ version: { whirlpool_rest_minutes: 15 } })).toEqual({ whirlpool: "15 min rest" });
     expect(brewTargets({})).toEqual({});
   });
 });
