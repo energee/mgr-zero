@@ -3,7 +3,7 @@ import { CommandError, type Ctx, unwrap } from "@/lib/commands/registry";
 import { isUuid } from "@/lib/uuid";
 import { slackGrantConfig } from "@/lib/agent/slack-grant";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
-import { finishSlackPost } from "./jobs";
+import { finishSlackPost, reserveSlackOutcome } from "./jobs";
 
 export function mgrSigningSecret() {
   return process.env.SLACK_MGR_SIGNING_SECRET || process.env.SLACK_SIGNING_SECRET;
@@ -61,9 +61,9 @@ export const SLACK_REPLY_STYLE = "Write like a teammate texting: one short line 
 export const SLACK_SHARE_RULE = "A reply may state production records that a query returned: batches, tanks and packaging runs, with their dates, counts and barrels. "
   + "Nothing else from a query goes in Slack, and never customer, order, price, money or staff records.";
 
-/** The words MGR itself puts in front of a proposal or feature-request reply. A model never writes them. */
-export const SLACK_CLAIM = /^(i proposed|logged a feature request)/i;
-export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed” and “Logged a feature request”. MGR writes them.";
+/** The words MGR itself puts in front of a proposal, its outcome or a feature request. A model never writes them. */
+export const SLACK_CLAIM = /^(i proposed|logged a feature request|done[:,]|declined:|didn[’']t go through:)/i;
+export const SLACK_CLAIM_REFUSAL = "Leave out “I proposed”, “Logged a feature request”, “Done”, “Declined” and “Didn’t go through”. MGR writes them.";
 
 /** One line of model-written text that is safe to post: no links, mentions, markup or control characters. */
 export function plainLine(max: number) {
@@ -141,6 +141,17 @@ export async function postInSlack(ctx: Ctx, messageId: string, action: Reply | z
     await waitForReplySlot();
     return reserve();
   }))!;
+  return sendToSlack(target, text, reaction);
+}
+
+/** Tells the thread what a person decided, in the words that announced the proposal. Why a change failed stays in MGR. */
+export async function postProposalOutcome(breweryId: string, proposalId: string, outcome: string) {
+  if (!mgrBotConfig(breweryId)) return;
+  const target = await reserveSlackOutcome(proposalId, outcome);
+  if (target) await sendToSlack(target, target.text);
+}
+
+async function sendToSlack(target: { id: string; channel: string; thread: string; ts?: string }, text: string, reaction = false) {
   const method = reaction ? "reactions.add" : "chat.postMessage";
   const response = await fetch(`https://slack.com/api/${method}`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
