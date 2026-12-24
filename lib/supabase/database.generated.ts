@@ -6224,7 +6224,7 @@ isOneToOne: false
 { Args: { "p_batch": string,"p_brewery": string,"p_lot_code": string,"p_outputs": Json,"p_packaged_on": string,"p_request_id": string }; Returns: Json
                            },
 "record_inventory_movement":
-{ Args: { "p_bin": string,"p_brewery": string,"p_conversation"?: string,"p_dest_state": string,"p_location": string,"p_lot"?: string,"p_note": string,"p_origin"?: string,"p_preview_token"?: string,"p_qty": number,"p_request_id": string,"p_sale_channel": string,"p_sku": string,"p_type": Database["public"]['Enums']["movement_type"] }; Returns: Json
+{ Args: { "p_bin": string,"p_brewery": string,"p_conversation"?: string,"p_counted_on"?: string,"p_dest_state": string,"p_location": string,"p_lot"?: string,"p_note": string,"p_origin"?: string,"p_preview_token"?: string,"p_qty": number,"p_request_id": string,"p_sale_channel": string,"p_sku": string,"p_type": Database["public"]['Enums']["movement_type"] }; Returns: Json
                            },
 "record_invite_failure":
 { Args: { "p_request_id": string }; Returns: undefined
