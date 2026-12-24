@@ -34,6 +34,10 @@ describe("countLines", () => {
     expect(countLines([cans, lids], { cans: "3", lids: "-1" })).toBeNull();
     expect(countLines([cans, lids], { cans: "3", lids: "x" })).toBeNull();
   });
+  it("is null for a count typed in exponent notation, in base units or in packs", () => {
+    expect(countLines([cans], { cans: "1e3" })).toBeNull();
+    expect(countLines([kief], { kief: "1e1" }, { kief: true })).toBeNull();
+  });
 });
 
 describe("counting in packs", () => {

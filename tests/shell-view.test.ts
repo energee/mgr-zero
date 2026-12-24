@@ -4,12 +4,21 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { BeerView } from "../components/mgr/views/beer";
+import { E } from "../components/mgr/e";
 import { DeniedView } from "../components/mgr/views/denied";
 import { FirstRunView } from "../components/mgr/views/first-run";
 import { MeView } from "../components/mgr/views/me";
 import { MoreView } from "../components/mgr/views/more";
 import { SearchView } from "../components/mgr/views/search";
-import { SessionExpiredView } from "../components/mgr/views/session-expired";
+import { AccountInvitationsView } from "../components/mgr/views/account-invitations";
+import { AgentConsentView } from "../components/mgr/views/agent-consent";
+import { ChatLinkConsentView } from "../components/mgr/views/chat";
+import { CreateBreweryView } from "../components/mgr/views/create-brewery";
+import { EntryView } from "../components/mgr/views/entry";
+import { EntrySurface } from "../components/mgr/entry-surface";
+import { NotFoundView } from "../components/mgr/views/not-found";
+import { RouteErrorView } from "../components/mgr/views/route-error";
+import { pageNotFoundModel, portalSignInModel, resetPasswordModel, signInModel } from "../lib/mgr/entry-view";
 import { SettingsView } from "../components/mgr/views/settings";
 import { TeamView } from "../components/mgr/views/team";
 import { TodayView } from "../components/mgr/views/today";
@@ -20,7 +29,6 @@ import { firstRunDemo } from "./fixtures/first-run";
 import { meMaria } from "./fixtures/me";
 import { moreNavs } from "./fixtures/more";
 import { entityPickerPalette, searchPalette } from "./fixtures/search";
-import type { SessionExpiredViewModel } from "@/lib/mgr/session-expired-view";
 import { settingsDemo } from "./fixtures/settings";
 import { teamRoster } from "./fixtures/team";
 import {
@@ -34,7 +42,7 @@ import {
 import { workWarehouse } from "./fixtures/work";
 import { taproomBeerView, toBeerViewProps } from "../lib/mgr/beer-view";
 import { toMoreViewProps } from "../lib/mgr/more-view";
-import { canOpen, STAFF_NAV } from "../lib/mgr/nav";
+import { canOpen, navAbout, STAFF_NAV } from "../lib/mgr/nav";
 import { searchEmptyMessage } from "../lib/mgr/search-palette-state";
 import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
 import { filterWorkRows, toWorkViewProps, workEmpty, workFromQuery } from "../lib/mgr/work-view";
@@ -49,13 +57,6 @@ const deniedInvoices: DeniedViewModel = {
   signedInAs: "@dave · brewer",
   needs: "admin or sales",
   hint: "An admin can change your role in Settings, then Team.",
-};
-
-const sessionExpiredQueued: SessionExpiredViewModel = {
-  note: "Your session ended. The queued fermentation reading is still here.",
-  queuedTitle: "Record fermentation reading · FV3",
-  queuedDetail: "waiting",
-  queuedState: "queued",
 };
 
 // A live Today row links into the order sheet through Next's navigation hooks, which have no router here.
@@ -223,6 +224,9 @@ describe("Beer view", () => {
   it("maps taproom navigation and returned stock without an alternate JSX list", () => {
     const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7 }]);
     expect(model.navs.map(row => row.title)).toEqual(["Weekly count", "Tap board", "Variance by brand"]);
+    // The words the rest of the app uses for the same pages.
+    expect(model.navs.map(row => row.detail)).toEqual(model.navs.map(row => navAbout(row.title)));
+    expect(toBeerViewProps(beerOverview).navs.find(row => row.key === "variance")?.detail).toBe(navAbout("Variance by brand"));
     expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7" }]);
   });
 
@@ -276,8 +280,8 @@ describe("Beer view", () => {
   });
 });
 
-/** The Work page's brewery day: Dec 10 in New York. */
-const CLOCK = { timeZone: "America/New_York", today: "2026-12-10" };
+/** The Work page's clock: 8:00 AM on Dec 10 in New York. */
+const CLOCK = { timeZone: "America/New_York", now: new Date("2026-12-10T13:00:00Z") };
 
 describe("Work view", () => {
   it("preserves query identities and role-default filtering without inventing destinations", () => {
@@ -294,9 +298,24 @@ describe("Work view", () => {
     const [late, due] = workFromQuery([{ ...order, dueAt: "2026-11-11T05:00:00Z" }, { ...order, id: "o2", orderId: "o2", dueAt: "2026-12-10T05:00:00Z" }], ["orders"], CLOCK).rows;
     expect(late).toMatchObject({ customer: "Ridgeline Tap Room", overdue: true });
     expect(due?.overdue).toBeUndefined();
-    // A purchase order's or route's due date is not an order's ship day; only order rows are judged.
-    const po = workFromQuery([{ kind: "POs", id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", verb: "Receive", tone: "info", dueAt: "2026-11-01" }], ["POs"], CLOCK).rows[0];
-    expect(po?.overdue).toBeUndefined();
+    // A route's date-only day is not judged.
+    const route = workFromQuery([{ kind: "routes", id: "r1", label: "Route", detail: "2 stops", href: "/routes/r1", verb: "Depart", tone: "info", dueAt: "2026-11-01" }], ["routes"], CLOCK).rows[0];
+    expect(route?.overdue).toBeUndefined();
+  });
+  it("marks a reading Overdue once its due time has passed, as Today does", () => {
+    const reading = { kind: "batches" as const, id: "t1", label: "FV3", detail: "reading due", href: "/cellar/t1/reading", verb: "Record", tone: "info" as const };
+    const overdue = (dueAt: string | null) => workFromQuery([{ ...reading, dueAt }], ["batches"], CLOCK).rows[0].overdue;
+    expect(overdue("2026-12-10T12:30:00Z")).toBe(true);
+    expect(overdue("2026-12-10T13:30:00Z")).toBeUndefined();
+    expect(overdue(null)).toBeUndefined();
+  });
+  it("marks a purchase order Overdue by the Purchase orders list's rule", () => {
+    const po = { kind: "POs" as const, id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", tone: "info" as const };
+    const overdue = (verb: string, dueAt: string | null) => workFromQuery([{ ...po, verb, dueAt }], ["POs"], CLOCK).rows[0].overdue;
+    expect(overdue("Receive", "2026-12-09")).toBe(true);
+    expect(overdue("Receive", "2026-12-10")).toBeUndefined();
+    expect(overdue("Receive", null)).toBeUndefined();
+    expect(overdue("Mark sent", "2026-12-09")).toBeUndefined();
   });
   it("names the chosen chip when it has nothing in motion", () => {
     expect(workEmpty("all").title).toBe("No tasks in your queue");
@@ -468,19 +487,38 @@ describe("First-run view", () => {
 });
 
 describe("Entry views", () => {
-  it("retains the queued work and offers sign-in recovery", () => {
-    const html = htmlOf(createElement(SessionExpiredView, { model: sessionExpiredQueued, signInHref: "/login" }));
-    expect(html).toContain(sessionExpiredQueued.note);
-    expect(html).toContain(sessionExpiredQueued.queuedTitle);
-    expect(html).toMatch(/<a[^>]*href="\/login"[^>]*>Sign in to retry<\/a>/);
+  const h1s = (html: string) => [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map(([, text]) => text);
+
+  it.each([
+    ["Brewery staff sign in", createElement(EntryView, { model: signInModel })],
+    ["Wholesale buyer sign in", createElement(EntryView, { model: portalSignInModel })],
+    ["Reset password", createElement(EntryView, { model: resetPasswordModel })],
+    ["Not found", createElement(EntryView, { model: pageNotFoundModel })],
+    ["Create brewery", createElement(CreateBreweryView)],
+    ["Link your Slack", createElement(ChatLinkConsentView)],
+    ["Invitations", createElement(AccountInvitationsView, { invitations: [] })],
+    ["Connect an agent", createElement(AgentConsentView, { model: null })],
+    ["Something went wrong loading this page.", createElement(RouteErrorView)],
+  ])("the %s card names MGR once and is headed by its own title", (title, page) => {
+    const html = htmlOf(createElement(EntrySurface, null, page));
+    expect(h1s(html)).toEqual([title]);
+    expect(html.match(/>MGR</g)).toHaveLength(1);
   });
 
-  it("live sign-in keeps LoginForm while expiry uses the shared command sheet", () => {
-    const page = src("app/(auth)/login/page.tsx");
-    expect(page).toMatch(/LoginForm/);
-    expect(page).toMatch(/<CommandForm open/);
-    expect(page).toMatch(/<SessionExpiredView/);
-    expect(page).toContain('signInHref="/login"');
-    expect(page).toMatch(/<noscript>\s*<LoginForm/);
+  it("Not found inside the app is headed like every other page", () => {
+    const html = htmlOf(createElement(NotFoundView, { message: "Gone", backLabel: "Back" }));
+    expect(html).toContain(renderToStaticMarkup(E.hd("Not found")));
+  });
+
+  it("an expired staff session opens the sign-in form, says so, and keeps the return target", async () => {
+    vi.doMock("@/lib/auth/request-context", () => ({ getRequestAuthContext: () => ({ getIdentity: async () => null }) }));
+    vi.doMock("@/lib/auth/invite", () => ({ signInDestination: vi.fn() }));
+    vi.doMock("@/app/(auth)/actions", () => ({ login: vi.fn(), emailLogin: vi.fn() }));
+    const { default: LoginPage } = await import("../app/(auth)/login/page");
+    const html = htmlOf(await LoginPage({ searchParams: Promise.resolve({ error: "expired", next: "/orders" }) }));
+    expect(h1s(html)).toEqual(["Brewery staff sign in"]);
+    expect(html).toMatch(/role="alert"[\s\S]*Your session expired\. Sign in again\. Queued readings are still on this device/);
+    expect(html).toContain('name="password"');
+    expect(html).toMatch(/<input type="hidden" name="next" value="\/orders"/);
   });
 });

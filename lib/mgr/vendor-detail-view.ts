@@ -10,7 +10,7 @@ import { contractRowView, toContractsViewProps, type ContractBalance, type Contr
 import { poNo } from "./doc-no";
 import { paymentTermLabel, sentenceCase } from "./labels";
 import { unitWord } from "./pack-qty";
-import { PO_SENT_VIA, poListStatus, purchaseOrderNext, type PurchaseOrdersRowView } from "./purchase-orders-view";
+import { PO_SENT_VIA, purchaseOrderRow, type PurchaseOrdersRowView } from "./purchase-orders-view";
 import { toVendorsRow, type VendorsVendor } from "./vendors-view";
 import { formatDate } from "@/lib/date-format";
 import { receiptHref } from "./receipt-view";
@@ -37,6 +37,8 @@ export type VendorDetailSnapshot = {
   vendor: VendorRecord;
   /** null: the viewer's role cannot read purchase orders (Brewer). */
   purchaseOrders: VendorPo[] | null;
+  /** The brewery's day, which decides an overdue order. */
+  today: string;
   materials: VendorMaterial[];
 };
 
@@ -89,14 +91,7 @@ export function toVendorDetailViewProps(s: VendorDetailSnapshot): VendorDetailVi
       })),
     },
     contracts: toContractsViewProps({ rows: v.contracts.map((c) => contractRowView(c)) }),
-    purchaseOrders: s.purchaseOrders && withEmpty(s.purchaseOrders.map((po) => ({
-      key: po.id,
-      title: poNo(po.po_no),
-      detail: poListStatus(po),
-      ...purchaseOrderNext(po.status),
-      warning: po.status === "partially_received",
-      href: `/purchase-orders/${po.id}`,
-    })), NO_OPEN_ORDERS),
+    purchaseOrders: s.purchaseOrders && withEmpty(s.purchaseOrders.map((po) => ({ ...purchaseOrderRow(po, s.today), title: poNo(po.po_no) })), NO_OPEN_ORDERS),
     materials: withEmpty(s.materials.map((m) => ({
       key: m.id,
       title: m.name,

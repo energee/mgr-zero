@@ -22,6 +22,12 @@ export function brandLabel(sku: BrandedSku): LineLabel & { group?: string } {
   return sku?.brands && sku.formats ? { group: sku.brands.name, ...aliasOf(sku), name: sku.formats.name } : { name: sku?.name ?? "Line" };
 }
 
+/** A SKU's name under its brand heading: "Hazy · Sixtel" reads "Sixtel". A SKU not named for its brand keeps its full name. */
+export function packageName(brand: string, skuName: string): string {
+  const prefix = `${brand} · `;
+  return skuName.startsWith(prefix) ? skuName.slice(prefix.length) : skuName;
+}
+
 /** True when line i is the first of its brand, where the brand is named. */
 export function startsGroup(lines: { group?: string }[], i: number): boolean {
   return Boolean(lines[i].group) && lines[i].group !== lines[i - 1]?.group;

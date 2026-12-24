@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PriceGroupView } from "../components/mgr/views/price-group";
+import { DeletePriceGroupControl, PriceGroupView } from "../components/mgr/views/price-group";
 import { PriceCellInput, PriceGroupsView } from "../components/mgr/views/price-groups";
 import { priceGroupTwo, pricingGrid } from "./fixtures/pricing";
 import { money } from "../lib/mgr/money";
@@ -273,7 +273,6 @@ describe("Price group view", () => {
     expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (1)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
-    expect(model.removeDetail).toMatch(/refused/);
   });
 
   it("lists one barcode row per packaged format, an empty one reading none (spec D4)", () => {
@@ -300,12 +299,11 @@ describe("Price group view", () => {
     }));
     expect(html).toMatch(/14 oz pour/);
     expect(html).toMatch(/taster/);
-    // Two pour Removes; the group itself is Delete (#760: each opens a confirm sheet).
+    // Each pour's Remove opens a confirm sheet (#760).
     expect(html.match(/>Remove</g)?.length).toBe(2);
-    expect(html).toMatch(/>Delete</);
   });
 
-  it("renders the inventory edits, Prices line, and refused Remove", () => {
+  it("renders the inventory edits and Prices line", () => {
     const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) }));
     expect(html).toMatch(/Group name/);
     expect(html).toMatch(/Position/);
@@ -314,9 +312,15 @@ describe("Price group view", () => {
     expect(html).toContain("Ceiling of the previous group (1)");
     expect(html).toMatch(/none/);
     expect(html).toContain(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
-    expect(html).toMatch(/>Delete</);
-    expect(html).toMatch(/refused while a brand sits on it/);
     expect(html).not.toMatch(/→/);
+  });
+
+  it("keeps Delete price group in its own section after Save price group", () => {
+    const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo), footer: "Save price group", remove: createElement(DeletePriceGroupControl, { group: "2" }) }));
+    const section = /<section aria-label="Delete price group"[^>]*>([\s\S]*?)<\/section>/.exec(html);
+    expect(section?.[1]).toMatch(/aria-label="Delete 2"/);
+    expect(section?.[1]).toContain("Only a group with no brands, prices or pours can be deleted.");
+    expect(html.indexOf("Save price group")).toBeLessThan(html.indexOf('aria-label="Delete price group"'));
   });
 
   it("a new group starts blank at the next position, under the last ceiling, with no Prices line", () => {
@@ -327,7 +331,6 @@ describe("Price group view", () => {
     expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (3)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBeUndefined();
-    expect(model.removeDetail).toBeUndefined();
     const html = htmlOf(createElement(PriceGroupView, { model, footer: null }));
     expect(html).not.toMatch(/Prices/);
     expect(html).not.toMatch(/Remove/);

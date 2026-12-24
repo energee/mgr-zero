@@ -11,11 +11,9 @@ import { Button } from "@/components/ui/button";
 import { MasqueradeBanner } from "@/components/mgr/masquerade-controls";
 import { endMasquerade } from "../masquerade/actions";
 import { redirect } from "next/navigation";
-import { E } from "@/components/mgr/e";
 import { EntrySurface } from "@/components/mgr/entry-surface";
 import { EntryView } from "@/components/mgr/views/entry";
 import { noMembershipModel, portalStaffOnlyModel } from "@/lib/mgr/entry-view";
-import { MgrIcon } from "@/components/mgr-icon";
 import { getCustomerMemberships, getRequestIdentity, getStaffMemberships } from "@/lib/auth/request-context";
 import { logout } from "../actions";
 
@@ -37,7 +35,6 @@ export default async function NoMembershipPage() {
       <MasqueradeBanner email={identity.email ?? identity.userId} scope={staff ? memberships.map(m => m.breweryName).join(", ") : "No brewery or customer account"} expiresAt={identity.masquerade.expiresAt} />
     </div>}
     <EntrySurface>
-      {E.hd(<><MgrIcon size={16} className="mr-1 inline" />MGR</>)}
       <EntryView
         model={identity.masquerade ? { ...model, extraPrimary: "Exit switch user" } : model}
         primaryHref={staff ? "/" : createBreweryHref}

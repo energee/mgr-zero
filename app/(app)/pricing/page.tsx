@@ -2,8 +2,8 @@
 // one sale channel at a time (?channel=<id>, the first by default), price
 // groups down and formats across. Reads list_sale_channels, list_price_groups,
 // list_formats, list_channel_prices (the whole grid in one read) and
-// list_price_group_barcodes; Catalog's Price groups link checks the same reads
-// (PRICING_READS in app/(app)/catalog/page.tsx). PriceGroupsView draws the
+// list_price_group_barcodes; Catalog's and Brand's pricing links check the same reads
+// (PRICING_READS in app/(app)/catalog/brands/[id]/brand-detail.tsx). PriceGroupsView draws the
 // tabs and table; this page fills its slots: every cell edits in place through set_channel_price /
 // clear_channel_price (PriceCellForm keeps its feedback across a refresh),
 // a pour column on a group without that pour opens PourForm

@@ -6,6 +6,7 @@ import { movementInput } from "./movement-input";
 import type { Database } from "@/lib/supabase/database";
 import { Constants } from "@/lib/supabase/database.generated";
 import { docNo, runNo, trfNo } from "@/lib/mgr/doc-no";
+import { LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { formatDate } from "@/lib/date-format";
 
 /**
@@ -239,7 +240,7 @@ defineQuery({
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
-    packageType: z.enum(["keg", "can", "bottle"]).optional().describe("Keep only SKUs whose format packages this type"),
+    packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -271,7 +272,7 @@ defineQuery({
 defineQuery({
   // Brewers read locations too: a packaging run puts its output somewhere.
   name: "list_locations", description: "Locations and what each is used for, alphabetical; `use` keeps only the places put to that use (a place with several uses answers to each of them)",
-  input: z.object({ use: z.enum(["warehouse", "taproom", "storage"]).optional() }), roles: STAFF_ROLES,
+  input: z.object({ use: z.enum(LOCATION_USES).optional() }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // Postgres does the membership test (`uses @> {use}`): asking for taprooms
     // and scanning the answer would spend the row cap on locations the caller

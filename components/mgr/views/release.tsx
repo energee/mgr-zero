@@ -45,7 +45,7 @@ export function ReleaseView({ form, sources, controls = {}, messages, footer }: 
       {line.include && !pool ? E.edit(several ? `${line.name} · quantity` : "Quantity", line.qty, "number", undefined, { onChange: controls.qty && ((value) => controls.qty?.(index, value)), min: 1, step: 1, required: true }) : null}
     </Fragment>)}
     {E.edit("Ships from", form.shipsFrom, "date", undefined, { onChange: controls.shipsFrom, required: true })}
-    {E.edit("Order by (optional)", form.ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
+    {E.edit("Order by · optional", form.ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
     {messages}
     {footer !== undefined ? footer : E.btn("Release for ordering")}
   </>;
@@ -69,9 +69,9 @@ export function EditReleaseView({ qty, ordersCloseOn, confirmed, pool, controls 
       {E.edit("Open to wholesale (bbl)", pool.wholesaleBbl, "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: pool.plannedBbl ?? undefined, step: 0.01, required: true })}
       <p className="text-sm text-muted-foreground">Shared by every package of this batch{pool.plannedBbl != null ? `, of ${bbl(pool.plannedBbl)} bbl planned` : ""}.</p>
     </> : null}
-    {E.edit(pool ? "Package limit (optional)" : "Quantity", qty, "number", undefined, { onChange: controls.qty, min: Math.max(confirmed, 1), step: 1, required: !pool })}
+    {E.edit(pool ? "Package limit · optional" : "Quantity", qty, "number", undefined, { onChange: controls.qty, min: Math.max(confirmed, 1), step: 1, required: !pool })}
     {confirmed ? <p className="text-sm text-muted-foreground">{confirmed} already confirmed: the lowest it can go. Pre-orders above a lower quantity are flagged on Confirm order.</p> : null}
-    {E.edit("Order by (optional)", ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
+    {E.edit("Order by · optional", ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
     {messages}
     {footer !== undefined ? footer : E.btn("Save release")}
   </>;

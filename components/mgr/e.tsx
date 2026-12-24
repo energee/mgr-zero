@@ -321,7 +321,7 @@ export const E = {
       ))}
     </ToggleGroup>
   ),
-  /** Commit; CommandForm lifts this out of the scroll region so the verb stays on the phone.
+  /** Commit; inside a CommandForm the row sticks to the foot of the scroll (PINNED_ROW), so the verb stays on screen.
    *  Stacked on the phone, right-aligned on the desk — same as CommandFormFooter.
    *  `className` adjusts the row for one form (READING_PIN). */
   pin: (t: React.ReactNode, className?: string) => (
@@ -354,9 +354,11 @@ export const E = {
       <dd className="text-right">{v}</dd>
     </dl>
   ),
-  link: (t: React.ReactNode, href = "#") => (
-    <a href={href} className="text-sm text-muted-foreground underline">{t}</a>
-  ),
+  /** A quiet text link. A page opens in place; a jump on the same page ("#…") stays the browser's, which also moves focus. */
+  link: (t: React.ReactNode, href = "#") => {
+    const className = "text-sm text-muted-foreground underline";
+    return href.startsWith("#") ? <a href={href} className={className}>{t}</a> : <Link href={href} prefetch={rowLinkPrefetch(href)} className={className}>{t}</Link>;
+  },
   /** " Call (610) 555-0142." with the number as a phone link: ends a portal note that tells the buyer to contact the brewery. */
   call: (phone: string) => <> Call <a href={`tel:${phone}`} className="underline">{phone}</a>.</>,
   /** An editable field. type is the native input type; "date" pops the calendar

@@ -68,12 +68,10 @@ export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGr
           renderBarcode={groupId ? (b) => <BarcodeForm key={b.upc} priceGroupId={groupId} groupName={model.name} formatId={b.formatId} format={b.format} upc={b.upc} /> : undefined}
           messages={<CommandFormMessage error={form.error} />}
           footer={<CommandFormFooter>
-            {groupId && (
-              <DeletePriceGroupControl group={model.name} busy={form.busy} error={form.error}
-                onDelete={() => form.run("delete_price_group", { priceGroupId: groupId }, undefined, { target: groupId })} />
-            )}
             {E.submit("Save price group", { submitting: form.submitting, disabled: form.busy, reason: priceGroupReason(draft) })}
           </CommandFormFooter>}
+          remove={groupId && <DeletePriceGroupControl group={model.name} busy={form.busy} error={form.error}
+            onDelete={() => form.run("delete_price_group", { priceGroupId: groupId }, undefined, { target: groupId })} />}
         />
       </form>
     </CommandForm>

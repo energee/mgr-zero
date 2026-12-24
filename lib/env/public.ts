@@ -4,9 +4,10 @@ export interface PublicEnv {
   supabasePublishableKey: string;
 }
 
-type Environment = Record<string, string | undefined>;
+export type Environment = Record<string, string | undefined>;
 
-function required(env: Environment, name: string) {
+/** A trimmed value; a missing or blank one is refused by variable name. */
+export function required(env: Environment, name: string) {
   const value = env[name]?.trim();
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;

@@ -10,7 +10,7 @@ import { brewDayLines, brewSourceKey, fitsStock, knockoutNeeds, observedProcess,
 import { sentenceCase } from "./labels";
 import { materialSourceKey, type SourceIds } from "./material-source";
 import { fromPacks, splitPacks, withPacks } from "./pack-qty";
-import { fromTicks, toTicks } from "./quantity-input";
+import { fromTicks, isNumber, toTicks } from "./quantity-input";
 import { convertUom } from "@/lib/uom";
 import { bblExact } from "@/lib/volume";
 import { totalMinutes } from "./recipe-schedule";
@@ -171,8 +171,8 @@ export function cellarPlanRows(plan: BrewPlan, bbl: number): [string, string][] 
 /** Base units pulled; a blank field counts as none. */
 export const pulledQty = (row: BrewIngredient) => fromPacks(Number(row.packs) || 0, Number(row.loose) || 0, row.packSize);
 
-/** A typed packs or loose field is a number at or above zero; blank counts as zero. */
-const isPullAmount = (value: string) => Number.isFinite(Number(value)) && Number(value) >= 0;
+/** A typed packs or loose field is a plain-notation number at or above zero; blank counts as zero. */
+const isPullAmount = (value: string) => !value.trim() || (isNumber(value) && Number(value) >= 0);
 
 const validAmounts = (row: BrewIngredient) => isPullAmount(row.packs) && isPullAmount(row.loose);
 

@@ -381,4 +381,11 @@ describe("Move stock", () => {
     expect(moveStockReason(malt, { ...filled, qty: "12.5" })).toBeNull();
     expect(moveStockReason(malt, { ...filled, qty: "50" })).toBeNull();
   });
+
+  it("limits finished goods to two decimals, which move_stock_bin enforces, but not materials", () => {
+    const cases = { bin_id: "cold", kind: "sku", qty: 8, unit: "case" } as const;
+    expect(moveStockReason(cases, { ...filled, qty: "1.005" })).toBe("Still needed: a quantity with at most two decimal places.");
+    expect(moveStockReason(cases, { ...filled, qty: "1.25" })).toBeNull();
+    expect(moveStockReason(malt, { ...filled, qty: "1.0005" })).toBeNull();
+  });
 });

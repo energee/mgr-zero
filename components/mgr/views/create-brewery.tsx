@@ -12,14 +12,14 @@ export function CreateBreweryView({ state = emptyBrewery, action, pending = fals
 }) {
   const id = useId();
   return <>
-    {E.sp()}{E.ttl("Create brewery")}{E.note("You will be the brewery’s first admin.")}
+    {E.sp()}{E.hd("Create brewery")}{E.note("You will be the brewery’s first admin.")}
     <form action={action} onSubmit={action ? undefined : event => event.preventDefault()}>
       {requestId && <input type="hidden" name="requestId" value={requestId} />}
       {actorId && <input type="hidden" name="actorId" value={actorId} />}
       <FieldGroup>
         {E.edit("Brewery name", state.name, "text", undefined, { id: `${id}-name`, name: "name", required: true })}
         {E.edit("Timezone", state.timezone, "text", ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"], { id: `${id}-timezone`, name: "timezone", required: true })}
-        {E.edit("TTB registry number (optional)", state.ttb, "text", undefined, { id: `${id}-ttb`, name: "ttb" })}
+        {E.edit("TTB registry number · optional", state.ttb, "text", undefined, { id: `${id}-ttb`, name: "ttb" })}
         {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
         <Field><Button type="submit" disabled={pending}>{pending ? "Creating…" : "Create brewery"}</Button></Field>
       </FieldGroup>
