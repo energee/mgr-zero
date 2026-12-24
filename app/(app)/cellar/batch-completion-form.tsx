@@ -24,16 +24,21 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
   const [batchId, setBatchId] = useState("");
   const [preview, setPreview] = useState<BatchCompletionPreview | null>(null);
   const [confirmInTank, setConfirmInTank] = useState(false);
+  // Null until a day is picked; until then the sheet shows the preview's today.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [phase, setPhase] = useState<BatchCompletionPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef<string | null>(null);
   const inFlight = useRef(false);
   const reviewSequence = useRef(0);
   const selectedBatchId = useRef("");
+  const emptiedOn = pickedDay ?? preview?.today ?? "";
 
   async function review(id: string) {
     if (inFlight.current || phase === "unknown" || phase === "saved") return;
     const startedReview = ++reviewSequence.current;
+    // Reviewing the same batch again after a refusal keeps the day already picked.
+    if (id !== selectedBatchId.current) setPickedDay(null);
     selectedBatchId.current = id;
     setBatchId(id);
     setPreview(null);
@@ -66,6 +71,7 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
     try {
       setPreview(await command(breweryId, "complete_batch", {
         batchId: reviewedBatchId,
+        completedOn: emptiedOn,
         // Bind the acknowledgement to the exact volume reviewed; the server refuses if tanks changed.
         ...(confirmInTank && preview.inTankRequiresConfirmation ? { confirmInTankBbl: preview.inTankBbl } : {}),
       }, requestId.current, expectedContext.current) as BatchCompletionPreview);
@@ -95,11 +101,13 @@ export function BatchCompletionForm({ batches }: { batches: Batch[] }) {
     reviewSequence.current += 1;
     selectedBatchId.current = "";
     setConfirmInTank(false);
+    setPickedDay(null);
     setBatchId(""); setPreview(null); setError(null); setPhase("idle"); requestId.current = null;
   }
 
   return <BatchCompletionView batches={open ? listed : batches} open={open} onOpenChange={changeOpen}
     batchId={batchId} preview={preview} phase={phase} error={error}
     confirmInTank={confirmInTank} onConfirmInTank={setConfirmInTank}
+    emptiedOn={emptiedOn} onEmptiedOn={setPickedDay}
     onReview={review} onSubmit={submit} />;
 }
