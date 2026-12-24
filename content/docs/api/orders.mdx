@@ -510,13 +510,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Changes made to confirmed or picked orders, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change; filter by reason code, staff member or customer
+Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change (empty for an older short pick, which did not record it); filter by reason code, staff member or customer
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `limit` | integer | no |
 | `cursor` | string | no |
-| `reasonCode` | short or damaged or customer_request or brewery_error or other | no |
+| `reasonCode` | short or damaged or customer_request or brewery_error or other or short_pick | no |
 | `staffId` | uuid | no |
 | `customerId` | uuid | no |
 

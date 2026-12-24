@@ -11,7 +11,7 @@ import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-statu
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
 import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
-import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
+import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
 const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
@@ -424,14 +424,14 @@ defineQuery({
 });
 
 /** Changes made after confirm (Phase C of docs/plans/portal-release-windows.md): every
- *  lines_adjusted event with a reason code, newest first. order_change_rows takes the
+ *  lines_adjusted event with a reason code and every short pick, newest first. order_change_rows takes the
  *  filters as arguments, so they apply before rows are built. */
 defineQuery({
-  name: "list_order_changes", description: "Changes made to confirmed or picked orders, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change; filter by reason code, staff member or customer",
+  name: "list_order_changes", description: "Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change (empty for an older short pick, which did not record it); filter by reason code, staff member or customer",
   roles: [...salesRoles],
   input: z.object({
     ...historyInput,
-    reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Only changes with this reason code"),
+    reasonCode: z.enum(ORDER_CHANGE_FILTERS).optional().describe("Only changes with this reason code; short_pick is a line the warehouse counted short"),
     staffId: z.string().uuid().optional().describe("Only changes this staff member made (user id)"),
     customerId: z.string().uuid().optional(),
   }),
