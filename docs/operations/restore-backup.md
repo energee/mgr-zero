@@ -41,18 +41,22 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
    done
    ```
 
-3. **Schema.** Load it, take back the grant from step 2, then add the invite trigger.
+3. **Schema.** Load it, then add the invite trigger.
    The backup leaves out Supabase's own `auth` schema, so it lacks the trigger, and staff and buyer invites would fail without it.
 
    ```sh
    load -1 -f schema.sql
-   load -c 'revoke mgr_chat_sdk from postgres'
    load -c 'create trigger bind_invited_auth_user after insert or update of invited_at on auth.users for each row execute function private.bind_invited_auth_user()'
    ```
 
 4. **Data.** Only Supabase may write `storage.buckets_vectors` and `storage.vector_indexes`.
    Confirm both `COPY` blocks in `data.sql` are empty, remove them from a copy, then load it with `load -1 -f data.filtered.sql`.
-   Then run `load -c analyze`. A fresh restore has no planner statistics.
+   Then take back the grant from step 2, which the chat tables needed until now, and run `analyze`, because a fresh restore has no planner statistics:
+
+   ```sh
+   load -c 'revoke mgr_chat_sdk from postgres'
+   load -c analyze
+   ```
 
 5. **Migration history.** The backup does not include it, so the database looks as if no migration ever ran.
    Mark every migration in the backup's commit as applied, then apply the newer ones:
@@ -60,13 +64,16 @@ load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
    ```sh
    git ls-tree --name-only <commit> supabase/migrations/ | sed 's:.*/::; s/_.*//' > versions.txt
    wc -l versions.txt
-   xargs bunx supabase migration repair --status applied "--remote=$DB" < versions.txt
-   bunx supabase migration up "--remote=$DB"
    ```
 
    Stop if `versions.txt` is empty. With no versions named, `repair` marks every local migration as applied and the newer ones never run.
 
-   Each command prints its target. Read it, then repeat with `--yes`.
+   ```sh
+   xargs bunx supabase migration repair --status applied "--remote=$DB" < versions.txt
+   bunx supabase migration up "--remote=$DB"
+   ```
+
+   Each command prints its target. If it stops there, check the target and repeat with `--yes`. Some CLI versions do not stop for a local database.
 
 ## Check it
 
