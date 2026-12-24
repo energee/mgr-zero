@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { writeOrderDraft } from "@/lib/mgr/order-draft";
 import { beginRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[], reset: () => {},
@@ -128,12 +129,22 @@ describe("the order kept in the tab", () => {
   const again = () => render([complete], "wholesale", false, {}, harness.state);
   const type = (po: string) => again().props.children.props.controls.po(po);
 
-  it("follows every change and goes once the order is saved", () => {
+  it("follows every change and goes once the order is saved", async () => {
     type("PO-9");
     expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-9", customerId: "customer", lines: [complete] }) });
     // useCommandForm runs reset once the save has answered.
-    harness.reset();
+    harness.answer = () => harness.reset();
+    await again().props.onSubmit(event);
     expect(kept()).toBeNull();
+  });
+
+  it("leaves an order started while a slow save was still being answered", async () => {
+    type("PO-9");
+    const first = again();
+    const slow = harness.reset;
+    harness.answer = () => { writeOrderDraft(sessionStorage, key, { order: { ...kept().order, poNumber: "NEXT" } }); slow(); };
+    await first.props.onSubmit(event);
+    expect(kept().order.poNumber).toBe("NEXT");
   });
 
   it("stays through a refused save, and through one that an earlier unanswered order blocks", async () => {

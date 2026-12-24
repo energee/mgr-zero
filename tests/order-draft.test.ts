@@ -78,9 +78,13 @@ it("brings back an order sent without an answer until its request is settled, th
   const input = { customerId: "buyer" };
   writeOrderDraft(sessionStorage, key, { order: typed, sent: JSON.stringify(input) });
   const { attempt } = beginRecovery(sessionStorage, actor, "/orders/new", "create_order", input);
-  expect(open()).toContain("Restored the order");
+  const html = open();
+  expect(html).toContain("This order was sent, but no answer came back");
+  expect(html).toContain('value="PO-7"');
+  // It may be saved by now, so the notice must not say that it is not.
+  expect(html).not.toContain("had not saved");
   finishRecovery(sessionStorage, attempt);
-  expect(open()).not.toContain("Restored the order");
+  expect(open()).not.toContain('value="PO-7"');
   expect(tab.has(key)).toBe(false);
 });
 

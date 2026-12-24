@@ -27,6 +27,7 @@ export type SkuOption = { id: string; label: string };
 export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 const RESTORED = "Restored the order you had not saved.";
+const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Select Save draft without changing it to finish.";
 const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
 const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
@@ -65,12 +66,15 @@ export function OrderForm({
   function unanswered(input?: string) {
     return input !== undefined && readRecoveries(sessionStorage, context).some(request => request.name === "create_order" && JSON.stringify(request.input) === input);
   }
+  function readKept(link?: string) {
+    return readOrderDraft(sessionStorage.getItem(key), { customers, locations, linkedCustomerId: link });
+  }
   /** The kept order, else a blank one. An order that was sent goes once its request is retried or
    *  discarded: it may be saved by then, and restoring it could save it twice. */
   function openDraft() {
     try {
-      const kept = readOrderDraft(sessionStorage.getItem(key), { customers, locations, linkedCustomerId });
-      if (kept && (kept.sent === undefined || unanswered(kept.sent))) return { order: kept.order, sent: kept.sent, notice: RESTORED };
+      const kept = readKept(linkedCustomerId);
+      if (kept && (kept.sent === undefined || unanswered(kept.sent))) return { order: kept.order, sent: kept.sent, notice: kept.sent === undefined ? RESTORED : UNANSWERED };
       if (kept) sessionStorage.removeItem(key);
       return { order: blank, notice: null };
     } catch { return { order: blank, notice: NOT_RESTORED }; }
@@ -107,8 +111,9 @@ export function OrderForm({
     catalog: { customers: customers.length, locations: locations.length, skus: skus.length },
   });
   const blocked = !skuOptionsReady || !readiness.submittable;
+  const restored = notice === RESTORED || notice === UNANSWERED;
 
-  function reset() {
+  function startOver() {
     sessionStorage.removeItem(key);
     setDraft({ order: blank, notice: null });
   }
@@ -130,7 +135,11 @@ export function OrderForm({
   });
   const form = useCommandForm("create_order", {
     build,
-    reset,
+    // Runs once the save has answered. An order started since then stays kept.
+    reset: () => {
+      if (readKept()?.sent === JSON.stringify(build())) sessionStorage.removeItem(key);
+      setDraft({ order: blank, notice: null });
+    },
     onSuccess: data => router.push(`/orders/${(data as { order_id: string }).order_id}`),
   });
 
@@ -140,7 +149,7 @@ export function OrderForm({
     keep(order, JSON.stringify(build()));
     await form.submit(event);
     try {
-      const kept = readOrderDraft(sessionStorage.getItem(key), { customers, locations });
+      const kept = readKept();
       if (kept?.sent !== undefined && !unanswered(kept.sent)) writeOrderDraft(sessionStorage, key, { ...kept, sent: undefined });
     } catch { setDraft(current => ({ ...current, notice: NOT_KEPT })); }
   }
@@ -163,7 +172,7 @@ export function OrderForm({
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
       <NewOrderView feedback={<>
         {feedback}
-        {notice && E.info(<>{notice} {notice === RESTORED && <Button type="button" variant="ghost" size="sm" onClick={reset}>Start over</Button>}</>, notice === RESTORED ? "note" : "alert")}
+        {notice && E.info(<>{notice} {restored && <Button type="button" variant="ghost" size="sm" onClick={startOver}>Start over</Button>}</>, restored ? "note" : "alert")}
       </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
