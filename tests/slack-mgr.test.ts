@@ -187,10 +187,13 @@ describe("Slack proposal ownership", () => {
     expect(sql(`select text from private.slack_posts where proposal_id='${proposalId}' and outcome and ts is not null`)).toEqual([text]);
   });
 
-  it("leaves the next steps out of an outcome", async () => {
-    const { requester, proposalId, heard } = await announcedProposal("packaging 0.5 bbl of Pils from BT2. Its counts are next, then Stout.");
+  it.each([
+    ["packaging 0.5 bbl of Pils from BT2. Its counts are next, then Stout.", "packaging 0.5 bbl of Pils from BT2"],
+    ["moving 11 lb of Mt. Hood to St. Paul. 12 oz cans are next", "moving 11 lb of Mt. Hood to St. Paul"],
+  ])("leaves the next steps out of an outcome: %s", async (words, change) => {
+    const { requester, proposalId, heard } = await announcedProposal(words);
     await runCommand("decline_agent_proposal", { proposalId }, requester);
-    expect(await heard()).toMatchObject([{ text: "Declined: packaging 0.5 bbl of Pils from BT2." }]);
+    expect(await heard()).toMatchObject([{ text: `Declined: ${change}.` }]);
   });
 
   it("tells the thread a change failed without giving the reason", async () => {

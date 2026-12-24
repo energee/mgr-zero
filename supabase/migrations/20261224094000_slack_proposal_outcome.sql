@@ -28,7 +28,8 @@ begin
 end $$;
 
 -- Reuse the words the thread already saw, so an outcome shares nothing new. Keep
--- only the first sentence: a later one names next steps, not this change. No
+-- only the first sentence: a later one names next steps, not this change. A
+-- period after fewer than four letters is an abbreviation, like Mt. Hood. No
 -- row means nothing to say: never announced, replies off or channel changed. Only
 -- a confirmed post counts. An agent can call reserve_slack_post directly with text
 -- MGR never checked, but only MGR's server can record a Slack timestamp.
@@ -37,7 +38,7 @@ language sql security definer set search_path = '' as $$
   insert into private.slack_posts(brewery_id,actor_id,client_id,channel,thread_ts,message_id,text,reaction,proposal_id,outcome)
   select brewery_id,actor_id,client_id,channel,thread_ts,message_id,p_lead || ': ' || change || '.',false,proposal_id,true
   from (
-    select p.*,regexp_replace(substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$'),'\. [[:upper:]].*$','') as change
+    select p.*,regexp_replace(substring(p.text from '^I proposed (.+)\. It needs approval in MGR\.$'),'([[:alpha:]]{4}|[[:digit:]])\. [[:upper:][:digit:]].*$','\1') as change
     from private.slack_posts p
     join private.slack_bot_settings s on s.brewery_id=p.brewery_id and s.channel=p.channel and s.replies_enabled
     where p.proposal_id=p_proposal and not p.outcome and p.ts is not null
