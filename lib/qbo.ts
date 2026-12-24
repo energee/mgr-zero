@@ -173,12 +173,16 @@ export function sanitizeQboError(error: unknown, stage: string) {
 }
 
 /** Why a sync could not read one document. One failed read stops the whole batch,
- *  so an HTTP refusal names the document it stopped on. A 401 is about the connection. */
+ *  so an HTTP refusal names the document it stopped on. A 401 is about the connection.
+ *  Only a 400 or 404 is a reason to check that document; any other status is access or an outage. */
 function syncReadError(error: unknown, stage: string, document: string) {
   const message = sanitizeQboError(error, stage);
   const { status } = integrationFailureCause(error, stage);
   if (status === null || status === 401) return new Error(message);
-  return new CommandError(`MGR could not read ${document} from QuickBooks (HTTP ${status}), so this sync updated nothing. Try again. If it keeps failing, check ${document} in QuickBooks.`, 502, "upstream_unavailable");
+  const advice = status === 400 || status === 404
+    ? `Check ${document} in QuickBooks, then sync again.`
+    : "QuickBooks may be busy or refusing access, so try again later.";
+  return new CommandError(`MGR could not read ${document} from QuickBooks (HTTP ${status}), so this sync updated nothing. ${advice}`, 502, "upstream_unavailable");
 }
 
 const QBO_SETUP_UNAVAILABLE = "QuickBooks setup is unavailable";

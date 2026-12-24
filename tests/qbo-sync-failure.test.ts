@@ -87,6 +87,13 @@ describe("QuickBooks invoice failure diagnostics", () => {
     });
   });
 
+  it.each([
+    [400, "Check INV-0042 in QuickBooks"], [403, "try again later"], [429, "try again later"], [503, "try again later"],
+  ])("advises checking the document only when HTTP %s can be about it", async (status, advice) => {
+    const client = new QboOAuthClient(config, vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status })));
+    await expect(syncQboInvoices(ctx, "request-1", client)).rejects.toThrow(new RegExp(`INV-0042 .*HTTP ${status}.*${advice}`));
+  });
+
   it("names the invoice whose linked payment QuickBooks refused to return", async () => {
     const client = new QboOAuthClient(config, vi.fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ Invoice: {
