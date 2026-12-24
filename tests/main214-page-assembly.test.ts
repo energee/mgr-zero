@@ -58,7 +58,10 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
       { id: "done", name: "Mill route", delivery_date: "2026-09-09", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-09T14:00:00Z", returned_at: null, stops: [{ id: "s2", stop_no: 1, delivered_at: "2026-09-09T15:00:00Z" }] },
       { id: "nobody", name: "River run", delivery_date: "2026-09-12", driver_user_id: null, driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "former", name: "Lake loop", delivery_date: "2026-09-13", driver_user_id: "driver-2", driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
-    ], anyReturned: false, unassigned: [], drivers: [], today: "2026-09-10" };
+    ], anyReturned: false, unassigned: [
+      { id: "deferred", kind: "shipment", label: "ORD-0012 · Ridgeline", not_invoiced: true },
+      { id: "billed", kind: "shipment", label: "ORD-0013 · Ridgeline", not_invoiced: false },
+    ], drivers: [], today: "2026-09-10" };
     default: throw new Error(name);
   }
 }
@@ -335,6 +338,11 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · sam@example.test");
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
+});
+it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
+  const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");
+  expect(text).toMatch(/ORD-0012 · Ridgeline\s+Not invoiced · no route yet/);
+  expect(text).toMatch(/ORD-0013 · Ridgeline\s+No route yet/);
 });
 it("encodes a Catalog category with a space and an ampersand in its scope link", async () => {
   const page = await CatalogPage({ searchParams: Promise.resolve({ q: "hazy", sort: "abv" }) });
