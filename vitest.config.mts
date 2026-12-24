@@ -274,9 +274,6 @@ export default defineConfig({
     // under CI shard load that can take past expect.poll's 1 s default (#1245).
     expect: { poll: { timeout: 10000 } },
     fileParallelism: false,
-    // CI starts with no saved modules, so the file cache cannot help there, and a run
-    // sometimes failed because a cached file had vanished (ENOENT in .vitest-cache).
-    fsModuleCache: !process.env.CI,
     // Mode "test" layers .env.test.local (written by scripts/test-db.sh: the
     // throwaway stack on 5435x) over .env.local (the app stack next dev uses).
     env: resolveTestEnv(loadEnv("test", projectRoot, ""),
