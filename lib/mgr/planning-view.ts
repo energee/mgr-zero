@@ -148,7 +148,8 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
           row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
           // The group heading names the vendor; a row keeps only its timing.
           vendorId ? leadText(row) : undefined,
-          row.out_of_reach ? "past the buy-by date · left off the purchase order" : undefined,
+          row.out_of_reach ? "past the buy-by date" : undefined,
+          row.out_of_reach && !row.drafts?.length ? "left off the purchase order" : undefined,
           row.label ? "order from the packaging schedule" : undefined,
         ].filter(Boolean).join(" · "),
         quantity: `${fmt(row.purchase_units_short)} ${row.purchase_uom ?? ""}`.trim(),

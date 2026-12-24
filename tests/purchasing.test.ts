@@ -758,6 +758,8 @@ describe("planning: draft purchase orders from material gaps", () => {
     const cm = (await runCommand("upsert_vendor", { name: "Fieldstone Malt Group", leadTimeDays: 5 }, ctx)) as { id: string };
     const pale = (await runCommand("upsert_material", { name: "Pale malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const wheat = (await runCommand("upsert_material", { name: "Wheat malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
+    // One each is left on contract, so the draft splits wheat into a contracted line and an open one.
+    await runCommand("upsert_material_contract", { vendorId: cm.id, materialId: wheat.id, qtyCommitted: 1 }, ctx);
     const orphan = (await runCommand("upsert_material", { name: "Mystery yeast", category: "yeast", baseUom: "each", purchaseUom: "each" }, ctx)) as { id: string };
     // 90 business days out on a need 30 days away: buy-by is already past, so it is out of reach.
     const slow = (await runCommand("upsert_vendor", { name: "Slow Boat Rice", leadTimeDays: 90 }, ctx)) as { id: string };
@@ -796,7 +798,7 @@ describe("planning: draft purchase orders from material gaps", () => {
     expect(drafted.skipped.sort((x, y) => x.reason.localeCompare(y.reason))).toEqual([{ materialId: orphan.id, reason: "no_vendor" }, { materialId: hulls.id, reason: "out_of_reach" }]);
     const po = (await runCommand("get_purchase_order", { poId: drafted.purchaseOrderIds[0] }, ctx)) as { status: string; vendor_id: string; lines: { material_id: string; qty_ordered: number }[] };
     expect(po).toMatchObject({ status: "draft", vendor_id: cm.id });
-    expect(po.lines.map((l) => [l.material_id, l.qty_ordered]).sort()).toEqual([[pale.id, 9], [wheat.id, 2]].sort());
+    expect(po.lines.map((l) => [l.material_id, l.qty_ordered]).sort()).toEqual([[pale.id, 9], [wheat.id, 1], [wheat.id, 1]].sort());
 
     // The draft is not yet supply (only a sent PO is on order), so the gap stands until it is marked sent.
     type Drafted = { material_id: string; on_order: number; short: number; drafts: { poId: string; poNumber: string; qty: number }[] };
@@ -805,6 +807,7 @@ describe("planning: draft purchase orders from material gaps", () => {
     // The gap names the draft instead, so Planning does not offer it a second time.
     const poNumber = poNo((await admin.from("purchase_orders").select("po_no").eq("id", drafted.purchaseOrderIds[0]).single()).data!.po_no);
     expect(again.find((r) => r.material_id === pale.id)).toMatchObject({ short: 470, drafts: [{ poId: drafted.purchaseOrderIds[0], poNumber, qty: 9 }] });
+    expect(again.find((r) => r.material_id === wheat.id)!.drafts).toEqual([{ poId: drafted.purchaseOrderIds[0], poNumber, qty: 2 }]);
     expect(again.find((r) => r.material_id === orphan.id)!.drafts).toEqual([]);
 
     // #759: Planning shows only gaps; shortOnly asks Postgres for them instead of the page filtering.
