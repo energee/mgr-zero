@@ -337,6 +337,52 @@ describe("Order date wording before and after the brewery confirms", () => {
   });
 });
 
+describe("Keg deposits and fees on a placed order", () => {
+  // 2 cases at $10, 2 deposit kegs at $100 and 3 one-way kegs at $90: Review quoted $565 before tax.
+  const line = (id: string, qty: number, cents: number, charge: object = {}) => ({
+    id, sku_id: id, qty_ordered: qty, qty_shipped: null as number | null, unit_price_cents: cents, skus: { name: id },
+    one_way_fee_cents: null, deposit_name: null, deposit_cents: null, ...charge,
+  });
+  const lines = [
+    line("case", 2, 1000), line("keg", 1, 10000, { deposit_name: "Fleet deposit", deposit_cents: 3000 }),
+    line("other keg", 1, 10000, { deposit_name: "Fleet deposit", deposit_cents: 3000 }), line("one-way", 3, 9000, { one_way_fee_cents: 500 }),
+  ];
+  const page = (status: string, over: Partial<Parameters<typeof toPortalOrderViewProps>[0]> = {}) =>
+    toPortalOrderViewProps({ order: { ...portalOrderShipped.order, status }, lines, events: [], shipment: null, ...over });
+  const listed = (status: string, rows = lines) => toPortalOrdersViewProps({
+    breweryName: "Demo Brewing", orders: [{ id: "o1", order_no: 1, status, requested_ship_date: null, order_lines: rows }],
+  }).rows[0]!.detail;
+
+  it("shows the same charges and before-tax total as Review", () => {
+    expect(page("submitted").totals).toEqual([
+      ["Items subtotal", "$490.00"],
+      ["Fleet deposit", "Quantity 2 at $30.00 · $60.00"],
+      ["One-way keg fee", "Quantity 3 at $5.00 · $15.00"],
+      ["Before tax", "$565.00"],
+    ]);
+    const html = htmlOf(createElement(PortalOrderView, { model: page("submitted") }));
+    expect(html).toMatch(/Before tax[\s\S]*\$565\.00/);
+  });
+  it("puts the same total on the Order history row", () => {
+    expect(listed("submitted")).toBe("Placed · $565.00");
+  });
+  it("charges the quantity shipped, and the quantity accepted when the brewery invoices on delivery", () => {
+    const shipped = lines.map(l => ({ ...l, qty_shipped: l.id === "one-way" ? 2 : 0 }));
+    expect(listed("shipped", shipped)).toBe("adjusted · 5 short · $190.00");
+    const refused = shipped.map(l => ({ ...l, qty_refused: l.id === "one-way" ? 1 : 0 }));
+    expect(page("shipped", { lines: refused, shipment: { id: "s", invoice_timing: "on_delivery", invoices: [] } }).totals).toEqual([
+      ["Items subtotal", "$90.00"], ["One-way keg fee", "Quantity 1 at $5.00 · $5.00"], ["Before tax", "$95.00"],
+    ]);
+  });
+  it("gives a draft its items only, since deposits are set when it is placed", () => {
+    expect(page("draft").totals).toEqual([["Items subtotal", "$490.00"]]);
+    expect(listed("draft")).toBe("Draft · items $490.00");
+  });
+  it("shows no total on a cancelled order", () => {
+    expect(page("cancelled").totals).toEqual([]);
+  });
+});
+
 describe("Order history pre-orders (portal releases)", () => {
   const order = (status: string, releaseId: string | null) => ({
     id: `o-${status}-${releaseId ?? "stock"}`, order_no: 300, status, requested_ship_date: "2026-12-04",
