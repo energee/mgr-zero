@@ -24,8 +24,8 @@ begin
   if v_requested is distinct from o.requested_ship_date then
     -- The portal's rule (private.assert_portal_offers): a line ordered from a
     -- release cannot ship before it. A release of packaged stock has no batch,
-    -- once a packaging run on the batch has closed the beer is in stock too, and
-    -- once the batch is cancelled there is nothing to wait for. release_state's
+    -- once a closed packaging run has filled this SKU from the batch it is in
+    -- stock too, and once the batch is cancelled there is nothing to wait for. release_state's
     -- packaged is not that test: it is already true for a scheduled run.
     select s.name, r.ships_from into l
     from public.order_lines ol
@@ -34,6 +34,8 @@ begin
     where ol.order_id = p_order and r.batch_id is not null and not r.cancelled
       and not exists (
         select 1 from public.packaging_runs p
+        join public.packaging_run_outputs f on f.run_id = p.id and f.brewery_id = p.brewery_id
+          and f.sku_id = ol.sku_id and f.qty_actual > 0
         left join public.vessel_occupancies v on v.id = p.occupancy_id and v.brewery_id = p.brewery_id
         where p.brewery_id = v_brewery and p.closed_at is not null and p.cancelled_at is null
           and (p.batch_id = r.batch_id or v.batch_id = r.batch_id))

@@ -138,10 +138,12 @@ describe("set_order_date_and_po", () => {
     sql(`update public.releases set ships_from = '2030-03-01' where id = '${release.id}'`);
     await move("2030-01-16", "PO-9");
     await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
-    // A scheduled run has packaged nothing yet; a closed one has.
+    // A scheduled run has packaged nothing yet, and a closed one only the SKUs it filled.
     const run = await ins("packaging_runs", { brewery_id: breweryId, brand_id: sku!.brand_id, batch_id: batch.id, planned_on: "2030-01-15", created_by: adminCtx.userId });
     await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
     sql(`update public.packaging_runs set closed_at = now() where id = '${run.id}'`);
+    await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
+    await ins("packaging_run_outputs", { brewery_id: breweryId, run_id: run.id, sku_id: skuId, qty_planned: 5, qty_actual: 5 });
     await move("2030-01-14", "PO-9");
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-14", po_number: "PO-9" });
     sql(`update public.packaging_runs set cancelled_at = now(), closed_at = null where id = '${run.id}'`);
