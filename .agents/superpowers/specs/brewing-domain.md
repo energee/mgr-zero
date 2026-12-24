@@ -15,7 +15,7 @@ Atomic formats own entered volume and choose from the units allowed by that inpu
 
 ## Pending brew ingredients
 
-A brew turn with unknown ingredient use counts toward knockout and can receive readings. It is not a zero-ingredient turn. Only a confirmed revision consumes stock. A pending turn keeps the batch's liquid cost unknown, even if other turns have costs. Reconciliation does not reprice packages already closed.
+A brew turn with unknown ingredient use counts toward knockout and can receive readings. It is not a zero-ingredient turn. Only a confirmed revision consumes stock. Until then, a material the turn's brew day planned cannot be counted, or its use would come out twice. A pending turn keeps the batch's liquid cost unknown, even if other turns have costs. Reconciliation does not reprice packages already closed.
 
 ## BOM & packaging
 
@@ -51,6 +51,9 @@ removals = ending. Rules that v1 got wrong at least once:
   records the old/new basis, actor, time and reason permanently, and flags every
   filed period whose report figures change or whose start the new basis
   invalidates. Filed snapshots remain unchanged; amended filings happen outside MGR.
+- Beer produced is the knockout volume of each current brew turn, on Brewed on. A batch
+  started by transfer produces nothing. Count overage and shortage are finished-goods
+  adjustments, on the day the ledger counts them.
 - Zero cells print as `0.00`, never blank.
 - The cellar column is the one identity exemption: beer leaves the cellar by being
   packaged, which is not a removal; its balance is carried on the beer-in-process line.

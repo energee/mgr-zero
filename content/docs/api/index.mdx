@@ -609,6 +609,7 @@ The matrix shows which roles may call each operation.
 | `set_my_gravity_unit` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `set_notification_destination` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `set_notification_preference` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `set_order_date_and_po` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
 | `set_order_pickup` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
 | `set_pallet_rules` | Catalog & pricing | ✓ |  |  |  |  |  |
 | `set_personal_quiet_hours` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -757,8 +758,9 @@ A failure is the same envelope as a success, with `ok: false`:
 
 Branch on `code`, never on `message`. The code is a contract. The message is
 written for a person and will be reworded. Both are safe to show a user. A
-database failure with no public code arrives as a generic `db_error`, and the
-detail goes to the server log under the same `correlationId` you were given.
+database failure with no public code arrives as a generic `db_error`. Every
+response with status 500 or above writes one server log line holding the
+operation name, `code`, `requestId` and the `correlationId` you were given.
 
 Every response carries a `correlationId`, success or failure. Log it. It is the
 one value that ties what your client saw to what the server recorded.
@@ -796,7 +798,7 @@ one value that ties what your client saw to what the server recorded.
 | 500 | `missing_execution` | A command reached its handler without execution metadata. A server fault. | Report it with the `correlationId`. |
 | 502 | `invite_failed` | The invitation was interrupted before membership completion was confirmed. | Retry the identical input with the same `requestId`; the saved Auth identity is reused. |
 | 502 | `square_order_invalid` | Square returned malformed order data during sales sync. The failed page was not imported or recorded as covered; earlier completed pages remain saved. | Contact support to identify and correct the order using server diagnostics, then retry with the same `requestId`. Repeating an unchanged malformed page will not repair it. |
-| 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (today: TTB's public COLA registry for `search_colas`). | Retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |
+| 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (TTB's public COLA registry for `search_colas`, or QuickBooks refusing to return one document for `sync_qbo_payments`). | Follow the message; when it names a QuickBooks document to check, fix that first. Otherwise retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |
 | 503 | `admission_unavailable` | The authenticated admission check was unavailable, so the operation did not run. | Retry later with the same `requestId` for an unchanged write. Report persistent failures with the `correlationId`. |
 {/* end ops:errors */}
 

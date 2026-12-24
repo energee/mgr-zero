@@ -50,7 +50,7 @@ describe("Work filter tab accessibility (#727)", () => {
   it("labels each tab with the sidebar's name for its page, not its kind identity (#1104)", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text);
-    expect(tabs).toEqual(["All tasks", "Orders", "Batches", "Purchase orders", "Deliveries"]);
+    expect(tabs).toEqual(["All tasks", "Orders", "Batches", "Packaging", "Purchase orders", "Deliveries"]);
     const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*>(.*?)<\/a>/g)].map(([, text]) => text);
     expect(links).toEqual(["Queue", "Orders", "Transfers", "Batches", "Packaging", "Purchase orders", "Deliveries", "Pick", "Replenishment"]);
   });
@@ -110,7 +110,7 @@ describe("Work filter tab accessibility (#727)", () => {
     expect(shown).toContain("ORD-0231 · Ridgeline");
   });
 
-  it.each(["pick", "replenishment", "transfers", "runs"])("does not select %s as a result filter", chip => {
+  it.each(["pick", "replenishment", "transfers"])("does not select %s as a result filter", chip => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse), chip }));
     const { selected, shown } = expectTabsToControlPanels(html);
     expect(selected).toBe("All tasks");

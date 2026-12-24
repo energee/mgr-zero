@@ -231,6 +231,12 @@ describe("Beer view", () => {
     expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7" }]);
   });
 
+  it("lists taproom stock by location, then beer", () => {
+    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1 });
+    const model = taproomBeerView([row("Pils", "Back bar"), row("Stout", "Annex"), row("Hazy", "Back bar")]);
+    expect(model.stock?.map(line => `${line.detail} ${line.title}`)).toEqual(["Annex Stout", "Back bar Hazy", "Back bar Pils"]);
+  });
+
   it("keeps shortages on Finished goods without a cross-section Planning card (#1253)", () => {
     const model = toBeerViewProps({ overview: { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 }, roles: ["admin"] });
     expect(model.navs.find((r) => r.key === "materials")?.href).toBe("/materials");
@@ -318,6 +324,13 @@ describe("Work view", () => {
     expect(overdue("2026-12-10T12:30:00Z")).toBe(true);
     expect(overdue("2026-12-10T13:30:00Z")).toBeUndefined();
     expect(overdue(null)).toBeUndefined();
+  });
+  it("marks a packaging run Overdue, as Today and the Packaging list do", () => {
+    const run = { kind: "runs" as const, id: "run1", label: "RUN-0007 · Hazy IPA", detail: "planned Dec 9, 2026 · not started", href: "/packaging/run1", verb: "View run", tone: "attention" as const, dueAt: "2026-12-09T05:00:00Z" };
+    const model = workFromQuery([run], ["runs"], CLOCK);
+    expect(model.rows[0].overdue).toBe(true);
+    expect(filterWorkRows(model, "runs")).toHaveLength(1);
+    expect(model.workChips).toContain("runs");
   });
   it("marks a purchase order Overdue by the Purchase orders list's rule", () => {
     const po = { kind: "POs" as const, id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", tone: "info" as const };

@@ -1,5 +1,6 @@
 // What the run and batch pages offer once a tank is emptied, by role: the
 // reconciliation link, and Complete batch when no tank is left to hold it.
+// A batch in two tanks names both, and no tank is picked for the brewer.
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as ContextModule from "@/lib/commands/context";
@@ -16,8 +17,11 @@ vi.mock("@/lib/commands/registry", async (original) => ({
 }));
 
 import BatchPage from "@/app/(app)/batches/[id]/page";
+import { RecordBrewDayForm } from "@/app/(app)/batches/[id]/record-brew-day-form";
+import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import RunPage from "@/app/(app)/packaging/[id]/page";
+import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -39,8 +43,37 @@ it.each([
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
 });
 
-function openBatch(batch: object, occupancy: object | null) {
+const closedRun = (counts_correctable: boolean) => ({
+  run: { id, run_no: 7, brand_name: "Pils", occupancy_id: "stay", planned_on: "2026-12-01", cancelled_at: null, started_at: "2026-12-01T00:00:00Z", closed_at: "2026-12-02T00:00:00Z", bbl_drawn: 1 },
+  outputs: [{ id: "output", sku_id: "sku", sku_name: "Pils case", qty_planned: 10, qty_actual: 8, whole: false, bbl_per_unit: 0.1 }],
+  lot: null, counts_correctable, finished_bin: { location_id: "wh", bin_id: "cold" },
+});
+const corrections = (page: ReactNode) => elements(page).filter(element => element.type === CountCorrection).map(element => element.props);
+
+it.each(["admin", "brewer", "warehouse"])("offers a %s Correct counts on a closed run, from its latest correction", async role => {
+  state.roles = [role];
   state.answers = {
+    get_packaging_run: closedRun(true), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] },
+    // Saved after the run was read, so its counts differ: the form must start from the counts its ID stands for.
+    get_packaging_output_corrections: { corrections: [{ id: "first" }, { id: "latest", replacement_bbl_drawn: 0.6, replacement_outputs: [{ sku_id: "sku", qty_actual: 6 }] }] },
+  };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([
+    expect.objectContaining({ runId: id, previousCorrectionId: "latest", bblDrawn: 0.6, outputs: [expect.objectContaining({ sku_id: "sku", qty_actual: 6 })], finishedBin: { location_id: "wh", bin_id: "cold" } }),
+  ]);
+  state.answers.get_packaging_output_corrections = { corrections: [] };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([
+    expect.objectContaining({ previousCorrectionId: null, bblDrawn: 1, outputs: [expect.objectContaining({ qty_actual: 8 })] }),
+  ]);
+});
+
+it("does not offer Correct counts on a closed run whose counts can never be corrected", async () => {
+  state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] } };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([]);
+});
+
+function openBatch(batch: object, occupancy: object | null, tanks: object[] = []) {
+  state.answers = {
+    list_occupancies: tanks,
     get_brew_day: {
       batch: { id, batch_no: 12, brand_name: "Pils", intended_brand_id: "brand", recipe_version_id: null, planned_on: "2026-12-01", planned_bbl: 10,
         brewed_on: "2026-12-01", closed_at: null, cancelled_at: null, note: null, ...batch },
@@ -63,4 +96,14 @@ it("offers it once while a tank holds beer, and never after completion or to a r
   expect(completions(await openBatch({ closed_at: "2026-12-10T00:00:00Z" }, null))).toEqual([]);
   state.roles = ["warehouse"];
   expect(completions(await openBatch({}, null))).toEqual([]);
+});
+
+it("names every tank a batch is in and links each one, instead of offering the oldest tank's verbs", async () => {
+  const tank = (vessel_id: string, vessel_name: string, bbl: number, batch_id = id) => ({ occupancy_id: vessel_id, vessel_id, vessel_name, batch_id, batch_no: 12, brand_name: "Pils", bbl });
+  const small = { id: "small", vessel_id: "small", initial_bbl: 4.5, started_at: "2026-12-01", vessel_name: "FV1" };
+  const page = elements(await openBatch({}, small, [tank("small", "FV1", 4.5), tank("large", "BT2", 17.5), tank("other", "FV9", 8, "other-batch")]));
+  expect(page.filter(element => element.type === OccupancyActions)).toEqual([]);
+  expect(page.map(element => element.props.href).filter(Boolean)).toEqual(["/cellar/vessels/small", "/cellar/vessels/large"]);
+  expect(page.find(element => element.type === RecordBrewDayForm)?.props.model).toMatchObject({ vesselName: "FV1 and BT2", vesselHref: "/cellar" });
+  expect(page.filter(element => element.type === BatchCompletionForm)).toHaveLength(1);
 });

@@ -6,6 +6,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
+import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
 import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
@@ -42,7 +43,7 @@ function event(next = false): FormEvent {
 const preview = {
   batchId: "batch", closedAt: null, baselineBbl: 10, packagedBbl: 9.5, attributedBbl: 0,
   residualBbl: 0.5, thresholdBbl: 0.05, adjustmentId: null, inTankBbl: 0.5, inTankRequiresConfirmation: true,
-  inTank: [{ occupancyId: "occupancy", vesselId: "vessel", vesselName: "FV1", bbl: 0.5 }],
+  inTank: [{ occupancyId: "occupancy", vesselId: "vessel", vesselName: "FV1", bbl: 0.5 }], today: "2026-12-12",
 };
 const completion = () => render(() => BatchCompletionForm({ batches: [{ id: "batch", label: "Batch" }] }));
 async function reviewCompletion() {
@@ -115,6 +116,23 @@ it("preserves the exact completion after a response explicitly marks the outcome
   expect(vi.mocked(command).mock.calls.at(-1)).toEqual(original);
 });
 
+it("completes on the emptied day shown, keeps it through a refusal, and forgets it for another batch", async () => {
+  await reviewCompletion();
+  expect(completion().props.emptiedOn).toBe("2026-12-12");
+  completion().props.onEmptiedOn("2026-12-09");
+  vi.mocked(command).mockRejectedValueOnce(new CommandResponseError("The batch has entries after 2026-12-09.", 400, "bad_request"));
+  await completion().props.onSubmit(event());
+  expect(command).toHaveBeenLastCalledWith(context.breweryId, "complete_batch",
+    { batchId: "batch", completedOn: "2026-12-09", confirmInTankBbl: 0.5 }, expect.any(String), context);
+
+  vi.mocked(command).mockResolvedValueOnce(preview);
+  await completion().props.onReview("batch");
+  expect(completion().props.emptiedOn).toBe("2026-12-09");
+  vi.mocked(command).mockResolvedValueOnce({ ...preview, batchId: "other" });
+  await completion().props.onReview("other");
+  expect(completion().props.emptiedOn).toBe("2026-12-12");
+});
+
 it("captures one reading before React rerenders and does not let a second submit change its destination", async () => {
   prepareReading();
   const response = Promise.withResolvers<unknown>();
@@ -132,6 +150,14 @@ it("captures one reading before React rerenders and does not let a second submit
   expect(readOutbox(localStorage)).toEqual([]);
   expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
   expect(router.push).not.toHaveBeenCalledWith("/cellar");
+});
+
+it("refreshes after Save and next tank, so Back does not show the saved tank as still due", async () => {
+  prepareReading();
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event(true));
+  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.refresh).toHaveBeenCalledOnce();
 });
 
 it("reuses an offline reading captured before the next render rather than minting a second request", async () => {
@@ -194,4 +220,32 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   expect(action.run).not.toHaveBeenCalled();
   expect(close().props.model.plan.sources.every((source: { qty: number }) => source.qty === 0)).toBe(true);
   expect(action.setError).toHaveBeenCalledWith("The available material stock changed. Check the current sources and actuals, then close again.");
+});
+
+it("starts Correct counts from what is recorded and sends every count to the original bin", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: null, bblDrawn: 2, finishedBin: { location_id: "warehouse", bin_id: "dry" }, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 20, whole: false }, { sku_id: "kegs", sku_name: "Kegs", qty_planned: 2, qty_actual: 0, whole: true }],
+  }));
+  expect(correction().props.model).toMatchObject({ bblDrawn: "2", choosesBin: false, outputs: [{ qty: "20", recorded: 20 }, { qty: "0", recorded: 0 }] });
+  correction().props.onSubmit();
+  expect(action.run).not.toHaveBeenCalled(); // No reason yet.
+  correction().props.onField("reason", "Counted the pallet again");
+  correction().props.onOutput("cases", "16");
+  correction().props.onField("bblDrawn", "1.6");
+  correction().props.onSubmit();
+  expect(action.run).toHaveBeenCalledWith("correct_packaging_run_outputs", {
+    runId: "run", previousCorrectionId: null, reason: "Counted the pallet again", bblDrawn: 1.6, locationId: "warehouse", binId: "dry",
+    outputs: [{ skuId: "cases", qtyActual: 16 }, { skuId: "kegs", qtyActual: 0 }],
+  });
+});
+
+it("lets Correct counts choose a bin for a run that never made stock", () => {
+  const { locations, bins } = hazyCloseFields;
+  const correction = () => render(() => CountCorrection({
+    runId: "run", previousCorrectionId: "earlier", bblDrawn: 0, finishedBin: null, locations, bins,
+    outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 0, whole: false }],
+  }));
+  expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
 });

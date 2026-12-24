@@ -9,7 +9,7 @@ vi.mock("@/lib/chat/jobs", () => ({
   runChatDeliveryBatch: async () => ({}),
   cleanupChatState: async () => ({}),
 }));
-vi.mock("@/lib/email/jobs", () => ({ runOrderEmailBatch: async () => ({}) }));
+vi.mock("@/lib/email/jobs", () => ({ runOrderEmailBatch: async () => ({}), countUndeliveredEmails: async () => 0 }));
 vi.mock("@/lib/retention/jobs", () => ({
   pruneCommandRequests: async () => 0, pruneAgentHistory: async () => 0,
   readFrictionReport: async () => ({ operations: [], errors: [], paths: [], proposals: [], clients: [] }),

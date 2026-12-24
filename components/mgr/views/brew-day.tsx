@@ -140,7 +140,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
       {reconciling && <>
         {E.ttl("Reconcile ingredients")}
-        {E.note("Enter actual ingredient use or explicitly confirm none were used, and give a correction reason. This creates a new revision; the recorded process is kept. Packaging costs already frozen without ingredient costs stay uncosted.")}
+        {E.note("Ingredients below start at the recipe's planned amounts for this turn, not what was used. Check each against the brew sheet and change, add or remove lines to match. If none were used, remove every line and confirm it. Give a correction reason. This creates a new revision; the recorded process is kept. Packaging costs already frozen without ingredient costs stay uncosted.")}
       </>}
       {value.correctionRecordId ? E.fld("Vessel", "Fixed by the recorded turn") : E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy || Boolean(value.addingTurn), required: true, placeholder: "Choose vessel", id: id + "-vessel" })}
       {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: (nextValue: string) => change({ initialBbl: nextValue }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: busy, required: true, min: "0", step: "any" })}

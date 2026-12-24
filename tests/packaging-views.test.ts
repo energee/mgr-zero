@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
-import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
+import { PackagingCloseFields, PackagingCountCorrection } from "../components/mgr/views/close-packaging-run";
 import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
@@ -12,7 +12,7 @@ import { packagingReady, packagingRuns, repackCase, schedulePackagingRun } from 
 import { hazyCloseFields } from "./fixtures/production";
 import { DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toPackagingRunsViewProps, toReadyToPackage } from "../lib/mgr/packaging-runs-view";
-import { scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
+import { plannedPackageQty, scheduleRunReason, toSchedulePackagingRunView } from "../lib/mgr/schedule-packaging-run-view";
 import { breweryDate } from "../lib/date-format";
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 
@@ -175,6 +175,14 @@ describe("packaging views", () => {
     expect(frame).not.toMatch(/href="\/packaging/);
   });
 
+  it("Close names an actual count finer than two decimals beside its field", () => {
+    const [first, ...rest] = hazyCloseFields.outputs;
+    const html = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, outputs: [{ ...first, qty: "1.005", whole: false }, ...rest] } }));
+    expect(html).toContain("Enter at most two decimal places.");
+    const describedBy = html.match(/aria-label="Actual units to record · [^>]*aria-describedby="([^" ]+)/)?.[1];
+    expect(html).toContain(`id="${describedBy}"`);
+  });
+
   it("draws each output as one row: its plan, its saved status and its actual field, with no table or card", () => {
     const model = { ...hazyCloseFields, outputs: [
       { id: "cases", name: "Pale cases", planned: 20, recorded: null, qty: "20" },
@@ -305,6 +313,34 @@ describe("packaging views", () => {
     expect(retry).not.toContain("an actual count for every output");
   });
 
+  it("Correct counts edits the recorded counts and draw, and asks for a bin only when the run made no stock", () => {
+    const model = { ...hazyCloseFields, reason: "Counted the pallet again", choosesBin: false, bblDrawn: "0", outputs: [
+      { id: "cases", name: "Pale cases", planned: 20, recorded: 20, qty: "0" },
+      { id: "kegs", name: "Pale kegs", planned: 4, recorded: 0, qty: "0", whole: true },
+    ] };
+    const render = (patch: Partial<typeof model> = {}) => htmlOf(createElement(PackagingCountCorrection, { model: { ...model, ...patch } }));
+    const ready = render();
+    expect(ready).toMatch(/Pale cases[\s\S]*20 planned · 20 recorded[\s\S]*aria-label="Actual units to record · Pale cases"[^>]*value="0"/);
+    expect(ready).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct counts<\/button>/);
+    expect(ready).not.toContain("Finished goods");
+    for (const [patch, message] of [
+      [{ reason: " " }, "Still needed: a correction reason."],
+      [{ bblDrawn: "" }, "Still needed: barrels drawn of zero or more."],
+      [{ bblDrawn: "-1" }, "Still needed: barrels drawn of zero or more."],
+      [{ outputs: [{ ...model.outputs[0], qty: "" }] }, "Still needed: an actual count for every output."],
+      [{ outputs: [{ ...model.outputs[1], qty: "1.5" }] }, "Still needed: valid actual counts (whole numbers for kegs, at most two decimal places for the rest)."],
+      [{ choosesBin: true, locationId: "", binId: "" }, "Still needed: a finished goods location and a finished goods bin."],
+    ] as const) {
+      const html = render(patch as Partial<typeof model>);
+      expect(html).toContain(message);
+      expect(html).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct counts<\/button>/);
+    }
+    expect(render({ choosesBin: true })).toContain("Finished goods bin");
+    const retry = htmlOf(createElement(PackagingCountCorrection, { model: { ...model, reason: "" }, disabled: true, retry: true }));
+    expect(retry).not.toContain("Still needed");
+    expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged correction<\/button>/);
+  });
+
   it("requires a correction reason and complete replacement material actuals", () => {
     const { plan, actuals: rows, locations, bins } = hazyCloseFields;
     const complete = { plan, rows, locations, bins, reason: "Counted damaged cans" };
@@ -417,6 +453,20 @@ describe("packaging views", () => {
     expect(model.source).toBe("FV1 · Pils");
     expect(model.sourceDetail).toBe("B-0012 · 20 bbl");
     expect(model).toMatchObject({ leftLabel: "Left in FV1", leftInSource: "15 bbl" });
+    // Kegs and cases rarely multiply out evenly: a barrel or more shows at most three decimals.
+    const uneven = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils sixtel", brand_id: "b1", format_volume: { bbl_per_unit: 0.16129032 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "48" } });
+    expect([uneven.outputs[0].detail, uneven.leftInSource]).toEqual(["7.742 bbl", "12.258 bbl"]);
+    const over = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils case", brand_id: "b1", format_volume: { bbl_per_unit: 0.09677419 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "240" } });
+    expect(over.leftInSource).toBe("−3.226 bbl");
+    expect(over.sourceWarning).toBeDefined();
+    // 120 sixtels are the whole 20 bbl; the stored size rounds up, which is not a shortage.
+    const exact = toSchedulePackagingRunView({ ...data, skus: [{ id: "s1", name: "Pils sixtel", brand_id: "b1", format_volume: { bbl_per_unit: 0.16666667 } }] },
+      { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s1: "120" } });
+    expect([exact.leftInSource, exact.sourceWarning]).toEqual(["0 bbl", undefined]);
+    // A count the field refuses plans nothing, so it does not ask for materials either.
+    expect(plannedPackageQty("1.005")).toBe(0);
     // A planned SKU with no known barrels per unit leaves the remainder unknown, not guessed.
     expect(toSchedulePackagingRunView(data, { brandId: "b1", occupancyId: "o1", plannedOn: "", qty: { s2: "3" } }).leftInSource).toBeUndefined();
   });
@@ -432,6 +482,8 @@ describe("packaging views", () => {
     const draft = { brandId: "b", occupancyId: "", plannedOn: "2026-10-25", qty: { keg: "1.5", case: "2" } };
     expect(scheduleRunReason(toSchedulePackagingRunView(data, draft))).not.toBeNull();
     expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { keg: "2", case: "1.5" } }))).toBeNull();
+    // A typed count that is refused is one problem, not also a missing one.
+    expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { case: "1.005" } }))).toMatch(/^Still needed: valid planned quantities/);
     for (const keg of ["1e1", "-1", "NaN"]) {
       expect(scheduleRunReason(toSchedulePackagingRunView(data, { ...draft, qty: { keg, case: "2" } }))).not.toBeNull();
     }
@@ -463,9 +515,12 @@ describe("packaging views", () => {
     const base = { run_no: 1, planned_on: "2026-10-24", started_at: null, closed_at: null, cancelled_at: null, brand_name: "Fictional Pils", vessel_name: null, qty_planned: 2 };
     const model = toPackagingRunsViewProps([
       { ...base, id: "old" }, { ...base, id: "today", planned_on: today },
+      { ...base, id: "started", vessel_name: "FV1", started_at: "2026-10-24T18:00:00Z" },
+      { ...base, id: "started today", planned_on: today, vessel_name: "FV1", started_at: at.toISOString() },
+      { ...base, id: "reconcile", packaging_pending: true },
       { ...base, id: "closed", closed_at: at.toISOString() }, { ...base, id: "cancelled", cancelled_at: at.toISOString() },
     ], "America/Los_Angeles", undefined, at);
-    expect(model.upcoming.map(row => row.overdue)).toEqual([true, false]);
+    expect(model.upcoming.map(row => row.overdue)).toEqual([true, false, true, false, undefined]);
     expect(model.recent.every(row => !row.overdue)).toBe(true);
     expect(htmlOf(createElement(PackagingRunsView, { model }))).toContain("Overdue");
   });

@@ -49,7 +49,7 @@ export function movementFieldErrors(type: string, quantity: string, state: strin
 
 /** The sentence beside the withheld Record movement button (E.submit's
  *  `reason`): every field still missing or wrong, or null when it can be sent. */
-export function movementReason(i: { type: string; skuId: string; locationId: string; binId: string; saleChannelId: string; qty: string; destState: string }): string | null {
+export function movementReason(i: { type: string; skuId: string; locationId: string; binId: string; saleChannelId: string; qty: string; destState: string; countedOn?: string }): string | null {
   const errors = movementFieldErrors(i.type, i.qty, i.destState);
   const missing: string[] = [];
   if (!i.type) missing.push("movement type");
@@ -59,6 +59,8 @@ export function movementReason(i: { type: string; skuId: string; locationId: str
   if (requiresChannel(i.type) && !i.saleChannelId) missing.push("a channel");
   if (errors.qty) missing.push(errors.qty === QTY_TOO_LARGE ? "a smaller quantity" : "a quantity above zero (up to two decimals)");
   if (errors.destState) missing.push("a US destination state");
+  // Picking the chosen day again in the calendar clears it.
+  if (i.countedOn === "") missing.push("a counted date");
   return submitReason(missing);
 }
 
