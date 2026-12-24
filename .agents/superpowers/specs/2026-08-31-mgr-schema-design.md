@@ -222,7 +222,8 @@ from the ship-to's country and refuses a non-export order to a foreign ship-to
 (`20261016100600_export_destination.sql`).
 `occurred_on date not null` is the frozen brewery-local effective date. A before-insert
 trigger defaults it to the local date of `created_at`; `close_packaging_run` sets it
-to Packaged on and reports bucket by it. Existing rows retain their insert-time local
+to Packaged on, `ship_order` to Shipped on, and `record_inventory_movement` to an
+adjustment's Counted on. Reports bucket by it. Existing rows retain their insert-time local
 date, so historical reports do not move. Later timezone changes do not re-bucket them.
 
 **FG correction identity (resolved):** `inventory_movements.compensates_id`
@@ -552,7 +553,8 @@ variance; a shortage split across lots is one line per lot). idx `(count_id)`, `
 - `material_last_cost` — latest receipt `unit_cost_cents` per material.
 - `contract_balances` — committed − ordered against the contract.
 - `material_requirements` — union of planned batch needs (recipe × `planned_bbl`, for
-  batches with `brewed_on is null`) and planned packaging needs (`packaging_run_outputs.
+  batches with `brewed_on is null`), the brew-day ingredients of turns with ingredients
+  pending (recipe × that turn's `initial_bbl`), and planned packaging needs (`packaging_run_outputs.
   qty_planned × sku_bom`, for runs with `closed_at is null`); `short = required − on_hand
   − on_order`.
 

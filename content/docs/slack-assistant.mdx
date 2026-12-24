@@ -16,7 +16,18 @@ For real work, give the item, location and change you want. Keep each request in
 - “Rename the Dry bin at the taproom to Back bar.”
 - “We broke two cases of House Lager, 16 oz cans, in the Cold bin at North. Please record the loss.”
 
-MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed or logged, to answer a question about a batch, a tank or a packaging run, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead.
+MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed or logged, to say where to do something in MGR, to answer a question about a batch, a tank or a packaging run, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead.
+
+## Ask how to do something [#how-to]
+
+Ask how to do a job in MGR, whatever your role. MGR looks it up in the [staff guide](/docs/staff-guide) and replies with where to click. For example:
+
+- **Cellar:** “How do I write off what’s left in FV1?”
+- **Brewer:** “Where do I log a dry hop?”
+- **Warehouse:** “How do I record broken cases?”
+- **Taproom:** “A keg kicked. How do I change the tap?”
+
+A reply looks like **“Cellar, arrow beside Transfer, Record remaining loss. It can’t be undone, so only if FV1 is empty.”** If the guide doesn’t cover it, MGR says it couldn’t find it. Some jobs need a certain role. See [what your roles can do](/docs/staff-guide#roles).
 
 ## Ask about a batch [#production-questions]
 
@@ -28,13 +39,17 @@ MGR answers in Slack only about batches, tanks and packaging runs. It does not p
 
 ## Ask for a feature [#feature-requests]
 
-Tell MGR what a screen should do that it can’t do yet. For example, “The cellar additions page should take several ingredients at once.” If MGR can’t tell whether you want a change recorded now or the product changed, it asks. Once that’s clear, it replies **“Logged a feature request: …”**. That reply means the request reached the MGR team for review. It doesn’t mean the feature is planned or built.
+Tell MGR what a screen should do that it can’t do yet. For example, “The cellar additions page should take several ingredients at once.” If MGR can’t tell whether you want a change recorded now or the product changed, it asks. If it finds that MGR can’t do what you asked, it offers to log it. Reply “yes” in the thread. Once that’s clear, it replies **“Logged a feature request: …”**. That reply means the request reached the MGR team for review. It doesn’t mean the feature is planned or built.
 
 MGR writes its own short summary of the request. It leaves out names, amounts and your exact words, because feature requests are posted on MGR’s public issue list. MGR sees its earlier reply in the thread, so asking again there normally gets a check mark, not a second request.
 
 <Callout type="info">
   MGR saves new human messages and replies in the connected channel, even without a mention. Authorized agents can read them. Automatic processing shares messages and recent thread context with Claude. Keep passwords and private customer details out of the channel.
 </Callout>
+
+## Ask for several changes [#several-changes]
+
+MGR proposes one change at a time and says what’s next, such as **“I proposed starting Pils from BT2. Its counts are next, then Stout. It needs approval in MGR.”** Reply in the thread when you’re ready for the next one.
 
 ## Correct or cancel a request [#corrections]
 

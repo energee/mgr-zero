@@ -239,6 +239,8 @@ export function brewTurnModel(model: BrewDayViewModel): BrewDayViewModel {
     actuals: brewPlanActuals(model.plan ?? {}, remaining, model.sources ?? []) };
 }
 
+/** Correct one turn from its recorded additions. A turn with ingredients pending has none, so it starts from its frozen
+ *  plan at its own knockout, as Add brew turn does, for the brewer to check against the brew sheet. */
 export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordView): BrewDayViewModel {
   const sources = restoreSources(model.sources ?? [], record.additions.map(addition => ({
     source: { ...addition.source, material_name: addition.material_name, unit: addition.unit, location_name: addition.location_name, bin_name: addition.bin_name, lot_code: addition.lot_code, qty: 0 },
@@ -246,7 +248,7 @@ export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordV
   })), brewSourceKey);
   return { ...model, recorded: false, addingTurn: false, ingredientsPending: false, correctionRecordId: record.id, correctionReason: "", initialBbl: String(record.initial_bbl), brewedOn: record.brewed_on,
     plan: record.plan_snapshot, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
-    actuals: record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
+    actuals: record.ingredients_pending ? brewPlanActuals(record.plan_snapshot, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
 }
 
 /** The brands the batch page's Brand pick offers, by set_batch_brand's rule; null offers no pick. A cancelled batch
