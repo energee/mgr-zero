@@ -1,13 +1,24 @@
 // tests/refresh-on-return.test.ts — Today and Work refresh when their tab is looked at again.
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 const effects = vi.hoisted(() => [] as (() => (() => void) | void)[]);
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useEffect: (effect: () => (() => void) | void) => effects.push(effect) }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: ["warehouse"], timeZone: "UTC" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ userId: "actor", breweryId: "brewery", roles: ["warehouse"] }) }));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async () => [] }));
 import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
+import TodayPage from "@/app/(app)/page";
+import WorkPage from "@/app/(app)/work/page";
+
+function includesElement(value: unknown, type: unknown): boolean {
+  if (Array.isArray(value)) return value.some(child => includesElement(child, type));
+  if (!isValidElement(value)) return false;
+  const element = value as ReactElement<{ children?: unknown }>;
+  return element.type === type || includesElement(element.props.children, type);
+}
 
 afterEach(() => { effects.length = 0; router.refresh.mockReset(); vi.unstubAllGlobals(); });
 
@@ -34,6 +45,15 @@ it("refreshes once each time the tab becomes visible while online, and stops aft
   expect(router.refresh).toHaveBeenCalledTimes(1);
 });
 
-it.each(["app/(app)/page.tsx", "app/(app)/work/page.tsx"])("%s mounts it", path => {
-  expect(readFileSync(path, "utf8")).toContain("<RefreshOnReturn />");
+describe.each([["Today", TodayPage], ["Work", WorkPage]])("%s", (_name, Page) => {
+  const mounts = async (address: Record<string, string>) => includesElement(await Page({ searchParams: Promise.resolve(address) }), RefreshOnReturn);
+
+  it("refreshes on return while only the list is open", async () => {
+    expect(await mounts({})).toBe(true);
+  });
+
+  // A refresh that brings changed lines remounts the sheet's line editor, which would drop unsaved quantities.
+  it("does not refresh on return while the order sheet is open", async () => {
+    expect(await mounts({ order: "3f0b7c1e-5a53-4c0e-9a3b-0d6a1f4e2b11" })).toBe(false);
+  });
 });

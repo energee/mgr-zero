@@ -67,8 +67,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
         notice={proposalNotice(waiting)} />
-      {sheet && <OrderSheetFromAddress id={sheet} />}
-      <RefreshOnReturn />
+      {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
 }

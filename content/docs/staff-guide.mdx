@@ -198,7 +198,7 @@ Scroll within the page to reach lower fields and actions. The header and phone t
 Related records appear as simple separated rows. The row's named action or arrow says what it will open or do; a switch or quantity control changes only that row.
 
 - **Beer** opens **Finished goods**, **Weekly count**, **Tap board**, **Variance by brand**, **Cellar**, **Materials on hand**, and **Keg fleet**, each only for the roles its sidebar entry is shown to. A brewer sees **Cellar** and **Materials on hand**. Finished-goods shortages appear only on **Finished goods**, which opens Inventory. The other summaries show taproom SKUs below par, kegs on tap, occupied tanks, and kegs out at customers. **Variance by brand** opens the completed-count comparison for roles with taproom access. **Materials on hand** opens the stock list, where each material is edited and counted. For material shortages from planned work, open **More → Planning**.
-- **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, and a sent or partially received purchase order past its expected day are marked **Overdue**. The destinations open full lists: **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Only destinations available to your role appear. Select **New order** (Admin and Sales) to start an order.
+- **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, a sent or partially received purchase order past its expected day, and a packaging run still open after its planned day are marked **Overdue**. Late packaging runs show for Admin and Brewer. The destinations open full lists: **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Only destinations available to your role appear. Select **New order** (Admin and Sales) to start an order.
 - **More** opens the list of your setup and office pages, each with one line saying what you do there. The pages sit under four headings, in this order. **Sales**: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Customers**, **Price groups**, and **Compliance**. **Production**: **Recipes**, **Vendors**, and **Planning**. **Setup**: **Settings**. **Menu**: **Menu**. The More group in the left rail uses the same headings. You see only the pages your role may open, and a heading with none of them is left out. **Settings** is Admin's one home for setup: **Import CSV**, **Sale channels**, **Locations**, **Team**, and the connections open from there, not from More. Admin connects QuickBooks under **Settings → Accounting** and Square under **Settings → Point of sale**. **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
 
 Beer summaries name the counted item: **Tap board** shows kegs on tap, **Cellar** shows tanks in use, and **Keg fleet** shows kegs at customers. **Materials on hand** describes stock on hand and cycle counts rather than showing a combined quantity across different materials and units. Edit material details and count stock on that same list; there is no separate definitions page.
@@ -227,13 +227,13 @@ Text fields and dropdowns have contrasting borders in both light and dark appear
 Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work. Multiple roles combine their usual work.
 
 - **Sales:** order tasks.
-- **Brewer:** overdue readings.
+- **Brewer:** overdue readings, late packaging runs, and brews and tanks waiting to be reconciled.
 - **Warehouse:** order tasks, purchase orders and routes.
 - **Admin:** all available kinds.
 
 Only Admin and Warehouse can see purchase orders.
 
-Choose a filter to see just that kind of work. You see filters only for lists your roles can open. The browser remembers the filter on this device. A taproom transfer is an order. Stock transfers and packaging runs have their own lists, not queue filters. On a phone, customer or supplier, state and date wrap beneath the record number. With large text, the action moves below the record.
+Choose a filter to see just that kind of work. You see filters only for kinds of work your roles can have in the queue. The browser remembers the filter on this device. A taproom transfer is an order. Stock transfers have their own list, not a queue filter. The **Packaging** filter, for Admin and Brewer, holds only runs still open after their planned day; every other run is on the **Packaging** page. On a phone, customer or supplier, state and date wrap beneath the record number. With large text, the action moves below the record.
 
 When Work has no rows at all, Admin and Sales can select **New order** beneath the empty queue message. The same action appears beneath **No orders yet** on the unfiltered Orders list. Both open the New order form; a filter with no matches does not offer this extra action.
 
@@ -258,7 +258,7 @@ Screen readers can jump to **Primary** navigation for the sidebar or the banner 
 
   Admin, Sales and Warehouse see **Shipped, not invoiced** for beer shipped with **Invoice on delivery** that is on no route. MGR raises that invoice when the stop is delivered, so without a route the customer is never billed. **Add to route** opens **New route** with the order ticked. Sales cannot plan routes, so their row says **View order** and opens the order. The row leaves once the order is on a route.
 
-  Today and Work read their lists again when you come back to their browser tab. While you keep looking at one, reload the page to see new work.
+  Today and Work read their lists again when you come back to their browser tab, unless an order is open over the list, so your unsaved changes to it stay. While you keep looking at one, reload the page to see new work.
 
   [**Resume**](#deliveries) opens the next stop on a departed route that has not returned, once its delivery date arrives. Admin and the assigned Warehouse driver see it. If no driver is assigned, all Warehouse members see the row, but only an Admin can confirm or release the stop or return the route.
 

@@ -31,8 +31,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
         chips={Object.keys(workHrefsFor(brewery.roles))}
         createAction={canCreate ? <Button size="sm" asChild><Link href="/orders/new">New order</Link></Button> : null}
       />
-      {sheet && <OrderSheetFromAddress id={sheet} />}
-      <RefreshOnReturn />
+      {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
 }

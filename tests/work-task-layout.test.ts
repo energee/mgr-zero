@@ -9,6 +9,8 @@ import { replenishmentDemo } from "./fixtures/replenishment";
 import { PickSheetView } from "../components/mgr/views/pick-sheet";
 import { ReplenishmentView } from "../components/mgr/views/replenishment";
 import { workHrefsFor } from "../components/mgr/work-tabs";
+import { defaultWorkKinds } from "../lib/commands/landings";
+import type { StaffRole } from "../lib/commands/registry";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 import { toWorkViewProps, workFromQuery } from "../lib/mgr/work-view";
 
@@ -58,6 +60,18 @@ describe("Work task layout (#1259)", () => {
     }));
     expect(sales).not.toContain('href="/pick"');
     expect(sales).toContain('href="/replenishment"');
+  });
+
+  it.each([
+    [["warehouse"], ["All tasks", "Orders", "Purchase orders", "Deliveries"]],
+    [["brewer"], ["All tasks", "Batches", "Packaging"]],
+    [["sales"], ["All tasks", "Orders"]],
+    [["admin"], ["All tasks", "Orders", "Batches", "Packaging", "Purchase orders", "Deliveries"]],
+  ] as [StaffRole[], string[]][])("offers %s only filters their queue can fill", (roles, names) => {
+    const html = renderToStaticMarkup(createElement(WorkList, {
+      rows: [], defaults: defaultWorkKinds(roles), clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: Object.keys(workHrefsFor(roles)),
+    }));
+    expect([...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text)).toEqual(names);
   });
 
   it("keeps full-list destinations separate from queue filters", () => {
