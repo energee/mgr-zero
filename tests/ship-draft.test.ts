@@ -1,0 +1,128 @@
+// tests/ship-draft.test.ts — what is entered on Ship is kept in the tab until the order ships, and comes back
+// only while the order's lines, its pick and the stock it draws on are what they were.
+import { beforeEach, expect, it, vi } from "vitest";
+import type * as ReactModule from "react";
+import type { ReactElement, ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn() }));
+vi.mock("react", async importOriginal => ({
+  ...await importOriginal<typeof ReactModule>(),
+  // State kept between the renders of one form; effects run once, after its first render.
+  useState: (initial: unknown) => {
+    const slot = harness.next++;
+    if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
+    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = value; }];
+  },
+  useEffect: (effect: () => void) => { harness.effects.push(effect); },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: vi.fn() }) }));
+
+import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
+import type { ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+
+const key = "mgr:ship:actor:brewery:order";
+const line = { id: "a", sku_id: "sku", qty_ordered: 6, qty_picked: 6, qty_shipped: null, skus: { name: "Hazy IPA case" } };
+const order = { id: "order", order_no: 7, kind: "wholesale", from_location_id: "w", to_location_id: null };
+const snapshot = { order, lines: [line], locations: [{ id: "w", name: "Warehouse" }] } as ShippingSnapshot;
+const lot = (lotId: string, qty: number) => ({ stock_id: "sku", bin_id: "bin", lot_id: lotId, kind: "sku" as const, keg_size: null, name: "Hazy IPA case", unit: "case", lot_code: lotId, qty });
+const available = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], destinationBins: [], stock: [lot("one", 4), lot("two", 5)] };
+
+type View = {
+  quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactNode;
+  onQuantity: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
+  sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
+};
+let tab: Map<string, string>;
+/** Draw the form on its stored state. */
+function draw(current = snapshot, stock = available) {
+  harness.next = 0;
+  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC" }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  return { ...form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
+}
+/** Load the page afresh, as a reload does. */
+function load(current = snapshot, stock = available) {
+  harness.slots = []; harness.effects = [];
+  draw(current, stock);
+  harness.effects.forEach(effect => effect());
+  return draw(current, stock);
+}
+const notice = (view: { notice: ReactNode }) => view.notice ? renderToStaticMarkup(view.notice) : "";
+const split: ShipmentAllocations = { a: [{ key: "bin:one", qty: "3", toBinId: "" }, { key: "bin:two", qty: "2", toBinId: "" }] };
+function enter() {
+  load().onQuantity("a", "5");
+  draw().sources.props.onChange(split);
+  draw().onCarrier("Own truck");
+  draw().onShippedOn("2026-12-30");
+}
+
+beforeEach(() => {
+  tab = new Map();
+  harness.run.mockReset();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
+  return () => { vi.unstubAllGlobals(); };
+});
+
+it("brings back the quantities, bins, lots and shipping details after a reload, and says so", () => {
+  enter();
+  const view = load();
+  expect(view.quantities).toEqual({ a: "5" });
+  expect(view.sources.props.allocations).toEqual(split);
+  expect(view).toMatchObject({ carrier: "Own truck", shippedOn: "2026-12-30" });
+  expect(notice(view)).toContain("Restored what you had entered");
+  expect(notice(view)).toContain("Start over");
+});
+
+it.each([
+  ["a line was added", { ...snapshot, lines: [line, { ...line, id: "b" }] }, available],
+  ["the pick changed", { ...snapshot, lines: [{ ...line, qty_picked: 5 }] }, available],
+  ["the ordered quantity changed", { ...snapshot, lines: [{ ...line, qty_ordered: 8 }] }, available],
+  ["stock of a chosen lot moved", snapshot, { ...available, stock: [lot("one", 3), lot("two", 5)] }],
+  ["a new lot arrived", snapshot, { ...available, stock: [...available.stock, lot("three", 9)] }],
+])("starts over, and says why, when %s", (_, current, stock) => {
+  enter();
+  const view = load(current as ShippingSnapshot, stock);
+  expect(view.quantities.a).toBe(String(current.lines[0].qty_picked));
+  expect(view.sources.props.allocations.a ?? []).not.toEqual(split.a);
+  expect(view.carrier).toBe("");
+  expect(notice(view)).toContain("changed since");
+  expect(notice(view)).not.toContain("Start over");
+  // It is gone, not waiting for the old stock to come back.
+  expect(tab.has(key)).toBe(false);
+});
+
+it("never ties an old choice to stock that changed while the page was open", () => {
+  enter();
+  const moved = { ...available, stock: [lot("one", 3), lot("two", 5)] };
+  // The server refreshed the page's stock, then one more field was typed.
+  draw(snapshot, moved).onCarrier("Another truck");
+  expect(notice(load(snapshot, moved))).toContain("changed since");
+});
+
+it("is private to one order, and leaves with a shipped order, a fresh start or an untouched form", () => {
+  enter();
+  expect([...tab.keys()]).toEqual([key]);
+  expect(load({ ...snapshot, order: { ...order, id: "other" } } as ShippingSnapshot).quantities).toEqual({ a: "6" });
+
+  const view = load();
+  view.submit();
+  expect(tab.has(key)).toBe(true); // Kept until the answer comes back.
+  harness.run.mock.calls[0][2]({ invoice_id: null });
+  expect(tab.has(key)).toBe(false);
+
+  load().onCarrier("Own truck");
+  expect(tab.has(key)).toBe(true);
+  draw().onCarrier("");
+  expect(tab.has(key)).toBe(false);
+});
+
+it("says when kept choices cannot be read or kept", () => {
+  tab.set(key, "not-json");
+  expect(notice(load())).toContain("could not be restored");
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => { throw new Error("full"); }, removeItem: () => {} });
+  load().onCarrier("Own truck");
+  expect(notice(draw())).toContain("could not be kept");
+  expect(draw().carrier).toBe("Own truck");
+});

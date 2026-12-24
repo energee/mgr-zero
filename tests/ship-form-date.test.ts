@@ -12,7 +12,9 @@ vi.mock("react", async importOriginal => ({
     if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
     return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = value; }];
   },
+  useEffect: () => {},
 }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: vi.fn() }) }));
 

@@ -8,8 +8,9 @@ import { OrderQuantity } from "./new-order";
 import { BrandedName } from "@/components/mgr/views/branded-name";
 import type { ShipViewModel } from "@/lib/mgr/ship-view";
 
-export function ShipView({ model, sources, footer, tape, invoiceTiming, quantities, onQuantity, reasons, onReason, shippedOn = "", today, onShippedOn, carrier = "", tracking = "", onCarrier, onTracking, onInvoiceTiming, messages, submitting = false, reason }: {
-  model: ShipViewModel; sources?: ReactNode; footer?: ReactNode;
+export function ShipView({ model, notice, sources, footer, tape, invoiceTiming, quantities, onQuantity, reasons, onReason, shippedOn = "", today, onShippedOn, carrier = "", tracking = "", onCarrier, onTracking, onInvoiceTiming, messages, submitting = false, reason }: {
+  /** Says what became of entries kept from before a reload. */
+  model: ShipViewModel; notice?: ReactNode; sources?: ReactNode; footer?: ReactNode;
   tape?: [ReactNode, ReactNode?][]; invoiceTiming?: number;
   quantities?: Record<string, string>; onQuantity?: (key: string, value: string) => void;
   /** Shortage reason per line key; a line shipped below picked asks for one. */
@@ -24,6 +25,7 @@ export function ShipView({ model, sources, footer, tape, invoiceTiming, quantiti
   const timing = model.pickup ? 0 : invoiceTiming ?? (model.invoiceTiming === "on_delivery" ? 1 : 0);
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
+    {notice}
     {E.fld("Fulfillment source", model.fulfillmentSource)}
     {model.lines.map(line => <div key={line.key}>{E.row(<BrandedName name={line.name} alias={line.alias} />, line.detail,
       <OrderQuantity label={`${line.name} shipped quantity`} value={quantities?.[line.key] ?? line.qty} max={line.picked} step="0.01" required onChange={onQuantity && (value => onQuantity(line.key, value))} />, line.tone ?? "")}
