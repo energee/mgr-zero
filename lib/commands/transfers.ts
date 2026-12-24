@@ -67,7 +67,8 @@ defineCommand({
 type TransferLine = { sku_id: string | null; material_id: string | null; keg_pool_id: string | null; keg_size: string | null; from_bin_id: string; to_bin_id: string; qty: number; qty_picked: number | null };
 
 /** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
- *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order. */
+ *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order.
+ *  The rows do not name their line, so when one item's lines cross (two source bins, each to the same two destination bins) the split is a best guess. */
 async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<number[]> {
   const receivedAt = transfer.received_at!;
   const note = `transfer ${transfer.id}`;
@@ -88,13 +89,20 @@ async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: st
   for (const row of skus) add(key(row.sku_id, null, row.bin_id), row.qty);
   for (const row of materials) add(key(row.material_id, null, row.bin_id), row.qty);
   for (const row of kegs) add(key(row.pool_id, row.keg_size, row.bin_id), row.qty);
-  return lines.map(line => {
+  const waiting = lines.map((line, index) => {
     const item = line.sku_id ?? line.material_id ?? line.keg_pool_id;
-    const bins = [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)];
-    const received = Math.min(toTicks(line.qty_picked ?? line.qty), ...bins.map(bin => left.get(bin) ?? 0));
-    for (const bin of bins) left.set(bin, (left.get(bin) ?? 0) - received);
-    return fromTicks(received);
-  });
+    return { index, line, bins: [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)] };
+  }).sort((a, b) => Number(a.line.qty_picked === null) - Number(b.line.qty_picked === null)); // An unpicked line takes only what the picked ones leave.
+  const received = lines.map(() => 0);
+  while (waiting.length) {
+    // Settle a line first when one of its bins serves no other pair of bins: what that bin holds is that pair's own.
+    const certain = waiting.findIndex(({ bins }) => bins.some(bin => waiting.every(other => !other.bins.includes(bin) || other.bins.join() === bins.join())));
+    const [{ index, line, bins }] = waiting.splice(Math.max(certain, 0), 1);
+    const moved = Math.min(toTicks(line.qty_picked ?? line.qty), ...bins.map(bin => left.get(bin) ?? 0));
+    for (const bin of bins) left.set(bin, (left.get(bin) ?? 0) - moved);
+    received[index] = fromTicks(moved);
+  }
+  return received;
 }
 
 defineQuery({

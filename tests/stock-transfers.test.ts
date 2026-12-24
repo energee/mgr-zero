@@ -170,6 +170,32 @@ describe("receive_stock_transfer", () => {
     expect(sql(`select trim_scale(sum(qty)) from inventory_movements where sku_id = '${skuId}'`)).toEqual(["21"]);
   });
 
+  it("tells lines that share one bin, or were never picked, apart from the line that moved", async () => {
+    const b = await makeBrewery();
+    const ctx = await makeStaffCtx(b.id, "warehouse");
+    const from = await seedLocation(b.id, { name: "WH", uses: ["warehouse"] });
+    const to = await seedLocation(b.id, { name: "Storage", uses: ["storage"] });
+    const rack = await ins("bins", { brewery_id: b.id, location_id: from.id, name: "Rack" });
+    const shelf = await ins("bins", { brewery_id: b.id, location_id: to.id, name: "Shelf" });
+    const { skuId } = await seedCatalog(b.id);
+    for (const binId of [from.binId, rack.id]) await runCommand("record_movement", { skuId, locationId: from.id, binId, qty: 10, type: "opening_balance" }, ctx);
+    const { data: pool } = await admin.from("keg_pools").insert({ brewery_id: b.id, name: "Owned", kind: "owned" }).select().single();
+    await admin.from("keg_events").insert({ brewery_id: b.id, pool_id: pool!.id, keg_size: "half_bbl", location_id: from.id, bin_id: from.binId, qty: 5, reason: "acquired", created_by: ctx.userId });
+    const bins = { fromBinId: from.binId, toBinId: to.binId };
+    const kegs = { kegPoolId: pool!.id, kegSize: "half_bbl", qty: 3, ...bins };
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: from.id, toLocationId: to.id,
+      lines: [{ skuId, qty: 5, ...bins }, { skuId, qty: 5, ...bins, toBinId: shelf.id }, { skuId, qty: 5, ...bins, fromBinId: rack.id }, kegs, kegs],
+    }, ctx) as { transferId: string };
+    const read = async () => (await runCommand("get_stock_transfer", { transferId }, ctx) as { lines: { id: string; qty_received?: number }[] }).lines;
+    const lines = await read();
+    // The first keg line is left out of the pick, so its receipt moves nothing.
+    await runCommand("record_stock_transfer_pick", { transferId, picks: [5, 5, 5, null, 3].flatMap((qty, index) => qty === null ? [] : [{ lineId: lines[index].id, qty }]) }, ctx);
+    const receipt = [0, 5, 5, 0, 3];
+    await runCommand("receive_stock_transfer", { transferId, lines: lines.map((line, index) => ({ lineId: line.id, qty: receipt[index] })) }, ctx);
+    expect((await read()).map(line => line.qty_received)).toEqual(receipt);
+  });
+
   it("corrects a completed wrong-destination transfer with a linked compensating transfer", async () => {
     const b = await makeBrewery();
     const ctx = await makeStaffCtx(b.id, "warehouse");
