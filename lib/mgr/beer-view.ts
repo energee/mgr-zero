@@ -50,7 +50,7 @@ export function taproomBeerView(stock: { skuId: string; locationId: string; sku:
       { key: "board", title: "Tap board", detail: navAbout("Tap board"), href: "/taproom/board" },
       { key: "variance", title: "Variance by brand", detail: navAbout("Variance by brand"), href: "/taproom/variance" },
     ],
-    stock: stock.map(row => ({ key: `${row.skuId}:${row.locationId}`, title: row.sku, detail: row.location, qty: String(row.qty) })),
+    stock: stock.toSorted((a, b) => a.location.localeCompare(b.location) || a.sku.localeCompare(b.sku)).map(row => ({ key: `${row.skuId}:${row.locationId}`, title: row.sku, detail: row.location, qty: String(row.qty) })),
     stockEmpty: "No taproom stock recorded",
   };
 }
