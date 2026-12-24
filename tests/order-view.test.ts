@@ -640,13 +640,13 @@ describe("Order page quantity correction", () => {
 });
 
 describe("changedDateAndPo", () => {
-  const saved = { requested_ship_date: "2030-01-10", po_number: "PO-1" };
+  const opened = { date: "2030-01-10", po: "PO-1", openedDate: "2030-01-10", openedPo: "PO-1" };
   it("sends only the field that was changed, so the other keeps what is saved", () => {
-    expect(changedDateAndPo(saved, { date: "2030-01-17", po: "PO-1" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
-    expect(changedDateAndPo(saved, { date: "2030-01-10", po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
-    expect(changedDateAndPo({ requested_ship_date: null, po_number: null }, { date: "", po: "" })).toEqual({ requestedShipDate: undefined, poNumber: undefined });
+    expect(changedDateAndPo({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
+    expect(changedDateAndPo({ ...opened, po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
+    expect(changedDateAndPo(opened)).toEqual({ requestedShipDate: undefined, poNumber: undefined });
   });
   it("clears a field that was emptied", () => {
-    expect(changedDateAndPo(saved, { date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
+    expect(changedDateAndPo({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
   });
 });

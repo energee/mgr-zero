@@ -18,9 +18,10 @@ export function OrderDateAndPoForm({ orderId, requestedShipDate, poNumber, whole
   /** Today in the brewery's zone, for the past-date warning. */
   today: string;
 }) {
-  const fields = useFields({ date: requestedShipDate ?? "", po: poNumber ?? "" });
+  const date = requestedShipDate ?? "", po = poNumber ?? "";
+  const fields = useFields({ date, po, openedDate: date, openedPo: po });
   const form = useCommandForm("set_order_date_and_po", {
-    build: () => ({ orderId, ...changedDateAndPo({ requested_ship_date: requestedShipDate, po_number: poNumber }, fields.v) }),
+    build: () => ({ orderId, ...changedDateAndPo(fields.v) }),
     reset: fields.reset,
   });
   const warning = pastShipDateWarning(fields.v.date, today);

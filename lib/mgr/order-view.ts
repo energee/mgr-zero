@@ -169,12 +169,12 @@ function dateAndPoChange({ before, ...after }: OrderDateAndPo & { before: OrderD
   ].filter(Boolean).join("; ");
 }
 
-/** What the ship date and PO sheet sends: only a field that was changed, so a page opened earlier cannot put back
- *  the other field's old value. An emptied date is null and an emptied PO is "", which clear them. */
-export function changedDateAndPo(saved: OrderDateAndPo, typed: { date: string; po: string }) {
+/** What the ship date and PO sheet sends: only a field that differs from what the sheet opened with, so a page that
+ *  was behind, or that refreshed under the open sheet, cannot put back the other field's old value. An emptied date is null and an emptied PO is "", which clear them. */
+export function changedDateAndPo(sheet: { date: string; po: string; openedDate: string; openedPo: string }) {
   return {
-    requestedShipDate: typed.date === (saved.requested_ship_date ?? "") ? undefined : typed.date || null,
-    poNumber: typed.po === (saved.po_number ?? "") ? undefined : typed.po,
+    requestedShipDate: sheet.date === sheet.openedDate ? undefined : sheet.date || null,
+    poNumber: sheet.po === sheet.openedPo ? undefined : sheet.po,
   };
 }
 

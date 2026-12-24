@@ -119,7 +119,7 @@ describe("set_order_date_and_po", () => {
     await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(/no customer PO/);
   });
 
-  it("keeps a pre-order on or after its release's ship date until the batch is packaged", async () => {
+  it("keeps a pre-order on or after its release's ship date until the batch is packaged or cancelled", async () => {
     await runCommand("set_portal_fulfillment_source", { locationId: whId }, adminCtx);
     const { data: sku } = await admin.from("skus").select("brand_id").eq("id", skuId).single();
     const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: sku!.brand_id, planned_on: "2030-01-02", planned_bbl: 10, created_by: adminCtx.userId });
@@ -138,6 +138,14 @@ describe("set_order_date_and_po", () => {
     sql(`update public.releases set ships_from = '2030-03-01' where id = '${release.id}'`);
     await move("2030-01-16", "PO-9");
     await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
+    // A scheduled run has packaged nothing yet; a closed one has.
+    const run = await ins("packaging_runs", { brewery_id: breweryId, brand_id: sku!.brand_id, batch_id: batch.id, planned_on: "2030-01-15", created_by: adminCtx.userId });
+    await expect(move("2030-01-17")).rejects.toThrow(/ships from 2030-03-01/);
+    sql(`update public.packaging_runs set closed_at = now() where id = '${run.id}'`);
+    await move("2030-01-14", "PO-9");
+    expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-14", po_number: "PO-9" });
+    sql(`update public.packaging_runs set cancelled_at = now(), closed_at = null where id = '${run.id}'`);
+    await expect(move("2030-01-13")).rejects.toThrow(/ships from 2030-03-01/);
     // A cancelled batch no longer sets the date: the order ships from other stock.
     sql(`update public.batches set cancelled_at = now() where id = '${batch.id}'`);
     await move("2030-01-12", "PO-9");
