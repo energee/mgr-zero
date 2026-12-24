@@ -494,12 +494,12 @@ describe("Product views and shared controls", () => {
     const receive = markup(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     expect(receive).not.toMatch(/Send PO/);
     const close = markup(createElement(ClosePackagingRunView, {
-      model: { title: "RUN-0031 · started", source: "FV3 · B-0416" },
+      model: { title: "RUN-0031 · Hazy IPA", state: "Started", source: "FV3 · B-0416" },
       action: createElement(PackagingCloseFields, { model: hazyCloseFields }),
     }));
     expect(close).toContain("Close packaging run");
     expect(close).not.toMatch(/Print labels/);
-    expect(close).toMatch(/started/);
+    expect(close).toMatch(/Started/);
     const delivery = markup(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }));
     expect(delivery).toMatch(/Route A/);
     expect(delivery).not.toMatch(/Type name/);

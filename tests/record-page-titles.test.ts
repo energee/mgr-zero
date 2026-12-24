@@ -243,7 +243,7 @@ describe("successful record metadata", () => {
   const PO = { id: MISSING, po_no: 3, vendor: { name: "Fictional Hop Supply" }, status: "sent", lines: [], receipts: [RECEIPT], correction_receipt: RECEIPT };
   const STOP = { stop_no: 2, routes: { name: "North loop" } };
   it.each([
-    ["packaging/[id]", "get_packaging_run", { run: { run_no: 1 }, outputs: [], lot: null }, {}, "RUN-0001"],
+    ["packaging/[id]", "get_packaging_run", { run: { run_no: 1, brand_name: "Cedar pale" }, outputs: [], lot: null }, {}, "RUN-0001 · Cedar pale"],
     ["purchase-orders/[id]", "get_purchase_order", PO, {}, "PO-0003 · Fictional Hop Supply"],
     ["purchase-orders/[id]", "get_purchase_order", { ...PO, vendor: null }, { receipt: "receipt" }, "PO-0003 · receipt Dec 20, 2026"],
     ["purchase-orders/[id]", "get_purchase_order", PO, { correctReceipt: "receipt" }, "PO-0003 · correct receipt"],
