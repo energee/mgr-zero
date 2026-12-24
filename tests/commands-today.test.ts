@@ -274,12 +274,56 @@ it("shows pending packaging and ingredient turns only to production roles, not t
   expect(scanned.rows).toEqual([]);
 });
 
+it("lists a packaging run once its planned day has passed, for production roles, until it closes", async () => {
+  const tenant = await makeBrewery();
+  const [owner, production, salesOnly, warehouseOnly, otherTenant] = await Promise.all([
+    makeStaffCtx(tenant.id, "admin"), makeStaffCtx(tenant.id, "brewer"),
+    makeStaffCtx(tenant.id, "sales"), makeStaffCtx(tenant.id, "warehouse"),
+    makeStaffCtx((await makeBrewery()).id, "admin"),
+  ]);
+  const { brandId } = await seedCatalog(tenant.id);
+  const vessel = await ins("vessels", { brewery_id: tenant.id, name: "FV1", kind: "fermenter", capacity_bbl: 15 });
+  const batch = await ins("batches", { brewery_id: tenant.id, intended_brand_id: brandId, planned_on: "2026-09-01", planned_bbl: 10, created_by: owner.userId });
+  const occupancy = await ins("vessel_occupancies", { brewery_id: tenant.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
+  const plan = (row = {}) => ins("packaging_runs", { brewery_id: tenant.id, brand_id: brandId, planned_on: "2026-09-05", created_by: owner.userId, ...row });
+  const waiting = await plan();
+  const started = await plan({ occupancy_id: occupancy.id, started_at: "2026-09-05T14:00:00Z" });
+  await plan({ occupancy_id: occupancy.id, started_at: "2026-09-05T14:00:00Z", closed_at: "2026-09-05T18:00:00Z", bbl_drawn: 1 });
+  await plan({ cancelled_at: "2026-09-05T14:00:00Z" });
+  const runs = async (ctx: CommandCtx, now: string) => (await today(ctx, now)).filter((i) => i.reason === "packaging_overdue");
+
+  // New York: Sep 5 ends at 04:00Z on Sep 6. A run is not late on its own planned day.
+  expect(await runs(production, "2026-09-06T03:59:00Z")).toEqual([]);
+  const late = "2026-09-06T04:00:00Z";
+  for (const actor of [owner, production]) {
+    const rows = await runs(actor, late);
+    expect(rows.map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
+    expect(rows.find((i) => i.subjectId === waiting.id)).toMatchObject({
+      subjectType: "packaging_run", href: `/packaging/${waiting.id}`, detail: "planned Sep 5, 2026 · not started",
+      safeLabel: expect.stringMatching(/^RUN-\d{4} · /), dueAt: "2026-09-05T04:00:00+00:00", recipientRoles: ["admin", "brewer"],
+      customerName: null, amountCents: null,
+    });
+    expect(rows.find((i) => i.subjectId === started.id)?.detail).toBe("planned Sep 5, 2026 · started, not closed");
+  }
+  for (const actor of [salesOnly, warehouseOnly, otherTenant]) expect(await runs(actor, late)).toEqual([]);
+  expect(await runCommand("list_work", {}, production)).toContainEqual(expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }));
+  // Slack's scan and the read an older app version makes never carry the reason.
+  expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason = 'packaging_overdue'", [tenant.id, late])).rows).toEqual([]);
+  expect((await production.db.rpc("get_today_items", { p_brewery: tenant.id, p_now: late })).data?.map((row) => (row as { reason: string }).reason)).not.toContain("packaging_overdue");
+  // Another brewery's staff get nothing from the read itself.
+  expect((await otherTenant.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
+
+  // Once its tank is released to reconciliation, the pending packaging row stands for the run.
+  await sql.query("update vessel_occupancies set ended_at = $2, packaging_pending_on = '2026-09-06' where id = $1", [occupancy.id, late]);
+  expect((await runs(production, late)).map((i) => i.subjectId)).toEqual([waiting.id]);
+});
+
 describe("today candidates (shared projection) and internal scan", () => {
   // An open occupancy whose last reading is older than the brewery cadence, so
   // today_candidates emits fermentation_reading_overdue for it. Each test that
   // asserts on one builds its own, so either runs alone.
-  async function overdueOccupancy(vesselName: string) {
-    const vessel = await ins("vessels", { brewery_id: b.id, name: vesselName, kind: "fermenter", capacity_bbl: 15 });
+  async function overdueOccupancy(vesselName: string, kind = "fermenter") {
+    const vessel = await ins("vessels", { brewery_id: b.id, name: vesselName, kind, capacity_bbl: 15 });
     const brand = await ins("brands", { brewery_id: b.id, name: `Hazy ${vesselName}` });
     const batch = await ins("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-09-01", planned_bbl: 15, created_by: adminCtx.userId });
     const occupancy = await ins("vessel_occupancies", { brewery_id: b.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
@@ -304,6 +348,19 @@ describe("today candidates (shared projection) and internal scan", () => {
     } finally {
       await sql.query("delete from public.orders where brewery_id = $1 and id = any($2::uuid[])", [b.id, rows.map(row => row.id)]);
     }
+  });
+
+  it("never calls a brite tank's reading overdue, on Today, the vessel page or Slack: gravity is read in the fermenter", async () => {
+    const brite = await overdueOccupancy("BT-LATE", "brite");
+    const barrel = await overdueOccupancy("BRL-LATE", "barrel");
+    const now = "2026-09-10T12:00:00Z";
+    const readings = (await today(brewer, now)).filter((i) => i.reason === "fermentation_reading_overdue").map((i) => i.subjectId);
+    expect(readings).toContain(barrel);
+    expect(readings).not.toContain(brite);
+    expect(await runCommand("get_today", { now, occupancyId: brite }, brewer)).toEqual([]);
+    const scanned = (await sql.query("select subject_id from public.scan_chat_today_candidates($1, $2)", [b.id, now])).rows.map((r) => r.subject_id);
+    expect(scanned).toContain(barrel);
+    expect(scanned).not.toContain(brite);
   });
 
   it("derives delivery-next and fermentation-overdue rules once, honouring cadence", async () => {

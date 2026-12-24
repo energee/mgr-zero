@@ -28,7 +28,7 @@ type OpenRoute = {
 export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; routeState?: RouteState; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
 const KIND: Record<TodayItem["reason"], WorkKind> = {
-  submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", packaging_pending: "batches", ingredients_pending: "batches", invoice_question: "orders",
+  submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", packaging_pending: "batches", ingredients_pending: "batches", packaging_overdue: "runs", shipped_not_invoiced: "orders", invoice_question: "orders",
 };
 /** Each role's default Work chips; explicit chip choices are remembered on the client. */
 const DEFAULT_WORK_KINDS: Record<StaffRole, readonly WorkKind[]> = {
@@ -98,10 +98,10 @@ defineQuery({
 
 defineQuery({
   name: "list_work",
-  description: "Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: packaging runs and stock transfers are in their own lists. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
+  description: "Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx): Promise<WorkRow[]> => {
-    // ponytail: Today supplies orders, routes and batches only; stock transfers and runs are never listed on Work (their list pages are one tap away)
+    // ponytail: Today supplies orders, routes, batches and late runs only; stock transfers and runs still on time are never listed on Work (their list pages are one tap away)
     const [today, pos, routes] = await Promise.all([
       runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
       canRun(ctx, "list_purchase_orders") ? runCommand("list_purchase_orders", {}, ctx) as Promise<{ id: string; po_no: number; status: string; expected_on: string | null; vendor_name: string | null }[]> : [],

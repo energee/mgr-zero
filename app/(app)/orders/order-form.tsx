@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { E } from "@/components/mgr/e";
+import { Button } from "@/components/ui/button";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { readRecoveries } from "@/lib/commands/recovery";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
+import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
 import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
-
-type OrderKind = "wholesale" | "taproom_transfer";
 
 export type CustomerOption = {
   id: string;
@@ -23,8 +26,12 @@ export type LocationOption = { id: string; name: string; kind: "warehouse" | "ta
 export type SkuOption = { id: string; label: string };
 export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
-type LineRow = { skuId: string; qty: string };
+const RESTORED = "Restored the order you had not saved.";
+const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again.";
+const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
+const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
+/** The typed order is kept in this tab as it changes (lib/mgr/order-draft.ts) and cleared by a save. */
 export function OrderForm({
   customers,
   locations,
@@ -46,16 +53,47 @@ export function OrderForm({
 }) {
   const router = useRouter();
   const initial = initialOrderChoices(customers, locations, linkedCustomerId, fulfillmentLocationId);
-  const [kind, setKind] = useState<OrderKind>("wholesale");
-  const [customerId, setCustomerId] = useState(initial.customerId);
-  const [shipToId, setShipToId] = useState(initial.shipToId);
-  const [fromLocationId, setFromLocationId] = useState(initial.fromLocationId);
-  const [toLocationId, setToLocationId] = useState("");
-  const [requestedShipDate, setRequestedShipDate] = useState("");
-  const [poNumber, setPoNumber] = useState("");
-  const [pickup, setPickup] = useState(false);
-  const [lines, setLines] = useState<LineRow[]>([{ skuId: "", qty: "" }]);
-  const [note, setNote] = useState("");
+  const blank: OrderDraft = {
+    kind: "wholesale", ...initial, toLocationId: "", requestedShipDate: "", poNumber: "", pickup: false, lines: [{ skuId: "", qty: "" }], note: "",
+  };
+  const context = useCommandContext();
+  const key = orderDraftKey(context);
+  // Storage is read on the first render: New order draws this form only in the browser, once its options have loaded.
+  const [{ order, notice, sent }, setDraft] = useState<{ order: OrderDraft; notice: string | null; sent?: string }>(openDraft);
+  const { kind, customerId, shipToId, fromLocationId, toLocationId, requestedShipDate, poNumber, pickup, lines, note } = order;
+
+  /** Whether the order sent as this input still waits for an answer, held by its saved request. */
+  function unanswered(input?: string) {
+    return input !== undefined && readRecoveries(sessionStorage, context).some(request => request.name === "create_order" && JSON.stringify(request.input) === input);
+  }
+  function readKept(link?: string) {
+    return readOrderDraft(sessionStorage.getItem(key), { customers, locations, linkedCustomerId: link });
+  }
+  /** The kept order, else a blank one. An order that was sent goes once its request is retried or
+   *  discarded: it may be saved by then, and restoring it could save it twice. */
+  function openDraft() {
+    try {
+      const kept = readKept(linkedCustomerId);
+      if (kept && (kept.sent === undefined || unanswered(kept.sent))) return { order: kept.order, sent: kept.sent, notice: kept.sent === undefined ? RESTORED : UNANSWERED };
+      if (kept) sessionStorage.removeItem(key);
+      return { order: blank, notice: null };
+    } catch { return { order: blank, notice: NOT_RESTORED }; }
+  }
+  /** Keeps the order in the tab and on screen. `sending` is the input it is about to be sent as;
+   *  an earlier send that is still unanswered comes first. */
+  function keep(next: OrderDraft, sending?: string) {
+    let tied = sending;
+    let warning = notice === NOT_KEPT ? null : notice;
+    try {
+      if (unanswered(sent)) tied = sent;
+      if (tied === undefined && notice === UNANSWERED) warning = null;
+      // A form put back to blank has nothing to restore.
+      if (tied === undefined && JSON.stringify(next) === JSON.stringify(blank)) sessionStorage.removeItem(key);
+      else writeOrderDraft(sessionStorage, key, { order: next, linkedCustomerId, sent: tied });
+    } catch { warning = NOT_KEPT; }
+    setDraft({ order: next, sent: tied, notice: warning });
+  }
+  function change(patch: Partial<OrderDraft>) { keep({ ...order, ...patch }); }
 
   const customer = customers.find((c) => c.id === customerId);
   const shipTos = customer?.shipTos ?? [];
@@ -76,57 +114,69 @@ export function OrderForm({
     catalog: { customers: customers.length, locations: locations.length, skus: skus.length },
   });
   const blocked = !skuOptionsReady || !readiness.submittable;
+  const restored = notice === RESTORED || notice === UNANSWERED;
 
-  function reset() {
-    setKind("wholesale");
-    setCustomerId(initial.customerId);
-    setShipToId(initial.shipToId);
-    setFromLocationId(initial.fromLocationId);
-    setToLocationId("");
-    setRequestedShipDate("");
-    setPoNumber("");
-    setPickup(false);
-    setLines([{ skuId: "", qty: "" }]);
-    setNote("");
+  function startOver() {
+    sessionStorage.removeItem(key);
+    setDraft({ order: blank, notice: null });
   }
 
+  const build = () => ({
+    kind,
+    customerId: kind === "wholesale" ? customerId : undefined,
+    shipToId: kind === "wholesale" ? shipToId : undefined,
+    fromLocationId,
+    toLocationId: kind === "taproom_transfer" ? toLocationId : undefined,
+    requestedShipDate: requestedShipDate || undefined,
+    // A transfer has no customer, so no customer PO.
+    poNumber: kind === "wholesale" && poNumber || undefined,
+    note: note.trim() || undefined,
+    pickup: kind === "wholesale" && pickup,
+    lines: lines
+      .filter(line => !isBlankLine(line))
+      .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
+  });
   const form = useCommandForm("create_order", {
-    build: () => ({
-      kind,
-      customerId: kind === "wholesale" ? customerId : undefined,
-      shipToId: kind === "wholesale" ? shipToId : undefined,
-      fromLocationId,
-      toLocationId: kind === "taproom_transfer" ? toLocationId : undefined,
-      requestedShipDate: requestedShipDate || undefined,
-      // A transfer has no customer, so no customer PO.
-      poNumber: kind === "wholesale" && poNumber || undefined,
-      note: note.trim() || undefined,
-      pickup: kind === "wholesale" && pickup,
-      lines: lines
-        .filter(line => !isBlankLine(line))
-        .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
-    }),
-    reset,
+    build,
+    // Runs once the save has answered. An order started since then stays kept.
+    reset: () => {
+      if (readKept()?.sent === JSON.stringify(build())) sessionStorage.removeItem(key);
+      setDraft({ order: blank, notice: null });
+    },
     onSuccess: data => router.push(`/orders/${(data as { order_id: string }).order_id}`),
   });
 
-  function updateLine(index: number, patch: Partial<LineRow>) {
-    setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+  /** Marks the order as sent before sending it, so a reload mid-send knows. A refused save was not
+   *  sent, so its mark comes off again. */
+  async function save(event: FormEvent) {
+    keep(order, JSON.stringify(build()));
+    await form.submit(event);
+    try {
+      const kept = readKept();
+      if (kept?.sent !== undefined && !unanswered(kept.sent)) writeOrderDraft(sessionStorage, key, { ...kept, sent: undefined });
+    } catch { setDraft(current => ({ ...current, notice: NOT_KEPT })); }
+  }
+
+  function updateLine(index: number, patch: Partial<OrderDraft["lines"][number]>) {
+    change({ lines: lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
   }
   function addLine() {
-    setLines((prev) => [...prev, { skuId: "", qty: "" }]);
+    change({ lines: [...lines, { skuId: "", qty: "" }] });
   }
   function removeLine(index: number) {
-    setLines((prev) => prev.filter((_, i) => i !== index));
+    change({ lines: lines.filter((_, i) => i !== index) });
   }
 
   return (
     <form onSubmit={event => {
       // Guard keyboard/programmatic submits too; a disabled button alone is not the boundary.
       if (blocked) { event.preventDefault(); event.stopPropagation(); return; }
-      void form.submit(event);
+      void save(event);
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
-      <NewOrderView feedback={feedback} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
+      <NewOrderView feedback={<>
+        {feedback}
+        {notice && E.info(<>{notice} {restored && <Button type="button" variant="ghost" size="sm" onClick={startOver}>Start over</Button>}</>, restored ? "note" : "alert")}
+      </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
@@ -136,9 +186,10 @@ export function OrderForm({
           name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),
           skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined })),
       }} controls={{
-        kind: setKind, customer: value => { setCustomerId(value); setShipToId(defaultShipToId(customers.find(customer => customer.id === value)?.shipTos ?? [])); },
-        shipTo: setShipToId, source: setFromLocationId, destination: setToLocationId,
-        requestedShip: setRequestedShipDate, po: setPoNumber, note: setNote, pickup: setPickup,
+        kind: kind => change({ kind }),
+        customer: customerId => change({ customerId, shipToId: defaultShipToId(customers.find(customer => customer.id === customerId)?.shipTos ?? []) }),
+        shipTo: shipToId => change({ shipToId }), source: fromLocationId => change({ fromLocationId }), destination: toLocationId => change({ toLocationId }),
+        requestedShip: requestedShipDate => change({ requestedShipDate }), po: poNumber => change({ poNumber }), note: note => change({ note }), pickup: pickup => change({ pickup }),
         lineSku: (index, skuId) => updateLine(index, { skuId }), lineQty: (index, qty) => updateLine(index, { qty }),
         addLine, removeLine,
       }} messages={<>

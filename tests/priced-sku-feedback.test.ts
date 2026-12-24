@@ -1,30 +1,30 @@
-// Adapter wiring with an explicit eight-hook fixture, plus one rendered shared-view error case.
+// Adapter wiring with its one state hook fixed, plus one rendered shared-view error case.
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, isValidElement } from "react";
 const state = vi.hoisted(() => ({ queryCalls: [] as unknown[][], data: undefined as unknown, error: null as Error | null, paused: false, fetching: false, retry: vi.fn(), submit: vi.fn(), useState: vi.fn() }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useState: state.useState, useId: () => "test-error" }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: (...args: unknown[]) => { state.queryCalls.push(args); return ({ data: state.data, error: state.error, isPaused: state.paused, isFetching: state.fetching, dataUpdatedAt: state.data ? 1000 : 0, refetch: state.retry }); } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ submit: state.submit, submitting: false }) }));
 import { OrderForm } from "@/app/(app)/orders/order-form";
 import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
+vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
 const customers = [{ id: "a", name: "Buyer A", sale_channel_id: "a", shipTos: [{ id: "dock", label: "Dock" }] }, { id: "b", name: "Buyer B", sale_channel_id: "b", shipTos: [{ id: "dock-b", label: "Dock B" }] }];
 const skus = [{ id: "sku", label: "Fixture Beer Keg" }, { id: "other", label: "Other Keg" }];
 let customer = "a";
 let kind = "wholesale";
-const setCustomer = (value: string) => { customer = value; };
+const setDraft = (next: { order: { customerId: string } }) => { customer = next.order.customerId; };
 function form(catalog = skus) {
-  // Exactly ten OrderForm state hooks (pickup is the eighth, note the tenth); fail fast if its state contract changes.
+  // OrderForm holds the whole order in one state hook; fail fast if its state contract changes.
   state.useState.mockReset();
-  state.useState.mockReturnValueOnce([kind, vi.fn()]).mockReturnValueOnce([customer, setCustomer])
-    .mockReturnValueOnce(["dock", vi.fn()]).mockReturnValueOnce(["source", vi.fn()])
-    .mockReturnValueOnce(["", vi.fn()]).mockReturnValueOnce(["", vi.fn()]).mockReturnValueOnce(["", vi.fn()])
-    .mockReturnValueOnce([false, vi.fn()])
-    .mockReturnValueOnce([[{ skuId: "sku", qty: "3" }], vi.fn()])
-    .mockReturnValueOnce(["", vi.fn()]);
+  state.useState.mockReturnValueOnce([{ notice: null, order: {
+    kind, customerId: customer, shipToId: "dock", fromLocationId: "source", toLocationId: "", requestedShipDate: "",
+    poNumber: "", pickup: false, lines: [{ skuId: "sku", qty: "3" }], note: "",
+  } }, setDraft]);
   const rendered = OrderForm({ timeZone: "America/Los_Angeles", customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog });
-  expect(state.useState).toHaveBeenCalledTimes(10);
+  expect(state.useState).toHaveBeenCalledTimes(1);
   return rendered;
 }
 function view() { return form().props.children.props as Parameters<typeof NewOrderView>[0]; }

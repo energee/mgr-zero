@@ -6,7 +6,7 @@ import { batNo, NO_BRAND } from "@/lib/mgr/doc-no";
 import { formatVolume } from "@/lib/volume";
 import { isPastDay } from "@/lib/date-format";
 import { submitReason } from "./submit-reason";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
 
 type Option = { value: string; label: string };
 
@@ -45,10 +45,10 @@ export type ScheduleRunDraft = { brandId: string; occupancyId: string; plannedOn
 const bblPerUnit = (sku: ScheduleRunData["skus"][number]) =>
   sku.format_volume?.bbl_per_unit == null ? undefined : Number(sku.format_volume.bbl_per_unit);
 
-/** The planned count of a package, or 0 when the field is blank or not a number. */
+/** The planned count of a package, or 0 when the field is blank, not a number, or finer than the column stores. */
 export const plannedPackageQty = (value: string | undefined) => {
   const qty = Number(value);
-  return value && isNumber(value) && qty > 0 ? qty : 0;
+  return value && isNumber(value) && qty > 0 && hasAtMostTwoDecimals(qty) ? qty : 0;
 };
 
 /** A package count's error, planned (Schedule) or actual (Close, #1477): plain
@@ -62,14 +62,16 @@ export function packageQtyError(value: string, whole = false): string | undefine
   if (!isNumber(value) || Number(value) < 0) return "Enter a quantity of zero or more.";
   if (Number(value) > 9_999_999_999.99) return "Enter a quantity no greater than 9,999,999,999.99.";
   if (whole && !Number.isInteger(Number(value))) return "Enter a whole number of kegs.";
+  if (!hasAtMostTwoDecimals(Number(value))) return "Enter at most two decimal places.";
 }
 
 export function scheduleRunReason(model: Pick<SchedulePackagingRunViewModel, "brandId" | "plannedOn" | "outputs">): string | null {
   const missing: string[] = [];
   if (!model.brandId) missing.push("a brand");
   if (!model.plannedOn) missing.push("a planned date");
-  if (!model.outputs.some((output) => plannedPackageQty(output.qty) > 0)) missing.push("a positive planned output quantity");
-  if (model.outputs.some(output => packageQtyError(output.qty, output.whole))) missing.push("valid planned quantities (whole numbers for kegs)");
+  const invalid = model.outputs.some(output => packageQtyError(output.qty, output.whole));
+  if (!invalid && !model.outputs.some((output) => plannedPackageQty(output.qty) > 0)) missing.push("a positive planned output quantity");
+  if (invalid) missing.push("valid planned quantities (whole numbers for kegs, at most two decimal places for the rest)");
   return submitReason(missing);
 }
 
@@ -92,6 +94,7 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
   const rows = skus.map((sku) => ({ qty: plannedPackageQty(draft.qty[sku.id]), bblPerUnit: bblPerUnit(sku) }));
   const planned = rows.map(packageBbl);
   const drawn = plannedDrawBbl(rows);
+  const left = occupancy && drawn !== undefined ? occupancy.bbl - drawn : undefined;
   return {
     plannedOn: draft.plannedOn,
     brandId: draft.brandId,
@@ -100,11 +103,12 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
     sourceOptions: [{ value: "", label: "No source yet" }, ...data.occupancies.map((o) => ({ value: o.occupancy_id, label: `${tank(o)} · ${formatVolume(o.bbl)}` }))],
     source: occupancy ? tank(occupancy) : "",
     sourceDetail: occupancy ? `${batNo(occupancy.batch_no)} · ${formatVolume(occupancy.bbl)}` : "",
-    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i]) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
-    ...(occupancy && drawn !== undefined
-      ? { leftLabel: `Left in ${occupancy.vessel_name ?? "the tank"}`, leftInSource: formatVolume(occupancy.bbl - drawn) }
+    outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i], 3) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
+    ...(left !== undefined
+      ? { leftLabel: `Left in ${occupancy?.vessel_name ?? "the tank"}`, leftInSource: formatVolume(left, 3) }
       : {}),
-    sourceWarning: occupancy && drawn !== undefined && drawn > Number(occupancy.bbl)
+    // Compared as shown, to three decimals: a format's rounded volume is not a shortage.
+    sourceWarning: left !== undefined && Number(left.toFixed(3)) < 0
       ? "This plan needs more beer than the selected tank currently holds. You can save the plan; it does not reserve or move beer."
       : undefined,
     dateWarning: isPastDay(draft.plannedOn, today)
