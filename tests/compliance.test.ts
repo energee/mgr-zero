@@ -453,6 +453,55 @@ describe("generate_compliance_report", () => {
     expect(sql(`select occurred_on from inventory_movements where id='${movement.id}'`, true)).toEqual(["2025-09-30"]);
   });
 
+  it("totals beer produced, returns and count differences on each side of a quarter's local midnight", async () => {
+    const brewery = await makeBrewery();
+    expect(brewery.timezone).toBe("America/New_York");
+    const owner = await makeStaffCtx(brewery.id);
+    const { skuId } = await seedCatalog(brewery.id, { bblPerUnit: 0.5 });
+    const location = await seedLocation(brewery.id);
+    const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
+    // Both are January 1 in UTC; the first is still December 31 at the brewery.
+    const [before, after] = ["2026-01-01T03:00:00Z", "2026-01-01T06:00:00Z"];
+    insertFixture("inventory_movements", [
+      { ...base, qty: 100, type: "opening_balance", created_at: "2025-09-15T12:00:00Z" },
+      { ...base, qty: 4, type: "return_in", created_at: before },
+      { ...base, qty: 6, type: "adjustment", created_at: before },
+      { ...base, qty: -2, type: "adjustment", created_at: before },
+      { ...base, qty: 8, type: "return_in", created_at: after },
+      { ...base, qty: 12, type: "adjustment", created_at: after },
+      { ...base, qty: -14, type: "adjustment", created_at: after },
+      // Removals that are not count differences.
+      { ...base, qty: -3, type: "loss", created_at: before },
+      { ...base, qty: -5, type: "destruction", created_at: after },
+    ]);
+    // A year-end count typed in on January 2 counts on the day it was taken.
+    insertFixture("inventory_movements", { ...base, qty: 10, type: "adjustment", created_at: "2026-01-02T15:00:00Z", occurred_on: "2025-12-31" });
+    // A reversed overage comes out of overage; it is not a shortage.
+    const [mistake] = insertFixture<{ id: string }>("inventory_movements", { ...base, qty: 20, type: "adjustment", created_at: after });
+    insertFixture("inventory_movements", { ...base, qty: -20, type: "adjustment", compensates_id: mistake.id, created_at: after });
+
+    async function brew(brewedOn: string, initialBbl: number): Promise<string> {
+      const vessel = await runCommand("upsert_vessel", { name: `FV ${brewedOn}`, kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
+      const batch = await runCommand("schedule_batch", { plannedOn: brewedOn, plannedBbl: initialBbl }, owner) as { id: string };
+      const { record } = await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn, initialBbl, actuals: [], confirmEmpty: true }, owner) as { record: { id: string } };
+      return record.id;
+    }
+    const recordId = await brew("2025-12-31", 10);
+    await brew("2026-01-01", 7);
+    // Only the current revision of a brew turn counts.
+    await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 9, actuals: [], confirmEmpty: true }, owner);
+
+    const figures = async (periodStart: string, periodEnd: string) =>
+      (await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd }, owner) as Report).figures;
+    const fourth = await figures("2025-10-01", "2025-12-31");
+    expect(fourth).toMatchObject({ beerProduced: 9, returnedToBrewery: 2, countOverage: 8, countShortage: 1, balances: true });
+    const first = await figures("2026-01-01", "2026-03-31");
+    expect(first).toMatchObject({ beerProduced: 7, returnedToBrewery: 4, countOverage: 6, countShortage: 7, balances: true });
+    // With nothing packaged, returns and overage are all of In.
+    expect(fourth.lines.find(line => line.class === "can")!.in).toBe(10);
+    expect(first.lines.find(line => line.class === "can")!.in).toBe(10);
+  });
+
   it("cross-foots every package class from the ledger and keys removals by frozen tax treatment", async () => {
     const r = await runCommand("generate_compliance_report", PERIOD, sales) as Report;
     const by = Object.fromEntries(r.figures.lines.map((l) => [l.class, l]));

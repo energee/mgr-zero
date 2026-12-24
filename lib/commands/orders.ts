@@ -640,7 +640,7 @@ defineQuery({
 
 export type ShipSources = { stock: import("./inventory").BinMoveStock[]; bins: { id: string; name: string; location_id: string }[]; destinationBins: { id: string; name: string; location_id: string }[] };
 defineQuery({
-  name: "get_order_ship_sources", description: "Recorded source bins and lots for a picked order; no customer recall contact data",
+  name: "get_order_ship_sources", description: "Recorded source bins and lots holding an order's SKUs at its source, for Pick and Ship; no customer recall contact data",
   roles: [...warehouseRoles], input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const order = await unwrap(ctx.db.from("orders").select("from_location_id,to_location_id,order_lines(sku_id)").eq("id", i.orderId).eq("brewery_id", ctx.breweryId).single());
