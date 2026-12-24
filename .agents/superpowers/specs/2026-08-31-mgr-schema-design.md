@@ -222,7 +222,8 @@ from the ship-to's country and refuses a non-export order to a foreign ship-to
 (`20261016100600_export_destination.sql`).
 `occurred_on date not null` is the frozen brewery-local effective date. A before-insert
 trigger defaults it to the local date of `created_at`; `close_packaging_run` sets it
-to Packaged on and reports bucket by it. Existing rows retain their insert-time local
+to Packaged on, `ship_order` to Shipped on, and `record_inventory_movement` to an
+adjustment's Counted on. Reports bucket by it. Existing rows retain their insert-time local
 date, so historical reports do not move. Later timezone changes do not re-bucket them.
 
 **FG correction identity (resolved):** `inventory_movements.compensates_id`
