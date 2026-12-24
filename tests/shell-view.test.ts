@@ -319,6 +319,13 @@ describe("Work view", () => {
     expect(overdue("2026-12-10T13:30:00Z")).toBeUndefined();
     expect(overdue(null)).toBeUndefined();
   });
+  it("marks a packaging run Overdue, as Today and the Packaging list do", () => {
+    const run = { kind: "runs" as const, id: "run1", label: "RUN-0007 · Hazy IPA", detail: "planned Dec 9, 2026 · not started", href: "/packaging/run1", verb: "View run", tone: "attention" as const, dueAt: "2026-12-09T05:00:00Z" };
+    const model = workFromQuery([run], ["runs"], CLOCK);
+    expect(model.rows[0].overdue).toBe(true);
+    expect(filterWorkRows(model, "runs")).toHaveLength(1);
+    expect(model.workChips).toContain("runs");
+  });
   it("marks a purchase order Overdue by the Purchase orders list's rule", () => {
     const po = { kind: "POs" as const, id: "p1", label: "PO-0001", detail: "sent", href: "/purchase-orders/p1", tone: "info" as const };
     const overdue = (verb: string, dueAt: string | null) => workFromQuery([{ ...po, verb, dueAt }], ["POs"], CLOCK).rows[0].overdue;

@@ -463,9 +463,12 @@ describe("packaging views", () => {
     const base = { run_no: 1, planned_on: "2026-10-24", started_at: null, closed_at: null, cancelled_at: null, brand_name: "Fictional Pils", vessel_name: null, qty_planned: 2 };
     const model = toPackagingRunsViewProps([
       { ...base, id: "old" }, { ...base, id: "today", planned_on: today },
+      { ...base, id: "started", vessel_name: "FV1", started_at: "2026-10-24T18:00:00Z" },
+      { ...base, id: "started today", planned_on: today, vessel_name: "FV1", started_at: at.toISOString() },
+      { ...base, id: "reconcile", packaging_pending: true },
       { ...base, id: "closed", closed_at: at.toISOString() }, { ...base, id: "cancelled", cancelled_at: at.toISOString() },
     ], "America/Los_Angeles", undefined, at);
-    expect(model.upcoming.map(row => row.overdue)).toEqual([true, false]);
+    expect(model.upcoming.map(row => row.overdue)).toEqual([true, false, true, false, undefined]);
     expect(model.recent.every(row => !row.overdue)).toBe(true);
     expect(htmlOf(createElement(PackagingRunsView, { model }))).toContain("Overdue");
   });

@@ -218,6 +218,7 @@ const pureTests = [
   "tests/agent-activity-view.test.ts",
   "tests/release-settings-view.test.ts",
   "tests/today-view.test.ts",
+  "tests/refresh-on-return.test.ts",
   "tests/order-form-rules.test.ts",
   "tests/order-form-submission.test.ts",
   "tests/order-sheet.test.ts",
