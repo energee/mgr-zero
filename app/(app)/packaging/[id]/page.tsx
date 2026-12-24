@@ -39,6 +39,8 @@ type Run = {
   brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
 
+type CountCorrectionRecord = { id: string; replacement_bbl_drawn: number; replacement_outputs: { sku_id: string; qty_actual: number }[] };
+
 /** The run's heading and its browser tab. */
 const runTitle = (run: Pick<Run, "run_no" | "brand_name">) => `${runNo(run.run_no)} · ${run.brand_name ?? "—"}`;
 
@@ -79,13 +81,19 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
     data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }, { corrections: { id: string }[] }];
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   if (run.closed_at) {
-    const lastCount = countHistory.corrections.at(-1)?.id ?? null;
+    const lastCount = countHistory.corrections.at(-1);
+    // After a correction, Correct counts starts from that record, not from the run read before it: the counts and the
+    // ID sent with them then match, so a newer correction is refused instead of overwritten.
+    const counted = lastCount ? {
+      bblDrawn: lastCount.replacement_bbl_drawn,
+      outputs: outputs.map(row => ({ ...row, qty_actual: lastCount.replacement_outputs.find(count => count.sku_id === row.sku_id)?.qty_actual ?? 0 })),
+    } : { bblDrawn: run.bbl_drawn, outputs };
     const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
@@ -96,7 +104,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
         }}
         complete={heel ? <BatchCompletionForm batches={[heel.batch]} /> : null}
         action={<>
-          {data.counts_correctable ? <CountCorrection key={lastCount} runId={run.id} previousCorrectionId={lastCount} outputs={outputs} bblDrawn={run.bbl_drawn} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
+          {data.counts_correctable ? <CountCorrection key={lastCount?.id} runId={run.id} previousCorrectionId={lastCount?.id ?? null} {...counted} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
           {latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
         </>}
       />

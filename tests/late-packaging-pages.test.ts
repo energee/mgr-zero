@@ -54,10 +54,15 @@ it.each(["admin", "brewer", "warehouse"])("offers a %s Correct counts on a close
   state.roles = [role];
   state.answers = {
     get_packaging_run: closedRun(true), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] },
-    get_packaging_output_corrections: { corrections: [{ id: "first" }, { id: "latest" }] },
+    // Saved after the run was read, so its counts differ: the form must start from the counts its ID stands for.
+    get_packaging_output_corrections: { corrections: [{ id: "first" }, { id: "latest", replacement_bbl_drawn: 0.6, replacement_outputs: [{ sku_id: "sku", qty_actual: 6 }] }] },
   };
   expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([
-    expect.objectContaining({ runId: id, previousCorrectionId: "latest", bblDrawn: 1, finishedBin: { location_id: "wh", bin_id: "cold" } }),
+    expect.objectContaining({ runId: id, previousCorrectionId: "latest", bblDrawn: 0.6, outputs: [expect.objectContaining({ sku_id: "sku", qty_actual: 6 })], finishedBin: { location_id: "wh", bin_id: "cold" } }),
+  ]);
+  state.answers.get_packaging_output_corrections = { corrections: [] };
+  expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([
+    expect.objectContaining({ previousCorrectionId: null, bblDrawn: 1, outputs: [expect.objectContaining({ qty_actual: 8 })] }),
   ]);
 });
 
