@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buyerStatus } from "../lib/mgr/order-status";
 import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { recipeIbu } from "../lib/recipe-ibu";
@@ -160,6 +160,9 @@ function markup(node: ReactNode): string {
 function plain(html: string): string {
   return html.replace(/<[^>]*>/g, " ");
 }
+
+// AppShell always has a path in the app; outside a router Next returns null.
+vi.mock("next/navigation", async (original) => ({ ...await original<typeof import("next/navigation")>(), usePathname: () => "/" }));
 
 describe("Product views and shared controls", () => {
   const recipeHtml = markup(createElement(RecipeView, { model: recipeHazyV4 }));

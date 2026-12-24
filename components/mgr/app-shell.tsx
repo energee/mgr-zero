@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { guideHrefFor } from "@/lib/mgr/guide-anchors";
-import { activeChild, activeTab, isUnder, PORTAL_NAV, type NavItem } from "@/lib/mgr/nav";
+import { activeChild, activeTab, isUnder, PORTAL_NAV, STAFF_NAV, type NavItem } from "@/lib/mgr/nav";
 import { HelpCircleIcon } from "@hugeicons/core-free-icons";
 import { cn } from "@/lib/utils";
 
@@ -44,8 +44,10 @@ export type AppShellProps = {
 export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
   // Locations is a Settings page at its own address, so it keeps Settings lit and More open.
-  const navPath = /^\/locations(\/|$)/.test(pathname) ? "/settings" : pathname;
-  const current = activeTab(items, navPath)?.label;
+  const navPath = isUnder(pathname, "/locations") ? "/settings" : pathname;
+  // Matched against every staff entry, not only this role's: Sales can read a
+  // transfer without a link to it, and Work should still open with Sales' links.
+  const current = activeTab([...items, ...STAFF_NAV], navPath)?.label;
   const guideHref = guideHrefFor(pathname);
   const brandMark = (
     <span className="flex items-center gap-2 truncate">
