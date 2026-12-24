@@ -41,6 +41,8 @@ export function StartRunButton({ runId }: { runId: string }) {
   );
 }
 
+/** The materials the planned packages need, with their amounts, as one string to compare two reads of a plan. */
+const plannedAmounts = (plan: PackagingClosePlan) => plan.planned.filter(row => row.qty > 0).map(row => `${row.materialId} ${row.qty}`).sort().join();
 const PLAN_CHANGED = "The material plan changed. Check the material actuals against it, then close again.";
 
 /** Recheck the packages and material plan before submitting the close. `packages` are the active packages of the run's brand. */
@@ -66,8 +68,8 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
     setActuals(previous => [...previous, ...suggestedPackagingActuals({ planned: unsourcedRequirements(current.planned, previous), sources: current.sources })]);
   }
   /** Save an unplanned package at 0 planned. update_packaging_run replaces every output, so the saved ones are read
-   *  again and sent back with it. 0 planned adds no amounts, so a different amount for a material already listed means
-   *  the plan changed since the page loaded. */
+   *  again and sent back with it. 0 planned adds no amounts, so different planned amounts mean the plan changed since
+   *  the page loaded. */
   async function addPackage(skuId: string) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -78,7 +80,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       showPlan(current);
-      if (plan.planned.some(row => current.planned.find(next => next.materialId === row.materialId)?.qty !== row.qty)) setError(PLAN_CHANGED);
+      if (plannedAmounts(current) !== plannedAmounts(plan)) setError(PLAN_CHANGED);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");
     } finally {

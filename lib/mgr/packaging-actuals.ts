@@ -43,8 +43,9 @@ export type PackagingMaterialRecord = {
 /** False for a run closed with no planned materials and no actuals: nothing to show or correct. */
 export const hasPackagingMaterials = (record: PackagingMaterialRecord) => record.planned.length > 0 || record.actuals.length > 0;
 
-/** A blank source row the person fills in; `materialId` starts it on a planned material (Add source). */
-export const emptyPackagingActual = (materialId = ""): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId, locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" });
+/** A blank source row the person fills in; `materialId` starts it on a planned material (Add source).
+ *  Used starts blank, so an untouched row is never read as a 0 somebody entered. */
+export const emptyPackagingActual = (materialId = ""): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId, locationId: "", binId: "", lotId: null, used: "", loss: "0", unused: "0" });
 
 /** A material quantity for reading, up to four decimals; "—" when it is not known. */
 export const materialQty = (value: number | undefined) => value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });

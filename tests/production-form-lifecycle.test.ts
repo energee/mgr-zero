@@ -6,6 +6,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
+import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
 import { monthlyComplianceAugust } from "./fixtures/monthly-compliance";
@@ -280,13 +281,27 @@ it("closes when the run's packages are the ones the form shows", async () => {
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({ runId: "run" })));
 });
 
-it("says the material plan changed when adding a package brings in new amounts for the planned ones", async () => {
-  const [material, ...rest] = hazyCloseFields.plan.planned;
+it.each([
+  ["a new amount for a planned material", ([material, ...rest]: typeof hazyCloseFields.plan.planned) => [{ ...material, qty: material.qty * 2 }, ...rest]],
+  ["a material newly on a planned package", (planned: typeof hazyCloseFields.plan.planned) => [...planned, { materialId: "tray", name: "Tray", unit: "each", lotTracked: false, qty: 100 }]],
+  ["a planned material that is gone", (planned: typeof hazyCloseFields.plan.planned) => planned.slice(1)],
+])("says the material plan changed when adding a package brings in %s", async (_, change) => {
   vi.mocked(command).mockResolvedValueOnce({ outputs: [] })
-    .mockResolvedValueOnce({ ...hazyCloseFields.plan, revision: "next", planned: [{ ...material, qty: material.qty * 2 }, ...rest] });
+    .mockResolvedValueOnce({ ...hazyCloseFields.plan, revision: "next", planned: change(hazyCloseFields.plan.planned) });
   action.run.mockResolvedValueOnce(true);
   await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
   expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material plan changed"));
+});
+
+it("does not count an untouched Add source row as nothing used", () => {
+  const [material] = hazyCloseFields.plan.planned;
+  const form = () => closeRun({ initialPlan: { ...hazyCloseFields.plan, planned: [material] } });
+  form().props.onField("lotCode", "LOT");
+  for (const row of form().props.model.actuals) form().props.onRemove(row.key);
+  form().props.onAdd(material.materialId);
+  expect(packagingCloseReason(form().props.model)).toContain("complete material actuals");
+  form().props.onActual(form().props.model.actuals[0].key, { used: "0" });
+  expect(packagingCloseReason(form().props.model)).toBeNull();
 });
 
 it("starts a package saved at 0 planned with no count and no material use, so a reopened form still asks for both", () => {
