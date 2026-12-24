@@ -1,9 +1,16 @@
 // Gates branch identity diagnostics without querying or resetting a database.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { expectedMigration, assertMigration, assertIdentity, localEnvironment, stripIdentityTypes } from "../scripts/test-db-schema.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectedMigration, assertMigration, assertIdentity, localEnvironment, localExpectation, stripIdentityTypes } from "../scripts/test-db-schema.mjs";
 
 describe("test database schema guard", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("fingerprints the migrations without starting git, whose hash-object could wait on its input forever", () => {
+    vi.stubEnv("PATH", "");
+    expect(localExpectation().fingerprint).toMatch(/^mgr-schema [0-9a-f]{40}$/);
+  });
+
   it("refuses missing local configuration instead of inherited app settings", () => {
     expect(() => localEnvironment(`missing-test-env-${crypto.randomUUID()}`)).toThrow("Run scripts/test-db.sh before local tests");
   });
