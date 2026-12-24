@@ -89,6 +89,13 @@ it("moves to a new day even when stock is unchanged, and says so when that clear
   expect(draw(tomorrow).state.cleared).toBe(true);
 });
 
+it("says which counts to redo, not the old refusal, once new stock clears one", () => {
+  const before = snapshot("one", line("a", 4), line("b", 2));
+  for (const [index, value] of ["3", "2"].entries()) { const view = draw(before); view.onQuantity(view.state.draft.lines[index].key, value); }
+  action.error = "stock or prior count changed";
+  expect(draw(snapshot("two", line("a", 4), line("b", 5))).state).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
+});
+
 it("keeps the notice through a second refresh, and gives none once that day's count is saved", () => {
   const first = snapshot("one", line("a", 4));
   const view = draw(first);

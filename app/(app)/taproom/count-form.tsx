@@ -200,8 +200,9 @@ export function TaproomCountForm({ breweryId, snapshot, projection, lotLabels, r
   if (action.pending && state.attempt.kind !== "unknown" && state.attempt.kind !== "submitting") {
     return <CommandFormMessage tone="warning">An earlier count request is unresolved. Use Retry saved request before starting another count.</CommandFormMessage>;
   }
-  // Moving to new stock clears the attempt, so a refusal that came with it is still said until the next change.
-  const shown: TaproomCountState = state.attempt.kind === "idle" && action.error ? { ...state, attempt: { kind: "error", message: action.error } } : state;
+  // Moving to new stock clears the attempt, so a refusal that came with it is still said until the next change,
+  // unless the move cleared counts: that notice says what to do now.
+  const shown: TaproomCountState = state.attempt.kind === "idle" && !state.cleared && action.error ? { ...state, attempt: { kind: "error", message: action.error } } : state;
   // The key redraws the view for new stock or a new day, so Hide counted cannot hide a bucket that went blank.
   return <WeeklyCountDraftView key={`${state.draft.countedOn}:${state.draft.revision}`} state={shown} roles={roles} lotLabels={lotLabels} timeZone={timeZone} print={print}
     priorHref={state.draft.priorCount ? `/taproom?location=${state.draft.locationId}&count=${state.draft.priorCount.id}` : undefined}
