@@ -94,6 +94,13 @@ instead of `/accept`, and never sets a password. Keep the hosted Site URL
 free of a trailing slash: the template appends `/auth/confirm` to it. Both
 were set on 2026-11-23 after staff reported that invites did not let them in.
 
+Keep `{{ .ConfirmationURL }}` in `recovery.html`. The app exchanges its code with
+the secret kept in the browser that asked, so the link works only in that
+browser. A `token_hash` link would open anywhere, but Auth then records the
+session as `otp`, not `recovery` (checked on local Auth v2.199.0, 2026-12-24).
+Both `hasRecentRecovery` and the current-password rule above need `recovery`,
+so the person would be asked for the password they forgot.
+
 Emailed links last 24 hours: `otp_expiry` in `supabase/config.toml` and
 `mailer_otp_exp` on hosted Auth are both 86400. The reset and sign-in emails
 state that limit, so change the setting and the wording together. An invite
