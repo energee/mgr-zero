@@ -248,7 +248,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Preview exact base-unit lot adjustments and the stock revision required to record a material count
+Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile
 
 | Field | Type | Required |
 | --- | --- | --- |
