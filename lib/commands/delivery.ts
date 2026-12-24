@@ -51,7 +51,7 @@ const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", 
 const transferDoc = (t: TransferRow): StopDoc => ({ id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · ") });
 
 defineQuery({
-  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped orders and picked transfers on no route; and the members who may drive, with their emails",
+  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route; and the members who may drive, with their emails",
   roles: [...READ],
   input: z.object({ id: z.string().uuid().optional().describe("Only this route"), date: isoDate.optional().describe("Only routes running on this day"), status: z.enum(ROUTE_STATUSES).optional().describe("open, the default, is every route not yet returned; returned is every returned route") }),
   handler: async (ctx, i) => {

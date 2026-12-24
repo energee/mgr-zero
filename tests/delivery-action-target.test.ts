@@ -13,7 +13,6 @@ const { action, targets, view, router } = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: (target?: string) => { targets.push(target); return action; } }));
-vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "driver", breweryId: "brewery" }) }));
 vi.mock("@/components/mgr/views/confirm-delivery", () => ({ DeliveryOutcomeForm: (props: typeof view.props) => { view.props = props; return null; } }));
 import { DeliveredForm } from "@/app/(app)/work/deliveries/[id]/delivered-form";
 
