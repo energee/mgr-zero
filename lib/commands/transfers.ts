@@ -68,7 +68,7 @@ type TransferLine = { sku_id: string | null; material_id: string | null; keg_poo
 
 /** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
  *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order.
- *  The rows do not name their line. When one item goes from two source bins, each to the same two destination bins, more than one split can fit: those lines read null. */
+ *  The rows do not name their line. When one item's lines cross between several source and destination bins, a line these bin totals cannot settle reads null. */
 async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<(number | null)[]> {
   const receivedAt = transfer.received_at!;
   const note = `transfer ${transfer.id}`;

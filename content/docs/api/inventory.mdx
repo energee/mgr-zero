@@ -34,8 +34,9 @@ that has not departed, depart the route or remove the stop before receiving.
 on a picked or in-transit transfer. Once a transfer is received, each line also
 has `qty_received`, worked out from the ledger rows. Those rows name the item
 and the bin, not the line. Lines with the same item and the same two bins share
-the amount in entry order. `qty_received` is `null` when the rows fit more than
-one answer, which needs one item moving from two bins to the same two bins.
+the amount: picked lines are filled first, then in entry order. `qty_received`
+is `null` when one item's lines cross between several source and destination
+bins and the bin totals do not settle the line.
 
 `create_bin` and `update_bin` reject names already used by another bin at the
 same location and brewery, comparing after trimming spaces and ignoring case.
