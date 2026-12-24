@@ -51,6 +51,9 @@ removals = ending. Rules that v1 got wrong at least once:
   records the old/new basis, actor, time and reason permanently, and flags every
   filed period whose report figures change or whose start the new basis
   invalidates. Filed snapshots remain unchanged; amended filings happen outside MGR.
+- Beer produced is the knockout volume of each current brew turn, on Brewed on. A batch
+  started by transfer produces nothing. Count overage and shortage are finished-goods
+  adjustments, on the day the ledger counts them.
 - Zero cells print as `0.00`, never blank.
 - The cellar column is the one identity exemption: beer leaves the cellar by being
   packaged, which is not a removal; its balance is carried on the beer-in-process line.
