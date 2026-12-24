@@ -65,7 +65,9 @@ Duplicate findings with a unique structural match use the source structure and c
 
 Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
 
-Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement on a shared finding caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+
+When two reports have different finding IDs, the audit also checks their first two source citations in order. Both verifiers must directly confirm both locations on the pinned revision. The first must be in an affected file. Only a unique pair of confirmed reports from opposite reviewers in the same batch counts. These evidence-only matches count once for blind agreement, even if the rule or severity differs. Such differences count as conflicts. The reports keep separate histories, confidence and issue decisions and earn no filing credit.
 
 When upgrading from rule-specific copy IDs, existing issue links and decisions carry over. Those pairs start a fresh confirmation streak because the old comparison history did not record the rule separately. A new consensus earns 1/3, not automatic filing.
 

@@ -252,8 +252,9 @@ export function assess(plan, investigation, verification, { cwd = process.cwd(),
     const [first, second, policy] = finding.evidence;
     // Ordered, unlike copies: the faulty operation and the result it produces.
     // Refutation and supporting context cannot substitute for either site.
-    const behavior = !finding.rule.startsWith("DUP-") && second && finding.paths.includes(first.path)
+    const checkedPair = second && finding.paths.includes(first.path)
       && [first, second].every(site => site.quote.trim().length >= 12 && checked(site));
+    const behavior = checkedPair && !finding.rule.startsWith("DUP-");
     if (confidence === 3 && finding.rule.startsWith("DUP-") && second
         && (permissionList(first.quote) || permissionList(second.quote))) {
       // A third matching list cannot establish a shared policy.
@@ -264,6 +265,8 @@ export function assess(plan, investigation, verification, { cwd = process.cwd(),
     const locations = new Map(allEvidence.map(({ path, line }) => [`${path}\0${line}`, { path, line }]));
     return {
       ...finding,
+      // Only compare these locations within this pinned audit, never across revisions.
+      ...(checkedPair && { discoveryPair: JSON.stringify([first.path, first.line, second.path, second.line]) }),
       ...(behavior && { behaviorId: createHash("sha256").update(JSON.stringify([
         "behavior", finding.rule, finding.paths, sourceSite(first), sourceSite(second),
       ])).digest("hex") }),
