@@ -16,7 +16,7 @@ export const matrix = {
   agent_proposals: "deny", agent_sessions: "deny", agent_session_steps: "deny", agent_session_notes: "deny", sale_channels: "deny", channel_prices: "deny", price_group_barcodes: "deny", inventory_movements: "deny", allocations: "deny",
   taproom_pars: "taproom", tap_intervals: "tenant", taproom_counts: "tenant", taproom_count_lines: "tenant", recipes: "deny", recipe_versions: "deny", recipe_ingredients: "deny", recipe_water_additions: "deny",
   vessels: "deny", batches: "deny", vessel_occupancies: "deny", transfers: "deny", volume_adjustments: "deny", volume_adjustment_reclassifications: "deny",
-  fermentation_readings: "deny", material_movements: "deny", batch_additions: "deny", brew_records: "deny", brew_pulls: "deny", packaging_runs: "deny",
+  fermentation_readings: "deny", fermentation_reading_voids: "deny", material_movements: "deny", batch_additions: "deny", brew_records: "deny", brew_pulls: "deny", packaging_runs: "deny",
   lots: "deny", packaging_run_outputs: "deny", packaging_run_consumptions: "deny", packaging_material_records: "deny", packaging_material_actuals: "deny", material_contracts: "deny",
   packaging_output_corrections: "deny", releases: "deny",
   purchase_orders: "deny", purchase_order_lines: "deny", receipts: "deny", receipt_lines: "deny",
@@ -57,6 +57,7 @@ const privilegedRead: Partial<Record<Table, true>> = {
   qbo_customer_snapshots: true, qbo_customer_decisions: true,
   reporting_basis_corrections: true, report_basis_amendments: true,
   invoice_payments: true, invoice_payment_voids: true,
+  fermentation_reading_voids: true,
   cola_label_images: true,
   packaging_output_corrections: true,
   pos_location_mapping_history: true,
@@ -123,6 +124,9 @@ export async function fixtures() {
   await put("transfers", { from_occupancy_id: occupancy.id, to_occupancy_id: occupancy2.id, bbl: 1, created_by: owner.id });
   await put("volume_adjustments", { occupancy_id: occupancy.id, bbl: -1, reason: "loss", created_by: owner.id });
   await put("fermentation_readings", { batch_id: batch.id, occupancy_id: occupancy.id, gravity_plato: 5, created_by: owner.id });
+  // Written only by void_fermentation_reading, so it goes in with privileged SQL.
+  sql(`insert into public.fermentation_reading_voids(id,brewery_id,batch_id,occupancy_id,at,gravity_plato,created_by,reason,voided_by)
+    values (gen_random_uuid(),'${brewery.id}','${batch.id}','${occupancy.id}','${now}',50,'${owner.id}','Authorization fixture','${owner.id}')`, true);
   const consumption = await put("material_movements", { material_id: material.id, location_id: wh.id, bin_id: wh.binId, qty: -1, type: "consumption", created_by: owner.id });
   await put("batch_additions", { batch_id: batch.id, stage: "mash", movement_id: consumption.id });
   await put("brew_pulls", { batch_id: batch.id, material_id: material.id, location_id: wh.id, bin_id: wh.binId, qty: 1, updated_by: owner.id });
