@@ -43,7 +43,7 @@ export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"
 
 /** A stop with the document it delivers embedded, so its label never depends on a brewery-wide read. */
 type StopRow = DeliveryRow & { shipments: (ShipmentRow & { invoice_timing: "now" | "on_delivery" }) | null; stock_transfers: TransferRow | null };
-// Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup.
+// Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup and orders.kind.
 const SHIPMENT_LABEL = "orders!inner(order_no, customers(name), ship_tos(label))";
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
 
@@ -51,7 +51,7 @@ const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", 
 const transferDoc = (t: TransferRow): StopDoc => ({ id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · ") });
 
 defineQuery({
-  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped orders and picked transfers on no route; and the members who may drive, with their emails",
+  name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route; and the members who may drive, with their emails",
   roles: [...READ],
   input: z.object({ id: z.string().uuid().optional().describe("Only this route"), date: isoDate.optional().describe("Only routes running on this day"), status: z.enum(ROUTE_STATUSES).optional().describe("open, the default, is every route not yet returned; returned is every returned route") }),
   handler: async (ctx, i) => {
@@ -67,10 +67,11 @@ defineQuery({
     // ponytail: a carrier-shipped order still waits in "unassigned" until someone routes it; a
     // shipment-level "handed to carrier" state is the upgrade path once that list outgrows one screen.
     // A pickup order (orders.pickup) is the customer collecting it, so it never waits here.
+    // Nor does a taproom_transfer order: Complete transfer already put its beer in the taproom.
     const [routes, shipments, transfers, team, today, returnedRoutes] = await Promise.all([
       completeRows<RouteRow>("Routes", start => q.range(start, start + PAGE_SIZE - 1)),
       completeRows("Unrouted shipments", (start) => ctx.db.from("shipments").select(`id, ${SHIPMENT_LABEL}, deliveries(id)`, { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).is("deliveries", null).eq("orders.pickup", false).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<ShipmentRow[]>,
+        .eq("brewery_id", ctx.breweryId).is("deliveries", null).eq("orders.pickup", false).eq("orders.kind", "wholesale").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<ShipmentRow[]>,
       completeRows("Unrouted transfers", (start) => ctx.db.from("stock_transfers").select(`id, ${TRANSFER_LABEL}, deliveries(id)`, { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("status", ["picked", "in_transit"]).is("deliveries", null).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<TransferRow[]>,
       // The roster names each driver by email (#1124). Emails live in auth.users, which this client

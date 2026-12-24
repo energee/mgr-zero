@@ -106,6 +106,7 @@ describe("the order lifecycle has one owner", () => {
     expect(ORDER_STATUSES.filter((s) => orderAllows("ship_order", s))).toEqual(["picked"]);
     expect(ORDER_STATUSES.filter((s) => orderAllows("record_pick", s))).toEqual(["confirmed", "picked"]);
     expect(ORDER_STATUSES.filter((s) => orderAllows("cancel_order", s))).toEqual(["draft", "submitted", "confirmed", "picked"]);
+    expect(ORDER_STATUSES.filter((s) => orderAllows("set_order_date_and_po", s))).toEqual(["submitted", "confirmed", "picked"]);
     expect(ORDER_STATUSES.filter((s) => orderAllows("set_order_pickup", s))).toEqual(["draft", "submitted", "confirmed", "picked"]);
   });
 
