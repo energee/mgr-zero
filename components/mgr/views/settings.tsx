@@ -22,6 +22,7 @@ export function SettingsView({
   breweryForm,
   releaseForm,
   palletForm,
+  quantitiesForm,
   unitsForm,
   fulfillmentForm,
   aiModelForm,
@@ -36,6 +37,8 @@ export function SettingsView({
   releaseForm?: ReactNode;
   /** Live: PalletRulesForm. */
   palletForm?: ReactNode;
+  /** Live: FractionalQuantitiesForm. */
+  quantitiesForm?: ReactNode;
   /** Live: GravityUnitForm part="brewery". */
   unitsForm?: ReactNode;
   fulfillmentForm?: ReactNode;
@@ -61,7 +64,7 @@ export function SettingsView({
           {E.nav("Details and production", "Timezone, gravity, reporting basis and water profiles")}
         </a>
         <a id="settings-directory-sales" className="block scroll-mt-4" href="#settings-sales">
-          {E.nav("Sales and fulfillment", "Channels, releases, pallets and wholesale fulfillment")}
+          {E.nav("Sales and fulfillment", "Channels, order quantities, releases, pallets and wholesale fulfillment")}
         </a>
         <a id="settings-directory-connections" className="block scroll-mt-4" href="#settings-connections">
           {E.nav("Connections", "Accounting, Square and Slack")}
@@ -96,6 +99,7 @@ export function SettingsView({
           <section aria-labelledby="settings-sales" className="flex min-w-0 flex-col gap-2">
             <h2 id="settings-sales" tabIndex={-1} className="mt-3 scroll-mt-4 text-base font-semibold">Sales and fulfillment</h2>
             {E.nav("Sale channels", navAbout("Sale channels"), "", undefined, hrefs.channels)}
+            {quantitiesForm}
             {releaseForm ?? (model.releases && <ReleaseSettingsFormView initial={model.releases} shares={model.releaseShares} />)}
             {palletForm ?? (model.pallets && <PalletRulesFormView initial={model.pallets.values} sizes={model.pallets.sizes} />)}
             {fulfillmentForm ?? <PortalFulfillmentView locations={model.warehouseOptions} currentId={model.warehouseId} />}

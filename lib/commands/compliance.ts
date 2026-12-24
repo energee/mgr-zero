@@ -87,9 +87,9 @@ defineQuery({
   input: z.object({}),
   handler: async (ctx) => {
     const [brands, approvals, registrations, licenses] = await Promise.all([
-      rows<{ id: string; name: string }>(ctx.db.from("brands").select("id, name").eq("brewery_id", ctx.breweryId).order("name")),
-      rows<Approval>(ctx.db.from("brand_approvals").select("*").eq("brewery_id", ctx.breweryId).order("kind")),
-      rows<Registration>(ctx.db.from("state_registrations").select("*").eq("brewery_id", ctx.breweryId).order("state")),
+      completeRows("Brands", start => ctx.db.from("brands").select("id, name", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
+      completeRows<Approval>("Brand approvals", start => ctx.db.from("brand_approvals").select("*", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
+      completeRows<Registration>("State registrations", start => ctx.db.from("state_registrations").select("*", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("state").order("id").range(start, start + PAGE_SIZE - 1)),
       rows<License>(ctx.db.from("brewery_state_licenses").select("*").eq("brewery_id", ctx.breweryId).order("state").order("kind")),
     ]);
     return {

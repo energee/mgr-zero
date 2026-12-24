@@ -175,6 +175,7 @@ const AUTHENTICATED_RPCS = [
   "portal_release_share(uuid)",
   "portal_pallet_rules(uuid)",
   "set_pallet_rules(uuid,jsonb,uuid)",
+  "set_fractional_order_quantities(uuid,boolean,uuid)",
   "portal_suggested_order(uuid)",
   "portal_brewery_rows()",
   "portal_customer_rows()",
