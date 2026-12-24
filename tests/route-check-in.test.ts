@@ -43,10 +43,10 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
     id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: driverId, driver_email: driverId ? "sam@example.test" : null,
     vehicle: "Box truck 2", note: null, departed_at: "2026-09-10T12:10:00Z",
     returned_at: phase === "returned" ? "2026-09-10T15:00:00Z" : null,
-    stops: phase === "open stops" ? [stop, {
-      ...stop, id: driverRouteA.stops[0].key, stop_no: 3, label: driverRouteA.stops[0].title,
+    stops: phase === "open stops" ? [stop, ...driverRouteA.stops.slice(0, 2).map((open, index) => ({
+      ...stop, id: open.key, stop_no: 3 + index, label: open.title,
       delivered_at: null, outcome: null, outstanding_qty: 0,
-    }] : [stop],
+    }))] : [stop],
   };
   const ctx: Ctx = { db: null as unknown as Ctx["db"], userId: "driver", breweryId: "brewery", roles };
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
@@ -71,11 +71,13 @@ it.each([
   { roles: ["sales", "warehouse"], assigned: "driver", allowed: true },
   { roles: ["admin"], assigned: null, allowed: true },
   { roles: ["admin"], assigned: "someone-else", allowed: true },
-] satisfies { roles: StaffRole[]; assigned: string | null; allowed: boolean }[])("shows Next to $roles with driver $assigned, Deliver allowed=$allowed", async ({ roles, assigned, allowed }) => {
+] satisfies { roles: StaffRole[]; assigned: string | null; allowed: boolean }[])("shows Next to $roles with driver $assigned, Deliver on every open stop allowed=$allowed", async ({ roles, assigned, allowed }) => {
   const html = await renderRoute(roles, "open stops", "now", 2, assigned);
-  expect(html).toContain(">Next<");
+  // Only the lowest open stop is Next, but a driver may deliver out of order.
+  expect(html.match(/>Next</g)).toHaveLength(1);
+  expect(html.match(/>Later</g)).toHaveLength(1);
   expect(html.includes(">Deliver<")).toBe(allowed);
-  expect(html.includes(`href="/work/deliveries/${driverRouteA.stops[0].key}"`)).toBe(allowed);
+  for (const stop of driverRouteA.stops.slice(0, 2)) expect(html.includes(`href="/work/deliveries/${stop.key}"`), stop.key).toBe(allowed);
 });
 
 const permissions: { roles: StaffRole[]; timing: Timing; allowed: boolean }[] = [

@@ -26,7 +26,8 @@ purchasing  vendors materials material_lots material_movements material_contract
             receipts receipt_lines
 production  recipes recipe_versions recipe_ingredients recipe_water_additions water_profiles
             batches batch_additions brew_records brew_pulls vessels vessel_occupancies
-            fermentation_readings volume_adjustments volume_adjustment_reclassifications
+            fermentation_readings fermentation_reading_voids volume_adjustments
+            volume_adjustment_reclassifications
 packaging   packaging_runs packaging_run_outputs packaging_run_consumptions
             packaging_material_actuals packaging_material_records
 kegs/tap    keg_pools keg_events tap_intervals taproom_counts taproom_count_lines taproom_pars

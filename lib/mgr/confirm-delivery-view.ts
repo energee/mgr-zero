@@ -12,6 +12,8 @@ export type ConfirmDeliveryViewModel = {
   heading: string;
   /** Undefined for an internal transfer; null for an unrecorded customer destination. */
   shipTo?: ShipToSnapshot | null;
+  /** The order's note, typed by staff or the buyer. */
+  note?: string;
   invoiceTiming: string;
   lines: ConfirmDeliveryLineView[];
   receivedBy?: string;

@@ -419,7 +419,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     correct_brew_record: [B,R(),"Test correction",1,[],{},true,R()],
     get_brew_day_plan: [B,plannedBatch.id], get_brew_record: [B,plannedBatch.id], record_cellar_transfer: [B,f.occupancy.id,emptyVessel.id,1,0,R(),null,null],
     record_batch_addition: [B,f.occupancy.id,MAT,"dry_hop",null,1,null,R(),null],
-    record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
+    record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], void_fermentation_reading: [B,sql(`select id from public.fermentation_readings where brewery_id='${B}'`,true)[0],"Fixture",null,null,null,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
     record_repack: [B,W,BIN,parentSku.id,1,SKU,6,R(),null], record_stock_transfer_pick: [submitted.id,[{line_id:transferLine.id,qty:1}],R()], record_submitted_order_occurrence: [f.order.id],
     cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], set_recipe_base: [B,f.recipe.id,null,R()], set_batch_recipe: [B,plannedBatch.id,f.recipe.id,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
     cancel_packaging_run: [B,readyRun.id,R()], reschedule_packaging_run: [B,readyRun.id,day,R()],
@@ -534,7 +534,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const serviceCases: Record<string, unknown[]> = {
     set_qbo_beer_sales_mapping: [B,R(),f.taproom.id,"beer",R(),true],
     freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
-    lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null],
+    lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null], count_undelivered_order_emails: [],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
     record_qbo_invoice_sync_failure: [B,f.taproom.id,R()],
     store_integration_tokens: [B,"square",pos,f.owner.id,"fixture-access","fixture-refresh"], read_integration_tokens: [B,"square",pos,f.owner.id],

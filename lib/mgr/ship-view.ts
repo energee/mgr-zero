@@ -2,6 +2,7 @@
 import { docNo } from "./doc-no";
 import { lineLabel, type BrandedSku } from "./brand-lines";
 import { saleVolume } from "@/lib/volume";
+import type { ShipSources } from "@/lib/commands/orders";
 import { stateOrCountry } from "./ship-to-view";
 
 export type ShipLineView = {
@@ -53,6 +54,11 @@ export type ShipSnapshot = {
   locations: { id: string; name: string }[];
   invoiceTiming?: "now" | "on_delivery";
 };
+
+/** "Cooler A · L-0901 · 12 available": one bin and lot holding a line's beer, on Pick and on Ship. */
+export function shipSourceLabel(stock: ShipSources["stock"][number], bins: { id: string; name: string }[]): string {
+  return `${bins.find((bin) => bin.id === stock.bin_id)?.name ?? stock.bin_id} · ${stock.lot_code ?? "Untracked / legacy stock"} · ${stock.qty} available`;
+}
 
 const pickedOf = (l: ShipSnapshot["lines"][number]) => Number(l.qty_picked ?? 0);
 const shipOf = (l: ShipSnapshot["lines"][number]) => Number(l.qty_shipped ?? pickedOf(l));

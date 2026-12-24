@@ -660,9 +660,19 @@ entry only (decision). A set occupancy must hold the batch: composite FK
 `(occupancy_id, batch_id, brewery_id) → vessel_occupancies (id, batch_id, brewery_id)`.
 A batch-only reading is imported history or a reading with no tank; live readings
 always name the tank, so "reading due" stays per tank. idx `(occupancy_id, at)`,
-`(batch_id, at)`. Mutable (typo fixes), staff only. `brew_records.occupancy_id` is
+`(batch_id, at)`. Staff only. A reading is corrected only by a void (below). `brew_records.occupancy_id` is
 optional on the same composite FK; only `record_historical_batch` writes a tankless
 record (`20261014100300_history_without_tanks.sql`).
+
+### `fermentation_reading_voids`
+One row per voided reading: the reading's own id and columns, plus `reason text not
+null` (≤ 500 characters), `voided_by, voided_at`. `void_fermentation_reading` MOVES
+the row here from `fermentation_readings`, so no reader of that table can count a
+voided reading by forgetting a filter. A replacement is a new
+`fermentation_readings` row at the same time and tank, which is how a completed
+batch is corrected. Never changed after that. Only the reading log
+(`list_fermentation_readings({ voided: true })`) reads it. Select for staff; no
+other grant.
 
 ### `batch_additions`
 `batch_id → batches, occupancy_id → vessel_occupancies, recipe_ingredient_id →
