@@ -187,14 +187,19 @@ describe("get_today (registered reader)", () => {
     expect((await rows()).find((i) => i.subjectId === id)).toBeUndefined();
   });
 
-  it("keeps a picked order on pick_due while any line is still owed", async () => {
+  it("moves a short-picked order to ship_due and says it was picked short", async () => {
     const id = await createOrder("2026-09-07", true, true);
     const { data: line } = await admin.from("order_lines").select("id").eq("order_id", id).single();
-    await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() });
-    const owed = (await today(warehouse, "2026-09-07T12:00:00Z")).find((i) => i.reason === "pick_due" && i.subjectId === id);
-    expect(owed).toBeDefined();
-    await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: 1 }], p_request_id: crypto.randomUUID() });
-    expect((await today(warehouse, "2026-09-07T12:00:00Z")).find((i) => i.reason === "pick_due" && i.subjectId === id)).toBeUndefined();
+    const pick = async (qty: number) => {
+      const { error } = await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: qty }], p_request_id: crypto.randomUUID() });
+      expect(error).toBeNull();
+      return (await today(warehouse, "2026-09-07T12:00:00Z")).filter((i) => i.subjectId === id).map((i) => [i.reason, i.detail]);
+    };
+    expect(await pick(0)).toEqual([["ship_due", "ship due · ships Sep 7, 2026 · picked short"]]);
+    expect(await pick(1)).toEqual([["ship_due", "ship due · ships Sep 7, 2026"]]);
+    // An old picked order with an uncounted line: Ship refuses it, so it stays on Pick.
+    await sql.query("update order_lines set qty_picked = null where id = $1", [line!.id]);
+    expect((await today(warehouse, "2026-09-07T12:00:00Z")).filter((i) => i.subjectId === id).map((i) => i.reason)).toEqual(["pick_due"]);
   });
 
   it("moves a fully picked order from pick_due to ship_due until it ships (#1514)", async () => {

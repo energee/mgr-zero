@@ -10,8 +10,9 @@ import type { ProposalViewModel } from "@/lib/mgr/proposal-view";
 type Row = ProposalViewModel["rows"][number];
 
 /** A changed field reads "old, arrow, new", the old one struck through; a screen reader hears "was … now …".
- *  A field an edit leaves as it is says so. */
+ *  A field an edit leaves as it is says so. A list item's fields read one to a line, each after its own label. */
 function fieldDisplay({ value, was, unchanged }: Row) {
+  if (typeof value !== "string") return value.map(field => <span key={field.label} className="block"><span className="font-medium text-foreground">{field.label}</span> {field.value}</span>);
   const changed = was !== undefined;
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {changed && <>
@@ -54,7 +55,8 @@ export function ProposalCard({ model, actions, title, editing }: { model: Propos
     {model.requesterName && E.row("Requested by", model.requesterName)}
     {model.slackThreadHref && E.row("Conversation", <a href={model.slackThreadHref} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
     {model.note && E.note(model.note.text, model.note.role)}
-    {model.rows.map(row => <div key={row.field}>{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
+    {/* A row clips long text by default; nothing a person is approving may be hidden. */}
+    {model.rows.map(row => <div key={row.field} className="[&_[data-slot=item-description]]:line-clamp-none [&_[data-slot=item-title]]:line-clamp-none">{editing && row.edit ? fieldInput(row, row.edit, editing) : E.row(row.label, fieldDisplay(row))}</div>)}
     {E.row("If this is wrong", model.undo)}
     {model.canDecide && decisions}
   </>;

@@ -4,6 +4,7 @@ import type { WorkKind, WorkRow } from "@/lib/commands/landings";
 import type { EmptyState } from "@/lib/mgr/empty-state";
 import { STAFF_NAV } from "@/lib/mgr/nav";
 import { breweryDate } from "@/lib/date-format";
+import { routeOverdue } from "@/lib/mgr/fulfillment-workflow";
 import { purchaseOrderOverdue } from "@/lib/mgr/purchase-orders-view";
 import { pastDueDay, pastDueTime, type TodayIcon } from "@/lib/mgr/today-view";
 
@@ -75,13 +76,15 @@ export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
 export type WorkClock = { timeZone: string; now: Date };
 
 /** Whether a row is late, by the rule of the list that owns it: a reading by Today's due time (the only batch task
- *  with a due date), a purchase order by its expected day, an order by its ship day. A route is not judged. */
+ *  with a due date), a purchase order by its expected day, a route by its
+ *  delivery day (routeOverdue), an order by its ship day and a next stop by its route's day, as on Today. */
 function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
   if (!row.dueAt) return false;
   if (row.kind === "batches") return pastDueTime(new Date(row.dueAt), now);
   const today = breweryDate(timeZone, now);
   if (row.kind === "POs") return purchaseOrderOverdue(row.verb, row.dueAt, today);
-  return Boolean(row.orderId) && pastDueDay(row.dueAt, timeZone, today);
+  if (row.routeState) return routeOverdue(row.routeState, row.dueAt, today);
+  return Boolean(row.orderId || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
 }
 
 export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {

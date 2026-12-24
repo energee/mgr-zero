@@ -179,7 +179,8 @@ export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
 }
 
 /** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due").
- *  get_today writes the whole text, which Slack and Work still read. */
+ *  get_today writes the whole text, which Slack and Work still read. For an order that is
+ *  "<state> · ships <date>[ · changed after pick | · picked short]" or "<state> · no ship date". */
 function withoutState(detail: string, state: string): string[] {
   return detail.split(" · ").filter((part, i) => !(i === 0 && part.toLowerCase() === state.toLowerCase()));
 }

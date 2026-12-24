@@ -111,8 +111,15 @@ customer's default QuickBooks code if configured. A successful push with
 If the invoice or credit memo still has `qbo_sync_status: "push_failed"` in the
 connected company, fix the rejection and use `newAttemptReason: "corrected"`
 with a new request ID. If changing companies reset the status to `pending`,
-remap the document and omit `newAttemptReason` from both the tax preview and
-the new push. Use a fresh request ID for that push.
+bind the customer with
+[set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (admin or
+sales). Then an Admin maps the new company's items. Map
+[set_qbo_beer_sales_mapping](/docs/api/team#set_qbo_beer_sales_mapping) when the
+document has beer lines, [set_qbo_deposit_mapping](/docs/api/team#set_qbo_deposit_mapping)
+when it has keg deposit or refund lines, and
+[set_qbo_one_way_fee_mapping](/docs/api/team#set_qbo_one_way_fee_mapping) when
+it has one-way fee lines. Then omit `newAttemptReason` from both the tax preview
+and the new push. Use a fresh request ID for that push.
 
 An uncertain push must instead reuse the original request. MGR checks the
 saved document before sending it again. A pending attempt cannot be redirected
@@ -197,6 +204,8 @@ allocations. A shipped order cannot be cancelled.
 If a write times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
 retry as the original user with identical input and the same `requestId`. The
 [retry rules](/docs/api#idempotency) explain the other cases.
+
+`get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format. It is left out when the format has no volume yet. Its `eventSkus` array names the SKUs that an earlier order change mentioned but that no line holds now, so history can show their names. Each entry has `id`, `name`, `brands` (`name` and `alias`) and `formats` (`name`).
 
 {/* ops:orders */}
 

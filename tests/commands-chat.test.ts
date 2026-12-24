@@ -54,8 +54,8 @@ describe("chat integration state", () => {
     expect((await admin.from("notification_occurrences").select("state").eq("id", occurrence).single()).data?.state).toBe("active");
     expect(await runCommand("get_today",{},ctx)).toEqual(dueBefore);
   });
-  it("supports all reasons, quiet validation, preference replay and App Home independence", async () => {
-    for (const reason of ["submitted_order","pick_due","restock_due","delivery_next","fermentation_reading_overdue","invoice_question","operations_digest"]) {
+  it("supports all personal reasons, quiet validation, preference replay and App Home independence", async () => {
+    for (const reason of ["submitted_order","pick_due","restock_due","delivery_next","fermentation_reading_overdue","invoice_question"]) {
       expect(await runCommand("set_notification_preference", {reason,enabled:true}, ctx)).toEqual({ok:true});
     }
     const requestId = crypto.randomUUID();
