@@ -2,7 +2,12 @@
 // (readingCorrection), and how a log draws a voided one (ReadingHistory, Vessel detail).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import type * as CommandForm from "@/lib/commands/use-command-form";
+
+const { useCommandForm } = vi.hoisted(() => ({ useCommandForm: vi.fn((command: string, options: { target?: string }) => ({ command, options, open: false, setOpen() {}, submitting: false, error: null, submit() {} })) }));
+vi.mock("@/lib/commands/use-command-form", async original => ({ ...await original<typeof CommandForm>(), useCommandForm }));
+import { VoidReadingForm } from "@/app/(app)/cellar/void-reading-form";
 import { ReadingHistory } from "@/components/mgr/views/reading-history";
 import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
 import { correctionValues, readingCorrection } from "@/lib/mgr/fermentation-reading-view";
@@ -52,4 +57,9 @@ it("reads the gravity trend from the newest tank's live readings only", () => {
   const state = (rows: object[]) => productionWorkflow("list_fermentation_readings", rows)?.state;
   expect(state([at(14, 24, { void_reason: "Typed wrong" }), at(13, 2.4), at(11, 2.4)])).toBe("gravity_stable");
   expect(state([at(14, 2.4), at(13, 9, { occupancy_id: "fv2" }), at(11, 2.4)])).toBe("gravity_stable");
+});
+
+it("keeps one reading's unanswered correction from blocking another's", () => {
+  renderToStaticMarkup(createElement(VoidReadingForm, { reading, takenAt: "Oct 12", unit: "plato", canReadAgain: true }));
+  expect(useCommandForm).toHaveBeenCalledWith("void_fermentation_reading", expect.objectContaining({ target: reading.id }));
 });

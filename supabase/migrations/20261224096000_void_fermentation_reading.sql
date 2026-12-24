@@ -60,7 +60,8 @@ begin
 
   -- An overdue reminder's key names the newest reading, and a key is only ever sent once.
   -- With this reading gone, the key it had resolved can come back. Rename the tank's
-  -- resolved keys, so the next chat scan sends that reminder again.
+  -- resolved keys, so the next chat scan sends that reminder again. A scan resolving the
+  -- key at this very moment can be missed; Today still shows the tank as overdue.
   with retired as (
     update public.notification_occurrences set semantic_key = semantic_key || ':void:' || p_request_id
       where brewery_id = p_brewery and reason = 'fermentation_reading_overdue' and state = 'resolved'

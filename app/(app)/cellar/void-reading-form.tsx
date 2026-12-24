@@ -23,6 +23,8 @@ export function VoidReadingForm({ reading, takenAt, unit, canReadAgain }: { read
   const reason = (fixing ? correction.reason : null) ?? submitReason(v.reason.trim() ? [] : ["a reason"]);
   const form = useCommandForm("void_fermentation_reading", {
     build: () => ({ readingId: reading.id, reason: v.reason.trim(), ...(fixing && { replacement: correction.replacement }) }), reset,
+    // One form per reading: an unanswered correction must not block the others.
+    target: reading.id,
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Correct reading"
     trigger={<Button type="button" variant="ghost" size="sm" aria-label={`Correct reading of ${takenAt}`}>Correct</Button>}>
