@@ -57,12 +57,20 @@ function fieldRow(row: ProposalRow) {
   return { ...base, ...(was === now ? { unchanged: true as const } : { was }) };
 }
 
-/** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: the first record it names is
- *  the label and its other fields are the value, "Hazy IPA · Case" and "Qty planned 24". An item that
- *  names no record is labelled by its place in the list. Nothing in a list can be edited or compared (fieldEdit).
+/** The record a list item is titled by: the first it names that is not just a place, so the lines of a count read
+ *  by beer and not all by one bin. One MGR could not name is no title: it stays a field, which says its kind. */
+function titleRecord(rows: ProposalRow[]) {
+  const records = rows.filter(({ field, value }) => isIdField(field.split(".").at(-1)!) && value !== null);
+  const record = records.find(({ field }) => !/(bin|location)Id$/i.test(field)) ?? records[0];
+  return record?.warning ? undefined : record;
+}
+
+/** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: its titleRecord is the label
+ *  and its other fields are the value, "Hazy IPA · Case" and "Qty planned 24". With no such record the label is
+ *  its place in the list. Nothing in a list can be edited or compared (fieldEdit).
  *  The fields stay apart, not joined into one string: an agent's text could otherwise pass for another field. */
 function itemRow(item: string, rows: ProposalRow[]) {
-  const record = rows.find(({ field, value }) => isIdField(field.split(".").at(-1)!) && value !== null);
+  const record = titleRecord(rows);
   return {
     field: item, label: record ? String(record.value) : fieldLabel(item),
     value: rows.filter(row => row !== record)
@@ -70,9 +78,10 @@ function itemRow(item: string, rows: ProposalRow[]) {
   };
 }
 
-/** The card's rows: one per field, except that a list item's fields share one, where the item's first field was. */
+/** The card's rows: one per field, except that a list item's fields share one, where the item's first field was.
+ *  The pattern stops at the outermost list: "water.additions[0]", and "ship[0]" for "ship[0].sources[0].qty". */
 function cardRows(rows: ProposalRow[]): ProposalViewModel["rows"] {
-  const groups = Map.groupBy(rows, ({ field }) => /^\w+\[\d+\](?=\.)/.exec(field)?.[0] ?? field);
+  const groups = Map.groupBy(rows, ({ field }) => /^[\w.]+?\[\d+\](?=\.)/.exec(field)?.[0] ?? field);
   return [...groups].map(([key, group]) => key === group[0].field ? fieldRow(group[0]) : itemRow(key, group));
 }
 

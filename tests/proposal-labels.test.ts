@@ -85,7 +85,7 @@ describe("labelProposal", () => {
     const ship = await row("ship_order", {
       orderId, ship: [{ lineId: orderLineId, qty: 1, sources: [{ binId, lotId, qty: 1 }] }], invoiceTiming: "now",
     }, "ship[0].lineId");
-    expect(ship?.value).toBe(`Hazy IPA keg on ${orderLabel} · Ridgeline Tap Room`);
+    expect(ship?.value).toBe(`Hazy IPA · keg 0.5 bbl on ${orderLabel} · Ridgeline Tap Room`);
     const receive = await row("receive_purchase_order", {
       poId, locationId, binId, lines: [{ poLineId, qtyCounted: 10 }],
     }, "lines[0].poLineId");

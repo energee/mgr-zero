@@ -70,7 +70,7 @@ const FUNCTION_READS: Record<string, (ctx: Ctx, input: unknown) => Promise<[id: 
 };
 
 /** A card names a SKU as an order line does, from its brand and format: a SKU saved as "Hazy #7 · Case" keeps
- * that name after its brand is renamed. Search still matches and shows the saved name. */
+ * that name after its brand is renamed. Search uses the RECORD_LABELS entry, which is the saved name. */
 const LABELS: Record<string, RecordLabel> = {
   ...RECORD_LABELS,
   sku: { table: "skus", select: "id, name, brands(name), formats(name)", label: row => lineLabel(row as BrandedSku).name },

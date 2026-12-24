@@ -180,12 +180,31 @@ describe("toProposalViewProps", () => {
     expect(rows.map(({ label, value }) => [label, value])).toEqual([["Lines 2", [{ label: "Qty", value: "2" }]], ["Tap numbers 1", "4"], ["Lines", ""]]);
   });
 
-  it("keeps the warning, and shows the id, when a list item's record could not be named", () => {
+  it("keeps an unnamed record's place and kind, so a person knows what to check", () => {
     const model = toProposalViewProps({ ...proposal, rows: [
       { field: "lines[0].skuId", value: "Unrecognised record 8f3a", warning: true }, { field: "lines[0].qty", value: 2 },
     ] });
-    expect(model.rows[0].label).toBe("Unrecognised record 8f3a");
+    expect(model.rows).toEqual([{ field: "lines[0]", label: "Lines 1", value: [{ label: "Sku", value: "Unrecognised record 8f3a" }, { label: "Qty", value: "2" }] }]);
     expect(model.note?.role).toBe("alert");
+  });
+
+  it("groups a list that sits inside an object", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "water.profileId", value: "Soft" }, { field: "water.additions[0].materialId", value: "Gypsum" }, { field: "water.additions[1].materialId", value: "Salt" },
+      { field: "water.additions[0].qty", value: 5 }, { field: "water.additions[1].qty", value: 1 },
+    ] });
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([
+      ["Water profile", "Soft"], ["Gypsum", [{ label: "Qty", value: "5" }]], ["Salt", [{ label: "Qty", value: "1" }]],
+    ]);
+  });
+
+  it("names a list item by what it holds, not where it is, unless a place is all it names", () => {
+    const { rows } = toProposalViewProps({ ...proposal, rows: [
+      { field: "lines[0].binId", value: "Cooler" }, { field: "lines[0].skuId", value: "Hazy IPA · Case" }, { field: "lines[1].binId", value: "Cooler" }, { field: "lines[1].qty", value: 3 },
+    ] });
+    expect(rows.map(({ label, value }) => [label, value])).toEqual([
+      ["Hazy IPA · Case", [{ label: "Bin", value: "Cooler" }]], ["Cooler", [{ label: "Qty", value: "3" }]],
+    ]);
   });
 
   it("names a record field without its id suffix, because the value is the record's name", () => {
