@@ -6,6 +6,7 @@ import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { plural } from "./plural";
+import { fromTicks, toTicks } from "./quantity-input";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
 import { nextAction, type ActionTone, type OrderStatus } from "./order-status";
 
@@ -72,7 +73,7 @@ export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: reado
       const rows = group.map((o) => {
         for (const l of o.order_lines) {
           const total = totals.get(l.sku_id) ?? { skus: l.skus, qty: 0 };
-          totals.set(l.sku_id, { ...total, qty: total.qty + Number(l.qty_ordered) });
+          totals.set(l.sku_id, { ...total, qty: fromTicks(toTicks(total.qty) + toTicks(Number(l.qty_ordered))) });
         }
         const action = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, roles, o.kind === "taproom_transfer");
         return {

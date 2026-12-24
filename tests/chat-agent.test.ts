@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AdmissionError, requireAdmission } from "@/lib/commands/admission";
-import { _clearRegistry, defineCommand, defineQuery, type Ctx } from "@/lib/commands/registry";
+import { _clearRegistry, CommandError, defineCommand, defineQuery, type Ctx } from "@/lib/commands/registry";
 import { boundToolResult, createComposerTools } from "@/lib/chat/agent";
 
 vi.mock("@/lib/commands/admission", async (original) => ({
@@ -84,6 +84,17 @@ describe("composer agent tools", () => {
     expect(proposal).toHaveBeenCalledWith(expect.objectContaining({ name: "record_movement", input: { qty: -1 }, effects: [{ label: "Hazy · Cold", qty: "-1" }] }));
     await expect(tools.record_movement.execute!({ qty: -1 }, options)).resolves.toMatchObject({ error: expect.stringMatching(/pending/i) });
     expect(preview).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the next proposal after a preview refuses one", async () => {
+    const preview = vi.fn(async () => ({ effects: [], warnings: [], version: {}, previewToken: "preview" }))
+      .mockRejectedValueOnce(new CommandError("Choose an active SKU.", 400, "bad_request"));
+    defineCommand({ name: "record_movement", input: z.object({ qty: z.number() }), roles: ["admin"], requiresConfirmation: true, preview, handler: vi.fn() });
+    const proposal = vi.fn();
+    const tools = createComposerTools(ctx, "conversation", proposal);
+    await expect(tools.record_movement.execute!({ qty: 9 }, options)).rejects.toMatchObject({ message: "Choose an active SKU." });
+    expect(proposal).not.toHaveBeenCalled();
+    await expect(tools.record_movement.execute!({ qty: -1 }, options)).resolves.toMatchObject({ status: "awaiting_confirmation" });
   });
 
   it("caps rows and rejects oversized nested results instead of implying completeness", () => {

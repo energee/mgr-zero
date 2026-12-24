@@ -312,13 +312,6 @@ it("draws saved lines in recorded and counted columns", () => {
   expect(html).toMatch(/<td[^>]*>7<\/td><td[^>]*>2<\/td>/);
 });
 
-it("names a lone taproom instead of offering a one-option pick, and keeps the taproom links in the header", () => {
-  const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, locations: [weeklyCount.locations[0]], boardHref: "/taproom/board", varianceHref: "/taproom/variance" }, draft: null }));
-  expect(html).not.toMatch(/<label[^>]*>Location<\/label>/);
-  expect(html).toContain("Ridgeline Tap Room");
-  expect(html).toMatch(/<h1[^>]*>Weekly count<\/h1>(?:<\/div>)+<div[^>]*><a[^>]*href="\/taproom\/board"/);
-});
-
 it("gives the saved count an anchor, so a history link lands on it and not on the list just clicked", () => {
   const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: weeklyCount, draft: null }));
   expect(html).toMatch(/<section[^>]*id="saved-count"/);

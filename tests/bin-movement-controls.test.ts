@@ -28,7 +28,7 @@ it("Record movement marks a quantity the database refuses and a bad destination 
   expect(movementFieldErrors("loss", "10000000000", "")).toEqual({ qty: "Enter a quantity of at most 9,999,999,999.99." });
   for (const value of ["2.5", "0.01", "1.1", "9999999999.99"]) expect(movementFieldErrors("loss", value, "")).toEqual({});
   expect(movementFieldErrors("loss", "1", "P")).toEqual({});
-  for (const state of ["", "P", "12"]) expect(movementFieldErrors("festival_removal", "1", state)).toEqual({ destState: "Enter a two-letter state, such as PA." });
+  for (const state of ["", "P", "12", "ZZ"]) expect(movementFieldErrors("festival_removal", "1", state)).toEqual({ destState: "Enter a US state code, such as PA." });
   expect(movementFieldErrors("sample", "1", "pa")).toEqual({});
   expect(() => movementFields("loss", "-3", "add", "", "")).toThrow(qty);
 });
@@ -41,7 +41,8 @@ it("Record movement names everything it still needs, channel and state only for 
   expect(movementReason({ ...ready, qty: "10000000000" })).toBe("Still needed: a smaller quantity.");
   expect(movementReason({ ...ready, saleChannelId: "" })).toBe("Still needed: a channel.");
   expect(movementReason({ ...ready, type: "loss", saleChannelId: "" })).toBeNull();
-  expect(movementReason({ ...ready, type: "sample", destState: "P" })).toBe("Still needed: a two-letter destination state.");
+  expect(movementReason({ ...ready, type: "sample", destState: "ZZ" })).toBe("Still needed: a US destination state.");
+  expect(movementReason({ ...ready, type: "sample", destState: "PA" })).toBeNull();
 });
 
 

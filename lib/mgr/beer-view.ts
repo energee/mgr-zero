@@ -1,6 +1,6 @@
 // lib/mgr/beer-view.ts — view-model for the Beer landing (get_beer_overview).
 import type { StaffRole } from "@/lib/commands/registry";
-import { canOpen } from "@/lib/mgr/nav";
+import { canOpen, navAbout } from "@/lib/mgr/nav";
 import { plural } from "@/lib/mgr/plural";
 
 export type BeerNavView = { key: string; title: string; detail: string; href?: string };
@@ -34,7 +34,7 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
     { key: "fg", title: "Finished goods", detail: `${plural(o.fgShortages, "shortage")} · Available by SKU`, href: "/inventory" },
     { key: "taproom", title: "Weekly count", detail: `${plural(o.taproomBelowPar, "SKU")} below par · weekly count`, href: "/taproom" },
     { key: "taps", title: "Tap board", detail: `${plural(o.openTaps, "keg")} on tap`, href: "/taproom/board" },
-    { key: "variance", title: "Variance by brand", detail: "Compare completed count periods", href: "/taproom/variance" },
+    { key: "variance", title: "Variance by brand", detail: navAbout("Variance by brand"), href: "/taproom/variance" },
     { key: "cellar", title: "Cellar", detail: `${plural(o.openOccupancies, "tank")} in use`, href: "/cellar" },
     // On a phone this row is the only way into Materials on hand, so it stays.
     { key: "materials", title: "Materials on hand", detail: "Stock on hand · cycle counts", href: "/materials" },
@@ -46,9 +46,9 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
 export function taproomBeerView(stock: { skuId: string; locationId: string; sku: string; location: string; qty: number }[]): BeerViewModel {
   return {
     navs: [
-      { key: "count", title: "Weekly count", detail: "record physical stock and review expected consumption", href: "/taproom" },
-      { key: "board", title: "Tap board", detail: "open, swap, and kick kegs", href: "/taproom/board" },
-      { key: "variance", title: "Variance by brand", detail: "compare completed count periods", href: "/taproom/variance" },
+      { key: "count", title: "Weekly count", detail: navAbout("Weekly count"), href: "/taproom" },
+      { key: "board", title: "Tap board", detail: navAbout("Tap board"), href: "/taproom/board" },
+      { key: "variance", title: "Variance by brand", detail: navAbout("Variance by brand"), href: "/taproom/variance" },
     ],
     stock: stock.map(row => ({ key: `${row.skuId}:${row.locationId}`, title: row.sku, detail: row.location, qty: String(row.qty) })),
     stockEmpty: "No taproom stock recorded",

@@ -1,0 +1,64 @@
+// A credit memo's page offers a QuickBooks push only when start_qbo_push would
+// take it: not while the credited sale has an unvoided payment recorded in MGR.
+// The real page and get_invoice run over in-memory rows; the refusal itself is
+// covered against a database in tests/invoice-payments.test.ts.
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+
+const tables = vi.hoisted(() => ({} as Record<string, Record<string, unknown>[]>));
+
+/** A read-only PostgREST stand-in: it filters on a row's own columns and returns each row whole. */
+function from(table: string) {
+  let rows = tables[table]!;
+  const query = {
+    select: () => query, order: () => query, limit: () => query, range: () => query,
+    eq: (column: string, value: unknown) => { if (!column.includes(".")) rows = rows.filter(row => row[column] === value); return query; },
+    in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query; },
+    gt: (column: string, value: number) => { rows = rows.filter(row => (row[column] as number) > value); return query; },
+    is: () => query,
+    single: async () => ({ data: rows[0] ?? null, error: null }),
+    maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+    then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve),
+  };
+  return query;
+}
+
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["sales"], timeZone: "America/New_York" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({
+  // invoice_push_facts answers no rows: the memo was never sent.
+  breweryId: "brewery", userId: "user", roles: ["sales"], db: { from, rpc: async () => ({ data: [], error: null }) },
+}) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFound: () => { throw new Error("not found"); } }));
+
+import InvoiceDetailPage from "@/app/(app)/invoices/[id]/page";
+import { BreweryProvider } from "@/lib/brewery-provider";
+
+const SALE = "a0000000-0000-4000-8000-000000000001";
+const MEMO = "a0000000-0000-4000-8000-000000000002";
+
+it.each([
+  { payment: "unvoided", salePaidCents: 5000, offersPush: false },
+  { payment: "voided", salePaidCents: 0, offersPush: true },
+])("a credit memo whose sale has a $payment MGR payment offers the push: $offersPush", async ({ salePaidCents, offersPush }) => {
+  const brewery_id = "brewery";
+  const memoLine = { id: "memo-line", brewery_id, invoice_id: MEMO, kind: "sku", sku_id: "sku", qty: -1, unit_price_cents: 5000, amount_cents: -5000, description: "Hazy", credited_invoice_line_id: "sale-line", skus: null };
+  Object.assign(tables, {
+    invoices: [{
+      id: MEMO, brewery_id, kind: "credit_memo", invoice_no: 1042, customer_id: "customer", shipment_id: null, issued_on: "2026-12-01", due_on: null, paid_at: null, written_off_at: null,
+      has_qbo_credit_push: false, qbo_invoice_id: null, qbo_sync_status: "pending", qbo_sync_error: null, qbo_remote_state: "live", qbo_total_cents: null, qbo_tax_cents: null,
+      qbo_balance_cents: null, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, shipments: null,
+      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" },
+    }],
+    invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE }, memoLine],
+    invoice_lines_with_returns: [memoLine],
+    // The memo itself never has a payment; its sale's total carries the unvoided sum.
+    invoice_totals: [{ invoice_id: SALE, brewery_id, local_paid_cents: salePaidCents, local_credit_cents: 5000 }, { invoice_id: MEMO, brewery_id, local_paid_cents: 0, local_credit_cents: 0 }],
+    invoice_payments: [], invoice_questions: [], qbo_pushes: [],
+    qbo_connections: [{ id: "connection", brewery_id, realm_id: "realm", state: "connected", qbo_beer_sales_item_id: "7" }],
+  });
+  const page = await InvoiceDetailPage({ params: Promise.resolve({ id: MEMO }) });
+  const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "user" } as ComponentProps<typeof BreweryProvider>, page));
+  expect(html.includes(">Push to QuickBooks</button>")).toBe(offersPush);
+  expect(html.includes("Payments recorded in MGR for the credited sale")).toBe(!offersPush);
+});

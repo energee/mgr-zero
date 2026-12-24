@@ -1,9 +1,10 @@
 // components/mgr/views/portal-orders.tsx — portal Order history. Live passes
-// linkRows so verbs/nav are real links.
+// linkRows: every row then opens its order from anywhere on it, and Reorder or
+// Continue / edit sits above that link as its own.
 import { HistoryNavigation, type HistoryNavigationProps } from "./history-navigation";
 import Link from "next/link";
 import { Fragment } from "react";
-import { E } from "@/components/mgr/e";
+import { E, ROW_LINK_COVER } from "@/components/mgr/e";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import type { PortalOrdersViewModel } from "@/lib/mgr/portal-orders-view";
 
@@ -14,7 +15,7 @@ export function PortalOrdersView({
 }: {
   pagination?: HistoryNavigationProps;
   model: PortalOrdersViewModel;
-  /** Live list: Reorder and nav rows are links. */
+  /** Live list: rows and their Reorder or Continue / edit are links. */
   linkRows?: boolean;
 }) {
   return (
@@ -25,7 +26,7 @@ export function PortalOrdersView({
         : model.rows.map((row) => (
           <Fragment key={row.key}>
             {row.verb
-              ? E.row(linkRows ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className="underline underline-offset-4">{row.title}</Link> : row.title, row.detail, E.act(row.verb, "primary", linkRows ? row.actionHref : undefined), row.warning ? "w" : "")
+              ? E.row(linkRows ? <Link href={row.href} prefetch={rowLinkPrefetch(row.href)} className={ROW_LINK_COVER}>{row.title}</Link> : row.title, row.detail, <>{E.act(row.verb, "primary", linkRows ? row.actionHref : undefined, undefined, undefined, "relative z-10")}{E.arrow(null)}</>, row.warning ? "w" : "")
               : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}

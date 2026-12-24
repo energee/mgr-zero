@@ -34,7 +34,7 @@ export function KegEventFields({ value, options, onChange, attempted = false }: 
       {E.pick(value.reason === "shipped" ? "Shipped from" : value.reason === "returned" ? "Returned to" : "Location", value.locationId, options.locations,
         { id: "keg-location", onChange: set("locationId"), placeholder: "Select a location" })}
       {E.pick("Bin", value.binId, options.bins, { id: "keg-bin", onChange: set("binId"), disabled: !value.locationId, placeholder: "Select a bin" })}
-      {mayHaveKegCustomer(value.reason) && E.pick(needsKegCustomer(value.reason) ? "Customer" : "Customer (optional)", value.customerId, options.customers,
+      {mayHaveKegCustomer(value.reason) && E.pick(needsKegCustomer(value.reason) ? "Customer" : "Customer · optional", value.customerId, options.customers,
         { id: "keg-customer", onChange: set("customerId"), placeholder: "Select a customer" })}
       {E.edit("Kegs", value.qty, "number", undefined, { id: "keg-qty", min: 1, step: 1, onChange: set("qty"), onBlur: () => touched.touch(0), error: qtyError, required: true })}
       {E.edit("Note", value.note, "text", undefined, { id: "keg-note", onChange: set("note") })}

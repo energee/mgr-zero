@@ -13,5 +13,6 @@ export const metadata = { title: navTitle("/settings/chat/disconnect") };
 export default async function DisconnectChatPage() {
   const { ctx } = await requireAdminContext("Disconnect Slack");
   const health = await runCommand("get_chat_integration_health", {}, ctx) as ChatHealth;
-  return <ChatRouteSheet title="Disconnect Slack" backHref="/settings/chat">{health.installation ? <ChatDisconnect installationId={health.installation.id} cleanupPending={health.installation.lastError === "credential_delete_failed"} /> : <ChatDisconnectView connected={false} />}</ChatRouteSheet>;
+  if (health.installation) return <ChatDisconnect installationId={health.installation.id} cleanupPending={health.installation.lastError === "credential_delete_failed"} />;
+  return <ChatRouteSheet title="Disconnect Slack" backHref="/settings/chat"><ChatDisconnectView connected={false} /></ChatRouteSheet>;
 }

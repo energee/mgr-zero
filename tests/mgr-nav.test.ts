@@ -121,13 +121,14 @@ describe("navTitle", () => {
   });
   it.each([
     ["/kegs/report", "Keg report"],
-    ["/kegs/history", "Keg history"],
+    ["/kegs/history", "Keg event history"],
     ["/cellar/vessels/new", "Add vessel"],
     ["/catalog/water-profiles", "Water profiles"],
     ["/catalog/brands/new", "New brand"],
     ["/recipes/new", "New recipe"],
     ["/routes/new", "New route"],
     ["/orders/new", "New order"],
+    ["/purchase-orders/new", "New PO"],
     ["/compliance/licenses", "Licenses"],
     ["/settings/accounting", "Accounting"],
     ["/settings/chat/preferences", "My notification preferences"],

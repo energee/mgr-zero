@@ -1,4 +1,4 @@
-import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { numberNotationError, PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // lib/mgr/price-group-view.ts — view-model for one Price group row. Name,
 // position and cost ceiling come from list_price_groups, barcodes from
 // list_price_group_barcodes; the Prices line
@@ -20,8 +20,6 @@ export type PriceGroupViewModel = {
   previousCeiling?: string;
   /** Absent on a group that does not exist yet (the create form). */
   prices?: string;
-  /** Absent on the create form, which has nothing to remove. */
-  removeDetail?: string;
   /** Pours this group owns. Absent on the create form. */
   pours?: { id: string; name: string; ounces: string }[];
   /** The group's UPC per packaged format; "" when it has none, which is a finished state (spec D4). Absent on the create form. */
@@ -59,7 +57,6 @@ export function toPriceGroupViewProps(snapshot: PriceGroupSnapshot): PriceGroupV
     previousCeiling: previous && (previous.cost_ceiling_cents == null ? "none" : money(previous.cost_ceiling_cents)),
     ...(group && {
       prices: pricesSummary(snapshot, group.id),
-      removeDetail: "refused while a brand sits on it, a cell prices it, or it owns a pour",
       pours: snapshot.formats.filter((f) => f.basis === "poured" && f.price_group_id === group.id).map((f) => ({
         id: f.id, name: f.name, ounces: f.ounces != null ? String(f.ounces) : "",
       })),
@@ -75,14 +72,16 @@ export function toPriceGroupViewProps(snapshot: PriceGroupSnapshot): PriceGroupV
 export function priceGroupFieldErrors(fields: Pick<PriceGroupViewModel, "position" | "costCeilingInput">): { position?: string; costCeiling?: string } {
   const position = Number(fields.position);
   const cost = Number(fields.costCeilingInput);
+  const costNotation = numberNotationError(fields.costCeilingInput);
   let costCeiling: string | undefined;
   if (fields.costCeilingInput !== "") {
-    if (/[eE]/.test(fields.costCeilingInput)) costCeiling = "Enter a decimal number without exponent notation.";
+    if (costNotation) costCeiling = costNotation;
     else if (!Number.isFinite(cost) || cost < 0) costCeiling = "Enter a cost of zero or more.";
     else costCeiling = centsMaxError(fields.costCeilingInput, "a cost");
   }
+  const positionNotation = numberNotationError(fields.position);
   let positionError: string | undefined;
-  if (/[eE]/.test(fields.position)) positionError = "Enter a decimal number without exponent notation.";
+  if (positionNotation) positionError = positionNotation;
   else if (!Number.isInteger(position) || position < 1) positionError = "Enter a whole-number position of 1 or more.";
   else if (position > PG_INT_MAX) positionError = "Enter a position no greater than 2,147,483,647.";
   return {

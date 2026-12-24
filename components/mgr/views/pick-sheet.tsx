@@ -26,7 +26,7 @@ export function PickSheetView({
   printAction?: ReactNode;
   /** Pass null to hide the chips. */
   filters?: ReactNode;
-  /** Live list: the whole row is the order link. */
+  /** Live list: a row with a next step links only its button; a row without one links to the order. */
   linkRows?: boolean;
   backHref?: string;
   workHrefs?: Record<string, string>;

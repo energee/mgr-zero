@@ -46,7 +46,7 @@ export function ChannelForm({ channel }: { channel?: SaleChannelEditData }) {
   return (
     <CommandForm
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={next => { if (!action.busy) setOpen(next); }}
       title={isEdit ? `Edit channel · ${channel.name}` : "Add channel"}
       trigger={isEdit ? editTrigger(channel.name) : <Button size="sm">Add channel</Button>}
     >
