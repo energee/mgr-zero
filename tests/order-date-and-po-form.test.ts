@@ -16,7 +16,7 @@ vi.mock("@/components/mgr/command-form", async (original) => ({
 }));
 import { OrderDateAndPoForm } from "@/app/(app)/orders/[id]/order-date-and-po-form";
 
-const NOTE = "Sales tax on the invoice follows the new address.";
+const NOTE = "Check the sales tax when you push the invoice. Automatic calculation uses the new address.";
 const shipTos = [{ id: "dock", label: "Dock", country: "US", city: "Town", state: "PA" }, { id: "cellar", label: "Cellar", country: "US", city: "Town", state: "OH" }];
 function render(shipTo: string, wholesale = true) {
   picked.shipTo = shipTo;

@@ -34,7 +34,7 @@ export function OrderDateAndPoForm({ orderId, requestedShipDate, poNumber, shipT
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={`Edit ${edits}`} trigger={editTrigger(edits)}>
       <form onSubmit={form.submit} className="flex flex-col gap-3">
         {wholesale && E.pick("Ship-to", fields.v.shipTo, shipTos.map((s) => ({ value: s.id, label: shipToLine(s) })), { onChange: fields.set("shipTo") })}
-        {fields.v.shipTo !== fields.v.openedShipTo && E.note("Sales tax on the invoice follows the new address.")}
+        {fields.v.shipTo !== fields.v.openedShipTo && E.note("Check the sales tax when you push the invoice. Automatic calculation uses the new address.")}
         {E.edit("Requested ship date", fields.v.date, "date", undefined, { onChange: fields.set("date") })}
         {warning && E.note(warning)}
         {wholesale && E.edit("Customer PO", fields.v.po, "text", undefined, { onChange: fields.set("po") })}
