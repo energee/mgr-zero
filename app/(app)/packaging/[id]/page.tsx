@@ -23,13 +23,12 @@ import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/m
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
-import { navTitle } from "@/lib/mgr/nav";
 import { packagingPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getPackagingRunPageData(id);
-  return { title: navTitle("/packaging") };
+  const { data } = await getPackagingRunPageData(id);
+  return { title: runNo(data.run.run_no) };
 }
 
 type Run = {

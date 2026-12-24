@@ -68,7 +68,7 @@ export function ConnectSquareView({ configured = true, reconnect = false, blocke
 }) {
   return <div className="flex flex-col gap-2">
     {E.note("Connecting does not publish a menu, import old sales, or change inventory.")}
-    {E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect })}
+    {E.pin(E.submit(reconnect ? "Reconnect Square" : "Connect Square", { type: "button", submitting: busy, busy: "Opening Square…", reason: blockedReason ?? (!configured ? integrationUnavailableReason.square : null), onClick: onConnect }))}
     <CommandFormMessage error={error ?? null} />
   </div>;
 }
@@ -207,7 +207,7 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
       {E.ttl(`Configure ${model.locationName}`)}
       <SelectField id="pos-menu-bin" label="MGR bin" value={binId} options={bins.map(bin => ({ value: bin.id, label: bin.name }))} onChange={setBinId} />
       <SelectField id="pos-menu-channel" label="Sales channel" value={channelId} options={channels.map(channel => ({ value: channel.id, label: channel.name }))} onChange={setChannelId} />
-      <Button disabled={busy || !binId || !channelId}>{busy ? "Saving…" : "Configure menu"}</Button>
+      {E.pin(<Button disabled={busy || !binId || !channelId}>{busy ? "Saving…" : "Configure menu"}</Button>)}
     </form>}
     {model.binName && <>{E.fld("Availability source", `${model.locationName} · ${model.binName}`)}{E.fld("Price source", model.channelName ?? "Not configured")}</>}
     {model.items.map(item => <div key={`${item.brandId}:${item.formatId}`}>{item.href ? E.nav(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "ok", undefined, item.href) : E.row(item.label, `${item.retail} · ${item.source} · ${item.destinations}`, "", "ok")}</div>)}
@@ -225,7 +225,7 @@ export function PosMenuView({ model, bins = [], channels = [], targets = [], bus
         <div className="mt-3">{unpublishedPackages.map(packageRow)}</div>
       </details>}
     </>}
-    {model.binName && <Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>}
+    {model.binName && E.pin(<Button disabled={busy || model.items.length + model.excluded.length + packaged.length === 0} onClick={onPublish}>{busy ? "Publishing…" : "Publish changes"}</Button>)}
     {notice}
     <CommandFormMessage error={error ?? null} />
     {model.externalItems.length > 0 && <>
@@ -255,7 +255,8 @@ export function PosItemView({ item, price, busy, blockedReason, error, notice, o
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy || Boolean(blockedReason)} onClick={() => setValue("")}>Reset to format price</Button><Button disabled={busy || Boolean(blockedReason)}>{busy ? "Publishing…" : "Save and publish"}</Button></div>
     </form>
     {blockedReason && E.note(blockedReason)}
-    <label className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm">Publish on website<input type="checkbox" className="size-5" checked={website} onChange={event => { if (onWebsite) void reconcileBooleanChange(website, event.target.checked, onWebsite, setWebsite); }} disabled={!onWebsite || busy || Boolean(blockedReason) || websiteBlocked} /></label>
+    {E.row("Publish on website", "Shows this row on the public taproom feed.", E.sw(website, "Publish on website",
+      next => { if (onWebsite) void reconcileBooleanChange(website, next, onWebsite, setWebsite); }, !onWebsite || busy || Boolean(blockedReason) || websiteBlocked))}
     {websiteBlocked && availability.recovery && E.note(availability.recovery)}
     {E.info("An empty override follows the format price. Availability remains derived from stock in this location's configured bin.")}
     {notice}<CommandFormMessage error={error ?? null} />

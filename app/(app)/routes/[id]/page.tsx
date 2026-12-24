@@ -6,7 +6,6 @@ import { isUuid } from "@/lib/uuid";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { getActiveBrewery } from "@/lib/brewery";
-import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -14,10 +13,9 @@ import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { formatTime } from "@/lib/time-window";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, type RouteList } from "../labels";
+import { driverLabel, routeTitle, type RouteList } from "../labels";
 import { RouteForm } from "../route-form";
 import { ReturnRoute } from "../route-run";
-import { navTitle } from "@/lib/mgr/nav";
 import { cache } from "react";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
@@ -34,14 +32,13 @@ const getRouteData = cache(async function getRouteData(id: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getRouteData(id);
-  return { title: navTitle("/routes") };
+  const { route } = await getRouteData(id);
+  return { title: routeTitle(route) };
 }
 
 export default async function RoutePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, list, route } = await getRouteData(id);
-  const title = `${route.name ?? "Route"} · ${formatDate(route.delivery_date)}`;
   if (!route.departed_at) {
     const candidates = [
       ...route.stops.map((s) => ({ id: (s.shipment_id ?? s.stock_transfer_id)!, label: s.label, kind: s.shipment_id ? "shipment" as const : "transfer" as const })),
@@ -59,7 +56,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
   return (
     <DriverRouteView
       model={{
-        title,
+        title: routeTitle(route),
         backHref: "/routes",
         driverVehicle,
         departed,

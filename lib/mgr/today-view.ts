@@ -41,6 +41,9 @@ export type TodayRowView = {
 /** A ship or route date is past due once its brewery day is before today's (#993); Work judges order rows by it too. */
 export const pastDueDay = (dueAt: string, timeZone: string, today: string) => breweryDate(timeZone, new Date(dueAt)) < today;
 
+/** A timed due instant (a tank reading's) is past due once it arrives; Work judges reading rows by it too. */
+export const pastDueTime = (due: Date, now: Date) => due <= now;
+
 /** A quick action above Today's rows; the inventory leaves out `href`. */
 export type TodayAction = { label: string; href?: string };
 
@@ -156,7 +159,7 @@ const TIMED_DUE: TodayItem["reason"][] = ["fermentation_reading_overdue"];
  *  "due 6:00 PM", in the brewery zone; a due time on another brewery day also names the date. */
 function dueText(due: Date, timeZone: string, now: Date): string {
   const when = breweryDate(timeZone, due) === breweryDate(timeZone, now) ? formatTimeOfDay(due, timeZone) : formatDateTime(due, timeZone);
-  return due <= now ? `since ${when}` : `due ${when}`;
+  return pastDueTime(due, now) ? `since ${when}` : `due ${when}`;
 }
 
 export const NOTHING_WAITING: EmptyState = { title: "No tasks due in your queue" };
@@ -221,7 +224,7 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       if (it.dueAt && !s.timeZone) throw new Error(`toTodayViewProps: ${it.safeLabel} has a dueAt and needs the brewery time zone`);
       const timed = it.dueAt && TIMED_DUE.includes(it.reason) ? new Date(it.dueAt) : null;
       const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));
-      const overdue = pastDay || Boolean(timed && timed <= now);
+      const overdue = pastDay || Boolean(timed && pastDueTime(timed, now));
       const order = it.subjectType === "order";
       const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;
       let detail = it.detail;

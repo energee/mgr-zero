@@ -39,7 +39,7 @@ export function TeamView({
           </Fragment>
         ))}
       </section>
-      {createAction !== undefined ? createAction : <Button variant="outline">Invite staff</Button>}
+      {E.pin(createAction !== undefined ? createAction : <Button variant="outline">Invite staff</Button>)}
     </>
   );
 }

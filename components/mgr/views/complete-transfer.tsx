@@ -38,7 +38,7 @@ export function CompleteTransferView({
       {sources}
       {messages}
       {E.sp()}
-      {footer !== undefined ? footer : <IrreversibleSubmit label="Complete transfer" reason={reason} submitting={submitting} busy="Completing…" className="w-full md:w-fit md:self-end" />}
+      {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Complete transfer" reason={reason} submitting={submitting} busy="Completing…" />)}
     </>
   );
 }
