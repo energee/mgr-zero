@@ -95,7 +95,7 @@ GitHub secret, redeploy, and re-dispatch `hosted-jobs` (#1700).
 
 Use the log category to recover before the saved 23-hour cutoff:
 - `configuration` at the configuration stage: restore the worker's provider,
-  sender, or service-client settings before the next scheduled run.
+  sender, `APP_URL` (a full URL), or service-client settings before the next scheduled run.
 - `authentication` with HTTP 401/403: investigate the Resend key and sending
   domain authorization. Fix approved configuration promptly; these still retry.
 - `rate_limit` (429), `outage` (5xx), `concurrent_request` (idempotent 409),

@@ -1,5 +1,6 @@
 // The email job has no user session. Its service access is limited to delivery
-// leases/results and to reading and queuing the weekly release digest.
+// leases/results, to adding the order link to confirmations not yet tried, and
+// to reading and queuing the weekly release digest.
 import "server-only";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";

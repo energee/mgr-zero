@@ -67,7 +67,8 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
       `Review and submit: ${portalUrl}/portal/pre-order?suggested=1`,
     ].join("\n");
     const news = fresh.length ? `${plural(fresh.length, "new beer")} to pre-order` : "pre-orders open this week";
-    const subject = `${first.brewery_name}: ${news} for ${first.customer_name}`;
+    // An email subject cannot hold a line break, which an imported name may.
+    const subject = `${first.brewery_name}: ${news} for ${first.customer_name}`.replace(/\s+/g, " ");
     return [{ breweryId: first.brewery_id, customerId: first.customer_id, userId: first.user_id, week: first.digest_week, subject, text }];
   });
 }

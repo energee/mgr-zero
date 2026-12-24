@@ -128,6 +128,18 @@ it("blocks uncertainty beyond the provider dedupe window", async () => {
   expect(sql(`select state||':'||last_error from private.order_email_deliveries where id='${deliveryId}'`, true)).toEqual(["blocked:retry_window_expired"]);
 });
 
+it("keeps a customer name with a line break on one subject line", async () => {
+  const name = (await admin.from("customers").select("name").eq("id", customer.customerId).single()).data!.name;
+  await admin.from("customers").update({ name: "Demo Bar\n(Main St)" }).eq("id", customer.customerId).throwOnError();
+  try {
+    const { deliveryId } = await confirmed();
+    const [subject] = sql(`select to_jsonb(payload->>'subject') from private.order_email_deliveries where id='${deliveryId}'`, true);
+    expect(JSON.parse(subject)).toMatch(/confirmed for Demo Bar \(Main St\)$/);
+  } finally {
+    await admin.from("customers").update({ name }).eq("id", customer.customerId).throwOnError();
+  }
+});
+
 it("names the account, the brewery's phone and the order, and never rewrites an attempted email", async () => {
   const text = (id: string) => sql(`select to_jsonb(payload->>'text') from private.order_email_deliveries where id='${id}'`, true).map(row => JSON.parse(row) as string)[0];
   const link = async (origin: string) => expect((await rawDatabase(admin).rpc("link_order_emails", { p_origin: origin })).error).toBeNull();

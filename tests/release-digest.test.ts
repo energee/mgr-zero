@@ -68,6 +68,10 @@ describe("release digest", () => {
     ]);
   });
 
+  it("keeps a customer name with a line break on one subject line", () => {
+    expect(buildReleaseDigests([row({ customer_name: "Demo Bar\n(Main St)" })], "https://mgr.test")[0]!.subject).toBe("Demo Brewing: 1 new beer to pre-order for Demo Bar (Main St)");
+  });
+
   it("writes one email per portal user and none for a user with nothing to read", () => {
     const digests = buildReleaseDigests([
       row(), row({ user_id: "u2" }),

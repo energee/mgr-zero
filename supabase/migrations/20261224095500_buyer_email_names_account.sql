@@ -11,7 +11,8 @@ language plpgsql security definer set search_path = '' as $$
 declare v_customer text; v_subject text; v_text text;
 begin
   if new.kind <> 'wholesale' or new.status <> 'confirmed' or old.status is distinct from 'submitted' then return new; end if;
-  select c.name, b.name || ': order ' || new.order_no || ' confirmed for ' || c.name,
+  -- An email subject cannot hold a line break, which an imported name may.
+  select c.name, regexp_replace(b.name || ': order ' || new.order_no || ' confirmed for ' || c.name, '\s+', ' ', 'g'),
     'Your order ' || new.order_no || ' for ' || c.name || ' with ' || b.name || E' is confirmed.\n' ||
     case when new.requested_ship_date is null then '' else 'Requested ship date: ' || new.requested_ship_date || E'\n' end ||
     E'\n' || coalesce((select string_agg(ol.qty_ordered::text || ' × ' || s.name, E'\n' order by ol.id)
