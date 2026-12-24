@@ -370,7 +370,7 @@ a gap to close, not a convention to trust.
   RPCs. It does not by itself enable the AI composer or an offline outbox;
   registry-owned preview/version contracts and explicit eligibility remain
   required below.
-- **AI proposals are registry-owned contracts.** The language layer emits
+- **Ask MGR writes require a registry-owned preview.** The language layer emits
   only a candidate command name + input; an internal registered
   `preview_command` (hidden from models) canonicalizes and issues a version token;
   commit revalidates and rejects stale state. The full contract (registry
@@ -381,7 +381,12 @@ a gap to close, not a convention to trust.
   `preview_command` (`lib/commands/preview.ts`), the `record_movement`
   Composer proposal (`lib/composer/state.ts`), and the offline outbox for
   fermentation readings (`lib/composer/outbox.ts`). Any other command needs
-  its own registry-owned preview contract before it can be proposed.
+  its own registry-owned preview contract before Ask MGR can propose it in chat.
+- **Outside agents submit proposals for human approval.** MCP's `propose_command`
+  accepts tenant commands allowed by `canRun` and `isProposable`. A command
+  marked `agentHidden` is excluded. No preview hook is required. Approval
+  rechecks eligibility and runs the command on the reviewer's session. See
+  `docs/plans/agent-access.md` (Q4).
 - **Inventory correction needs durable identity.** The FG ledger links exact standalone adjustment/loss reversals through
   unique same-tenant `compensates_id`; the trigger preserves original bucket,
   classification and frozen BBL. `source_movement_id` remains shipped-return

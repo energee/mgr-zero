@@ -132,6 +132,9 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
   const opening = buyerStatus(order.status, null, undefined, lines.some((line) => line.release_id));
   const date = order.requested_ship_date ? formatDate(order.requested_ship_date) : undefined;
   const confirmed = order.status === "confirmed" || order.status === "picked";
+  const adjustment = order.status === "cancelled"
+    ? "The brewery adjusted this order before cancellation. Nothing will ship."
+    : "The brewery adjusted this order. Quantities above are what ships.";
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
@@ -157,9 +160,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
         warning: Boolean(l.qty_refused) || (shipped !== null && shipped < ordered),
       };
     }),
-    adjusted: events.some((e) => e.event === "lines_adjusted")
-      ? "The brewery adjusted this order. Quantities above are what ships."
-      : undefined,
+    adjusted: events.some((e) => e.event === "lines_adjusted") ? adjustment : undefined,
     changes: changes.map((c) => changedAfterConfirmText(c.reason_code, c.changes)),
     shortageExplanation: shortLines.length
       ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
