@@ -40,6 +40,7 @@ const pureTests = [
   "tests/command-own-send.test.ts",
   "tests/command-sheet-lifecycle.test.ts",
   "tests/delivery-action-recovery.test.ts",
+  "tests/delivery-action-target.test.ts",
   "tests/production-workflow.test.ts",
   "tests/production-form-lifecycle.test.ts",
   "tests/reporting-workflow.test.ts",

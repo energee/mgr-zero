@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const context = vi.hoisted(() => ({ actorId: "actor", breweryId: "brewery" }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => context.breweryId, useCommandContext: () => context }));
 import { useCommandAction, type CommandAction } from "@/lib/commands/use-command-form";
-import { beginRecovery, discardRecovery } from "@/lib/commands/recovery";
+import { beginRecovery, discardRecovery, readRecoveries } from "@/lib/commands/recovery";
 import { RouteForm } from "@/app/(app)/routes/route-form";
 import { TransferActions } from "@/app/(app)/transfers/[id]/transfer-actions";
 import { RefusedReturnForm } from "@/app/(app)/work/deliveries/[id]/return/return-form";
@@ -42,9 +42,21 @@ it("keeps refresh: false for a targeted action's own successful send", async () 
   cleanup?.();
 });
 
-it("still refreshes when an earlier saved request for the target is resolved elsewhere", () => {
+it("does not refresh away the message when the server refuses a targeted action's own send", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 400, json: async () => ({ ok: false, error: "kegs must be whole", code: "bad_request" }) })));
+  const { action, cleanup } = mount("stop");
+  expect(await action.run("confirm_delivery", { deliveryId: "stop" })).toBe(false);
+  expect(router.refresh).not.toHaveBeenCalled();
+  expect(readRecoveries(sessionStorage, context)).toEqual([]);
+  cleanup?.();
+});
+
+it("still refreshes when an earlier saved request for the target, and only that target, is resolved elsewhere", () => {
+  const other = beginRecovery(sessionStorage, context, "/materials", "record_material_count", { binId: "other" }, { target: "other" });
   const saved = beginRecovery(sessionStorage, context, "/materials", "record_material_count", { binId: "bin" }, { target: "bin" });
   const { cleanup } = mount("bin");
+  discardRecovery(sessionStorage, context, other.attempt.requestId);
+  expect(router.refresh).not.toHaveBeenCalled();
   discardRecovery(sessionStorage, context, saved.attempt.requestId);
   expect(router.refresh).toHaveBeenCalledTimes(1);
   cleanup?.();
