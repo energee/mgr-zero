@@ -336,13 +336,20 @@ describe("taproom pars", () => {
     const { lines } = await runCommand("get_order", { orderId }, adminCtx) as { lines: { id: string }[] };
     await runCommand("record_pick", { orderId, picks: [{ lineId: lines[0].id, qty: 3 }] }, adminCtx);
     expect(await suggestion()).toEqual([3, 3]);
+    // Adding another beer reopens the order for picking; the short count still stands until its own line is raised.
+    const extra = (await seedCatalog(b.id, { product: "Added beer" })).skuId;
+    const adjust = (qty: number) => runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "customer_request", lines: [{ skuId, qty }, { skuId: extra, qty: 1 }] }, adminCtx);
+    await adjust(4);
+    expect(await suggestion()).toEqual([3, 3]);
+    await adjust(5);
+    expect(await suggestion()).toEqual([5, 1]);
 
     const { order_id: draft } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId, qty: 9 }] }, adminCtx) as { order_id: string };
-    expect(await suggestion()).toEqual([3, 3]);
+    expect(await suggestion()).toEqual([5, 1]);
     await runCommand("submit_order", { orderId: draft }, adminCtx);
-    expect(await suggestion()).toEqual([12, 0]);
+    expect(await suggestion()).toEqual([14, 0]);
     await runCommand("cancel_order", { orderId: draft, reason: "Not needed" }, adminCtx);
-    expect(await suggestion()).toEqual([3, 3]);
+    expect(await suggestion()).toEqual([5, 1]);
   });
 });
 

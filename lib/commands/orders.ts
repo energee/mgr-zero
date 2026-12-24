@@ -612,14 +612,14 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
         .order("sku_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Open taproom orders", start => ctx.db.from("order_lines")
-        .select("id, sku_id, qty_ordered, qty_picked, orders!inner(status)", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+        .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)
         .eq("orders.kind", "taproom_transfer").eq("orders.to_location_id", i.locationId).in("orders.status", ["submitted", "confirmed", "picked"])
         .order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
-    // A picked order brings what was picked, less any beer to put back after its line was lowered; before that, what was ordered.
+    // A counted line brings its count, less any beer to put back after it was lowered. Raising a line clears its count.
     const onOrderTicks = new Map<string, number>();
     for (const line of openLines) {
-      const qty = line.orders.status === "picked" ? Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered) : line.qty_ordered;
+      const qty = Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered);
       onOrderTicks.set(line.sku_id, (onOrderTicks.get(line.sku_id) ?? 0) + toTicks(qty));
     }
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
