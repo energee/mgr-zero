@@ -27,7 +27,7 @@ export type SkuOption = { id: string; label: string };
 export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 const RESTORED = "Restored the order you had not saved.";
-const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Select Save draft without changing it to finish.";
+const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again.";
 const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
 const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
@@ -86,6 +86,7 @@ export function OrderForm({
     let warning = notice === NOT_KEPT ? null : notice;
     try {
       if (unanswered(sent)) tied = sent;
+      if (tied === undefined && notice === UNANSWERED) warning = null;
       writeOrderDraft(sessionStorage, key, { order: next, linkedCustomerId, sent: tied });
     } catch { warning = NOT_KEPT; }
     setDraft({ order: next, sent: tied, notice: warning });

@@ -79,7 +79,8 @@ it("brings back an order sent without an answer until its request is settled, th
   writeOrderDraft(sessionStorage, key, { order: typed, sent: JSON.stringify(input) });
   const { attempt } = beginRecovery(sessionStorage, actor, "/orders/new", "create_order", input);
   const html = open();
-  expect(html).toContain("This order was sent, but no answer came back");
+  // True whether the request is pending, discarded, or the order has been changed since.
+  expect(html).toContain("This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again.");
   expect(html).toContain('value="PO-7"');
   // It may be saved by now, so the notice must not say that it is not.
   expect(html).not.toContain("had not saved");

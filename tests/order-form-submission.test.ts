@@ -167,8 +167,12 @@ describe("the order kept in the tab", () => {
     type("PO-10");
     await again().props.onSubmit(event);
     expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-10" }), sent });
+    harness.state = { ...harness.state!, notice: "This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again." };
+    type("PO-10");
+    expect(harness.state.notice).toMatch(/may be saved already/);
     finishRecovery(sessionStorage, harness.pending!);
     type("PO-11");
+    expect(harness.state.notice).toBeNull();
     expect(kept()).toEqual({ order: expect.objectContaining({ poNumber: "PO-11" }) });
   });
 
