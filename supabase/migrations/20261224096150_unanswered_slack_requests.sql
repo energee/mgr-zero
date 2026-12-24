@@ -5,11 +5,11 @@
 alter table private.slack_posts alter column actor_id drop not null, alter column client_id drop not null;
 
 -- Threads with a request nobody answered. A run is over after 3 minutes, when
--- slack_routine_step stops accepting it, even if no later claim has marked it
--- failed yet. A queued message counts after an hour, once the hourly recovery
--- job has had its turn. An answer is a confirmed agent reply or check mark on
--- that message or a later one: eyes only say it was seen, and an outcome post is
--- MGR's own.
+-- slack_routine_step stops accepting it. That holds even if no later claim has
+-- marked it failed yet, or if turning the agent off cancelled it after that.
+-- A queued message counts after an hour, once the hourly recovery job has had
+-- its turn. An answer is a confirmed agent reply or check mark on that message
+-- or a later one: eyes only say it was seen, and an outcome post is MGR's own.
 create function private.unanswered_slack_requests(p_brewery uuid, p_window interval)
 returns table(thread text, asked_at timestamptz) language sql stable set search_path = '' as $$
   select m.thread_ts, max(m.created_at)
@@ -18,7 +18,7 @@ returns table(thread text, asked_at timestamptz) language sql stable set search_
   left join private.slack_agent_runs r on r.id=m.run_id
   where m.brewery_id=p_brewery and m.handled_at is null and m.created_at>now()-p_window
     and case when m.queued then m.created_at<now()-interval '1 hour'
-      else r.status='failed' or (r.status='running' and r.created_at<now()-interval '3 minutes') end
+      else r.status='failed' or (r.status<>'completed' and coalesce(r.finished_at,now())>r.created_at+interval '3 minutes') end
     and not exists (
       select 1 from private.slack_posts p join private.slack_messages answered on answered.id=p.message_id
       where p.brewery_id=m.brewery_id and p.channel=m.channel and p.thread_ts=m.thread_ts

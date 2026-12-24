@@ -272,15 +272,16 @@ inside a Claude session. These are the failures it can detect:
 
 | What happened | Slack thread | Chat settings | Hourly job |
 | --- | --- | --- | --- |
-| Fire answered 3xx or 4xx, such as a revoked token or a rate limit | “I couldn’t start on that. Ask again later, or do it in MGR.” | Listed | 503 |
+| Fire answered 3xx or 4xx, such as a revoked token or a rate limit | “I couldn’t start on that. Ask again later, or do it in MGR.” Nothing while **Bot replies and reactions** is off | Listed | 503 |
 | Fire answered 5xx | Nothing, because Claude may have started | Listed | 503 |
 | Fire's response was lost, or Claude did not finish in 3 minutes | Nothing, for the same reason | Listed after 3 minutes | 503 |
 | MGR never sent the request for an hour, such as with a partial routine configuration | Nothing | Listed | 503 |
 
 A request is answered when MGR confirms a reply or a check mark on that
 message or a later one in the thread. An eyes reaction is not an answer.
-Handling the message with `mark_slack_message_handled` also clears it, and so
-does turning off **Automatic Claude agent** before the run fails.
+Handling the message with `mark_slack_message_handled` also clears it. So does
+changing the channel, disconnecting the bot, or turning off **Automatic Claude
+agent** before the run's 3 minutes are up.
 
 **Settings → Chat settings** lists the threads for 7 days. The job,
 `POST /api/chat/jobs/slack-agent`, answers 503 with the number of `unanswered`

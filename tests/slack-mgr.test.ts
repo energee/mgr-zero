@@ -562,6 +562,13 @@ describe("Slack routine dispatch", () => {
     expect(await unanswered()).toHaveLength(1);
   });
 
+  it("still lists a request that ran out of time before the automatic agent was turned off", async () => {
+    const { unanswered, changeRun, settings } = await firedRequest(200);
+    changeRun("created_at=now()-interval '181 seconds'");
+    await settings(false);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
   it("leaves out handled, cancelled and old requests, and stops alerting after a day", async () => {
     const { ctx, breweryId, pending, unanswered, job, changeRun } = await firedRequest(500);
     changeRun("status='cancelled'");
