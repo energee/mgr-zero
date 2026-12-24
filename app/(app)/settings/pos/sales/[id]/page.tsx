@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title };
 }
 
-type Sale = { id: string; factKind: "sale" | "return"; externalOrderId: string; externalLineId: string; itemName: string; variationName: string; factStatus: string; mappingLabel: string | null; mappingStatus: "mapped" | "queued" | "ignored" | "unsupported" | "removed"; grossCents: number | null; locationName: string; soldAt: string; quantity: string | null; expectedBbl: number | null; servingOunces: number | null; sourceOrderId: string | null; sourceLineId: string | null; sourceVersion: string; current: boolean };
+type Sale = { id: string; factKind: "sale" | "return"; externalOrderId: string; externalLineId: string; itemName: string; variationName: string; factStatus: string; mappingLabel: string | null; mappingStatus: "mapped" | "queued" | "ignored" | "unsupported" | "removed"; grossCents: number | null; locationName: string; soldAt: string; quantity: string | null; expectedBbl: number | null; servingOunces: number | null; sourceOrderId: string | null; sourceLineId: string | null; sourceVersion: string | null; current: boolean };
 type SaleDetail = { sale: Sale; revisions: Sale[] };
 
 /** Barrels at the four decimals the weekly count shows. Two-decimal ounces hide the rounding in a package's stored barrels (a 12 oz can reads back as 11.99998592 oz). */
@@ -46,9 +46,9 @@ export default async function PosSalePage({ params }: { params: Promise<{ id: st
     amount: sale.grossCents == null ? "No amount" : money(sale.grossCents), status: sale.mappingStatus,
     location: sale.locationName, soldAt: formatDateTime(sale.soldAt, brewery.timeZone), quantity: sale.quantity ?? "Not supplied",
     expected: expectedConsumption(sale),
-    source: `order ${sale.externalOrderId} · line ${sale.externalLineId} · revision ${sale.sourceVersion}${sale.sourceOrderId ? ` · returns order ${sale.sourceOrderId} line ${sale.sourceLineId ?? "unknown"}` : ""}`,
+    source: `order ${sale.externalOrderId} · line ${sale.externalLineId}${sale.sourceVersion === null ? "" : ` · revision ${sale.sourceVersion}`}${sale.sourceOrderId ? ` · returns order ${sale.sourceOrderId} line ${sale.sourceLineId ?? "unknown"}` : ""}`,
   }} revisions={data.revisions.map(row => ({
-    id: row.id, label: `Revision ${row.sourceVersion} · ${row.factKind} · ${row.itemName} · ${row.variationName}`,
+    id: row.id, label: `Revision${row.sourceVersion === null ? "" : ` ${row.sourceVersion}`} · ${row.factKind} · ${row.itemName} · ${row.variationName}`,
     detail: `${row.factStatus} · ${row.quantity ?? "no quantity"} · ${row.mappingLabel ?? row.mappingStatus} · line ${row.externalLineId}`,
     current: row.current,
   }))} />;

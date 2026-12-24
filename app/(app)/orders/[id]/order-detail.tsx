@@ -9,7 +9,8 @@
 // header (Submit, Ship or Complete transfer, Record pick; Put
 // back leads instead while beer is staged) and CancelOrderAction in the bottom
 // row, both inside OrderActionScope so they share one command action. Draft edits use /orders/[id]/edit. Confirming happens only
-// through Review and confirm at /orders/[id]/confirm (#713). Lines change,
+// through Review and confirm at /orders/[id]/confirm (#713). The requested ship
+// date and customer PO change in a sheet (order-date-and-po-form.tsx). Lines change,
 // add and remove in place (order-lines-form.tsx, #1503), with list_skus for
 // an added line's picker; a taproom transfer completes at
 // /orders/[id]/complete, and Put back at /orders/[id]/restock. An unknown
@@ -23,7 +24,9 @@ import { orderAllows, type DeliveryOutcome, type OrderStatus } from "@/lib/mgr/o
 import "@/lib/commands/all";
 import { getOrderPageData } from "../order-data";
 import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "./lifecycle-buttons";
+import { OrderDateAndPoForm } from "./order-date-and-po-form";
 import { OrderLinesForm } from "./order-lines-form";
+import { breweryDate } from "@/lib/date-format";
 import { toSkuOptions } from "@/lib/order-form-rules";
 
 type Order = { id: string; order_no: number | null; customer_id: string | null; sale_channel_id: string; kind: "wholesale" | "taproom_transfer"; status: OrderStatus; po_number: string | null; requested_ship_date: string | null; note: string | null; needs_restock: boolean; pickup: boolean; repick_since: string | null; from_location_id?: string; customers: { name: string } | null; ship_tos: { label: string; country: string; city: string | null; state: string | null } | null };
@@ -64,6 +67,8 @@ export async function OrderDetail({ id }: { id: string }) {
         skus={toSkuOptions(skuRows)}
         model={model}
         pickup={canRun(ctx, "set_order_pickup") && order.kind === "wholesale" && orderAllows("set_order_pickup", order.status) ? { value: order.pickup } : undefined}
+        detailsEdit={canRun(ctx, "set_order_date_and_po") && orderAllows("set_order_date_and_po", order.status)
+          ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}
         footer={<CancelOrderAction canSell={canSell} orderId={order.id} status={order.status} />}
       />
