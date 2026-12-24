@@ -44,7 +44,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
           ? <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act("Set vendor", "primary", row.setVendorHref, undefined, undefined, ROW_LINK_COVER)}</>
           : row.quantity,
         row.warning ? "w" : "")}</Fragment>)}
-      {group.draftOrders.map((order) => <Fragment key={order.key}>{order.href ? E.nav(order.title, order.detail, "", undefined, order.href) : E.row(order.title, order.detail)}</Fragment>)}
+      {group.draftOrders.map((order) => <div key={order.key} className="[&_[data-slot=item-description]]:line-clamp-none">{order.href ? E.nav(order.title, order.detail, "", undefined, order.href) : E.row(order.title, order.detail)}</div>)}
       {action(group)}
     </section>)}
     {model.drafts?.length ? <>{E.ttl("Drafts this creates")}{model.drafts.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail, row.quantity, row.warning ? "w" : "")}</Fragment>)}</> : null}

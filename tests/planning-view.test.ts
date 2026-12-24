@@ -82,6 +82,8 @@ describe("Planning view", () => {
     expect(partly.groups[0].draftIds).toEqual(["trays"]);
     const html = htmlOf(createElement(PlanningView, { model: partly }));
     expect(html).toContain('href="/purchase-orders/po-1"');
+    // Every material on the draft is readable, however many it holds.
+    expect(html).toContain("item-description]]:line-clamp-none");
     expect(html).toContain("Create purchase order");
     // A row drafted in time and since late is on the draft, so it is not also "left off".
     const [late, undrafted] = toPlanningViewProps({ requirements: [{ ...requirements[0], out_of_reach: true }, { ...gap, material_id: "trays", out_of_reach: true }] }).groups[0].rows;
