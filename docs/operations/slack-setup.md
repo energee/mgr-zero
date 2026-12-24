@@ -89,6 +89,12 @@ or `mark_slack_message_handled`, and pass it as `slackMessageId` to
 Only the human assigned to the proposal can approve or decline it, in MGR.
 The proposing agent can still track its own proposals.
 
+After a decision, MGR itself posts “Done”, “Declined” or “Didn’t go through” in
+the thread, followed by the words that announced the proposal. “Done, with
+changes made in MGR” means the reviewer edited a value first. No agent runs.
+MGR tries once. A failure logs `slack_proposal_outcome_failed` and does not
+affect the decision. A proposal announced before this shipped gets no outcome.
+
 ## Route requests to the linked requester
 
 Keep the channel bot and notifications as **separate Slack apps**, installed in

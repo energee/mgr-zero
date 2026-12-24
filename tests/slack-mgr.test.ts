@@ -160,6 +160,69 @@ describe("Slack proposal ownership", () => {
     expect(sql(`select name from public.bins where brewery_id='${breweryId}' and name='Pantry'`)).toEqual([]);
   });
 
+  async function announcedProposal() {
+    const bot = await linkedThread();
+    await deliver({}, bot.team);
+    const messageId = (await bot.pending())[0].messageId;
+    const { proposalId } = await proposeCommand(bot.ctx, { ...bot.bin, slackMessageId: messageId });
+    const posts = interceptProviders([]);
+    await postInSlack(bot.ctx, messageId, { purpose: "proposal", text: "adding Pantry", proposalId });
+    scheduled.mockClear();
+    /** Run what the decision scheduled for after its response, then return what the thread heard. */
+    const heard = async () => {
+      for (const [task] of scheduled.mock.calls) await task();
+      return posts.slice(1);
+    };
+    return { ...bot, proposalId, heard };
+  }
+
+  it.each([
+    ["approve_agent_proposal", {}, "Done: adding Pantry."],
+    ["approve_agent_proposal", { edits: { name: "Larder" } }, "Done, with changes made in MGR: adding Pantry."],
+    ["decline_agent_proposal", {}, "Declined: adding Pantry."],
+  ])("tells the thread after %s %j", async (command, input, text) => {
+    const { requester, proposalId, heard } = await announcedProposal();
+    await runCommand(command, { proposalId, ...input }, requester);
+    expect(await heard()).toMatchObject([{ channel, thread_ts: root, text, reply_broadcast: false }]);
+  });
+
+  it("tells the thread a change failed without giving the reason", async () => {
+    const { requester, breweryId, proposalId, heard } = await announcedProposal();
+    sql(`update public.brewery_users set roles='{sales}' where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, { ...requester, roles: ["sales"] })).toMatchObject({ status: "failed" });
+    expect(await heard()).toMatchObject([{ thread_ts: root, text: "Didn’t go through: adding Pantry." }]);
+  });
+
+  it("stays quiet when replies are off", async () => {
+    const { requester, settings, proposalId, heard } = await announcedProposal();
+    await settings(true, channel, false);
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toEqual([]);
+  });
+
+  it("stays quiet about a proposal the thread never heard of", async () => {
+    const { ctx, requester, team, bin, pending } = await linkedThread();
+    await deliver({}, team);
+    const { proposalId } = await proposeCommand(ctx, { ...bin, slackMessageId: (await pending())[0].messageId });
+    const posts = interceptProviders([]);
+    scheduled.mockClear();
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    for (const [task] of scheduled.mock.calls) await task();
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps the decision when Slack refuses the outcome", async () => {
+    const { ctx, requester, proposalId, heard } = await announcedProposal();
+    const original = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === "https://slack.com/api/chat.postMessage" ? Response.json({ ok: false, error: "channel_not_found" }) : original(url, init));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, requester)).toEqual({ status: "committed" });
+    expect(await heard()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("slack_proposal_outcome_failed");
+    expect(await runCommand("get_proposal_status", { proposalId }, ctx)).toMatchObject({ status: "committed" });
+  });
+
   it.each(["permission", "unlinked", "workspace", "unknown root", "another participant", "removed member", "unlinked after delivery"])(
     "leaves the proposal with the connecting Admin: %s", async reason => {
       const { ctx, requester, owner, team, bin, pending, breweryId, linkId } = await linkedThread();

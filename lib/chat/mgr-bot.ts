@@ -3,7 +3,7 @@ import { CommandError, type Ctx, unwrap } from "@/lib/commands/registry";
 import { isUuid } from "@/lib/uuid";
 import { slackGrantConfig } from "@/lib/agent/slack-grant";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
-import { finishSlackPost } from "./jobs";
+import { finishSlackPost, reserveSlackOutcome } from "./jobs";
 
 export function mgrSigningSecret() {
   return process.env.SLACK_MGR_SIGNING_SECRET || process.env.SLACK_SIGNING_SECRET;
@@ -138,6 +138,17 @@ export async function postInSlack(ctx: Ctx, messageId: string, action: Reply | z
     await waitForReplySlot();
     return reserve();
   }))!;
+  return sendToSlack(target, text, reaction);
+}
+
+/** Tells the thread what a person decided, in the words that announced the proposal. Why a change failed stays in MGR. */
+export async function postProposalOutcome(breweryId: string, proposalId: string, outcome: string) {
+  if (!mgrBotConfig(breweryId)) return;
+  const target = await reserveSlackOutcome(proposalId, outcome);
+  if (target) await sendToSlack(target, target.text);
+}
+
+async function sendToSlack(target: { id: string; channel: string; thread: string; ts?: string }, text: string, reaction = false) {
   const method = reaction ? "reactions.add" : "chat.postMessage";
   const response = await fetch(`https://slack.com/api/${method}`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),

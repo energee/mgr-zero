@@ -6319,6 +6319,9 @@ isOneToOne: false
 "resend_account_invitation":
 { Args: { "p_brewery": string,"p_invite": string,"p_request_id": string }; Returns: Json
                            },
+"reserve_slack_outcome":
+{ Args: { "p_lead": string,"p_proposal": string }; Returns: Json
+                           },
 "reserve_slack_post":
 { Args: { "p_brewery": string,"p_message": string,"p_proposal"?: string,"p_reaction": boolean,"p_text": string }; Returns: Json
                            },

@@ -1,6 +1,7 @@
 // lib/commands/agent-proposals.ts — a person's side of an agent's proposal: list,
 // approve, decline. A proposal holds a command and its input, so one flow serves
 // every command. Approving runs it through runCommand on the person's session.
+import { after } from "next/server";
 import { z } from "zod";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { readPublicationOutcome } from "@/lib/mgr/pos-view";
@@ -68,6 +69,17 @@ async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | n
   if (definition) parseInput(definition.input, { ...input, ...edits });
 }
 
+// Slack hears the outcome once the response is out, so it can never delay or undo
+// a decision. A lost post is logged, not retried: MGR still shows the outcome.
+// Outside a request scope (scripts) after() throws, and nobody is told.
+// Imported lazily because it is "server-only", which plain bun scripts cannot resolve.
+function tellSlackSoon(ctx: Ctx, id: string, outcome: string) {
+  try {
+    after(() => import("@/lib/chat/mgr-bot").then(bot => bot.postProposalOutcome(ctx.breweryId, id, outcome))
+      .catch(() => console.warn("slack_proposal_outcome_failed")));
+  } catch { /* no request scope */ }
+}
+
 defineCommand({
   name: "approve_agent_proposal",
   description: "Approve a change assigned to you and run it now with your permissions",
@@ -100,9 +112,12 @@ defineCommand({
       if (!(error instanceof CommandError) || error instanceof UncertainCommandError
         || !canRetireCommandFailure(error.status, false, error.code)) throw error;
       await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "failed", p_failure: error.message }));
+      tellSlackSoon(ctx, id, "Didn’t go through");
       return { status: "failed", failure: error.message };
     }
     await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "committed" }));
+    // The announcement holds the agent's values, so say when the person changed one.
+    tellSlackSoon(ctx, id, changed ? "Done, with changes made in MGR" : "Done");
     return { status: "committed" };
   },
 });
@@ -116,6 +131,7 @@ defineCommand({
   compensation: "Cannot be undone; ask the agent to propose the change again.",
   handler: async (ctx, { proposalId: id }) => {
     await unwrap(ctx.db.rpc("decline_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id }));
+    tellSlackSoon(ctx, id, "Declined");
     return { status: "declined" };
   },
 });
