@@ -33,9 +33,9 @@ export function PickView({ model, footer, quantities, onQuantity, onShort, onPri
           {line.tone === "w" && <Button type="button" size="sm" variant="outline" onClick={() => onShort?.(line.key)}>Short</Button>}
         </div>)}
     </Fragment>)}
-    <Button type="button" variant="ghost" onClick={onPrint}>Print pick sheet</Button>
+    {E.btn("Print pick sheet", "ghost", undefined, onPrint, { type: "button" })}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : E.submit("Done picking", { className: "w-full md:w-fit md:self-end", submitting, disabled, reason: model.reason })}
+    {footer !== undefined ? footer : E.pin(E.submit("Done picking", { submitting, disabled, reason: model.reason }))}
   </>;
 }

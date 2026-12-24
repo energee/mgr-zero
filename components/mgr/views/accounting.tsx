@@ -47,7 +47,7 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
 
 export function QboConnectionView({ configured = true, reconnect = false, busy = false, error, onConnect }: { configured?: boolean; reconnect?: boolean; busy?: boolean; error?: string | null; onConnect?: () => void }) {
   return <div className="flex flex-col gap-2">
-    <SubmitButton label={reconnect ? "Reconnect QuickBooks" : "Connect QuickBooks"} type="button" data-variant="irreversible" className="bg-irreversible text-irreversible-foreground hover:bg-irreversible/90" submitting={busy} busy="Opening QuickBooks…" reason={configured ? null : integrationUnavailableReason.quickbooks} onClick={onConnect} />
+    {E.pin(<SubmitButton label={reconnect ? "Reconnect QuickBooks" : "Connect QuickBooks"} type="button" data-variant="irreversible" className="bg-irreversible text-irreversible-foreground hover:bg-irreversible/90" submitting={busy} busy="Opening QuickBooks…" reason={configured ? null : integrationUnavailableReason.quickbooks} onClick={onConnect} />)}
     <CommandFormMessage error={error} />
   </div>;
 }
