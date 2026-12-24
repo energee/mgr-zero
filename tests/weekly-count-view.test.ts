@@ -324,7 +324,7 @@ it("explains a count put back after a reload without waiting for a touch, and le
 
 it("says that counts were cleared without marking the kept ones invalid", () => {
   const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id: null, qty_before: 4 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
-  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: { ...state, attempt: { kind: "idle", cleared: true } }, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: { ...state, cleared: true }, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
   expect(html).toContain("some counts were cleared");
   expect(html).not.toContain('aria-invalid="true"');
 });

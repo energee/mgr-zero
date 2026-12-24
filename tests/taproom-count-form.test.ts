@@ -84,9 +84,9 @@ it("moves to a new day even when stock is unchanged, and says so when that clear
   view.onQuantity(view.state.draft.lines[0].key, "4");
   const moved = draw(tomorrow);
   expect(quantities(moved)).toEqual([""]);
-  expect(moved.state.attempt).toEqual({ kind: "idle", cleared: true });
+  expect(moved.state.cleared).toBe(true);
   reload();
-  expect(draw(tomorrow).state.attempt).toEqual({ kind: "idle", cleared: true });
+  expect(draw(tomorrow).state.cleared).toBe(true);
 });
 
 it("keeps the notice through a second refresh, and gives none once that day's count is saved", () => {
@@ -94,11 +94,11 @@ it("keeps the notice through a second refresh, and gives none once that day's co
   const view = draw(first);
   view.onQuantity(view.state.draft.lines[0].key, "3");
   draw(snapshot("two", line("a", 5)));
-  expect(draw(snapshot("three", line("a", 6))).state.attempt).toEqual({ kind: "idle", cleared: true });
+  expect(draw(snapshot("three", line("a", 6))).state.cleared).toBe(true);
   // Saved from the unresolved-request banner, which leaves the kept copy in the tab.
   reload();
   const saved = { ...snapshot("four", line("a", 3)), counted_on: "2026-12-31", prior_count: { id: "saved", counted_on: "2026-12-24" } };
-  expect(draw(saved as never).state.attempt).toEqual({ kind: "idle" });
+  expect(draw(saved as never).state.cleared).toBe(false);
 });
 
 it("gives the counts back after a reload, and drops them once the count is saved", async () => {

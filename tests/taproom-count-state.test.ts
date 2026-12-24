@@ -268,9 +268,26 @@ describe("taproom count controlled state", () => {
 
     const fresh = { ...snapshot, revision: "revision-two", lines: snapshot.lines.map((line) => ({ ...line, qty_before: 3 })) };
     state = replaceCountSnapshot(state, fresh);
-    expect(state.attempt).toEqual({ kind: "idle", cleared: true });
+    expect(state).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
     expect(state.draft.revision).toBe("revision-two");
     expect(state.draft.lines.map((line) => line.quantity)).toEqual(["", ""]);
+  });
+
+  it("says counts were cleared when a corrected last count clears them by way of the stale state", () => {
+    const corrected = { ...snapshot, prior_count: { ...snapshot.prior_count, id: "corrected" } };
+    const blank = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    const typed = updateCountQuantity(blank, blank.draft.lines[0].key, "3");
+    const stale = replaceCountSnapshot(typed, corrected);
+    expect(stale.attempt.kind).toBe("stale");
+    const refreshed = replaceCountSnapshot(stale, corrected, { prior_count: corrected.prior_count });
+    expect(refreshed).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
+    expect(updateCountQuantity(refreshed, refreshed.draft.lines[0].key, "3").cleared).toBe(false);
+  });
+
+  it("says nothing when the only counted bucket lost has left the worksheet", () => {
+    const blank = countDraftFromSnapshot(snapshot, { prior_count: snapshot.prior_count });
+    const typed = updateCountQuantity(blank, blank.draft.lines[0].key, "3");
+    expect(replaceCountSnapshot(typed, { ...snapshot, revision: "two", lines: snapshot.lines.slice(1) }).cleared).toBe(false);
   });
 
   it("keeps every entry whose bucket and recorded stock are unchanged when stock changes, and blanks the others", () => {
@@ -282,7 +299,7 @@ describe("taproom count controlled state", () => {
       { ...snapshot.lines[0], bin_id: "new-bin", qty_before: 1 }, snapshot.lines[0], { ...snapshot.lines[1], qty_before: 3 },
     ] };
     state = replaceCountSnapshot(failCountAttempt(state, "stale", "Stock changed"), moved);
-    expect(state.attempt).toEqual({ kind: "idle", cleared: true });
+    expect(state).toMatchObject({ attempt: { kind: "idle" }, cleared: true });
     expect(state.draft.revision).toBe("revision-two");
     expect(state.draft.lines.map(({ quantity, disposition }) => [quantity, disposition])).toEqual([["", "sold"], ["3", "destroyed"], ["", "sold"]]);
     expect(countSubmitReason(state)).toBe("Still needed: a count for 2 of 3 buckets.");

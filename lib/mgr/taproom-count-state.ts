@@ -51,14 +51,15 @@ export type CountDraftLine = {
 };
 
 type FrozenAttempt = { kind: "submitting" | "unknown"; requestId: string; payload: TaproomCountInput; message?: string };
-/** `cleared`: moving to this worksheet dropped typed counts (restoreCount); the next change resets it. */
-type CountAttempt = FrozenAttempt | { kind: "idle"; cleared?: boolean } | { kind: "stale" | "error"; message: string };
+type CountAttempt = FrozenAttempt | { kind: "idle" } | { kind: "stale" | "error"; message: string };
 export type CountFailureKind = "unknown" | "stale" | "error";
 
 export type TaproomCountState = {
   draft: { locationId: string; countedOn: string; priorCount: CapturedPriorCount; revision: string; lines: CountDraftLine[] };
   projection: unknown;
   attempt: CountAttempt;
+  /** Moving to this worksheet blanked a typed count (restoreCount). The next typed count resets it. */
+  cleared?: boolean;
 };
 
 export type TaproomCorrectionLine = {
@@ -177,8 +178,8 @@ function keepCount({ countedOn, priorCount, lines }: TaproomCountState["draft"])
 
 /** Puts kept counts back on a new worksheet. A bucket whose recorded stock changed, or that is new, is
  *  left as it was. A newer saved count or another day starts a different count, so nothing is put back.
- *  A typed count that was not put back marks the attempt `cleared`, so the page can say so, unless a count
- *  for that day or later has been saved since. */
+ *  A listed bucket that lost its typed count marks the worksheet `cleared`, so the page can say so, unless a
+ *  count for that day or later has been saved since. */
 export function restoreCount(state: TaproomCountState, kept: KeptCount): TaproomCountState {
   const { draft } = state;
   const sameCount = kept.countedOn === draft.countedOn && kept.priorCountId === (draft.priorCount?.id ?? null);
@@ -186,10 +187,9 @@ export function restoreCount(state: TaproomCountState, kept: KeptCount): Taproom
     const typed = kept.lines[line.key];
     return sameCount && typed?.qtyBefore === line.qtyBefore ? { ...line, quantity: typed.quantity, disposition: typed.disposition } : line;
   });
-  const typedCount = (entries: { quantity: string }[]) => entries.filter(entry => entry.quantity !== "").length;
+  const blanked = lines.some(line => line.quantity === "" && Boolean(kept.lines[line.key]?.quantity));
   const savedSince = draft.priorCount !== null && draft.priorCount.id !== kept.priorCountId && draft.priorCount.counted_on >= kept.countedOn;
-  const cleared = !savedSince && typedCount(lines) < typedCount(Object.values(kept.lines));
-  return { ...state, draft: { ...draft, lines }, attempt: cleared && state.attempt.kind === "idle" ? { kind: "idle", cleared } : state.attempt };
+  return { ...state, draft: { ...draft, lines }, cleared: !savedSince && (blanked || Boolean(state.cleared)) };
 }
 
 /** An unfinished count is private to this actor, brewery, taproom and browser tab. */
@@ -272,7 +272,7 @@ export function countSubmitReason(state: TaproomCountState): string | null {
 
 export function updateCountQuantity(state: TaproomCountState, key: string, quantity: string): TaproomCountState {
   if (countLocked(state)) return state;
-  return { ...state, attempt: { kind: "idle" }, draft: { ...state.draft, lines: state.draft.lines.map((line) => line.key === key ? { ...line, quantity, disposition: isShortage({ quantity, qtyBefore: line.qtyBefore }) ? line.disposition : "sold" } : line) } };
+  return { ...state, attempt: { kind: "idle" }, cleared: false, draft: { ...state.draft, lines: state.draft.lines.map((line) => line.key === key ? { ...line, quantity, disposition: isShortage({ quantity, qtyBefore: line.qtyBefore }) ? line.disposition : "sold" } : line) } };
 }
 
 // A disposition belongs only to a real shortage and freezes with the same request.
@@ -351,10 +351,8 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
 
 /** Moves the count to current stock, keeping the counts that still hold (restoreCount). */
 export function replaceCountSnapshot(state: TaproomCountState, snapshot: TaproomCountSnapshot, projection = state.projection): TaproomCountState {
-  const next = restoreCount(countDraftFromSnapshot(snapshot, projection), keepCount(state.draft));
-  // A notice not yet answered by a new count outlives a second refresh.
-  const cleared = next.attempt.kind === "idle" && state.attempt.kind === "idle" && state.attempt.cleared;
-  return cleared ? { ...next, attempt: { kind: "idle", cleared } } : next;
+  // `cleared` is carried over: a notice not yet answered by a new count outlives a second refresh.
+  return restoreCount({ ...countDraftFromSnapshot(snapshot, projection), cleared: state.cleared }, keepCount(state.draft));
 }
 
 function payload(state: TaproomCountState): TaproomCountInput {
