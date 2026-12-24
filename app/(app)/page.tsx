@@ -4,6 +4,7 @@
 // brewery without both a location and a brand sees the First-run checklist (first-run.tsx) instead.
 // Screens stay fixtures: nothing here imports SCREENS.
 import { E } from "@/components/mgr/e";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 import { TodayView } from "@/components/mgr/views/today";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -50,7 +51,12 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
       runCommand("list_agent_proposals", {}, ctx) as Promise<unknown[]>,
     ]);
-    return <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows notice={proposalNotice(waiting)} />;
+    return (
+      <>
+        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows notice={proposalNotice(waiting)} />
+        <RefreshOnReturn />
+      </>
+    );
   }
   const [items, waiting] = await Promise.all([
     adminItems ?? runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
@@ -61,7 +67,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
         notice={proposalNotice(waiting)} />
-      {sheet && <OrderSheetFromAddress id={sheet} />}
+      {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
 }

@@ -492,6 +492,12 @@ describe("Lot trace", () => {
     expect(JSON.stringify(model)).not.toMatch(/\b\d{1,2}\/\d{1,2}\b/);
   });
 
+  it("names the day a movement counts on when it was recorded on another", () => {
+    const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [{ ...lotTraceHazy.movements[1], occurred_on: "2026-08-31" }] }, DEMO_TIME_ZONE);
+    expect(model.tape[0].when).toBe("Sep 2, 2026 · counts on Aug 31, 2026");
+    expect(model.movements![0].detail).toContain("Sep 2, 2026 · counts on Aug 31, 2026");
+  });
+
   it("does not repeat a brand-owned SKU name and keeps the empty-recipient state", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,

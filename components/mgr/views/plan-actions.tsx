@@ -23,7 +23,7 @@ export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCa
     {E.edit("Planned date", date, "date", undefined, { onChange: setDate, disabled: busy, required: true })}
     <CommandFormMessage error={error} />
     {/* Cancel plan stays small beside Reschedule: a destructive verb is never the page's biggest control (#995). */}
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 md:justify-end">
       {E.submit("Reschedule", { type: "button", size: "sm", disabled: busy, onClick: () => onReschedule?.(date),
         reason: submitReason(date && date !== plannedOn ? [] : ["a different planned date"]) })}
       <ConfirmDeleteControl title="Cancel plan" name="Cancel this plan? The record stays in history."
@@ -69,6 +69,6 @@ export function PackagingSourcePicker({ occupancies, busy = false, error, onPick
   return <div className="flex flex-col gap-3">
     {E.pick("Source tank", occupancyId, occupancies.map(occupancy => ({ value: occupancy.occupancy_id, label: `${occupancy.vessel_name ?? "—"} · ${occupancy.brand_name ?? NO_BRAND} · ${Number(occupancy.bbl)} bbl` })), { onChange: setOccupancyId, disabled: busy, required: true, placeholder: "Choose tank" })}
     <CommandFormMessage error={error} />
-    {E.submit("Start run", { type: "button", size: "sm", className: "w-fit", disabled: busy, onClick: () => onPick?.(occupancyId), reason: submitReason(occupancyId ? [] : ["a source tank"]) })}
+    {E.pin(E.submit("Start run", { type: "button", disabled: busy, onClick: () => onPick?.(occupancyId), reason: submitReason(occupancyId ? [] : ["a source tank"]) }))}
   </div>;
 }

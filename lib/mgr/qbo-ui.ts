@@ -26,7 +26,7 @@ export function qboPushConfirmation(action: QboRemoteCreateAction, invoiceLabel:
   };
   if (action === "corrected_push") return {
     title: `Push corrected ${invoiceLabel} to QuickBooks?`,
-    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel}. Check the mapping and sales tax before sending.`,
+    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel}. Fix what caused the last push to fail, and check the mapping and sales tax, before sending.`,
     confirmLabel: "Confirm corrected push",
   };
   if (action === "repush") return {

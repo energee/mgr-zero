@@ -14,6 +14,17 @@ with `subjectType: brew_record`, the revision ID as `subjectId` and a batch
 `href`. These reminders stay on Today and Work until the turn is reconciled,
 including after batch completion. They are not sent to chat.
 
+A packaging run still open after its planned day emits `packaging_overdue` for Admin
+and Brewer, with `subjectType: packaging_run` and a run `href`. `dueAt` is the start
+of the planned day. Work lists it under `runs`.
+
+Beer shipped with invoice timing `on_delivery` that has no invoice and is on no route
+emits `shipped_not_invoiced` for Admin, Sales and Warehouse, with `dueAt: null`. Its
+`href` adds the shipment to a new route, or opens the order for a caller who cannot
+plan routes. Neither reason is sent to chat.
+
+`fermentation_reading_overdue` is never emitted for a brite tank.
+
 Confirmed orders without a requested ship date emit `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
 dated work. Work and chat read this same projection. An order item carries
@@ -308,7 +319,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, packaging runs still open after their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -373,7 +384,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: packaging runs and stock transfers are in their own lists. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
+Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
 
 Takes no input.
 

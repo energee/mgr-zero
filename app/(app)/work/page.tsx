@@ -5,6 +5,7 @@
 // order row opens the order sheet (?order=, OrderSheetFromAddress) over the list.
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -30,7 +31,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
         chips={Object.keys(workHrefsFor(brewery.roles))}
         createAction={canCreate ? <Button size="sm" asChild><Link href="/orders/new">New order</Link></Button> : null}
       />
-      {sheet && <OrderSheetFromAddress id={sheet} />}
+      {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
 }

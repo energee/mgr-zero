@@ -14,7 +14,7 @@ import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
 import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
-const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1)
+const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
   .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
 const readRoles = ["admin", "sales", "warehouse"] as const;
@@ -145,7 +145,7 @@ defineCommand({
   compensation: "Reverse by raising the line with adjust_order_lines, then picking it again.",
   roles: [...warehouseRoles],
   input: z.object({
-    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted, to two decimal places"),
+    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
     reason: z.string().trim().min(1).describe("Why the line came up short"), resolution: z.literal("adjust_down"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_short_pick", {
@@ -170,7 +170,7 @@ defineCommand({
   })),
 });
 
-const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked, to two decimal places") })).min(1);
+const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1);
 
 defineCommand({
   name: "record_pick", description: "Record picked quantities per line after any pending put-back; order becomes picked once all lines are counted",
@@ -188,7 +188,7 @@ defineCommand({
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({
     orderId: z.string().uuid(), carrier: z.string().optional(), tracking: z.string().optional(),
-    ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line"),
+    ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
       shortReason: z.string().trim().min(1).optional(),
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
@@ -517,11 +517,11 @@ async function invoicePushFacts(ctx: Ctx, invoiceIds: string[]) {
 }
 
 defineQuery({
-  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices",
+  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks",
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance"),
+    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
@@ -529,6 +529,9 @@ defineQuery({
     // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
       .eq("invoice_has_unpaid_balance", true);
+    // The computed field holds the payments for which start_qbo_push refuses a document.
+    if (i.status === "unsent") q = q.in("qbo_sync_status", ["pending", "push_failed"]).is("written_off_at", null)
+      .eq("invoice_has_mgr_payment", false);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
     const invoices = page.rows;
     const ids = invoices.map(inv => inv.id);
@@ -598,20 +601,25 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty",
+  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const pars = await completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
-      .select("sku_id, par_qty, skus(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
-      .order("sku_id").range(start, start + PAGE_SIZE - 1));
+    const [brewery, pars] = await Promise.all([
+      unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
+      completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
+        .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+        .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+    ]);
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand))) };
+      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand)));
+      const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: fractional ? gap : Math.ceil(gap) };
     });
   },
 });

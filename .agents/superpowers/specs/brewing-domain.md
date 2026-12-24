@@ -15,7 +15,7 @@ Atomic formats own entered volume and choose from the units allowed by that inpu
 
 ## Pending brew ingredients
 
-A brew turn with unknown ingredient use counts toward knockout and can receive readings. It is not a zero-ingredient turn. Only a confirmed revision consumes stock. A pending turn keeps the batch's liquid cost unknown, even if other turns have costs. Reconciliation does not reprice packages already closed.
+A brew turn with unknown ingredient use counts toward knockout and can receive readings. It is not a zero-ingredient turn. Only a confirmed revision consumes stock. Until then, a material the turn's brew day planned cannot be counted, or its use would come out twice. A pending turn keeps the batch's liquid cost unknown, even if other turns have costs. Reconciliation does not reprice packages already closed.
 
 ## BOM & packaging
 

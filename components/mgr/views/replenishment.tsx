@@ -110,10 +110,9 @@ export function ReplenishmentView({
         {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
         {feedback}
         {/* With no pars there is nothing to order, so no withheld button or reason either. */}
-        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {
+        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
-          className: "w-fit",
-        }))}
+        })))}
       </form>
 
       {E.ttl("Standing allocations", "standing-allocations")}

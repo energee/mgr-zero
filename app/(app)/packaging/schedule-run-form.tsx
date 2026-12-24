@@ -7,11 +7,13 @@
 // The planned date starts on the brewery's today (#1508). `sourceOccupancyId`
 // (Ready to package's Schedule link) opens the sheet on that tank and its brand;
 // an id that is no longer an occupied tank leaves the sheet closed and blank.
+// Saving or closing drops ?schedule=, so a reload does not reopen the sheet.
 "use client";
 
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import type { PackagingRequirement } from "@/lib/mgr/packaging-actuals";
 import { packagingMaterialsWarning } from "@/lib/mgr/production-workflow";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
@@ -21,6 +23,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import { plannedPackageQty, scheduleRunReason, toSchedulePackagingRunView, type ScheduleRunData, type ScheduleRunDraft } from "@/lib/mgr/schedule-packaging-run-view";
 
 export function ScheduleRunForm({ catalogHref, today, sourceOccupancyId, ...data }: ScheduleRunData & { catalogHref: string | null; today: string; sourceOccupancyId?: string }) {
+  const router = useRouter();
   const source = data.occupancies.find((occupancy) => occupancy.occupancy_id === sourceOccupancyId);
   const empty: ScheduleRunDraft = { brandId: source?.brand_id ?? "", occupancyId: source?.occupancy_id ?? "", plannedOn: today, qty: {} };
   const [draft, setDraft] = useState(empty);
@@ -29,15 +32,17 @@ export function ScheduleRunForm({ catalogHref, today, sourceOccupancyId, ...data
   const outputs = model.outputs
     .filter((output) => plannedPackageQty(output.qty) > 0)
     .map((output) => ({ skuId: output.key, qtyPlanned: plannedPackageQty(output.qty) }));
+  const dropLink = () => { if (sourceOccupancyId) router.replace("/packaging", { scroll: false }); };
   const form = useCommandForm("schedule_packaging_run", {
     build: () => ({ brandId: draft.brandId, plannedOn: draft.plannedOn, occupancyId: draft.occupancyId || undefined, outputs }),
     reset: () => setDraft(empty),
     defaultOpen: source !== undefined,
+    onSuccess: dropLink,
   });
   const materials = useCommandQuery<{ planned: PackagingRequirement[] }>("get_packaging_material_plan", { outputs }, form.open && outputs.length > 0);
   const materialWarning = materials.data && packagingMaterialsWarning(materials.data.planned);
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title="Schedule run" trigger={<Button size="sm">Schedule run</Button>}>
+    <CommandForm open={form.open} onOpenChange={open => { form.setOpen(open); if (!open && !form.submitting) dropLink(); }} title="Schedule run" trigger={<Button size="sm">Schedule run</Button>}>
       <form onSubmit={(event) => { if (scheduleRunReason(model)) event.preventDefault(); else void form.submit(event); }} className="flex flex-col gap-4">
         <SchedulePackagingRunView
           catalogHref={catalogHref}
