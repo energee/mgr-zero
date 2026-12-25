@@ -18,6 +18,11 @@ export function signInPath(portal: boolean): string {
   return portal ? "/portal/login" : "/login";
 }
 
+/** Where a link or session that no longer works asks for a new reset link: a buyer stays on the portal's page. */
+export function expiredResetPath(portal: boolean): string {
+  return portal ? "/reset?expired=1&portal=1" : "/reset?expired=1";
+}
+
 /** Set by savePassword; the Password saved outcome renders only while it exists. */
 export const PASSWORD_SAVED_COOKIE = "mgr_password_saved";
 

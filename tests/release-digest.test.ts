@@ -9,7 +9,7 @@ import { queueReleaseDigests } from "@/lib/email/digest";
 import { buildReleaseDigests, type DigestRow } from "../lib/mgr/release-digest";
 
 const row = (over: Partial<DigestRow> = {}): DigestRow => ({
-  brewery_id: "b1", brewery_name: "Demo Brewing", customer_id: "c1", user_id: "u1", digest_week: "2026-11-23", today: "2026-11-23", lift_days: 14,
+  brewery_id: "b1", brewery_name: "Demo Brewing", customer_id: "c1", customer_name: "Demo Bar", user_id: "u1", digest_week: "2026-11-23", today: "2026-11-23", lift_days: 14,
   brand: "Animal #34", package: "Sixtel", release_id: "r1", sku_id: "s1", ships_from: "2026-12-16", orders_close_on: "2026-12-09",
   new_this_week: true, badge: "in", bbl_per_unit: 0.1, limit_left_bbl: null, limit_lifts_on: null, suggested_qty: null, ...over,
 });
@@ -21,9 +21,9 @@ describe("release digest", () => {
       row({ package: "Case", release_id: "r2", sku_id: "s2", suggested_qty: 10, limit_left_bbl: 2.3, limit_lifts_on: "2026-12-02" }),
       row({ package: "Half", release_id: "r3", sku_id: "s3", badge: "out", limit_left_bbl: 2.3, limit_lifts_on: "2026-12-02" }),
     ], "https://mgr.test");
-    expect(digest).toMatchObject({ breweryId: "b1", customerId: "c1", userId: "u1", week: "2026-11-23", subject: "Demo Brewing: 1 new beer to pre-order" });
+    expect(digest).toMatchObject({ breweryId: "b1", customerId: "c1", userId: "u1", week: "2026-11-23", subject: "Demo Brewing: 1 new beer to pre-order for Demo Bar" });
     expect(digest.text).toBe([
-      "Pre-orders from Demo Brewing", "",
+      "Pre-orders from Demo Brewing for Demo Bar", "",
       "NEW THIS WEEK",
       "Animal #34 · ships Dec 16, 2026 · order by Dec 9, 2026",
       // The sold-out half is left off.
@@ -53,11 +53,23 @@ describe("release digest", () => {
       // An older release still under its limit, not lifting this week: not mentioned.
       row({ brand: "Akko", ships_from: "2026-12-30", new_this_week: false, limit_left_bbl: 3, limit_lifts_on: "2026-12-16" }),
     ], "https://mgr.test");
-    expect(digest.subject).toBe("Demo Brewing: pre-orders open this week");
+    expect(digest.subject).toBe("Demo Brewing: pre-orders open this week for Demo Bar");
     expect(digest.text).toContain("LIMITS LIFTING SOON\nReptile #7 · ships Dec 12, 2026: the limit lifts Nov 28. You have reached your limit on this batch until Nov 28.");
     expect(digest.text).toContain("OPEN TO EVERYONE\nPriam · ships Dec 2, 2026 · order by Nov 25, 2026");
     expect(digest.text).not.toContain("NEW THIS WEEK");
     expect(digest.text).not.toContain("Akko");
+  });
+
+  it("tells a buyer with two accounts which one each digest is for", () => {
+    const digests = buildReleaseDigests([row(), row({ customer_id: "c2", customer_name: "Demo Cafe" })], "https://mgr.test");
+    expect(digests.map((d) => [d.subject, d.text.split("\n")[0]])).toEqual([
+      ["Demo Brewing: 1 new beer to pre-order for Demo Bar", "Pre-orders from Demo Brewing for Demo Bar"],
+      ["Demo Brewing: 1 new beer to pre-order for Demo Cafe", "Pre-orders from Demo Brewing for Demo Cafe"],
+    ]);
+  });
+
+  it("keeps a customer name with a line break on one subject line", () => {
+    expect(buildReleaseDigests([row({ customer_name: "Demo Bar\n(Main St)" })], "https://mgr.test")[0]!.subject).toBe("Demo Brewing: 1 new beer to pre-order for Demo Bar (Main St)");
   });
 
   it("writes one email per portal user and none for a user with nothing to read", () => {

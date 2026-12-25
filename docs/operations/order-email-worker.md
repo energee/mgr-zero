@@ -42,9 +42,15 @@ can read confirmation email states on the order screen and through the
 [Orders API](/docs/api/orders). The status `accepted` means Resend accepted it,
 not that it reached an inbox.
 
+A confirmation names the customer account. It gives the brewery's
+**Customer-facing phone** when one is set, and links to the order in the portal. The database does
+not know the site's address, so each run first calls `link_order_emails`, which
+adds the link to saved confirmations no run has attempted. An attempted email is
+never changed.
+
 The internal `POST /api/email/jobs/deliver` worker requires a bearer token
 matching `ORDER_EMAIL_JOB_SECRET`. It uses `RESEND_API_KEY` and
-`ORDER_EMAIL_FROM`; missing configuration refuses the job before any lease.
+`ORDER_EMAIL_FROM`, and `APP_URL` for the order link; missing configuration refuses the job before any lease.
 Each call processes at most ten emails. `confirm_order` runs the same batch
 through Next's `after()` once its response is sent, so a new confirmation
 goes out within seconds without the route or its secret. That run's failures
@@ -75,12 +81,26 @@ response exists. A validated opaque `deliveryId` identifies a leased delivery;
 logs never include recipients, message contents, credentials, raw provider
 payloads, or exception messages. The status API keeps its existing generic
 `provider_uncertain` / `provider_rejected` codes; detailed causes are operator
-logs, not customer-facing fields. A batch with retries or blocked emails and no
-provider acceptances returns HTTP 503 with `ok: false` and the delivery counts.
-The hosted-jobs workflow's `curl --fail-with-body` fails that run, so the existing
-workflow watcher can report it. Empty and partially successful batches return
-HTTP 200; partial failures remain visible in the counts and on each order.
-Fatal worker failures return a generic HTTP 500.
+logs, not customer-facing fields. The hosted-jobs workflow's
+`curl --fail-with-body` fails a run that is not HTTP 200, so the workflow watcher
+reports it. The deliver route answers:
+
+| Status | When |
+| --- | --- |
+| 503 | No email was accepted and at least one is waiting for a retry, or `undelivered` is above zero |
+| 200 | Otherwise, including an empty batch and one where the only failures are refused addresses |
+| 500 | The worker itself failed |
+
+`undelivered` counts mail an outage is holding or has lost: emails still waiting
+an hour after their first attempt, and emails MGR gave up on in the last day
+(`count_undelivered_order_emails`). The alert therefore stays open
+after the last retry, and closes by itself a day after the last lost email. Use
+that day to find the affected orders and tell those buyers.
+
+A refused address alone never fails this route. Its order warns Admin
+and Sales while the order is confirmed or picked. The digest route still fails
+when every digest was refused, because no order shows a digest. A digest left
+for the hourly run and refused there appears only in the log, as `rejected`.
 
 A 401 from `/api/email/jobs/deliver` itself fails before any worker log.
 It means the deployed `ORDER_EMAIL_JOB_SECRET` is unset or differs from the
@@ -89,13 +109,14 @@ GitHub secret, redeploy, and re-dispatch `hosted-jobs` (#1700).
 
 Use the log category to recover before the saved 23-hour cutoff:
 - `configuration` at the configuration stage: restore the worker's provider,
-  sender, or service-client settings before the next scheduled run.
+  sender, `APP_URL` (a full URL), or service-client settings before the next scheduled run.
 - `authentication` with HTTP 401/403: investigate the Resend key and sending
   domain authorization. Fix approved configuration promptly; these still retry.
 - `rate_limit` (429), `outage` (5xx), `concurrent_request` (idempotent 409),
   `network` (including HTTP 408), or `malformed_response` (including an
   unreadable 409 conflict) at send: investigate provider health or
   response handling and let scheduled retries reuse the frozen request.
+- `database` at link: restore database access. No email was leased or sent.
 - `rejected` at send: investigate the definitive provider rejection using its
   HTTP status and delivery identity; the existing delivery stays blocked.
 - `database` at lease or record_result: restore database access. A record_result

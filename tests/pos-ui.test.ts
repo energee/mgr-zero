@@ -301,7 +301,7 @@ describe("Square sale page", () => {
     id: "sale-1", factKind: "sale", externalOrderId: "O1", externalLineId: "line-1", itemName: "Hazy IPA", variationName: "Pint",
     factStatus: "accepted", mappingLabel: null as string | null, mappingStatus: "queued", grossCents: 700, locationName: "Taproom",
     soldAt: "2026-12-20T18:00:00Z", quantity: "1", servingOunces: null as number | null, expectedBbl: null as number | null,
-    sourceOrderId: null as string | null, sourceLineId: null as string | null, sourceVersion: "1", current: true,
+    sourceOrderId: null as string | null, sourceLineId: null as string | null, sourceVersion: "1" as string | null, current: true,
   };
   const mapped = { ...queued, mappingLabel: "Pour · Pint", mappingStatus: "mapped" };
   /** The page's text, with "|" where the markup was. */
@@ -338,6 +338,12 @@ describe("Square sale page", () => {
     const revisions = text.slice(text.indexOf("Source revisions"));
     expect(revisions).toContain("|Revision 1 · sale · Hazy IPA · Pint|accepted · 1 · queued · line line-1|");
     expect(revisions).toContain("|Revision 1 · sale · Pils · Half pint|accepted · 1 · queued · line line-2|");
+  });
+
+  it("shows no revision number for an order Square gave no version", async () => {
+    const text = await saleText({ ...queued, sourceVersion: null });
+    expect(text).toContain("|Source identity|order O1 · line line-1|");
+    expect(text).toContain("|Revision · sale · Hazy IPA · Pint|");
   });
 
   it("identifies a return by its own line and names the line it returns", async () => {

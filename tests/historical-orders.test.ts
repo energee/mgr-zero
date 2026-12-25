@@ -3,7 +3,7 @@
 // deposits, fees or keg events (docs/plans/lolev-orders.md task 7). Its invoice
 // is `not_synced`: never sent to QuickBooks, and it cannot be returned.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -66,6 +66,13 @@ describe("record_historical_order", () => {
     expect(await runCommand("get_order_cogs", { orderId: r.order_id }, owner)).toEqual({
       cost_cents: 0, revenue_cents: 0, uncosted_qty: 0, margin_pct: null, has_sale_movements: false,
     });
+  });
+
+  it("shows the buyer no one-way keg fee, since the invoice billed none", async () => {
+    const r = await record();
+    const buyer = await makeCustomerUser(customerId);
+    const { data } = await (await asUser(buyer.email)).rpc("portal_order_rows", { p_order: r.order_id }).single().throwOnError();
+    expect((data!.order_lines as { one_way_fee_cents: number | null }[]).map(l => l.one_way_fee_cents)).toEqual([null, null]);
   });
 
   it("keeps part of a case as it was sold, though new orders take whole units", async () => {

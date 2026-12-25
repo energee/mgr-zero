@@ -25,8 +25,17 @@ the command returns `{ inviteId, state: "pending_consent" }`, and membership is
 granted only when that account signs in and calls `accept_account_invitation`
 (see [Team](/docs/api/team)). The command conflicts only when that account
 already belongs to the customer or an invitation for the email is already open.
-An Admin can replace a pending invitation with `resend_account_invitation`, which
-keeps the same customer and starts a new seven-day consent window.
+`list_customer_invitations` returns a customer's open buyer invitations, expired
+ones included: `{ userId, inviteId, email, sentAt, expired }`. Exactly one id is
+set. `userId` is a new Auth account that has not signed in yet: an Admin emails it
+again with `resend_customer_invite`, and `revoke_customer_user` withdraws it. That
+buyer is also in `list_customer_users`. `inviteId` is an existing account's
+invitation: an Admin replaces it with `resend_account_invitation`, which keeps the
+same customer and starts a new seven-day consent window, and
+`revoke_account_invitation` withdraws it. `resend_customer_invite` refuses any
+other `userId` with `409 no_pending_invite`. `409 invite_email_confirmed` means the
+buyer confirmed the address without signing in: Auth cannot invite it again, so ask
+them to reset the password.
 Keep the same request ID and input after an interrupted invitation; completion
 reuses the saved user identity. Replaying a completed invite never restores
 revoked membership.
@@ -136,6 +145,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "invite_customer_user", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "email": "user@example.com", "customerId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_customer_invitations [#list_customer_invitations]
+
+`query` · admin, sales
+
+One customer's open buyer invitations: email, when sent and whether expired. A new sign-in has userId (see resend_customer_invite); an existing sign-in has inviteId (see resend_account_invitation)
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `customerId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_customer_invitations", "input": { "customerId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_customer_users [#list_customer_users]
 
 `query` · admin, sales
@@ -171,6 +197,24 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_customers", "input": {} }'
+```
+
+## resend_customer_invite [#resend_customer_invite]
+
+`command` · admin
+
+Email a new-account buyer invitation again (admin), for a buyer of this customer who has not signed in yet; existing-account invitations use resend_account_invitation
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `customerId` | uuid | yes |
+| `userId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "resend_customer_invite", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "customerId": "00000000-0000-0000-0000-000000000000", "userId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## revoke_customer_user [#revoke_customer_user]
