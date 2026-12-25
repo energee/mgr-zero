@@ -14,9 +14,10 @@ are different observations.
 2. In Safari's Advanced settings, enable Tab to highlight each item on a
    webpage. Turn on VoiceOver (Command+F5). Turn off arrow-key Quick Nav so
    plain arrow keys go to the tabs. **VO** means Control+Option.
-3. Tab to **Filter work** under **Queue · Filter by task**, not the
-   **Work destinations** links above it. The browser may remember a previous
-   selection. Use Left or Right Arrow to select the populated filter.
+3. Tab to **Filter work** under **Queue**, not the **Work destinations** links
+   above it. **About Queue**, the ⓘ beside that heading, is the Tab stop just
+   before it. The browser may remember a previous selection. Use Left or Right
+   Arrow to select the populated filter.
 
 ## Check both filters
 
