@@ -51,7 +51,7 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
       : m.type === "sale_removal" && m.ref ? E.act("Return shipment", "primary", `/orders/${m.ref}`)
       // Corrected where it was made: open the document it came from.
       : opensSource(m) ? E.act(m.ref_label, "primary", movementSourceHref(m))
-      : <span className="max-w-40 text-xs text-muted-foreground">{m.type === "depletion" ? "Count/depletion correction unavailable" : "Correct through the original workflow"}</span>}
+      : <span className="max-w-40 text-xs text-muted-foreground">{m.type === "depletion" ? "Correct its count" : "Not reversible here"}</span>}
     pagination={page.pagination}
     footer={movement && E.btn("All movements", "g", href)} />;
 }

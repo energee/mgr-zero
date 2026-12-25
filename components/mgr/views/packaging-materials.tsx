@@ -24,9 +24,9 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
   const sourceOptions = binSourceOptions(locations, bins);
   const unsourced = unsourcedRequirements(plan.planned, rows);
   return <>
-    {E.ttl("Materials")}
-    {E.info(`Prefilled quantities are suggestions. Nothing is recorded until you ${restoring ? "correct material actuals" : "close the run"}. Used plus lost comes off the source. Unused is an observation and adds no stock. Confirm zero for a planned material that was not used.`)}
-    {!plan.planned.length && !rows.length ? E.info("No materials on this plan’s BOM.") : null}
+    {E.ttl("Materials", undefined, E.help("Used plus lost comes off the source. Unused is only noted; it adds no stock. Enter zero for a planned material that was not used.", "About Materials"))}
+    {!restoring && plan.planned.length > 0 && E.info("Used starts at the planned amount. Change it to what the run used.")}
+    {!plan.planned.length && !rows.length ? E.polite("No materials on this plan’s BOM.") : null}
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
       const requirement = plan.planned.find(item => item.materialId === row.materialId);
@@ -53,7 +53,7 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
           {material?.lotTracked ? <div className="col-span-3 md:col-span-1">{E.pick(`Lot${nth} · ${name}`, row.lotId ?? "", [{ value: "", label: "No lot · only all-zero actuals" }, ...plan.lots.filter(item => item.materialId === row.materialId).map(item => ({ value: item.id, label: item.code }))], { hideLabel: true, disabled, onChange: value => patch({ lotId: value || null }) })}</div> : null}
         </div>
         <p className="text-sm text-muted-foreground">{`${materialQty(source?.qty ?? 0)}${material ? ` ${material.unit}` : ""} available ${restoring ? "after reversal" : "at this source"}`}</p>
-        {overdrawn ? E.note(restoring ? "Replacement use plus loss exceeds stock after reversal. Choose or split the source." : "Used plus loss exceeds this source’s current stock. Choose or split the source before closing.", "alert") : null}
+        {overdrawn ? E.note(restoring ? "Used plus lost is more than this source holds after reversal. Split it or choose another." : "Used plus lost is more than this source holds. Split it or choose another.", "alert") : null}
       </>;
       const remove = <Button type="button" variant="ghost" size="sm" aria-label={`Remove source${nth} · ${name}`} disabled={disabled} onClick={() => onRemove?.(row.key)}>Remove</Button>;
       const short = first && (requirement?.short ?? 0) > 0;
@@ -85,8 +85,8 @@ export function PackagingMaterialHistory({ records, timeZone }: { records: Packa
           {E.fld("Unused returned", `${materialQty(row.qty_unused)} ${row.unit}`)}
         </section>)}
       </div>
-    </> : E.info("No packaging materials.")}
-  </section>) : E.info("This run closed before confirmed material records were available.")}</>;
+    </> : E.polite("No packaging materials.")}
+  </section>) : E.polite("This run closed before material records were kept.")}</>;
 }
 
 export function PackagingMaterialCorrection({ plan, rows, locations, bins, reason, disabled, retry, needs = packagingCorrectionReason(reason, rows, plan), onReason, onChange, onAdd, onRemove, onSubmit, messages }: {
@@ -95,8 +95,7 @@ export function PackagingMaterialCorrection({ plan, rows, locations, bins, reaso
   onChange?: (key: string, patch: Partial<PackagingActualDraft>) => void; onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: React.ReactNode;
 }) {
   return <section className="flex flex-col gap-3">
-    {E.ttl("Correct material actuals")}
-    {E.info("Corrections preserve the original record, reverse its material movements and record replacements. Finished outputs and tank draw stay unchanged. Downstream stock use, a completed batch or a filed report prevents correction.")}
+    {E.ttl("Correct material actuals", undefined, E.help("The original record is kept, its material movements are reversed and these replace them. Packages and tank draw do not change. Later stock use, a completed batch or a filed report blocks a correction.", "About corrections"))}
     {E.edit("Correction reason", reason, "text", undefined, { required: true, disabled, onChange: onReason })}
     <PackagingMaterialActuals plan={plan} rows={rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={onChange} onAdd={onAdd} onRemove={onRemove} />
     {messages}

@@ -6,7 +6,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { KEG_POOL_KINDS } from "@/lib/mgr/enums";
 import { KIND_LABEL } from "@/lib/mgr/keg-labels";
 import { kegPoolFieldErrors, type KegFleetViewModel, type KegOption, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
@@ -25,11 +24,11 @@ export function KegPoolFields({ value, vendors, editing = false, onChange, attem
   const errors = kegPoolFieldErrors(value);
   // update_keg_pool keeps a stored per-fill cost when the field is cleared, so Edit never says to leave it blank.
   const perFillRequired = value.kind === "pay_per_fill";
-  let perFillHelp = "Optional for this pool. Blank means not set, not $0.00.";
+  let perFillHelp = "Blank means not set, not $0.00.";
   if (perFillRequired) {
-    perFillHelp = "Required: what the vendor charges for each keg filled. Enter 0.00 only if the cost is known to be zero.";
+    perFillHelp = "What the vendor charges for each keg filled. Enter 0.00 only if the cost is known to be zero.";
   } else if (editing) {
-    perFillHelp = "Optional for this pool. An unset cost is not $0.00. Once set, it can be changed but not removed.";
+    perFillHelp = "Blank means not set, not $0.00. Once set, it can be changed but not removed.";
   }
   return (
     <>
@@ -38,14 +37,8 @@ export function KegPoolFields({ value, vendors, editing = false, onChange, attem
       {value.kind === "owned"
         ? E.fld("Vendor", "None · the brewery owns these kegs")
         : E.pick("Vendor", value.vendorId, vendors, { id: "pool-vendor", onChange: set("vendorId"), placeholder: "Select a vendor", required: true })}
-      <div className="flex min-w-0 flex-col gap-2">
-        {E.edit(`Per-fill cost ($) · ${perFillRequired ? "required" : "optional"}`, value.perFill, "number", undefined, { id: "pool-per-fill", min: 0, step: 0.01, placeholder: perFillRequired ? "Enter cost" : "Not set", onChange: set("perFill"), onBlur: () => touched.touch(0), error: attempted || touched.shown(0) ? errors.perFill : undefined, required: perFillRequired, "aria-describedby": "pool-per-fill-help" })}
-        <FieldDescription id="pool-per-fill-help">{perFillHelp}</FieldDescription>
-      </div>
-      <div className="flex min-w-0 flex-col gap-2">
-        {E.edit("Deposit per keg ($)", value.deposit, "number", undefined, { id: "pool-deposit", min: 0, step: 0.01, onChange: set("deposit"), onBlur: () => touched.touch(1), error: attempted || touched.shown(1) ? errors.deposit : undefined, "aria-describedby": "pool-deposit-help" })}
-        <FieldDescription id="pool-deposit-help">Charged on wholesale orders for each keg from this pool. Defaults to $0.00: no deposit.</FieldDescription>
-      </div>
+      {E.edit(`Per-fill cost ($) · ${perFillRequired ? "required" : "optional"}`, value.perFill, "number", undefined, { id: "pool-per-fill", min: 0, step: 0.01, placeholder: perFillRequired ? "Enter cost" : "Not set", onChange: set("perFill"), onBlur: () => touched.touch(0), error: attempted || touched.shown(0) ? errors.perFill : undefined, required: perFillRequired, help: perFillHelp })}
+      {E.edit("Deposit per keg ($)", value.deposit, "number", undefined, { id: "pool-deposit", min: 0, step: 0.01, onChange: set("deposit"), onBlur: () => touched.touch(1), error: attempted || touched.shown(1) ? errors.deposit : undefined, help: "Charged on wholesale orders for each keg from this pool. $0.00 is no deposit." })}
       {editing && <label className="flex items-center gap-2 text-sm">{E.sw(value.active, "In service", set("active"))}In service</label>}
     </>
   );

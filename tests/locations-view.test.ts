@@ -4,7 +4,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
 import { BinView, RemoveBinControl } from "../components/mgr/views/bin";
 import { LocationFields, LocationView } from "../components/mgr/views/location";
 import { LocationBinsView } from "../components/mgr/views/location-bins";
@@ -146,8 +147,10 @@ describe("Location detail", () => {
   });
 
   it("the location fields say what a bin is and where bins are kept (#1148)", () => {
-    const html = htmlOf(createElement(LocationFields, { name: "", uses: ["warehouse"] }));
-    expect(html).toContain(BINS_NOTE);
+    const help = vi.spyOn(E, "help");
+    htmlOf(createElement(LocationFields, { name: "", uses: ["warehouse"] }));
+    expect(help).toHaveBeenCalledWith(BINS_NOTE, "About Location name");
+    help.mockRestore();
   });
 
   it("the read-only detail explains bins behind the title's ⓘ, not in a box (#1148)", () => {
@@ -307,7 +310,7 @@ describe("Bin sheet", () => {
     const html = htmlOf(createElement(BinView, { model: toBinViewProps(binCold) }));
     expect(html).toMatch(/Bin name/);
     expect(html).toMatch(/Cold/);
-    expect(html).toMatch(/Don’t add a bin for each tap\. Taps are managed on the <a[^>]*href="#"[^>]*>Tap board<\/a>\./);
+    expect(html).toMatch(/Taps are not bins\. They are on the <a[^>]*href="#"[^>]*>Tap board<\/a>\./);
     expect(html).not.toMatch(/Tap lines are not bins|tap board owns/);
     expect(html).toMatch(/>Save bin</);
     expect(html).not.toMatch(/→/);
@@ -321,10 +324,9 @@ describe("Bin sheet", () => {
   it("Remove sits in its own section after Save, stating the delete_bin rule (#1154)", () => {
     const html = htmlOf(createElement(BinView, { model: toBinViewProps(binCold) }));
     const section = /<section aria-label="Remove bin"[^>]*>([\s\S]*?)<\/section>/.exec(html);
-    expect(section?.[1]).toMatch(/<h2[^>]*>Remove bin<\/h2>/);
+    expect(section?.[1]).toMatch(/<h2[^>]*>Remove bin<\/h2><button[^>]*aria-label="About Remove bin"/);
     expect(section?.[1]).not.toMatch(/data-slot="item-title"/);
     expect(section?.[1]).toMatch(/aria-label="Remove Cold"/);
-    expect(section?.[1]).toMatch(/Only an unused bin, never the last one, can be removed\./);
     expect(section?.[1]).not.toMatch(/Save bin/);
     expect(html.indexOf(">Save bin<")).toBeLessThan(html.indexOf('aria-label="Remove bin"'));
   });

@@ -153,7 +153,7 @@ describe("cellar transfer preview", () => {
     expect(offered).toContain("starts Dry-Hopped Pils · B-0420");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "" })).toContain("opens a new occupancy");
     expect(offered).toContain("Dry-Hopped Pils · B-0420");
-    expect(offered).toContain("The beer moved becomes that batch.");
+    expect(offered).toContain('aria-label="About Split into another batch"');
     expect(render({ ...cellarTransferPlannedBatch, toId: "bt1" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toId: "" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [] })).toContain("Split into another batch");

@@ -66,7 +66,6 @@ describe("Shop view", () => {
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps(empty) }));
     expect(html).toMatch(/aria-label="Order summary"/);
     expect(html).toMatch(/Your cart is empty/);
-    expect(html).toMatch(/Use \+ or type a quantity/);
     expect(html).toMatch(/disabled=""[^>]*>Review order/);
     expect(html).toMatch(/aria-label="Your order"/);
   });
@@ -200,8 +199,8 @@ it("tells the buyer the amounts and the requested date are not final", () => {
   // the date. Dropping either half of this leaves the buyer reading the
   // subtotal as a quote and the requested date as a commitment.
   const info = toShopViewProps(ridgelineShop).depositInfo;
-  expect(info).toContain("Tax is not included.");
-  expect(info).toContain("The brewery confirms final invoice amounts and the requested delivery date.");
+  expect(info).toContain("Before tax.");
+  expect(info).toContain("The brewery confirms the final amount and delivery date.");
 });
 
 describe("Shop offers (portal releases)", () => {
@@ -380,9 +379,9 @@ describe("Shop Pre-order page", () => {
 
   it("says the cart is shared only when it is: a draft or reorder cart is not kept between the pages", () => {
     const model = shop([sku("2", "Stout", { qty: 1 })]);
-    expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Your cart is shared with Order now.");
-    expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Your cart is shared");
-    expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Your cart is shared");
+    expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Same cart.");
+    expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Same cart.");
+    expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Same cart.");
     // The live cart says whether it is the one this browser keeps between the two pages.
     expect(readFileSync("app/(portal)/portal/cart.tsx", "utf8")).toContain("sharedCart={keepWorking}");
   });
@@ -391,7 +390,7 @@ describe("Shop Pre-order page", () => {
     const stockOnly = shop([sku("2", "Stout", { qty: 1 })]);
     const preOrder = htmlOf(createElement(ShopView, { model: stockOnly, section: "pre-order" }));
     expect(preOrder).toMatch(/Nothing open for pre-order yet/);
-    expect(preOrder).toContain("Your cart is shared.");
+    expect(preOrder).toContain("Same cart.");
     expect(preOrder).toContain("Stock beer · Ships now");
     expect(preOrder).toContain("1 item · $100.00");
     expect(preOrder).not.toContain("Your cart is empty");
@@ -471,7 +470,7 @@ describe("Shop ship dates, limits and suggestions", () => {
       ["Sooner Saison", "Ships Dec 9, 2026", "You can order 1.5 bbl more of this batch until Nov 25"],
       ["Later Lager", "Ships Dec 16, 2026 · order by Dec 9, 2026", undefined],
     ]);
-    expect(model.preOrder?.note).toBe("You can order up to 18% of each new release, including +3% for buying from stock. The limit lifts 14 days before a beer ships; after that, what is left is open to everyone.");
+    expect(model.preOrder?.note).toBe("You can order up to 18% of each new release, including +3% for buying from stock. The limit lifts 14 days before a beer ships.");
     // A typed limit earns nothing from stock, and a buyer with none gets no note.
     expect(toShopViewProps({ ...ridgelineShop, catalog, share: { pct: 25, basePct: null, manual: true, liftDays: 14 } }).preOrder?.note).toMatch(/^You can order up to 25% of each new release\. /);
     expect(toShopViewProps({ ...ridgelineShop, catalog, share: null }).preOrder?.note).toBeUndefined();

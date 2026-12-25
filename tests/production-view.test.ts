@@ -114,8 +114,8 @@ describe("vessels are admin-managed", () => {
   });
 
   it("a retired vessel says so", () => {
-    expect(htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, retired: true } }))).toContain("retired");
-    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3 }))).not.toContain("retired");
+    expect(htmlOf(createElement(VesselDetailView, { model: { ...vesselFv3, retired: true } }))).toContain("Retired: ");
+    expect(htmlOf(createElement(VesselDetailView, { model: vesselFv3 }))).not.toContain("Retired: ");
   });
 
   it("hides Add vessel when its href is null", () => {
@@ -386,7 +386,7 @@ describe("Brew day view", () => {
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, vesselHref: "/cellar/vessels/fv2" } }));
     expect(html).toMatch(/<a[^>]*href="\/cellar\/vessels\/fv2"[^>]*>FV2<\/a>/);
     expect(html).not.toContain("bg-attention");
-    expect(html).toContain("No ingredients recorded for this turn.");
+    expect(html).toContain("No ingredients recorded.");
     expect(html).not.toContain("Confirmed no ingredients used.");
   });
   it("a frozen plan's water addition says only what was planned; an open one still asks for actual use", () => {
@@ -624,15 +624,13 @@ describe("Finished records keep their facts (#1480)", () => {
     expect(empty).toContain("No losses recorded.");
   });
 
-  it("a completed batch says when it completed and what it wrote off, not that cellar work continues", () => {
+  it("a completed batch says when it completed and what it wrote off", () => {
     const completed = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: 1.25, packagedBbl: 8.75 } } }));
     expect(completed).toMatch(/Completed<[^]*?Oct 26, 2026/);
     expect(completed).toMatch(/Packaged<[^]*?8.75 bbl/);
     expect(completed).toMatch(/Loss at completion<[^]*?1.25 bbl/);
-    expect(completed).not.toContain("Already brewed.");
     const belowThreshold = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, completion: { on: "Oct 26, 2026", writeOffBbl: null, packagedBbl: 0 } } }));
     expect(belowThreshold).toMatch(/Loss at completion<[^]*?None/);
-    expect(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true } }))).toContain("Already brewed.");
   });
 
   it("the brew sheet names the recipe with its pinned version", () => {
@@ -947,19 +945,13 @@ const headed = (html: string, text: string) => {
   const id = new RegExp(`<label[^>]*id="([^"]+)"[^>]*>${text}</label>`).exec(html)?.[1];
   return Boolean(id) && new RegExp(`role="radiogroup"[^>]*aria-labelledby="${id}"|aria-labelledby="${id}"[^>]*role="radiogroup"`).test(html);
 };
-// A picker's help line is tied to it: the trigger's aria-describedby is the line's id.
-const described = (html: string, text: string) => {
-  const id = new RegExp(`<p[^>]*id="([^"]+)"[^>]*>${text}</p>`).exec(html)?.[1];
-  return Boolean(id) && html.includes(`aria-describedby="${id}"`);
-};
 
 describe("cellar sheets label every field (#1115)", () => {
-  it("transfer shows Barrels moving, explains From and To, and heads the remainder choice", () => {
+  it("transfer shows Barrels moving, explains To, and heads the remainder choice", () => {
     const html = htmlOf(createElement(CellarTransferView, { model: cellarTransferPils, footer: null }));
     expect(labelled(html, "Barrels moving")).toBe(true);
     expect(headed(html, "What happens to the remainder")).toBe(true);
-    expect(described(html, "The tank the beer leaves.")).toBe(true);
-    expect(described(html, "The tank the beer goes into. One that already holds beer is a blend.")).toBe(true);
+    expect(html).toContain('aria-label="About To"');
   });
 
   it("addition shows Quantity and Title Case stage chips under a Stage heading", () => {

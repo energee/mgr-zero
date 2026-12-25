@@ -20,12 +20,10 @@ type Controls = Partial<Record<"kind" | "number" | "serialNumber" | "approvedOn"
   chooseImage?: (url: string) => void;
 };
 
-/** Open COLA from the TTB ID, or why it is missing. Opening it does not verify the approval. */
+/** Open COLA, once the TTB ID is complete. Opening it does not verify the approval. */
 function colaLink(ttbId: string) {
   const href = colaUrl(ttbId);
-  return href
-    ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground underline">Open COLA on TTB’s public registry</a>
-    : <p className="text-sm text-muted-foreground">Enter a 14-digit TTB ID to open the COLA on TTB’s public registry.</p>;
+  return href && <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm text-muted-foreground underline">Open COLA on TTB’s public registry</a>;
 }
 
 /** Find COLA on TTB, then the brand's COLAs under the brewery's permit, each with Use. */
@@ -35,7 +33,7 @@ function colaSearchResults(model: BrandApprovalViewModel, controls: Controls) {
   return <>
     {E.btn(searching ? "Searching TTB…" : "Find COLA on TTB", searching ? "g disabled" : "g", undefined, controls.findCola)}
     {colas && (colas.rows.length === 0
-      ? E.info(`No COLAs on TTB under ${colas.permit} match ${model.brand}.`)
+      ? E.polite(`No COLAs on TTB under ${colas.permit} match ${model.brand}.`)
       : colas.rows.map((r) => (
         <Fragment key={r.ttbId}>
           {E.row(r.fancifulName, `${r.ttbId} · ${r.serial ? `serial ${r.serial}` : "no serial"} · ${r.className}`, <>
@@ -66,13 +64,13 @@ export function BrandApprovalView({ model, controls = {}, messages, footer, imag
       {E.edit(approvalNumberLabel(kind), number, "text", cola ? model.existingColaIds : undefined, {
         id: numberId, onChange: controls.number ?? setInternalNumber, onBlur: () => setTouched(true), required: true,
         maxLength: cola ? 14 : undefined, pattern: cola ? "[0-9]{14}" : undefined, inputMode: cola ? "numeric" : undefined,
-        error: touched ? numberError : undefined, "aria-describedby": cola ? `${numberId}-help` : undefined,
+        error: touched ? numberError : undefined,
+        help: cola ? "TTB’s 14-digit ID, with its leading zeros. It is not your applicant serial number." : undefined,
+        note: cola && number.length >= 12 ? <FieldDescription>{number.length} / 14 digits</FieldDescription> : undefined,
       })}
-      {cola && <FieldDescription id={`${numberId}-help`}>TTB assigns a 14-digit ID. Keep leading zeros; this is not your applicant serial number. {number.length >= 12 && `${number.length} / 14 digits`}</FieldDescription>}
       {cola && <>
-        <p className="text-sm text-muted-foreground">Enter a TTB ID directly, or choose one saved on this brand. Name search is optional.</p>
         {E.btn(model.loadingCola ? "Loading COLA…" : "Load COLA by TTB ID", model.busy || Boolean(numberError) ? "g disabled" : "g", undefined, controls.loadCola)}
-        {model.updatesExisting && E.info("This TTB ID is already on this brand. Saving updates that approval instead of adding a duplicate.")}
+        {model.updatesExisting && E.info("Already on this brand. Saving updates that approval.")}
         {model.colaDetails && <ColaLabelChoices details={model.colaDetails} imageUrl={model.imageUrl ?? ""} busy={model.busy} images={images} chooseImage={controls.chooseImage} />}
         {!model.colaDetails && model.imageUrl && (images?.[model.imageUrl] ?? <ColaLabelImageView label="Saved COLA label image" />)}
         <RegistryInput label="Serial number · optional" value={model.serialNumber ?? ""} onChange={controls.serialNumber} />

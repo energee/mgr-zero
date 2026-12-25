@@ -40,8 +40,7 @@ it("preserves unavailable setup, errors, and explicit payment settings", () => {
   expect(defaults).toContain('aria-checked="true"');
   // A switch saves when tapped (#1509): there is no separate Save.
   expect(defaults).not.toContain("Save push defaults");
-  // Matches OnlinePaymentsRow: turning both off affects new invoices only.
-  expect(defaults).toContain("invoices pushed earlier keep theirs");
+  // Matches OnlinePaymentsRow: turning both off affects new invoices only (the ⓘ on Push defaults says so).
   expect(defaults).not.toContain("cannot pay online at all");
 });
 
@@ -118,14 +117,14 @@ it("reads connection statuses, online payments and portal logins as sentences (#
   expect(recovery).not.toContain("Connect QuickBooks first");
   expect(disconnected).toContain("All customers have a portal login email");
   // The section heading names Push defaults; the locked card under it does not repeat it.
-  expect(disconnected.match(/Push defaults/g)).toHaveLength(1);
+  expect(disconnected.match(/>Push defaults</g)).toHaveLength(1);
   const connected = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1" }, 1));
   expect(connected).toContain("Through each invoice’s QuickBooks payment link");
   expect(connected).not.toContain("Not available");
   expect(connected).toContain("1 customer has no portal login email");
-  // OnlinePaymentsRow: both options off means customers cannot pay new invoices online.
+  // OnlinePaymentsRow: both options off means customers cannot pay in the portal, earlier invoices included.
   const bothOff = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1", allowAch: false, allowCard: false }));
-  expect(bothOff).toContain("Bank transfer and card are off for new invoices");
+  expect(bothOff).toContain("Bank transfer and card are off, so customers cannot pay in the portal");
   expect(bothOff).toContain(">Off<");
   expect(bothOff).not.toContain("Through each invoice’s QuickBooks payment link");
   const achOnly = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1", allowAch: true, allowCard: false }));

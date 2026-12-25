@@ -256,12 +256,10 @@ describe("Price group view", () => {
   it("marks Group name required, says what Position does, and marks Cost ceiling optional (#1133)", () => {
     const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(pricingGrid), footer: null }));
     expect(inputTag(html, "price-group-name")).toContain('required=""');
-    expect(inputTag(html, "price-group-position")).toContain('aria-describedby="price-group-position-help"');
-    expect(html).toMatch(/id="price-group-position-help"[^>]*>This group’s row in the price grid: lower numbers sit higher/);
+    expect(html).toContain('aria-label="About Position"');
     expect(html).toContain("Cost ceiling ($/bbl) · optional");
     expect(inputTag(html, "price-group-ceiling")).not.toContain("required");
-    expect(inputTag(html, "price-group-ceiling")).toContain('aria-describedby="price-group-ceiling-help"');
-    expect(html).toMatch(/id="price-group-ceiling-help"[^>]*>Dollars per barrel of recipe cost\. A brand’s page suggests the first group/);
+    expect(html).toContain('aria-label="About Cost ceiling ($/bbl) · optional"');
     expect(html).not.toContain("never moved");
   });
 
@@ -319,7 +317,7 @@ describe("Price group view", () => {
     const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo), footer: "Save price group", remove: createElement(DeletePriceGroupControl, { group: "2" }) }));
     const section = /<section aria-label="Delete price group"[^>]*>([\s\S]*?)<\/section>/.exec(html);
     expect(section?.[1]).toMatch(/aria-label="Delete 2"/);
-    expect(section?.[1]).toContain("Only a group with no brands, prices or pours can be deleted.");
+    expect(section?.[1]).toContain('aria-label="About Delete price group"');
     expect(html.indexOf("Save price group")).toBeLessThan(html.indexOf('aria-label="Delete price group"'));
   });
 

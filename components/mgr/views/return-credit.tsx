@@ -53,9 +53,9 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
       {E.pick("Return to", model.returnToId, model.returnToOptions.map(option => ({ value: option.id, label: option.label })), { onChange: onReturnTo, placeholder: "Select location", required: true })}
       {bins !== undefined && E.pick("Return to bin", binId, [{ value: "", label: "Choose bin" }, ...(bins.map(bin => ({ value: bin.id, label: bin.name })))], { onChange: onBin, required: true })}
     </>}
-    {E.info(model.creditInfo)}
+    {E.polite(model.creditInfo)}
     {E.tape(tape ?? model.tape.map(([label, value]) => [label, <span key={label} className="inline-block min-w-20 text-right">{value}</span>]))}
-    {E.note(model.note)}
+    {model.returningBeer && E.polite(model.note)}
     {sources}
     {messages}
     {E.sp()}

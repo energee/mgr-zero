@@ -321,14 +321,15 @@ describe("Product views and shared controls", () => {
 
   it("lets a recipe parent suggest a price group without pricing a version", () => {
     expect(plain(recipeHtml)).toContain("Default price group");
-    expect(plain(recipeHtml)).toMatch(/pre-fill/i);
+    expect(recipeHtml).toContain('aria-label="About Default price group · optional"');
   });
 
   it("gives a price group a position and a cost ceiling, and no prices of its own", () => {
-    const drawn = plain(markup(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) })));
+    const html = markup(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) }));
+    const drawn = plain(html);
     expect(drawn).toContain("Position");
     expect(drawn).toContain("Cost ceiling");
-    expect(drawn).toMatch(/suggest/i);
+    expect(html).toContain('aria-label="About Cost ceiling ($/bbl) · optional"');
     expect(drawn).toContain("none");
     expect(drawn).toContain("UPC · case · 24×16oz");
   });
@@ -630,7 +631,7 @@ describe("Product views and shared controls", () => {
     const html = renderToStaticMarkup(createElement(BrewDayView, { model: { ...planned, cancelled: true } }));
     expect(html).toMatch(/>Cancelled<\/[^>]+>[\s\S]*0\.5 bbl · Oct 15, 2026/);
     expect(html).not.toMatch(/>Planned</);
-    expect(html).toContain("This plan remains in history");
+    expect(html).toContain("Cancelled. It no longer creates demand.");
     expect(html).not.toContain("Record brew day");
     expect(html).not.toContain("Confirm actual ingredients");
   });
@@ -979,7 +980,7 @@ describe("Product views and shared controls", () => {
     const member = markup(createElement(TeamMemberView, { name: "Brewer <brewer@example.test>", savedRoles: ["brewer"] }));
     expect(member).toContain('aria-label="Roles"');
     expect(member).toContain('data-slot="toggle-group-item"');
-    expect(member).toContain("Choose one or more roles");
+    expect(member).toContain('aria-label="About Roles"');
     expect(member).not.toContain('data-slot="select-trigger"');
     expect(member).not.toContain('role="switch"');
     expect(markup(createElement(EntryView, { model: signIn }))).toMatch(/<a [^>]*>Forgot password\?<\/a>/);

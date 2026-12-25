@@ -247,6 +247,11 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
   return { form, closure, view, controls };
 }
 describe("live receiving commands", () => {
+  it("says an untouched line posts the amount due, on a receipt and not on a correction", () => {
+    const rule = "Every line starts at the amount due and posts unless you change or clear it.";
+    expect(receiptForm().view.props.model.info).toContain(rule);
+    expect(receiptForm({ ...receiptProps, model: { title: "Correct receipt", state: "correction" } }).view.props.model.info).not.toContain(rule);
+  });
   it.each(["received", "cancelled"])("refuses a receipt submission in %s state", state => {
     receiptForm({ ...receiptProps, model: { title: "Closed PO", state } }).form.props.onSubmit({ preventDefault() {} });
     expect(harness.run).not.toHaveBeenCalled();

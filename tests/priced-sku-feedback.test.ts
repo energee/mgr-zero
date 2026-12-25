@@ -1,4 +1,4 @@
-// Adapter wiring with its one state hook fixed, plus one rendered shared-view error case.
+// Adapter wiring with its state hooks fixed, plus one rendered shared-view error case.
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, isValidElement } from "react";
@@ -7,7 +7,7 @@ vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof impor
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: (...args: unknown[]) => { state.queryCalls.push(args); return ({ data: state.data, error: state.error, isPaused: state.paused, isFetching: state.fetching, dataUpdatedAt: state.data ? 1000 : 0, refetch: state.retry }); } }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ submit: state.submit, submitting: false }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ run: state.submit, busy: false, error: null }) }));
 import { OrderForm } from "@/app/(app)/orders/order-form";
 import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
@@ -17,14 +17,14 @@ let customer = "a";
 let kind = "wholesale";
 const setDraft = (next: { order: { customerId: string } }) => { customer = next.order.customerId; };
 function form(catalog = skus) {
-  // OrderForm holds the whole order in one state hook; fail fast if its state contract changes.
+  // OrderForm holds the whole order in one state hook, then the id of an order it could not submit; fail fast if its state contract changes.
   state.useState.mockReset();
   state.useState.mockReturnValueOnce([{ notice: null, order: {
     kind, customerId: customer, shipToId: "dock", fromLocationId: "source", toLocationId: "", requestedShipDate: "",
     poNumber: "", pickup: false, lines: [{ skuId: "sku", qty: "3" }], note: "",
-  } }, setDraft]);
+  } }, setDraft]).mockReturnValueOnce([null, vi.fn()]);
   const rendered = OrderForm({ timeZone: "America/Los_Angeles", customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog });
-  expect(state.useState).toHaveBeenCalledTimes(1);
+  expect(state.useState).toHaveBeenCalledTimes(2);
   return rendered;
 }
 function view() { return form().props.children.props as Parameters<typeof NewOrderView>[0]; }
@@ -71,8 +71,8 @@ it("flags customer-incompatible selections without deleting IDs or quantities an
   state.data = [{ id: "sku", name: "Keg", brands: null }];
   expect(view().reason).toBeNull();
   expect(view().model.lines[0].skuError).toBeUndefined();
-  const allowed = { preventDefault: vi.fn() }; form().props.onSubmit(allowed);
-  expect(state.submit).toHaveBeenCalledWith(allowed);
+  form().props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  expect(state.submit).toHaveBeenCalledWith("create_order", expect.objectContaining({ customerId: "b", lines: [{ skuId: "sku", qty: 3 }] }), expect.any(Function), { refresh: true });
 });
 it("guards submission during a cold customer transition", () => {
   view().controls!.customer!("b");

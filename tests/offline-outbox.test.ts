@@ -627,7 +627,7 @@ describe("action-specific offline outbox", () => {
       { id: "reading-fv3", label: "Record fermentation reading · FV3", status: "response not confirmed", retryable: true, fixHref: "/cellar/fv3/reading" },
       { id: "reading-fv2", label: "Record fermentation reading · FV2", status: "your role changed from brewer · this will not be sent" },
     ] }));
-    expect(markup).toContain("Only exact fermentation readings can wait here");
+    expect(markup).toContain('aria-label="About Pending readings"');
     expect(markup).toContain("Record fermentation reading · FV3");
     expect(markup).not.toMatch(/Record movement ·|Record pick ·|Record cellar transfer ·/);
 

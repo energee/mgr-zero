@@ -55,7 +55,7 @@ export function VoidPaymentView({ paymentId, amount, reason = "", onReasonChange
 }) {
   return (
     <>
-      <p className="text-sm text-muted-foreground">The {amount} payment stays on the invoice, marked voided with this reason. An invoice that drops below its total is no longer paid.</p>
+      <p className="text-sm text-muted-foreground">The {amount} payment stays on the invoice, marked voided with this reason.</p>
       {E.edit("Reason", reason, "text", undefined, { id: `void-reason-${paymentId}`, required: true, maxLength: 500, onChange: onReasonChange })}
       {footer !== undefined ? footer : E.btn("Confirm void", "del")}
     </>

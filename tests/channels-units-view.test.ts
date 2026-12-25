@@ -5,7 +5,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
 import { ChannelView } from "../components/mgr/views/channel";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
 import { SaleChannelsView } from "../components/mgr/views/sale-channels";
@@ -230,7 +231,7 @@ describe("Channel view", () => {
     expect(html).toMatch(/>Vessel supplies</);
     expect(html).toMatch(/>Research</);
     expect(html).toMatch(/>Transfer in bond</);
-    expect(html).toMatch(/Customers may override this/);
+    expect(html).toContain('aria-label="About Tax treatment"');
     // The sheet has no Delete, so it states no delete rule (#1149).
     expect(html).not.toMatch(/cannot be deleted/);
     expect(html).toMatch(/>Save channel</);
@@ -240,11 +241,12 @@ describe("Channel view", () => {
   it("shows the channel's one-way keg fee in dollars, with help that says 0 bills none", () => {
     const model = toChannelViewProps(channelExport);
     expect(model.oneWayKegFee).toBe("10.00");
+    const help = vi.spyOn(E, "help");
     const html = htmlOf(createElement(ChannelView, { model }));
     expect(html).toContain("One-way keg fee ($)");
     // Drafts keep the captured fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
-    expect(html).toContain("A saved draft keeps its fee until it is saved again or its buyer submits it.");
-    expect(html).toMatch(/Blank or 0 means no fee/);
+    expect(help).toHaveBeenCalledWith(expect.stringMatching(/blank or 0 is no fee[\s\S]*A saved draft keeps its fee until it is saved again or its buyer submits it\./), "About One-way keg fee ($)");
+    help.mockRestore();
   });
 
   it("sets Ships on pallets with a switch, as other on/off settings are", () => {

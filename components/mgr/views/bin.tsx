@@ -36,7 +36,7 @@ export function BinView({
   return (
     <>
       {E.edit("Bin name", model.name, "text", undefined, { id: `${id}-name`, onChange: controls.name, required: Boolean(controls.name), error: model.nameError })}
-      {E.info(<>Don’t add a bin for each tap. Taps are managed on the <Link href={model.tapBoardHref ?? "#"}>Tap board</Link>.</>)}
+      {E.polite(<>Taps are not bins. They are on the <Link className="underline" href={model.tapBoardHref ?? "#"}>Tap board</Link>.</>)}
       {messages}
       {footer !== undefined ? footer : E.pin(E.submit("Save bin", { reason: binReason(model.name), disabled: Boolean(model.nameError) }))}
       {removal && <DeleteSection title="Remove bin" rule="Only an unused bin, never the last one, can be removed.">{removal}</DeleteSection>}

@@ -267,7 +267,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   }
   const feedback = <>
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
-    {attempt && E.info("An order request needs confirmation. Fields are locked; Retry reuses that exact request without creating another order.")}
+    {attempt && E.info("Your last request may have gone through. Retry confirms it without ordering twice.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
     {attempt && <Button type="button" disabled={busy} onClick={() => run(attempt.purpose)}>Retry order request</Button>}
   </>;
@@ -318,7 +318,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         fill: shipsFrom => setQty(prev => ({ ...prev, ...Object.fromEntries(Object.entries(fillPallet(catalog, shipsFrom, palletRules, shipWith)).map(([id, n]) => [id, String(n)])) })),
       }}
       messages={<>
-        {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact the brewery before starting or submitting a new order. An existing uncertain request can still be retried.")}
+        {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* A cart that kept nothing has no remaining quantities to review. */}
         {removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${removed.join(", ")}.`, "alert") : null}
         {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
@@ -342,7 +342,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
       {splitTotals ? <section aria-label="Combined order totals" className="flex flex-col border-t py-3">
         {E.group(`Total for ${splitTotals.count} orders`)}
         {E.fld("Before tax", splitTotals.beforeTax)}
-        {splitTotals.estimated ? E.fld("Estimated total", splitTotals.estimated) : E.info("Tax is pending for one or more orders. Your invoices will include the final tax and payable totals.")}
+        {splitTotals.estimated ? E.fld("Estimated total", splitTotals.estimated) : E.info("Tax is pending. Your invoices will show the final tax and total.")}
       </section> : null}
     </CommandForm>
   </>;

@@ -5,8 +5,8 @@
 
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
-import { RegistryInput } from "@/components/mgr/views/registry-fields";
 import { FieldDescription } from "@/components/ui/field";
+import { RegistryInput } from "@/components/mgr/views/registry-fields";
 import { batchShareError, pourOuncesError, type SkuViewModel } from "@/lib/mgr/sku-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { upcError } from "@/lib/mgr/upc";
@@ -49,14 +49,13 @@ export function SkuView({
   // New SKU is packaged; a pour is created and edited on its price group (PourForm, locked).
   const kind = model.kind ?? "packaged";
   const touched = useTouchedLines(!controls.upc);
-  const formatHelp = <FieldDescription id="sku-format-help">{model.volumeInfo}</FieldDescription>;
   return (
     <>
       {locked ? E.fld("Type", kind === "poured" ? "Pour" : "Packaged") : null}
       {kind === "poured" ? <PourFields model={model} controls={controls} /> : <>
       {locked
-        ? <>{E.fld("Format", model.format)}{formatHelp}</>
-        : E.pick("Format", model.format, model.formatOptions.map((name) => ({ value: name, label: name })), { id: "sku-format", onChange: controls.format, "aria-describedby": "sku-format-help", description: formatHelp })}
+        ? E.fld("Format", model.format, E.help(model.volumeInfo, "About Format"))
+        : E.pick("Format", model.format, model.formatOptions.map((name) => ({ value: name, label: name })), { id: "sku-format", onChange: controls.format, help: model.volumeInfo })}
       {activeRow !== undefined
         ? activeRow
         : E.row("Active", "available to price and sell",
@@ -66,12 +65,10 @@ export function SkuView({
         E.sw(model.portalFromStock, "Orderable from stock", controls.portalFromStock)) : null}
       {fields}
       {E.edit("UPC · optional", model.upc, "text", undefined, { id: "sku-upc", onChange: controls.upc, onBlur: () => touched.touch(UPC), error: touched.shown(UPC) ? upcError(model.upc) : undefined })}
-      {model.showKegPool ? E.pick("Keg pool", model.kegPool ?? "", model.kegPoolOptions ?? [{ value: "", label: "None" }], { id: "sku-keg-pool", onChange: controls.kegPool, "aria-describedby": "sku-keg-pool-help", description: <FieldDescription id="sku-keg-pool-help">Wholesale orders charge this pool&apos;s deposit per keg. None charges no deposit.</FieldDescription> }) : null}
+      {model.showKegPool ? E.pick("Keg pool", model.kegPool ?? "", model.kegPoolOptions ?? [{ value: "", label: "None" }], { id: "sku-keg-pool", onChange: controls.kegPool, help: "Wholesale orders charge this pool's deposit per keg; None charges no deposit.",
+        ...(locked ? { "aria-describedby": "sku-keg-pool-change", description: <FieldDescription id="sku-keg-pool-change">Orders not yet shipped use the new pool; deposits on submitted orders stay.</FieldDescription> } : {}) }) : null}
       {/* A new SKU has no share yet: the field appears on Edit SKU. */}
-      {model.batchSharePercent !== undefined ? <div className="flex min-w-0 flex-col gap-2">
-        {E.edit("Batch package share (%)", model.batchSharePercent, "number", undefined, { id: "sku-batch-share", "aria-describedby": "sku-batch-share-help", onChange: controls.batchSharePercent, onBlur: () => touched.touch(SHARE), error: touched.shown(SHARE) ? batchShareError(model.batchSharePercent) : undefined, min: 0, max: 100, step: "any" })}
-        <FieldDescription id="sku-batch-share-help">All SKU shares for a brand together may not exceed 100%. Clear to stop projecting packaging materials for this SKU.</FieldDescription>
-      </div> : null}
+      {model.batchSharePercent !== undefined ? E.edit("Batch package share (%)", model.batchSharePercent, "number", undefined, { id: "sku-batch-share", help: "All of a brand's SKU shares together may not exceed 100%. Clear it to stop projecting packaging materials for this SKU.", onChange: controls.batchSharePercent, onBlur: () => touched.touch(SHARE), error: touched.shown(SHARE) ? batchShareError(model.batchSharePercent) : undefined, min: 0, max: 100, step: "any" }) : null}
       </>}
       {messages}
       {footer !== undefined ? footer : E.btn("Save SKU")}
@@ -89,8 +86,7 @@ function PourFields({ model, controls }: { model: SkuViewModel; controls: Contro
   const touched = useTouchedLines(!controls.ounces);
   const ouncesError = touched.shown(OUNCES) ? pourOuncesError(model.ounces ?? "") : undefined;
   return <>
-    {E.edit("Serving size · oz", model.ounces ?? "", "text", undefined, { id: "pour-ounces", onChange: controls.ounces, onBlur: () => touched.touch(OUNCES), error: ouncesError, inputMode: "decimal", required: Boolean(controls.ounces) })}
+    {E.edit("Serving size · oz", model.ounces ?? "", "text", undefined, { id: "pour-ounces", onChange: controls.ounces, onBlur: () => touched.touch(OUNCES), error: ouncesError, inputMode: "decimal", required: Boolean(controls.ounces), help: "Drawn from a keg. Glasses are not held as inventory." })}
     <details open={model.pourName ? true : undefined}><summary className="cursor-pointer text-sm font-medium">Rename · optional</summary><div className="pt-3"><RegistryInput label="Name" value={model.pourName ?? ""} onChange={controls.pourName} placeholder={Number(model.ounces) > 0 ? `${Number(model.ounces)} oz pour` : "Pint"} /></div></details>
-    {E.info("A pour is a non-stock SKU. Its serving volume is drawn from a keg; glasses are not held as inventory.")}
   </>;
 }

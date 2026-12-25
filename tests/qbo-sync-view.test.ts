@@ -15,7 +15,7 @@ it("keeps last success distinct from a newer failed attempt and offers the saved
   expect(html).toContain("buyer@example.test");
   expect(html).toContain("Sync not completed");
   expect(html).toContain("Retry saved sync");
-  expect(html).toContain("Payment status may be stale");
+  expect(html).toContain('aria-label="About Last successful sync"');
 });
 it("shows the latest attempt only when it did not finish or was superseded", () => {
   const status = (latest: { completed: boolean; superseded?: boolean }) => renderToStaticMarkup(createElement(QboSyncView, { status: {

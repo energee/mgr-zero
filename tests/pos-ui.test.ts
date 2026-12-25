@@ -155,7 +155,7 @@ describe("POS UI truth", () => {
   });
 
   it("says what Point of sale does only until Square is connected (#1518)", () => {
-    const intro = "Publish what the taproom can sell";
+    const intro = "Publish the taproom menu to Square";
     expect(renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: false, merchant: "", state: "Not connected" } }))).toContain(intro);
     expect(renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: true, merchant: "Demo", state: "Connected" } }))).not.toContain(intro);
   });
@@ -163,7 +163,7 @@ describe("POS UI truth", () => {
   it("describes Square's own QuickBooks feed as taproom sales, not a second provider (#1151)", () => {
     // The connector note and its Accounting link sit on Point of sale itself; there is no separate sheet (#1518).
     const pos = renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: false, merchant: "", state: "Not connected" }, paths: { accounting: "/settings/accounting" } }));
-    expect(pos).toMatch(/Separate accounting feed[\s\S]*Square may already post taproom sales to QuickBooks Online[\s\S]*href="\/settings\/accounting"[^>]*>Open Accounting/);
+    expect(pos).toMatch(/Separate accounting feed[\s\S]*Square may already post taproom sales to QuickBooks\.[\s\S]*href="\/settings\/accounting"[^>]*>Open Accounting/);
     expect(pos).not.toContain("Taproom sales in QuickBooks");
     expect(pos).not.toContain("QuickBooks is not a POS provider");
     expect(existsSync("app/(app)/settings/pos/connector/page.tsx")).toBe(false);

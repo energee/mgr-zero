@@ -193,10 +193,9 @@ describe("Catalog view", () => {
     const html = renderToStaticMarkup(createElement(BrandView, { model }));
     expect(html).toContain("Alias");
     expect(html).toContain("Field Notes #14");
-    // What the alias is for stays visible while typing (#1131).
+    // What the alias is for stays one tap away while typing (#1131).
     expect(html).not.toContain('placeholder="Staff only"');
-    expect(html).toMatch(/<input[^>]*aria-describedby="brand-alias-help"/);
-    expect(html).toMatch(/id="brand-alias-help"[^>]*>An informal name, such as a series number\. Search finds it; buyers see it under the brand name in the portal\./);
+    expect(html).toContain('aria-label="About Alias"');
   });
 
   // #965: inventory and live draw the same Water profiles row, with no invented count.
@@ -572,18 +571,19 @@ describe("Brand view", () => {
     expect(facts).toMatch(/>Category</);
     expect(facts).not.toMatch(/<h2/);
     expect(form).not.toMatch(/>Selling</);
-    // Save stays in view under both columns; the no-delete note ends the page above it.
+    // Save stays in view under both columns; the title's ⓘ says a brand cannot be deleted.
     expect(form).not.toMatch(/>Save brand</);
     const footer = html.indexOf("data-brand-footer");
     expect(footer).toBeGreaterThan(sells);
     expect(html.slice(footer)).toMatch(/>Save brand</);
-    expect(html.slice(sells, footer)).toMatch(/Brands cannot be deleted or archived/);
+    expect(html).toContain('aria-label="About this page"');
+    expect(html).not.toMatch(/cannot be deleted/);
   });
 
   it("keeps guidance quiet: no alert boxes on a saved brand", () => {
     const html = htmlOf(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
     expect(html).not.toContain('data-slot="alert"');
-    expect(html).toMatch(/Switch on a packaged format to create a SKU for this brand/);
+    expect(html).toContain('aria-label="About Sells as"');
   });
 
   it("draws each Sells as format on one line, and Description as a multi-line box", () => {
@@ -607,7 +607,7 @@ describe("SKU view", () => {
     expect(model.formatOptions).toEqual(["½ bbl keg", "⅙ bbl keg", "case · 24×16 oz"]);
     expect(model.active).toBe(true);
     expect(model.upc).toBe("00810123450127");
-    expect(model.volumeInfo).toMatch(/from the Format/);
+    expect(model.volumeInfo).toMatch(/from the format/);
   });
 
   it("reads a saved fractional batch share as a percentage, with blank meaning unset", () => {
@@ -634,7 +634,7 @@ describe("SKU view", () => {
     const saved = htmlOf(createElement(SkuView, { model: toSkuViewProps(skuHazyHalf) }));
     expect(saved).toContain('aria-label="Batch package share (%)"');
     expect(saved).toContain('max="100"');
-    expect(saved).toContain("Clear to stop projecting");
+    expect(saved).toContain('aria-label="About Batch package share (%)"');
     // The field error states the range, so the standing note does not repeat it (#1518).
     expect(saved).not.toContain("Use more than 0%");
     const creation = htmlOf(createElement(SkuView, { model: toSkuViewProps({ formats: skuHazyHalf.formats }) }));
@@ -642,17 +642,14 @@ describe("SKU view", () => {
     expect(creation).not.toContain("Edit the SKU after creation");
   });
 
-  // Edit SKU help is a short description under its field, not a standing note (#1518).
-  it("describes share, format and keg pool under their fields, with no standing notes", () => {
+  // Edit SKU help is an ⓘ beside its field, not a standing note (#1518).
+  it("explains share, format and keg pool behind an ⓘ, with no standing notes", () => {
     const keg = htmlOf(createElement(SkuView, { model: toSkuViewProps(skuHazyHalf) }));
     expect(keg).not.toContain('role="note"');
-    expect(keg).toMatch(/aria-describedby="sku-format-help"/);
-    expect(keg).toMatch(/id="sku-format-help"[^>]*>Volume and packaging come from the Format/);
-    expect(keg).toMatch(/aria-describedby="sku-batch-share-help"/);
-    expect(keg).toMatch(/id="sku-batch-share-help"[^>]*>All SKU shares for a brand together may not exceed 100%/);
-    expect(keg).toMatch(/id="sku-keg-pool-help"[^>]*>Wholesale orders charge this pool&#x27;s deposit per keg/);
+    for (const label of ["Format", "Batch package share (%)", "Keg pool"]) expect(keg).toContain(`aria-label="About ${label}"`);
+    expect(keg).not.toContain('data-slot="field-description"');
     const caseSku = htmlOf(createElement(SkuView, { model: { ...toSkuViewProps(skuHazyHalf), showKegPool: false } }));
-    expect(caseSku).not.toContain("deposit per keg");
+    expect(caseSku).not.toContain("Keg pool");
   });
 
   it("renders Save SKU, Active, and the UPC", () => {
@@ -863,7 +860,7 @@ describe("Format view", () => {
     expect(htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan) }))).not.toMatch(/Pallet fit/);
     const html = htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan), canSetPalletFit: true }));
     expect(html).toMatch(/Pallet fit/);
-    expect(html).toContain("How many of this package fill one layer or pallet the way you load. Leave blank to skip. Advisory only.");
+    expect(html).toContain('aria-label="About Pallet fit"');
   });
 
   it("shows Save format on the format form", () => {

@@ -117,10 +117,6 @@ describe("Keg fleet", () => {
     expect(html).toMatch(new RegExp(`<a[^>]*href="${parent.href}"[^>]*>.*?Beer</a>`));
   });
 
-  it("explains empty keg returns once", () => {
-    const html = htmlOf(createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions }));
-    expect(html.match(/Beer coming back with a keg/g)).toHaveLength(1);
-  });
 });
 
 describe("Customer keg balance", () => {
@@ -136,14 +132,14 @@ describe("Customer keg balance", () => {
     expect(model.rows[0]?.verb).toBeUndefined();
   });
 
-  // The note names Record return, which only a row with kegs out carries.
+  // The ⓘ names Record return, which only a row with kegs out carries.
   it("says how kegs come back only when a row is listed", () => {
     const base = { customer: "Ridgeline Tap Room", kegs: "0 kegs", deposits: "$0.00 deposits held" };
     const empty = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps(base) }));
     expect(empty).toContain("No kegs currently out");
-    expect(empty).not.toContain("Record return");
+    expect(empty).not.toContain("About this page");
     const listed = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps({ ...base, rows: [{ key: "p1-half_bbl", title: "Owned ½ bbl", detail: "2 out", trailing: "$60.00" }] }) }));
-    expect(listed).toContain("Record return records empty kegs coming back.");
+    expect(listed).toContain('aria-label="About this page"');
   });
 
   it("the live customer keg page mounts KegBalanceView", () => {
@@ -153,11 +149,10 @@ describe("Customer keg balance", () => {
 });
 
 describe("Record keg event", () => {
-  it("#1401 renders the empty-keg helper as information, not a warning", () => {
+  it("#1401 explains empty kegs once, beside Kegs, and never as a warning", () => {
     const html = htmlOf(createElement(KegEventFields, { value: kegEventValue, options: kegEventOptions }));
-    const notice = html.match(/<div[^>]*role="note"[^>]*>.*?Empty kegs only\..*?<\/div><\/div>/)?.[0];
-    expect(notice).toContain("bg-info");
-    expect(notice).not.toContain("bg-warning");
+    expect(html.match(/aria-label="About Kegs"/g)).toHaveLength(1);
+    expect(html).not.toContain("bg-warning");
   });
 
   it.each(["1.5", "1e1", "0", "", "-1", "9007199254740992"])("#1381 rejects invalid keg count %s", (qty) => {

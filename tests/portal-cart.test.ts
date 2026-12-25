@@ -52,9 +52,9 @@ describe("portal cart confirmation", () => {
 describe("portal cart disabled reason (#768)", () => {
   it("names the missing ship-to and quantity that keep Save draft and Review order disabled", () => {
     expect(cartMissingInput({ shipToId: "s", lineCount: 1 })).toBeNull();
-    expect(cartMissingInput({ shipToId: "", lineCount: 1 })).toBe("Before saving or reviewing this order, choose a ship-to.");
-    expect(cartMissingInput({ shipToId: "s", lineCount: 0 })).toBe("Before saving or reviewing this order, enter a quantity above zero.");
-    expect(cartMissingInput({ shipToId: "", lineCount: 0 })).toBe("Before saving or reviewing this order, choose a ship-to and enter a quantity above zero.");
+    expect(cartMissingInput({ shipToId: "", lineCount: 1 })).toBe("Still needed: a ship-to.");
+    expect(cartMissingInput({ shipToId: "s", lineCount: 0 })).toBe("Still needed: a quantity above zero.");
+    expect(cartMissingInput({ shipToId: "", lineCount: 0 })).toBe("Still needed: a ship-to and a quantity above zero.");
   });
 });
 
@@ -77,8 +77,8 @@ describe("portal cart messages (#904)", () => {
     expect(invalid).toContain("Removed unavailable or unpriced items: Old IPA");
     // Every buyer starts with an empty cart, so what it still needs is said quietly.
     const empty = render("0");
-    expect(empty).toContain("Before saving or reviewing this order, enter a quantity above zero.");
-    expect(alerts(empty)).not.toContain("Before saving or reviewing this order");
+    expect(empty).toContain("Still needed: a quantity above zero.");
+    expect(alerts(empty)).not.toContain("Still needed");
     expect(empty).not.toContain("bg-warning");
     expect(empty).toContain("Your cart is empty");
   });

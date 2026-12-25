@@ -70,7 +70,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       return [`+${quantity} ${line.material?.base_uom ?? line.material?.purchase_uom ?? "purchase units"} ${line.material?.name ?? `Line ${line.id}`} · preview`,
         [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined, difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
     }),
-    info: correcting ? CORRECTION_INFO : "Only what you count posts. Over and short are both recorded; the order becomes partially received until every line is met.",
+    info: correcting ? CORRECTION_INFO : "Every line starts at the amount due and posts unless you change or clear it. The order stays open until every line is met.",
   };
   return <><form className="flex flex-col gap-3" onSubmit={event => {
     event.preventDefault();

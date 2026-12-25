@@ -84,7 +84,7 @@ describe("Write off invoice", () => {
     expect(html).toContain("required");
     expect(html).toContain("disabled");
     expect(html).toContain("Still needed: a reason");
-    expect(html).toContain("does not change QuickBooks, record cash, or create a credit");
+    expect(html).toContain("in MGR only. QuickBooks does not change.");
   });
 
   it("retains the entered reason beside the server error", () => {

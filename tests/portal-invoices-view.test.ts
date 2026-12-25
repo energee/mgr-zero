@@ -252,7 +252,7 @@ describe("Portal invoice view", () => {
       variant: "unavailable",
     }));
     expect(html).toMatch(/Online payment isn’t available/);
-    expect(html).toMatch(/Ask Demo Brewing how to pay this invoice/);
+    expect(html).toMatch(/Ask Demo Brewing how to pay it/);
     expect(html).toContain("(610) 555-0142");
     expect(html).toMatch(/Balance due/);
     expect(html).toMatch(/Ask about this invoice/);

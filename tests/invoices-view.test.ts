@@ -251,11 +251,11 @@ it("#1135 shows the sync only while QuickBooks is connected, and writes the emai
     sync: createElement("span", null, "live sync"),
   }));
   expect(draw(true)).toContain("live sync");
-  expect(draw(true)).not.toContain("Payment status may be stale until QuickBooks is reconnected");
+  expect(draw(true)).not.toContain("Payment status may be stale");
   const admin = draw(false);
   expect(admin).not.toContain("live sync");
   expect(admin).toContain('href="/settings/accounting"');
-  expect(admin).toContain("Payment status may be stale until QuickBooks is reconnected and synced.");
+  expect(admin).toContain("Payment status may be stale until you reconnect and sync QuickBooks.");
   expect(admin).not.toContain("invoice query");
   const sales = draw(false, false);
   expect(sales).not.toContain("live sync");
@@ -350,10 +350,10 @@ describe("Record payment from the register (#1506)", () => {
     const html = renderToStaticMarkup(createElement(InvoicesView, {
       rows: [row], connection: { connected: false, configured: false, detail: "Not connected", canConnect: true },
     }));
-    expect(html).toContain("Manual payments available in MGR");
+    expect(html).toContain('aria-label="About this page"');
     expect(html).not.toMatch(/>Connect</);
     expect(html).not.toContain("QuickBooks connection required");
-    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*Manual payment in MGR(?:(?!<\/td>)[\s\S])*<\/td>/);
+    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*<\/td>/);
   });
 
   it("the live register mounts the invoice page's form for a viewer who may record payments", () => {

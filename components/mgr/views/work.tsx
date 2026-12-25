@@ -36,8 +36,7 @@ export function WorkView({
     <>
       {E.hd("Work", newOrder)}
       <WorkKindTabs chips={Object.keys(model.workHrefs)} current="all" hrefs={model.workHrefs} />
-      {E.ttl("Queue · Filter by task")}
-      {E.polite("This queue shows tasks needing attention. Open a list for all records.")}
+      {E.ttl("Queue", undefined, E.help("Only what needs attention. The tabs above open every record.", "About Queue"))}
       <div data-work-filter className="flex flex-1 flex-col">
         <TabBar names={model.workChips} on={model.workChips.indexOf(selected)} cls="w-full overflow-x-auto justify-start scroll-cue" labels={WORK_FILTER_LABELS} onChange={changeChip} label="Filter work" panel={list} />
       </div>

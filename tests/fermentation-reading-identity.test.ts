@@ -47,11 +47,11 @@ describe("fermentation reading identity (#716)", () => {
     expect(readingIdentity({ vessel_name: null, batch_no: null, brand_name: null })).toEqual({ vessel: "unknown vessel" });
   });
 
-  it("says the negative °P hint once, and names the gravity unit in what Save still needs", () => {
+  it("keeps the negative °P hint behind the Gravity ⓘ, and names the gravity unit in what Save still needs", () => {
     const typed = { ...values, observedAt: "2026-10-25T10:00:00", tempF: "66", gravity: "abc" };
     expect(readingValidation(typed, "plato").reason).toBe("Still needed: a valid gravity in °P or a blank gravity.");
     expect(readingValidation(typed, "sg").reason).toBe("Still needed: a valid gravity in SG or a blank gravity.");
     const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", values: typed, identity: { vessel: "FV3" } }));
-    expect(html.match(/Negative °P is valid/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="About Gravity (°P) · optional"');
   });
 });

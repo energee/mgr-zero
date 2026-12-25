@@ -535,21 +535,19 @@ describe("packaging views", () => {
   });
 
   // #1125: copy and labels only; repack has no damage input.
-  it("labels the Repack fields and says plainly that repack records no damage", () => {
+  it("labels the Repack fields and keeps that repack records no damage behind the ⓘ", () => {
     const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
     const forId = /<label[^>]*for="([^"]+)"[^>]*>Packages to repack<\/label>/.exec(html)?.[1];
     expect(forId).toBeTruthy();
     expect(html).toMatch(new RegExp(`<input[^>]*id="${forId}"`));
     expect(html).toMatch(/>Package to break down</);
     expect(html).not.toMatch(/Damaged on break/);
-    expect(html).toContain("Repack doesn’t record damage");
+    expect(html).toContain('aria-label="About Packages to repack"');
   });
 
-  it("explains Untracked stock where the Lot picker offers it, tied to the picker", () => {
+  it("explains Untracked stock beside the Lot picker that offers it", () => {
     // The inventory fixture carries the lot list, so the frame shows the picker and its help.
     const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
-    const id = /<p[^>]*id="([^"]+)"[^>]*>Untracked stock is stock recorded without a lot\./.exec(html)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<button[^>]*aria-label="Lot"[^>]*aria-describedby="${id}"|<button[^>]*aria-describedby="${id}"[^>]*aria-label="Lot"`));
+    expect(html).toContain('aria-label="About Lot"');
   });
 });

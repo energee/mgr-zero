@@ -25,9 +25,9 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
   };
   const reason = submitReason([
     ...(!values.observedAt ? ["an observation time"] : []),
-    ...(errors.tempF ? ["a temperature from 25 to 212 °F in decimal notation"] : []),
+    ...(errors.tempF ? ["a temperature from 25 to 212 °F"] : []),
     ...(errors.gravity ? [`a valid gravity in ${gravityUnitShort(unit)} or a blank gravity`] : []),
-    ...(errors.ph ? ["a pH from 0 to 14 in decimal notation or a blank pH"] : []),
+    ...(errors.ph ? ["a pH from 0 to 14, or a blank pH"] : []),
   ]);
   return {
     errors,

@@ -468,7 +468,7 @@ export const requestedDateText = (date: string | null | undefined) => (date ? fo
 function shareNote(share: ShopShare): string {
   // A share at the minimum was raised to it, not earned by buying stock.
   const earned = share.basePct == null || share.pct <= SHARE_FLOOR_PCT ? 0 : Math.round((share.pct - share.basePct) * 10) / 10;
-  return `You can order up to ${Math.round(share.pct * 10) / 10}% of each new release${earned > 0 ? `, including +${earned}% for buying from stock` : ""}. The limit lifts ${plural(share.liftDays, "day")} before a beer ships; after that, what is left is open to everyone.`;
+  return `You can order up to ${Math.round(share.pct * 10) / 10}% of each new release${earned > 0 ? `, including +${earned}% for buying from stock` : ""}. The limit lifts ${plural(share.liftDays, "day")} before a beer ships.`;
 }
 
 /** The ship date a suggestion is for. */
@@ -597,7 +597,7 @@ export function toShopViewProps({
     source: source.name,
     shipToLine: `${shipTo?.label ?? "Ship-to"} · ${deliveryDate(summary.shipments, requestedDate)}`,
     chargesLine: "Keg deposits & fees added at review",
-    depositInfo: "Tax is not included. The brewery confirms final invoice amounts and the requested delivery date.",
+    depositInfo: "Before tax. The brewery confirms the final amount and delivery date.",
     shipToId,
     shipTos: shipTos.map(({ id, label }) => ({ id, label })),
     requestedDate,

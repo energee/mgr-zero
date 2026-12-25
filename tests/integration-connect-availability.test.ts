@@ -104,7 +104,7 @@ it("uses the same unavailable reasons at both entry and final Connect controls",
 it("warns about stale QuickBooks payments only with an actual previous connection", async () => {
   state.configured = true;
   state.connectionId = "previous-connection";
-  expect(renderToStaticMarkup(await InvoicesPage({ searchParams: Promise.resolve({}) }))).toContain("Payment status may be stale until QuickBooks is reconnected and synced.");
+  expect(renderToStaticMarkup(await InvoicesPage({ searchParams: Promise.resolve({}) }))).toContain("Payment status may be stale until you reconnect and sync QuickBooks.");
   const model = toAccountingViewProps({ connected: false, state: "disconnected", realmLabel: null, lastError: null });
   const draw = (reconnect: boolean) => renderToStaticMarkup(createElement(AccountingView, { model: { ...model, reconnect }, sync: createElement("span", null, "Sync QuickBooks · Payment status may be stale") }));
   expect(draw(false)).not.toContain("stale");

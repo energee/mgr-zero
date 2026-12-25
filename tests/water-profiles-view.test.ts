@@ -36,19 +36,10 @@ describe("water profiles view", () => {
     for (const verb of ["Add water profile", "Edit water profile", "Save water profile"]) expect(live).toContain(`"${verb}"`);
     expect(`${list}${sheet}${live}`).not.toMatch(/"(Add|Save) profile"|>(Add|Save) profile</);
   });
-  it("labels each ion with its unit and ties every ion input to the required, nonnegative ppm help", () => {
+  it("labels each ion with its unit and explains ppm once, beside the Ions heading", () => {
     const sheet = renderToStaticMarkup(createElement(WaterProfileView, { fields: toWaterProfileFields(hazy) }));
     for (const [, label] of IONS) expect(sheet).toContain(`${label} (ppm)`);
-    const descriptions = new Set([...sheet.matchAll(/<[^>]*data-slot="field-description"[^>]*>/g)]
-      .map(([tag]) => tag.match(/\bid="([^"]+)"/)?.[1]).filter(Boolean));
-    const described = [...sheet.matchAll(/<input[^>]*aria-describedby="([^"]+)"/g)].map((m) => m[1]);
-    expect(described).toHaveLength(IONS.length + 3);
-    expect(described.slice(0, IONS.length)).toEqual(IONS.map(() => described[0]));
-    expect(descriptions.has(described[0])).toBe(true);
-    // Optional fields share a separate, existing description rather than ion-required guidance.
-    expect(described.slice(IONS.length)).toEqual(Array(3).fill(described[IONS.length]));
-    expect(described[IONS.length]).not.toBe(described[0]);
-    expect(descriptions.has(described[IONS.length])).toBe(true);
+    expect(sheet.match(/aria-label="About Ions"/g)).toHaveLength(1);
   });
   it("sends Brewer back to Recipes, since Brewer cannot open Catalog", () => {
     expect(waterProfilesBack(["brewer"])).toEqual({ label: "Recipes", href: "/recipes" });
@@ -116,10 +107,11 @@ describe("water profiles view", () => {
   });
   it("labels the optional fields so water pH cannot be read as mash pH", () => {
     const sheet = renderToStaticMarkup(createElement(WaterProfileView, { fields: toWaterProfileFields(denver) }));
-    for (const label of ["Alkalinity as CaCO3 (ppm)", "Water pH", "Notes"]) expect(sheet).toContain(`>${label}</label>`);
-    const ph = sheet.match(/<input[^>]*aria-label="Water pH"[^>]*>/)?.[0];
+    for (const label of ["Alkalinity as CaCO3 (ppm)", "Water pH", "Notes"]) expect(sheet).toContain(`>${label} · optional</label>`);
+    expect(sheet).toContain('aria-label="About Water pH · optional"');
+    const ph = sheet.match(/<input[^>]*aria-label="Water pH · optional"[^>]*>/)?.[0];
     expect(ph).toBeDefined();
     expect(ph).not.toContain('required=""');
-    expect(sheet).toMatch(/aria-label="Water pH"[^>]*max="14"|max="14"[^>]*aria-label="Water pH"/);
+    expect(ph).toContain('max="14"');
   });
 });

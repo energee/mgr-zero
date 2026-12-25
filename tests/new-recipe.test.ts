@@ -303,7 +303,7 @@ describe("recipe form copy (#1139)", () => {
 
   it("the brand note says what to do, in brewer words", () => {
     const fields = html(createElement(NewRecipeFieldsView, { brands: [] }));
-    expect(fields).toContain("The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.");
+    expect(fields).toContain('aria-label="About Brand · optional"');
     // Schedule batch starts at Not decided whatever recipe is picked, so the note promises no pre-fill.
     expect(fields).not.toMatch(/intent only|identity is required|New batches start/);
   });

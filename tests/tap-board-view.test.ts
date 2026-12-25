@@ -182,7 +182,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
     for (const label of ["25%", "50%", "60%", "Full"]) expect(html).toContain(`>${label}</button>`);
     for (const fraction of ["¼", "½"]) expect(html).not.toContain(`>${fraction}</button>`);
     expect(html).toContain("Tap number · optional");
-    expect(html).toContain("Two kegs can share a number. A keg with no number sorts last.");
+    expect(html).toContain('aria-label="About Tap number · optional"');
     expect(html).not.toContain("may repeat");
   });
 });
@@ -218,13 +218,6 @@ describe("Fill words match the chips (#1192)", () => {
 describe("Tap board polish (#1302)", () => {
   const render = (state = tapBoard) => renderToStaticMarkup(createElement(TapBoardView, { state, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
 
-  it("only explains unnumbered sorting when an open keg is unnumbered", () => {
-    const numbered = { ...tapBoard, snapshot: { ...tapBoard.snapshot, open: tapBoard.snapshot.open.map(tap => ({ ...tap, tap_number: "3" })) } };
-    expect(render(numbered)).not.toContain("Unnumbered kegs sort last.");
-    expect(render({ ...numbered, snapshot: { ...numbered.snapshot, open: [{ ...numbered.snapshot.open[0], tap_number: null }] } })).toContain("Unnumbered kegs sort last.");
-    expect(render({ ...tapBoard, snapshot: { open: [], history: [] } })).not.toContain("Unnumbered kegs sort last.");
-  });
-
   it("keeps legacy numbers visible and renders supplied actor names without inventing handles", () => {
     const state = { ...tapBoard, snapshot: { open: [{ ...tapBoard.snapshot.open[0], tap_number: "abc", opened_by_label: "Dana Brewer" }], history: [] } };
     const html = render(state);
@@ -248,7 +241,6 @@ describe("Tap board polish (#1302)", () => {
     expect(html).toContain(`<p id="${reasonId}"`);
     expect(html).not.toContain("9007199254740991");
     const swap = renderToStaticMarkup(createElement(TapKegView, { sheet: swapKeg, skus: tapBoardSkus, timeZone: "America/New_York" }));
-    expect(swap).toContain("Swap closes this keg and opens its replacement together.");
     expect(swap).not.toContain("atomic swap");
     expect(swap).not.toContain("half-finished swap");
   });

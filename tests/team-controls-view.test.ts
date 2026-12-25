@@ -43,7 +43,7 @@ it("offers every staff role in enum order and returns several canonical role val
   expect(nodes.filter(node => node.type === ToggleGroupItem).map(node => node.props.children)).toEqual(["Admin", "Sales", "Warehouse", "Brewer", "Taproom"]);
   (group.props.onValueChange as (values: string[]) => void)(["brewer", "sales", "sales"]);
   expect(onRolesChange).toHaveBeenCalledWith(["sales", "brewer"]);
-  expect(html).toContain("Admin includes every staff permission");
+  expect(html).toContain('aria-label="About Roles"');
   expect(nodes.find(node => node.props.type === "submit")?.props.disabled).toBe(false);
 });
 
@@ -95,13 +95,11 @@ it("describes each staff role in a full sentence under the role picker (#1153)",
   expect(help("taproom")).toContain("Can change taproom taps, record taproom counts, view variance and set personal preferences.");
 });
 
-it("explains both invitation paths in a neutral note that names Invitations (#1153)", () => {
+it("explains both invitation paths behind the Email ⓘ (#1153)", () => {
+  const help = vi.spyOn(E, "help");
   const html = renderToStaticMarkup(createElement(InviteView, { buyer: false }));
-  const note = html.match(/<div\b[^>]*role="note"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
-  expect(note).toContain("bg-info");
-  expect(note).not.toContain("warning");
-  const text = note.replace(/<[^>]+>/g, "");
-  expect(text).toBe("New accounts get an email to set up their login. Existing accounts get no email. They see the invitation in Invitations the next time they sign in, or at /invitations. Access starts once they accept, within seven days.");
+  expect(help).toHaveBeenCalledWith("Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them at their next sign-in, for seven days.", "About Email");
+  help.mockRestore();
   expect(html).not.toContain("Keep this page open");
 });
 
@@ -122,9 +120,10 @@ it("keeps the sent email while the sheet closes, so the empty-email error never 
 it("locks both membership actions during either pending write and retains errors", () => {
   const html = renderToStaticMarkup(createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"], removing: true, error: "Cannot remove the last admin" }));
   expect(html).toContain("Cannot remove the last admin");
-  expect(html).toMatch(/<section aria-label="Remove member"[^>]*>[\s\S]*ends this brewery membership[\s\S]*Remove Actual Brewer[\s\S]*<\/section>/);
+  expect(html).toMatch(/<section aria-label="Remove member"[^>]*>[\s\S]*About Remove member[\s\S]*Remove Actual Brewer[\s\S]*<\/section>/);
   // Remove opens the confirm sheet; its trigger is held while either write runs.
   expect(html).toContain("Remove Actual Brewer");
   expect(html).not.toContain("/mock/");
-  expect(html).not.toMatch(/<button(?![^>]*disabled)[^>]*>/);
+  // Every action is held; only the ⓘ help buttons still open.
+  expect(html).not.toMatch(/<button(?![^>]*(?:disabled|aria-label="About ))[^>]*>/);
 });

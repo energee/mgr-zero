@@ -181,8 +181,7 @@ describe("Keg fleet shared fields", () => {
       const edit = fields(kind, true);
       expect(edit).not.toContain("Leave it blank");
     }
-    expect(owned).toMatch(/id="pool-per-fill"[^>]*aria-describedby="pool-per-fill-help"|aria-describedby="pool-per-fill-help"[^>]*id="pool-per-fill"/);
-    expect(owned).toMatch(/id="pool-deposit"[^>]*aria-describedby="pool-deposit-help"|aria-describedby="pool-deposit-help"[^>]*id="pool-deposit"/);
+    for (const label of ["Per-fill cost ($) · optional", "Deposit per keg ($)"]) expect(owned).toContain(`aria-label="About ${label}"`);
   });
 
   it("shows a known-zero per-fill cost as a value, not missing cost", () => {

@@ -41,7 +41,7 @@ describe("Order view loop", () => {
     expect(editable).toContain('aria-checked="true"');
     expect(editable).toContain("disabled");
     expect(editable).toContain("Order is shipped");
-    expect(editable).toContain("The customer collects it, so it is invoiced when shipped and never goes on a route");
+    expect(editable).toContain("Invoiced when shipped, and never on a route");
   });
 
   it.each([true, false])("describes a pickup change to %s in order history", pickup => {
@@ -501,7 +501,7 @@ describe("Order view loop", () => {
         { label: "One-way keg fees", value: "$24.00" },
       ]);
       expect(model.summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(model.summary.note).toMatch(/Not an invoice or balance due/);
+      expect(model.summary.note).toBe("Not an invoice. The invoiced amount can differ.");
       expect(html(orderConfirmedWholesale).match(/\$1,172\.00/g)).toHaveLength(1);
     });
 
@@ -522,6 +522,7 @@ describe("Order view loop", () => {
       const { summary } = toOrderViewProps(draft);
       expect(summary.total).toEqual({ label: "Items estimate", value: "$1,028.00" });
       expect(summary.rows).toEqual([{ label: "Keg deposits and fees", value: "Not finalized until submission" }]);
+      expect(summary.note).toBe("Prices and one-way keg fees are from the last save.");
       expect(html(draft)).not.toContain("Order amount");
     });
 
@@ -540,7 +541,8 @@ describe("Order view loop", () => {
       const shipped = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "shipped" as const } };
       const { summary } = toOrderViewProps(shipped);
       expect(summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/^Ordered quantities; not final invoiced amount\./);
+      // The invoice bills what shipped, less what was refused on delivery.
+      expect(summary.note).toBe("What was ordered. The invoiced amount can differ.");
     });
 
     it("submitted and picked orders carry the same before-tax total", () => {
@@ -580,7 +582,7 @@ describe("Order view loop", () => {
       const cancelled = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "cancelled" as const } };
       const { summary } = toOrderViewProps(cancelled);
       expect(summary.total).toEqual({ label: "Cancelled order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/not an amount to collect/);
+      expect(summary.note).toBe("Not an amount to collect.");
     });
 
     it("a taproom transfer is not a customer charge", () => {

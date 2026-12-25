@@ -77,7 +77,7 @@ describe("purchase order and receipt decisions", () => {
     const original = { ...receipt, corrected_by_receipt_id: "replacement" };
     const model = toPostedReceiptViewProps({ id: "po", po_no: 1, status: "received", lines: [], receipts: [original] }, original.id, "/purchase-orders/po");
     expect(model?.correction).toBeUndefined();
-    expect(model?.info).toContain("superseded");
+    expect(model?.info).toContain("A newer correction replaced this receipt.");
     expect(model?.revisions).toContainEqual({ label: "Corrected receipt", href: "/purchase-orders/po?receipt=replacement" });
   });
 });
@@ -161,7 +161,7 @@ describe("keg and taproom decisions", () => {
     expect(canReturnKegs(0)).toBe(false);
     expect(canReturnKegs(1)).toBe(true);
     const html = renderToStaticMarkup(createElement(KegBalanceView, { model: { customer: "Customer", kegs: "0", deposits: "$20", rows: [{ key: "balance", title: "Pool", detail: "0 out", trailing: "$20", warning: true }] } }));
-    expect(html).toContain("deposit refund and returned-shell records separately");
+    expect(html).toContain("Check the deposit refund and the returned kegs");
   });
 
   it("withholds returns from retired pools while preserving their outstanding shells", () => {

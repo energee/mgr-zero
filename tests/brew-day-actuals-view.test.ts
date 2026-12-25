@@ -101,8 +101,7 @@ describe("ingredients pending", () => {
     ];
     for (const patch of invalid) expect(canRecordBrewDay({ ...model, ...patch })).toBe(false);
     const html = renderToStaticMarkup(createElement(BrewDayView, { model, error: "Save was refused" }));
-    expect(html).toContain("Ingredient quantities are unknown");
-    expect(html).toContain("Packages closed before reconciliation remain uncosted.");
+    expect(html).toContain("Nothing comes off stock until you reconcile the ingredients here. Packages closed before then stay uncosted.");
     expect(html).toContain('value="68"');
     expect(html).toContain("Save was refused");
     expect(html).not.toContain("Actual quantity");
@@ -156,22 +155,23 @@ describe("ingredients pending", () => {
     expect(canRecordBrewDay({ ...correction, actuals: [correction.actuals![0]] })).toBe(false);
     expect(canRecordBrewDay({ ...correction, actuals: [correction.actuals![0]], correctionReason: "Checked brew sheet" })).toBe(true);
     const html = renderToStaticMarkup(createElement(BrewDayView, { model: correction }));
-    expect(html).toContain("start at the recipe&#x27;s planned amounts");
+    expect(html).toContain("These are the recipe&#x27;s planned amounts, not what was used.");
   });
 
   it("offers reconciliation only for current pending revisions, including completed batches", () => {
     const recorded = { ...model, recorded: true, ingredientsPending: false, records: [pending], completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: 2 } };
     const currentHtml = renderToStaticMarkup(createElement(BrewDayView, { model: recorded }));
     expect(currentHtml).toContain("Reconcile ingredients · Turn 1");
-    expect(currentHtml).not.toContain("No ingredients recorded for this turn.");
+    expect(currentHtml).toContain("amounts unknown, so nothing has come off stock yet");
+    expect(currentHtml).not.toContain("No ingredients recorded.");
     expect(currentHtml).not.toContain("Add brew turn");
 
     const corrected = { ...pending, id: "reconciled", corrects_id: pending.id, ingredients_pending: false, correction_reason: "Confirmed zero" };
     const reconciled = { ...recorded, records: [pending, corrected] };
     const html = renderToStaticMarkup(createElement(BrewDayView, { model: reconciled }));
-    expect(html).toContain("Ingredients were pending on this historical revision");
+    expect(html).toContain("Ingredients were pending; a newer revision replaced this one.");
     expect(html).not.toContain("Reconcile ingredients · Turn 1");
-    expect(html).not.toContain("Reconcile ingredients for this turn below.");
+    expect(html).not.toContain("Reconcile them below");
     expect(html).toContain("Correct turn 1");
 
     const secondTurn = { ...pending, id: "turn-2", turn: 2 };
