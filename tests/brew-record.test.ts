@@ -90,20 +90,20 @@ describe("ingredients pending", () => {
     };
     expect(await required()).toMatchObject({ [malt]: { required: 480 }, [hop]: { required: 32 } });
 
-    // Two of the six barrels: this turn's own knockout counts, and its later dry hop does not.
+    // Two of the six barrels: this turn's brew-day hop and its later dry hop count at its own knockout.
     const pending = { batchId: batch.id, vesselId: f.vessel.id, initialBbl: 2, brewedOn: "2026-10-01", ingredientsPending: true };
     const first = await runCommand("record_brew_day", pending, f.brewer) as { record: { id: string } };
     // The brew is past, so the next batch dates the need and the shortage can still be drafted.
-    const outstanding = { [malt]: { required: 240, needed_by: nextWeek, out_of_reach: false }, [hop]: { required: 10 } };
+    const outstanding = { [malt]: { required: 240, needed_by: nextWeek, out_of_reach: false }, [hop]: { required: 16 } };
     for (const ctx of [f.brewer, warehouse, f.owner]) expect(await required(ctx)).toMatchObject(outstanding);
     const drafted = await runCommand("draft_purchase_order_from_requirements", { materialIds: [malt] }, warehouse);
     expect(drafted).toMatchObject({ purchaseOrderIds: [expect.any(String)], skipped: [] });
 
-    // A second turn with its use confirmed adds nothing; reconciling the first leaves only the next batch.
+    // A second turn with its use confirmed adds only its dry hop; reconciling the first drops its brew-day use.
     await runCommand("record_brew_day", { ...pending, brewedOn: "2026-10-02", ingredientsPending: undefined, actuals: [], confirmEmpty: true }, f.brewer);
-    expect(await required()).toMatchObject(outstanding);
+    expect(await required()).toMatchObject({ [malt]: { required: 240 }, [hop]: { required: 22 } });
     await runCommand("correct_brew_record", { recordId: first.record.id, reason: "Sheet arrived", initialBbl: 2, actuals: [], confirmEmpty: true }, f.brewer);
-    expect(await required()).toMatchObject({ [malt]: { required: 120 }, [hop]: { required: 8 } });
+    expect(await required()).toMatchObject({ [malt]: { required: 120 }, [hop]: { required: 20 } });
   });
 
   it("rejects contradictory pending requests even at the direct RPC and preserves capacity guards", async () => {
