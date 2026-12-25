@@ -1,6 +1,6 @@
 // components/mgr/views/units.tsx — the gravity unit chips. Gravity is the only
 // unit a brewery chooses, and it has no page of its own (#1509 item 7): the
-// brewery default sits under Brewery details in Settings and the personal
+// brewery default sits on Production defaults in Settings and the personal
 // choice in the Me sheet. Live passes GravityUnitForm in each place. The preview sits with the personal
 // chips so it reads the same model: live, a tapped chip and the preview
 // change together.
@@ -17,7 +17,7 @@ export function GravityUnitControls({ model, part, busy = false, onBrewery, onMi
 }) {
   const brewery = part === "brewery";
   return <>
-    {brewery ? <h3 className="mt-2 font-semibold">Gravity unit</h3> : E.ttl("Gravity unit")}
+    {brewery ? <h2 className="mt-2 font-semibold">Gravity unit</h2> : E.ttl("Gravity unit")}
     {brewery
       ? E.chips(model.breweryOptions, model.breweryIndex, onBrewery ? { onChange: index => onBrewery(GRAVITY_UNITS[index]), disabled: busy, label: "Brewery gravity unit" } : undefined)
       : E.chips(model.mineOptions, model.mineIndex, onMine ? { onChange: index => onMine(MINE_UNITS[index]), disabled: busy, label: "Your gravity unit" } : undefined)}

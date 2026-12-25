@@ -39,7 +39,7 @@ Credits alone, or an HTTP 200 stream, do not close #329.
 The route resolves the model per brewery, in this order:
 
 1. The brewery's saved model, `breweries.settings.ai_model`.
-   An admin sets it in **Settings → AI model** (`set_brewery_ai_model`).
+   An admin sets it in **Settings → AI and agents** (`set_brewery_ai_model`).
 2. The `AI_GATEWAY_MODEL` environment variable.
 3. `DEFAULT_CHAT_MODEL` in `lib/chat/models.ts`. Read its value at the deployed
    SHA rather than assuming the historical model in the findings table.
@@ -63,7 +63,7 @@ the precedence above; confirm that the team can call it.
 
 **B. Pick a model the team can already call.**
 Sign in to the hosted app as an admin of the test brewery.
-Open **More → Settings → AI model**, search, and choose a model.
+Open **More → Settings → AI and agents**, search, and choose a model.
 Select **Save AI model**. This writes only that brewery's setting.
 Check the model's availability on the Vercel AI Gateway models page first.
 

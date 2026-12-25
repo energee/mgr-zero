@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ReportingBasisView, reportingBasisReason } from "@/components/mgr/views/reporting-basis";
 import { MonthlyComplianceView } from "@/components/mgr/views/monthly-compliance";
-import { SettingsView } from "@/components/mgr/views/settings";
+import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings-form";
 import { monthlyComplianceAmended } from "./fixtures/monthly-compliance";
-import { settingsDemo } from "./fixtures/settings";
+import { basisCorrectionDemo, DEMO_TIME_ZONE } from "./fixtures/settings";
 import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -42,19 +42,20 @@ describe("reporting basis correction presentation", () => {
     expect(html.match(/Export state transactions/g)).toHaveLength(2);
   });
 
-  it("locks the ordinary field after filing and mounts the same correction form in Settings", () => {
-    const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
-    expect(html).toContain("Correct reporting basis");
-    expect(html).toContain("Current books opened on");
-    expect(html).toContain("Reporting basis history");
-    expect(html).toContain("Record correction and flag amendments");
+  it("locks the ordinary field after filing and draws the correction form", () => {
+    const initial = { name: "Demo Brewing", timezone: DEMO_TIME_ZONE, ttb: "", phone: "", booksOpenedOn: "2026-01-01" };
+    const correction = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [basisCorrectionDemo], timeZone: DEMO_TIME_ZONE }));
+    expect(correction).toContain("Correct reporting basis");
+    expect(correction).toContain("Current books opened on");
+    expect(correction).toContain("Reporting basis history");
+    expect(correction).toContain("Record correction and flag amendments");
+    const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial, basisLocked: true }));
     expect(html).toContain("Filed reporting basis");
     const ordinaryDate = html.match(/<button[^>]*aria-describedby="([^"]*booksOpenedOn-help)"[^>]*>/);
     expect(ordinaryDate).not.toBeNull();
     expect(ordinaryDate![0]).toContain('disabled=""');
     expect(html).toContain(`id="${ordinaryDate![1]}"`);
-    const beforeFiling = renderToStaticMarkup(createElement(SettingsView, { model: { ...settingsDemo, hasFiledReports: false } }));
-    expect(beforeFiling).not.toContain("Record correction and flag amendments");
+    const beforeFiling = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial }));
     const editableDate = beforeFiling.match(/<button[^>]*aria-describedby="([^"]*booksOpenedOn-help)"[^>]*>/);
     expect(editableDate).not.toBeNull();
     expect(editableDate![0]).not.toContain('disabled=""');
