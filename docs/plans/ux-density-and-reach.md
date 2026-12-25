@@ -84,7 +84,7 @@ The proof for each task is the AGENTS.md screen-only proof (`bunx tsc --noEmit &
 
 These are left out of the plan unless approved:
 
-- **Desk sidebar.** It lists all ~40 links with every tab's children expanded, so it scrolls. One option is to expand only the active tab's children. That saves height but changes the #305 navigation, so it needs the owner's call.
+- **Desk sidebar.** Approved 2026-12-24 and shipped in #2437: only the active tab's children are listed. Before, every tab was expanded, so the sidebar scrolled.
 - **Visual order on a phone.** Task 2 draws the header verb at the foot while it stays early in tab order. That is a deliberate break of visual and DOM order, made for reach. The alternative is to move the verb in the DOM, which means editing 129 callers.
 
 ## Out of scope
