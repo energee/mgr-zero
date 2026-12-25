@@ -217,6 +217,11 @@
   h1, h2, h3, h4 {
     @apply font-heading;
   }
+  /* A browser keeps a fieldset as wide as its content, which cut fields off a phone's right edge.
+     `auto` lets it shrink like any other box, but not squash a switch beside a long label. */
+  fieldset {
+    min-width: auto;
+  }
 }
 
 /* Keep the active option visible without changing the upstream primitives.
