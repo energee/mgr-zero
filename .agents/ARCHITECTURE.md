@@ -156,7 +156,8 @@ If nothing fits, say what you checked before adding a control.
 | Text, date or number field | `E.edit(label, value, type)`; `Qty` for a quantity with a unit, `VolumeField`, `TimeWindowField` | `Input` with its own label |
 | Document or record state | `E.status(label, tone)` | A coloured word |
 | Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
-| Caution or consequence | `E.note` (amber), `E.info` (blue); `E.help` beside the title for what a page is for | `E.info` for a routine fact |
+| What a page, section or field means | `E.help` beside a title or heading; the `help` option on `E.edit`, `E.pick`, `E.picks`, `E.searchPick` and `E.fld` | A standing paragraph |
+| Caution or consequence of an action | `E.note` (amber), `E.info` (blue), one visible sentence | `E.help`, which hides it |
 | Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
 
 ## Iron rules
