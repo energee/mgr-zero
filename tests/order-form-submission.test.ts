@@ -6,27 +6,38 @@ import { writeOrderDraft } from "@/lib/mgr/order-draft";
 import { beginRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({ values: [] as unknown[], renderingOrder: false, sent: [] as unknown[], reset: () => {},
-  state: undefined as { notice: string | null } | undefined, answer: (() => {}) as (input: unknown) => void, pending: null as RecoveryAttempt | null }));
+  state: undefined as { notice: string | null } | undefined, answer: (() => {}) as (input: unknown) => void, pending: null as RecoveryAttempt | null,
+  pushed: [] as string[], submitting: () => {}, submits: true, failure: { kind: "definitive", message: "" }, unsubmitted: null as string | null }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useEffect: vi.fn(), useState: (initial: unknown) => {
   // Only OrderForm fields use the queue; shared child controls keep their own defaults.
   if (!harness.renderingOrder) return [typeof initial === "function" ? initial() : initial, vi.fn()];
   if (harness.values.length === 0) throw new Error("OrderForm test exhausted its field-state queue");
-  return [harness.values.shift(), (next: typeof harness.state) => { harness.state = next; }];
+  // The order is the only state object; the other state is the id of a saved order that was not submitted.
+  return [harness.values.shift(), (next: typeof harness.state | string | null) => { if (next === null || typeof next === "string") harness.unsubmitted = next; else harness.state = next; }];
 } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => { harness.pushed.push(href); } }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: [
   { id: "sku-1", name: "One", brands: null }, { id: "sku-2", name: "Two", brands: null },
 ] }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, opts: { build: () => unknown; reset: () => void }) => {
-  harness.reset = opts.reset;
-  return { submit: async () => { harness.sent.push(opts.build()); harness.answer(opts.build()); }, submitting: false, error: null };
-} }));
+// `answer` settles create_order: it calls harness.reset for a saved order, or leaves it refused or unanswered.
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
+  run: async (name: string, input: unknown, onSuccess?: (data: unknown) => void) => {
+    if (name === "submit_order") { harness.sent.push([name, input]); harness.submitting(); if (harness.submits) onSuccess?.({}); return harness.submits; }
+    harness.sent.push(input);
+    let saved = false;
+    harness.reset = () => { saved = true; onSuccess?.({ order_id: "order-1" }); };
+    harness.answer(input);
+    return saved;
+  },
+  busy: false, error: harness.submits ? null : harness.failure.message, failure: harness.submits ? null : harness.failure,
+}) }));
 import { OrderForm } from "@/app/(app)/orders/order-form";
 
 const tab = new Map<string, string>();
 beforeEach(() => {
   harness.values = []; harness.sent = []; harness.state = undefined; harness.answer = () => {}; tab.clear();
+  harness.pushed = []; harness.submitting = () => {}; harness.submits = true; harness.unsubmitted = null;
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -35,7 +46,7 @@ function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "ta
   harness.values = [state ?? { notice: null, order: {
     kind, customerId: "customer", shipToId: "dock", fromLocationId: "source", toLocationId: typed.to ?? "", requestedShipDate: "",
     poNumber: typed.po ?? "", pickup: false, lines, note: typed.note ?? "",
-  } }];
+  } }, harness.unsubmitted];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
   try { return OrderForm({ timeZone: "America/Los_Angeles",
@@ -119,6 +130,63 @@ it("asks for a destination location in sentence case", () => {
   expect(render([complete], "taproom_transfer").props.children.props.reason).toBe("Still needed: a destination location.");
 });
 
+describe("Save and submit", () => {
+  const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent;
+  beforeEach(() => { harness.answer = () => harness.reset(); });
+  const saveAndSubmit = () => render([complete]).props.children.props.controls.saveAndSubmit();
+
+  it("submits the saved order and opens Review and confirm, skipping the draft's page", async () => {
+    await saveAndSubmit();
+    expect(harness.sent).toEqual([expect.objectContaining({ customerId: "customer" }), ["submit_order", { orderId: "order-1" }]]);
+    expect(harness.pushed).toEqual(["/orders/order-1/confirm"]);
+    expect(harness.state).toMatchObject({ order: { customerId: "", lines: [{ skuId: "", qty: "" }] } });
+  });
+
+  it("blanks the form before it submits, so a change made meanwhile neither copies the order nor is lost", async () => {
+    const next = { notice: null, order: { customerId: "next" } };
+    let whileSubmitting: unknown;
+    harness.submitting = () => { whileSubmitting = harness.state; harness.state = next; };
+    await saveAndSubmit();
+    expect(whileSubmitting).toMatchObject({ order: { customerId: "", lines: [{ skuId: "", qty: "" }] } });
+    expect(harness.state).toBe(next);
+  });
+
+  it("leaves Save draft as it was: the order stays a draft and its page opens", async () => {
+    await render([complete]).props.onSubmit(event);
+    expect(harness.sent).toHaveLength(1);
+    expect(harness.pushed).toEqual(["/orders/order-1"]);
+  });
+
+  it("submits nothing when the save is refused or the order is not ready", async () => {
+    harness.answer = () => {};
+    await saveAndSubmit();
+    expect(harness.sent).toHaveLength(1);
+    await render([{ skuId: "sku-1", qty: "" }]).props.children.props.controls.saveAndSubmit();
+    expect(harness.sent).toHaveLength(1);
+    expect(harness.pushed).toEqual([]);
+  });
+
+  it.each([
+    ["was not submitted", { kind: "definitive", message: "The order has no price." }],
+    // The answer was lost, so MGR may have submitted it.
+    ["may not have been submitted", { kind: "unknown", message: "Failed to fetch" }],
+  ])("says the saved order %s and links it, on a blank form that cannot save it twice", async (outcome, failure) => {
+    harness.submits = false; harness.failure = failure;
+    await saveAndSubmit();
+    expect(harness.pushed).toEqual([]);
+    expect(harness.state).toMatchObject({ order: { customerId: "", lines: [{ skuId: "", qty: "" }] } });
+    const html = renderToStaticMarkup(render([complete], "wholesale", false, {}, harness.state));
+    expect(html).toContain(`The order is saved, but it ${outcome}: ${failure.message}`);
+    expect(html).toMatch(/<a[^>]*href="\/orders\/order-1"[^>]*>Open the order<\/a>/);
+  });
+
+  it("draws both verbs in the pinned footer, held by one reason", () => {
+    const html = renderToStaticMarkup(render([{ skuId: "sku-1", qty: "" }]).props.children);
+    expect(html).toMatch(/data-pin="true"[\s\S]*disabled=""[^>]*>Save draft<\/button>[\s\S]*disabled=""[^>]*>Save and submit<\/button>/);
+    expect(html.match(/Still needed:/g)).toHaveLength(1);
+  });
+});
+
 describe("the order kept in the tab", () => {
   const actor = { actorId: "actor", breweryId: "brewery" };
   const key = "mgr:new-order:actor:brewery";
@@ -150,8 +218,7 @@ describe("the order kept in the tab", () => {
   it("leaves an order started while a slow save was still being answered", async () => {
     type("PO-9");
     const first = again();
-    const slow = harness.reset;
-    harness.answer = () => { writeOrderDraft(sessionStorage, key, { order: { ...kept().order, poNumber: "NEXT" } }); slow(); };
+    harness.answer = () => { writeOrderDraft(sessionStorage, key, { order: { ...kept().order, poNumber: "NEXT" } }); harness.reset(); };
     await first.props.onSubmit(event);
     expect(kept().order.poNumber).toBe("NEXT");
   });
