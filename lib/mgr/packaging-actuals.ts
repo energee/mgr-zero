@@ -1,6 +1,7 @@
 import { fromTicks, isNumber, MATERIAL_QTY_MAX, toTicks } from "./quantity-input";
 import { materialSourceKey, restoreSources } from "./material-source";
 import { submitReason } from "./submit-reason";
+import { plannedPackageQty } from "./schedule-packaging-run-view";
 
 export type PackagingMaterial = { id: string; name: string; unit: string; lotTracked: boolean };
 export type PackagingActualDraft = {
@@ -29,7 +30,9 @@ export function packagingActualsReady(rows: PackagingActualDraft[], materials: P
   });
 }
 
-export type PackagingRequirement = { materialId: string; name: string; unit: string; lotTracked: boolean; qty: number; onHand?: number; onOrder?: number; short?: number };
+export type PackagingRequirement = { materialId: string; name: string; unit: string; lotTracked: boolean; qty: number; onHand?: number; onOrder?: number; short?: number;
+  /** How much one unit of each package on the run takes. */
+  bom: { skuId: string; qtyPerUnit: number }[] };
 export type PackagingSource = { materialId: string; locationId: string; binId: string; lotId: string | null; qty: number };
 export type PackagingClosePlan = {
   revision: string; planned: PackagingRequirement[]; sources: PackagingSource[]; materials: PackagingMaterial[];
@@ -102,11 +105,38 @@ export function packagingCorrectionReason(reason: string, rows: PackagingActualD
   ]);
 }
 
-/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. A material planned at 0 belongs to a package
- *  added to a started run, so nothing is known about its use and Used starts blank. */
-export function suggestedPackagingActuals(plan: Pick<PackagingClosePlan, "planned" | "sources">): PackagingActualDraft[] {
+/** What the typed `counts` (by SKU) need of each planned material. The amounts follow packaging_material_plan: a counted
+ *  material rounds up per package. `counted` is false while a package using the material has no count. */
+export function countedRequirements(planned: PackagingRequirement[], counts: Record<string, string>) {
+  return planned.map(material => {
+    const needs = material.bom.map(({ skuId, qtyPerUnit }) => {
+      const need = plannedPackageQty(counts[skuId]) * qtyPerUnit;
+      // Drop float noise first, so 10 at 1.1 each needs 11 and not 12.
+      return material.unit === "each" ? Math.ceil(Number(need.toFixed(8))) : need;
+    });
+    return { ...material, qty: fromTicks(toTicks(needs.reduce((sum, need) => sum + need, 0))), counted: material.bom.every(({ skuId }) => Boolean(counts[skuId]?.trim())) };
+  });
+}
+
+/** The material rows after a count changes. A material in `edited` keeps its rows, every other one takes its `suggested`
+ *  rows in the same place, and a newly planned one joins at the end. */
+export function followSuggestions(rows: PackagingActualDraft[], edited: string[], suggested: PackagingActualDraft[]) {
+  const placed = rows.map(row => row.materialId);
+  const fresh = suggested.filter(row => !edited.includes(row.materialId));
+  return [
+    ...rows.flatMap((row, index) => {
+      if (edited.includes(row.materialId)) return [row];
+      return placed.indexOf(row.materialId) === index ? fresh.filter(item => item.materialId === row.materialId) : [];
+    }),
+    ...fresh.filter(row => !placed.includes(row.materialId)),
+  ];
+}
+
+/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. Used starts blank for a material at 0 unless
+ *  its packages were `counted` at 0, because nothing else says how much was used. */
+export function suggestedPackagingActuals(plan: { planned: (PackagingRequirement & { counted?: boolean })[]; sources: PackagingSource[] }): PackagingActualDraft[] {
   return plan.planned.flatMap(material => {
-    const startingUse = (ticks: number) => material.qty === 0 ? "" : String(fromTicks(ticks));
+    const startingUse = (ticks: number) => material.qty === 0 && !material.counted ? "" : String(fromTicks(ticks));
     let remaining = toTicks(material.qty);
     const sources = plan.sources.filter(source => source.materialId === material.materialId);
     if (!sources.length) return [{ key: material.materialId, materialId: material.materialId, locationId: "", binId: "", lotId: null, used: startingUse(remaining), loss: "0", unused: "0" }];

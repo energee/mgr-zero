@@ -26,7 +26,7 @@ export function PackagingMaterialActuals({ plan, rows, locations, bins, disabled
   return <>
     {E.ttl("Materials", undefined, E.help("Unused is only noted; it adds no stock. Enter zero for a planned material that was not used.", "About Materials"))}
     {!plan.planned.length && !rows.length ? E.polite("No materials on this plan’s BOM.")
-      : E.info(`Used plus lost comes off stock.${!restoring && plan.planned.length ? " Used starts at the planned amount. Change it to what the run used." : ""}`)}
+      : E.info(`Used plus lost comes off stock.${!restoring && plan.planned.length ? " Used is worked out from the counts. Change it if the run used a different amount." : ""}`)}
     {rows.map((row, index) => {
       const material = plan.materials.find(item => item.id === row.materialId);
       const requirement = plan.planned.find(item => item.materialId === row.materialId);

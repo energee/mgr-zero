@@ -3,7 +3,7 @@
 import { beforeAll, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, sql } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
-import { packagingActualPayload, suggestedPackagingActuals, zeroRowsAt, type PackagingClosePlan } from "@/lib/mgr/packaging-actuals";
+import { countedRequirements, packagingActualPayload, suggestedPackagingActuals, zeroRowsAt, type PackagingClosePlan } from "@/lib/mgr/packaging-actuals";
 import "@/lib/commands/all";
 
 let ctx: Ctx;
@@ -21,7 +21,7 @@ it("closes a started run with a package added after the start", async () => {
   const extra = await runCommand("create_sku", { brandId: planned.brandId, formatId: other.formatId, name: "Added pack" }, ctx) as { id: string };
   // The added package's own material has never been stocked.
   const carrier = await seedMaterial(ctx.breweryId, { name: "Carrier", category: "packaging", uom: "each" });
-  await admin.from("format_bom").insert({ brewery_id: ctx.breweryId, format_id: other.formatId, material_id: carrier, qty_per_unit: 1 }).throwOnError();
+  await admin.from("format_bom").insert({ brewery_id: ctx.breweryId, format_id: other.formatId, material_id: carrier, qty_per_unit: 0.041667 }).throwOnError();
   const packages = await runCommand("list_skus", { active: true, brandId: planned.brandId }, ctx) as { id: string }[];
   expect(packages.map(row => row.id).sort()).toEqual([planned.skuId, extra.id].sort());
 
@@ -37,6 +37,11 @@ it("closes a started run with a package added after the start", async () => {
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
   const plan = await runCommand("get_packaging_close_plan", { runId: run.id }, ctx) as PackagingClosePlan;
   expect(plan.planned).toMatchObject([{ materialId: carrier, qty: 0 }]);
+  // The close form works these amounts out from the typed counts, so its rule must match the server's.
+  const fromServer = await runCommand("get_packaging_material_plan", { outputs: [{ skuId: planned.skuId, qtyPlanned: 90 }, { skuId: extra.id, qtyPlanned: 24 }] }, ctx) as { planned: { qty: number }[] };
+  const fromForm = countedRequirements(plan.planned, { [planned.skuId]: "90", [extra.id]: "24" });
+  expect(fromForm.map(row => row.qty)).toEqual(fromServer.planned.map(row => row.qty));
+  expect(fromForm.map(row => row.qty)).toEqual([2]);
   const actuals = suggestedPackagingActuals(plan);
   expect(actuals).toMatchObject([{ materialId: carrier, used: "" }]);
   await runCommand("close_packaging_run", {
