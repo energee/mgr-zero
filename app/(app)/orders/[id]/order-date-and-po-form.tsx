@@ -25,6 +25,7 @@ export function OrderDateAndPoForm({ orderId, requestedShipDate, poNumber, shipT
   const date = requestedShipDate ?? "", po = poNumber ?? "", shipTo = shipToId ?? "";
   const fields = useFields({ date, po, shipTo, openedDate: date, openedPo: po, openedShipTo: shipTo });
   const form = useCommandForm("set_order_date_and_po", {
+    target: orderId,
     build: () => ({ orderId, ...changedOrderDetails(fields.v) }),
     reset: fields.reset,
   });

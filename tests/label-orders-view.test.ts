@@ -8,7 +8,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 const { action, acts } = vi.hoisted(() => ({
-  action: { busy: false, error: null, run: vi.fn() },
+  action: { busy: false, error: null, succeeded: null as string | null, run: vi.fn() },
   acts: [] as unknown[][],
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -18,6 +18,7 @@ vi.mock("@/components/mgr/e", async (original) => {
   return { E: { ...E, act: (...args: Parameters<typeof E.act>) => { acts.push(args); return E.act(...args); } } };
 });
 import { LabelOrderButton } from "../app/(app)/packaging/label-order-button";
+import { DraftButton } from "../app/(app)/planning/draft-button";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
 import { toLabelRows } from "../lib/mgr/label-orders-view";
 import { toPackagingRunsViewProps } from "../lib/mgr/packaging-runs-view";
@@ -266,5 +267,17 @@ describe("Create label order", () => {
     const onClick = acts.at(-1)![3] as () => void;
     onClick();
     expect(action.run).toHaveBeenCalledWith("draft_label_order", { plannedOn: DATE }, expect.any(Function), { target: `label-order:${DATE}` });
+  });
+});
+
+describe("Planning's Create purchase order", () => {
+  // busy clears before the push to Purchase orders finishes, and drafts do not count as on order,
+  // so a second click in that gap drafted the same purchase order again.
+  it("stays off once the order is drafted", () => {
+    const button = () => htmlOf(createElement(DraftButton, { materialIds: ["ends"] }));
+    expect(button()).not.toContain("disabled=\"\"");
+    action.succeeded = "draft_purchase_order_from_requirements";
+    expect(button()).toContain("disabled=\"\"");
+    action.succeeded = null;
   });
 });

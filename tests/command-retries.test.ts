@@ -441,6 +441,21 @@ it("scopes existing-row edit sheets and row actions to their row; creates stay u
     ["catalog/pour-form.tsx", "target: pour?.id"],
     ["locations/bin-form.tsx", "target: bin?.id"],
     ["catalog/brands/[id]/brand-page.tsx", "{ target: previousName }"],
+    ["catalog/brands/[id]/brand-page.tsx", "target: brand?.id"],
+    ["catalog/brands/[id]/brand-page.tsx", "target: row.skuId"],
+    ["catalog/brands/[id]/compliance-forms.tsx", "target: approval?.id"],
+    ["catalog/brands/[id]/compliance-forms.tsx", "target: registration?.id"],
+    ["catalog/format-form.tsx", "target: format?.id"],
+    ["catalog/release-form.tsx", "target: release.id"],
+    ["catalog/sku-form.tsx", "target: sku.id"],
+    ["catalog/water-profiles/water-profile-form.tsx", "target: profile?.id"],
+    ["customers/customer-detail-form.tsx", "{ target: customerId }"],
+    ["kegs/pool-form.tsx", "target: pool?.id"],
+    ["locations/location-form.tsx", "target: location?.id"],
+    ["materials/material-form.tsx", "target: material?.id"],
+    ["orders/[id]/order-date-and-po-form.tsx", "target: orderId"],
+    ["pricing/group-form.tsx", "target: groupId,"],
+    ["vendors/vendor-form.tsx", "target: vendor?.id"],
   ]) expect(src(path), path).toContain(target);
   const chat = src("settings/chat/chat-settings-client.tsx");
   // One's own unlink and an Admin's unlink of another person.

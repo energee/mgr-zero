@@ -33,6 +33,7 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
   const [details, setDetails] = useState<ColaDetails>();
   const [loadingCola, setLoadingCola] = useState(false);
   const form = useCommandForm("upsert_brand_approval", {
+    target: approval?.id,
     build: () => approvalInput(brand.id, v, approval, approvals),
     reset: () => { reset(); setColas(undefined); setDetails(undefined); search.setError(null); },
   });
@@ -108,6 +109,7 @@ export function RegistrationForm({ brand, registration }: { brand: Brand; regist
   // approved_on is not shown; registrationInput omits it, so the upsert keeps it (#438, #522).
   const { v, set, reset } = useFields({ state: registration?.state ?? "", registrationNo: registration?.registration_no ?? "", expiresOn: registration?.expires_on ?? "" });
   const form = useCommandForm("upsert_state_registration", {
+    target: registration?.id,
     validationFields: ["state"],
     build: () => registrationInput(brand.id, v),
     reset,

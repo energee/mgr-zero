@@ -64,6 +64,7 @@ export function MaterialForm({ material, vendors }: { material?: Material; vendo
   );
   const similar = useSimilarNames("material", material);
   const form = useCommandForm("upsert_material", {
+    target: material?.id,
     build: () => ({
       id: material?.id, name, category, baseUom, purchaseUom, purchaseUomFactor: Number(factor) || 1, lotTracked,
       defaultVendorId: vendorId || undefined, active,

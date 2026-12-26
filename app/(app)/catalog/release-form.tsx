@@ -51,7 +51,7 @@ export function EditReleaseForm({ release }: { release: ReleaseRow }) {
   const [wholesaleBbl, setWholesaleBbl] = useState(saved.wholesaleBbl);
   const reset = () => { setQty(saved.qty); setOrdersCloseOn(saved.ordersCloseOn); setWholesaleBbl(saved.wholesaleBbl); };
   const command = updateReleaseCommand(release, qty, ordersCloseOn, wholesaleBbl);
-  const sheet = useCommandForm(command.name, { build: () => command.input, reset });
+  const sheet = useCommandForm(command.name, { build: () => command.input, reset, target: release.id });
   return (
     <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={editTrigger(`${releaseRowView(release).title} · ${release.sku_name}`)}>
       <form onSubmit={(event) => { if (command.reason) { event.preventDefault(); return; } void sheet.submit(event); }} className="flex flex-col gap-4">

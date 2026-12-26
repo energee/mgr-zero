@@ -9,13 +9,14 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 
 export function DraftButton({ materialIds }: { materialIds: string[] }) {
-  const { busy, error, run } = useCommandAction();
+  const { busy, succeeded, error, run } = useCommandAction();
   const router = useRouter();
+  // `busy` clears before the push to Purchase orders finishes; `succeeded` keeps the button off so a second click drafts nothing.
   if (materialIds.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
       <CommandFormMessage error={error} />
-      <Button className="w-full md:w-fit md:self-end" disabled={busy} onClick={() => run("draft_purchase_order_from_requirements", { materialIds }, () => router.push("/purchase-orders"))}>
+      <Button className="w-full md:w-fit md:self-end" disabled={busy || succeeded !== null} onClick={() => run("draft_purchase_order_from_requirements", { materialIds }, () => router.push("/purchase-orders"))}>
         Create purchase order
       </Button>
     </div>

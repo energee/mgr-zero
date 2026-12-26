@@ -31,6 +31,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
     errors.deposit && "a deposit of zero or more, in dollars and cents",
   ].filter((need): need is string => Boolean(need)));
   const form = useCommandForm(pool ? "update_keg_pool" : "create_keg_pool", {
+    target: pool?.id,
     build: () => (pool
       ? { poolId: pool.id, name: value.name, vendorId: value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit), active: value.active }
       : { name: value.name, kind: value.kind, vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit) }),
