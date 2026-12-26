@@ -3,6 +3,7 @@
 // (one segment per layer, the last filled to its share). The portal order
 // summary, Review order and the staff Order page draw it from palletFit
 // (lib/mgr/pallet-fit.ts). Nothing here warns or blocks.
+import { E } from "@/components/mgr/e";
 import type { PalletFitGroup } from "@/lib/mgr/pallet-fit";
 
 /** More units than this read from the text alone; the bar would be hairlines. */
@@ -13,7 +14,7 @@ export function PalletFitBlock({ groups, headingClass = "text-sm font-medium tex
   if (!groups.length) return null;
   return (
     <section aria-label="Layers" className="flex flex-col gap-2">
-      <h2 className={headingClass}>Layers</h2>
+      <div className="flex items-center gap-1"><h2 className={headingClass}>Layers</h2>{E.help("How full each layer is, the way the brewery loads. A guide only.", "About Layers")}</div>
       <ul className="flex flex-col gap-2.5">
         {groups.map((group) => {
           const units = group.full + (group.remainder ? 1 : 0);
@@ -35,7 +36,6 @@ export function PalletFitBlock({ groups, headingClass = "text-sm font-medium tex
           );
         })}
       </ul>
-      <p className="text-xs text-muted-foreground">How many fill a layer, as the brewery loads. A guide only.</p>
     </section>
   );
 }

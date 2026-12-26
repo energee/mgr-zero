@@ -117,7 +117,8 @@ legal sign and type rules, and report semantics, first. See
 **`allocations.ref`** is an `order_line_id` or a `location_id`. A trigger checks the row exists in
 the same brewery.
 
-**Taproom counts** store the occurrence and every bucket, matching ones included. Shortages post
+**Taproom counts** store the occurrence and every bucket whose recorded stock is not zero,
+matching ones included. Shortages post
 exact-lot depletion whether or not Square is connected (§16.15). Each short bucket has one
 disposition, sold (the default) or destroyed (#814). A sold disposition is omitted at the command
 boundary so legacy requests keep their replay hash. Destruction carries no channel, tax or state.
