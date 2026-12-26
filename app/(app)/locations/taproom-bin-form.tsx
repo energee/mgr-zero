@@ -22,7 +22,7 @@ export function TaproomBinForm({ locationId, bins, currentId }: { locationId: st
   const pick = async (next: string) => {
     if (busy || next === binId) return;
     setBinId(next);
-    if (await run("set_taproom_bin", { locationId, binId: next || null })) toast.success("Taproom bin updated");
+    if (await run("set_taproom_bin", { locationId, binId: next || null }, undefined, { target: locationId })) toast.success("Taproom bin updated");
     else setBinId(binId);
   };
   return <>

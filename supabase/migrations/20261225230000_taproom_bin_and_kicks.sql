@@ -53,8 +53,15 @@ begin
     group by l.from_bin_id
   ), orders as ( -- An order's pick names no bin, so it is held against the whole location. A
     -- confirmed order can hold picked lines too: a half-done pick, or a line added after it.
-    select sum(l.qty_picked) qty
+    -- Raising a picked line clears its count, but those kegs stay pulled: the order's last
+    -- change keeps how many (private.adjust_order_lines_impl).
+    select sum(coalesce(l.qty_picked, (pulled.picks->>l.id::text)::numeric)) qty
     from public.orders o join public.order_lines l on l.order_id = o.id and l.brewery_id = o.brewery_id
+    left join lateral (
+      select e.payload->'staged_picks' picks from public.order_events e
+      where e.order_id = o.id and e.event = 'lines_adjusted'
+      order by e.created_at desc limit 1
+    ) pulled on true
     where o.brewery_id = p_tap.brewery_id and o.from_location_id = p_tap.location_id
       and o.status in ('confirmed', 'picked') and l.sku_id = p_tap.sku_id
   )

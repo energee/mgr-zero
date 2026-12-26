@@ -2,7 +2,7 @@ import { rawDatabase } from "./raw-database";
 import { assert } from "vitest";
 import { Client } from "pg";
 import { expect, it } from "vitest";
-import { DB, admin, ins, makeBrewery, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { DB, admin, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -404,6 +404,11 @@ it("a kick never takes a keg picked for a transfer or an order", async () => {
     expect((await admin.from("orders").select("status").eq("id", orderId).single()).data).toEqual({ status });
     expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
   }
+  // Asking for more clears the line's count until it is picked again. The keg already pulled is still held.
+  await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reason: "One more keg", reasonCode: "customer_request",
+    lines: [{ skuId: f.cat.skuId, qty: 2 }, { skuId: other.skuId, qty: 1 }] }, staff);
+  expect((await admin.from("order_lines").select("qty_picked").eq("order_id", orderId).eq("sku_id", f.cat.skuId).single()).data).toEqual({ qty_picked: null });
+  expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
   expect(await removals(f)).toEqual([]);
 
   // On the truck, the taproom bin's keg is still held. The free one is in the warehouse.

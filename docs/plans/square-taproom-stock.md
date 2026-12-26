@@ -306,6 +306,9 @@ These read records from the earlier phases. They add no stock writes.
 - If a keg comes off tap partly full and a new keg of the same beer is tapped
   later as a separate step, MGR may not move the new one. Move stock fixes it.
 - A keg that comes off tap partly full counts as available to wholesale again.
+- A keg tapped before MGR had any of that beer in stock still takes one out when
+  it kicks, if some was recorded since. That is right when the stock was only
+  entered late. If that keg was never going to be in stock, reverse the kick.
 
 ## Not included
 

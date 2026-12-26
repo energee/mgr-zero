@@ -218,8 +218,8 @@ defineCommand({
 
 // Bins subdivide a location (spec 2026-09-06 Decision 1). Reads go through
 // RLS; the three writes are the idempotent RPCs. A location never drops below
-// one bin, and a bin that ever recorded stock or that a POS menu uses (#421) is not
-// deleted — delete_bin raises each of these.
+// one bin. A bin that ever recorded stock, that a POS menu uses (#421), or that holds
+// a taproom's beer is not deleted — delete_bin raises each of these.
 defineQuery({
   // Brewers read bins too: packaging output lands in one.
   name: "list_bins", description: "Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)",
