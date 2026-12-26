@@ -14,7 +14,7 @@ export function ShipView({ model, notice, sources, footer, tape, invoiceTiming, 
   notice?: ReactNode; sources?: ReactNode; footer?: ReactNode;
   tape?: [ReactNode, ReactNode?][]; invoiceTiming?: number;
   quantities?: Record<string, string>; onQuantity?: (key: string, value: string) => void;
-  /** Shortage reason per line key; a line shipped below picked asks for one. */
+  /** Shortage reason per line key; a line shipped below ordered asks for one. */
   reasons?: Record<string, string>; onReason?: (key: string, value: string) => void;
   /** The day the beer left (ISO), no later than `today`, the brewery's day. */
   shippedOn?: string; today?: string; onShippedOn?: (value: string) => void;
