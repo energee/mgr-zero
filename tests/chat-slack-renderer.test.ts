@@ -1,4 +1,4 @@
-// tests/chat-slack-renderer.test.ts — every provider-surface fixture renders
+// tests/chat-slack-renderer.test.ts — every fixture notification and App Home render
 // valid Block Kit within Slack limits; action values carry an opaque intent
 // id; resolved messages drop their actions.
 import { describe, expect, it } from "vitest";

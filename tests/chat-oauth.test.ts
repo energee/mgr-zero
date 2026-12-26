@@ -2,7 +2,7 @@ import { assert } from "vitest";
 import { rawDatabase } from "./raw-database";
 // tests/chat-oauth.test.ts — Slack installation lifecycle: admin-only OAuth start,
 // initiator-bound ten-minute state, exact redirect binding, idempotent activation,
-// scope checks, reconciliation, and disable-first disconnect (live DB, fake Slack port).
+// scope checks, reauthorization after a failed credential save, and disable-first disconnect (live DB, fake Slack port).
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, DB, sql } from "./helpers";
