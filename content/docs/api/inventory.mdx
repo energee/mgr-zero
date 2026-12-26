@@ -3,44 +3,37 @@ title: "Inventory & locations"
 description: "Stock on hand, available-to-promise, movements, bins, locations and transfers between them."
 ---
 
-`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, not by a document or a taproom count. Its required note and selected movement form the retry identity; it appends an exact linked opposite with frozen package class and volume in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. Completed retries return the original result; changed inputs conflict. Corrections post in their own period and never rewrite filed snapshots.
+On-hand is the sum of movements per SKU and location. Available-to-promise is
+on-hand minus open allocations: show a salesperson that number before they promise
+stock. The [ledger is append-only](/docs/api#append-only), which is what makes the
+history admissible for excise reporting.
+
+`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
 
 `record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity.
 
+`get_inventory_value` returns one total for the brewery, with its uncosted units. Cost freezes at packaging close from consumed-lot receipt costs (or last cost for untracked materials), batch knockout volume after brew-record corrections, barrels drawn, and the standard packaging bill of material. It has no as-of date or historical backfill.
 
-`get_inventory_value` returns the brewery's current frozen-cost stock value and its uncosted units, as one total, for Admin and Sales. Cost freezes at packaging close from consumed-lot receipt costs (or last cost for untracked materials), batch knockout volume after brew-record corrections, barrels drawn, and standard packaging BOM. It has no as-of date or historical backfill.
+`list_movements` supports cursor or numbered paging; see [History paging](/docs/api#history-paging).
 
-The ledger is immutable. A movement is appended, never edited or deleted, and a
-correction is a new movement in the opposite direction. That is what makes the
-history admissible for excise reporting. `bbl` is computed server-side from the
-SKU, so a caller must not send it.
+A stock transfer moves finished goods, materials or empty kegs between two of the
+brewery's locations, bin to bin, without an order or an invoice.
+`create_stock_transfer` refuses the same source and destination location; use
+`move_stock_bin` within one location.
 
-On-hand is the sum of movements per SKU and location. Available-to-promise is
-on-hand minus open allocations: the number a salesperson should be shown before
-promising stock.
-
-`list_movements` returns `{ rows, nextCursor }`, newest first by recorded timestamp and ID. Its default page has 50 rows (maximum 200). Continue with the returned `nextCursor`, preserving the timestamp exactly; omit it to read the newest page. `type` keeps one movement type, such as `loss`. Keep `skuId`, `type` and `movementId` unchanged when continuing a filtered history. For numbered paging, send `page` (1 is newest) with the same `limit` and filters instead of `cursor`; the response adds `total`, the number of matching movements. See [History paging](/docs/api#history-paging).
-
-A stock transfer moves finished goods, materials, or empty kegs between two of
-the brewery's locations, bin to bin, without an order or an invoice.
-`create_stock_transfer` refuses a transfer whose source and destination
-location are the same — move within one location with `move_stock_bin`
-instead. `receive_stock_transfer` posts paired ledger rows in one transaction.
-A line left out of `lines` is received at its picked quantity, never its
-requested quantity. After a partial pick, a line never picked counts as zero,
-so a receipt quantity for it is refused. If the transfer has a stop on a route
+`receive_stock_transfer` receives a line left out of `lines` at its picked quantity,
+never its requested quantity. After a partial pick, a line never picked counts as
+zero, so a receipt quantity for it is refused. If the transfer has a stop on a route
 that has not departed, depart the route or remove the stop before receiving.
 `get_stock_transfer` reads a line with no pick as `qty_picked: 0`, not `null`,
 on a picked or in-transit transfer.
 
-`create_bin` and `update_bin` reject names already used by another bin at the
-same location and brewery, comparing after trimming spaces and ignoring case.
-The refusal is `400 bad_request`, changes no bin or stock, and names the existing bin. Original display
-spelling is preserved; a case-only rename is allowed when no other bin conflicts.
-Historical case-variant bins are not rewritten, and an exact unchanged name
-remains valid. An unchanged completed request replays its original result before
-these checks; changing even the raw name's spaces or case with that request ID
-conflicts.
+`create_bin` and `update_bin` reject a name already used by another bin at the same
+location, comparing after trimming spaces and ignoring case. The refusal is
+`400 bad_request` and names the existing bin. Your spelling is preserved, and a
+case-only rename is allowed when no other bin conflicts. Saving a bin's exact
+unchanged name is always accepted. The raw name is part of the request, so changing only its spaces or case under the same
+request ID conflicts.
 
 {/* ops:inventory */}
 
@@ -275,7 +268,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Bins of one location (or all), alphabetical
+Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)
 
 | Field | Type | Required |
 | --- | --- | --- |
