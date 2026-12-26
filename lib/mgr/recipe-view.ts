@@ -128,8 +128,6 @@ export type RecipeViewModel = {
   history?: RecipeHistoryRow[];
   /** The recipe's own note (not the change note, which is `notes`). */
   recipeNote?: string;
-  priceGroup?: string;
-  priceGroupOptions?: string[];
   ingredients?: RecipeIngredientView[];
   /** The batch the recipe is written for, in bbl, as field text; blank or absent means it has none, and amounts read per bbl only. */
   batchBbl?: string;
