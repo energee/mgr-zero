@@ -8,7 +8,7 @@ export type FrictionReport = {
   clients: { clientId: string | null; clientName: string | null; sessions: number }[];
 };
 
-/** Logged when a step names no operation. MCP and Ask MGR share these tool names. */
+/** Logged when a step names no operation: every tool the MCP and Slack routine servers register. Ask MGR uses some of the same names. */
 const TOOLS = new Set([
   "describe_operation", "find_operations", "get_started", "leave_note", "propose_command", "read_guide", "run_query", "search_guide",
   "list_slack_messages", "mark_slack_message_handled", "react_to_slack_message", "reply_in_slack_thread", "request_feature",
