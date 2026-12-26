@@ -389,6 +389,14 @@ describe("Purchase orders", () => {
     expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toContain("email: draftEmail(po)");
   });
 
+  it("a sent order keeps its Email link by the status, above the receipt it is waiting for", () => {
+    const sent = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, status: "Marked sent", email: { label: "Email Can Co", href: "mailto:orders@can.example?subject=PO" } } }));
+    expect(sent.match(/>Email Can Co<\/a>/g)).toHaveLength(1);
+    expect(sent.indexOf(">Marked sent<")).toBeLessThan(sent.indexOf(">Email Can Co</a>"));
+    expect(sent.indexOf(">Email Can Co</a>")).toBeLessThan(sent.indexOf("Received into"));
+    expect(sent).not.toContain("How it went out");
+  });
+
   it("#1584 a draft puts Mark sent before Cancel, which folds behind a disclosure", () => {
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: draftPoCanSource }));
     expect(html.indexOf(">Mark sent<")).toBeGreaterThan(-1);
