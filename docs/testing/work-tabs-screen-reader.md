@@ -1,9 +1,13 @@
 # Work filter tabs: screen-reader check (#2211)
 
+Status: the Safari + VoiceOver run has not been done. It is open as gate V1 in
+`docs/operations/pilot-gate-status.md`.
+
 Check whether a VoiceOver user can identify the selected filter and read its
-results. The result panel is named by the selected tab. The panel itself is
-**not** a Tab stop. Focus on a link inside it and VoiceOver reading the panel
-are different observations.
+results. The result panel is named by the selected tab, but it is **not** a Tab
+stop, because its rows have their own actions. Do not add one to satisfy this
+check. Focus on a link inside the panel and VoiceOver reading the panel are
+different observations.
 
 ## Setup
 
@@ -48,14 +52,13 @@ versions, VoiceOver settings, filter names, Tab and Shift+Tab targets, and
 what VoiceOver announced for each selection and result.
 
 **2026-12-19 · `9ceed2d3f` · macOS 27.2.1 · Chrome 159 (headless).**
-Keyboard and accessibility tree only. Orders exposed only the order row;
-Tab focused the order number link. Purchase orders focused **Mark sent**.
-Batches exposed **No tasks for batches in your queue**; Tab skipped the text
-and focused the Next.js development tools button outside the panel. Shift+Tab
-returned to the selected filter in each case. **Safari + VoiceOver: not run.**
-A named panel in the accessibility tree does not establish what was spoken.
+Keyboard and accessibility tree only. Tab went from the selected filter to the
+first control in its results, skipped the panel when it held only text, and
+Shift+Tab returned to the selected filter. A named panel in the accessibility
+tree does not establish what was spoken.
 
-[Issue #727](https://github.com/energee/mgr-zero/issues/727) is closed as
-code-complete. Record the manual result on [#2211](https://github.com/energee/mgr-zero/issues/2211).
-If the selection or results cannot be discovered, report the steps, focus
-targets and exact announcements on #727.
+Comment the manual result on the release issue,
+[#311](https://github.com/energee/mgr-zero/issues/311). If the selection or results
+cannot be discovered, include the steps, focus targets and exact announcements.
+[#2211](https://github.com/energee/mgr-zero/issues/2211) and
+[#727](https://github.com/energee/mgr-zero/issues/727), which first tracked this, are closed.
