@@ -24,7 +24,7 @@ describe("additionPreview", () => {
   });
   it("a tank, a material and a positive quantity are each required", () => {
     expect(additionPreview({ ...base, occupancyId: "" })).toMatchObject({ valid: false, need: "a tank" });
-    expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "0" })).toMatchObject({ valid: false, need: "a quantity above zero in decimal notation" });
+    expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "0" })).toMatchObject({ valid: false, need: "a quantity above zero" });
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "4" })).toEqual({ valid: true, qty: 4, text: "Preview: −4 g Gypsum · consumption · Other · Hazy IPA · B-0416" });
   });
   it("the day defaults to today and is always sent, so a page left open past midnight keeps the day shown; a later day is refused", () => {
@@ -49,7 +49,7 @@ describe("additionPreview", () => {
 describe("Cellar addition sheet (#1481)", () => {
   const render = (model: CellarAdditionViewModel) => renderToStaticMarkup(createElement(CellarAdditionView, { model }));
   it("names what is still needed once, beside Record addition", () => {
-    for (const [model, reason] of [[{ ...base, occupancyId: "" }, "Still needed: a tank."], [{ ...base, lotId: "l1", qty: "0" }, "Still needed: a quantity above zero in decimal notation."]] as const) {
+    for (const [model, reason] of [[{ ...base, occupancyId: "" }, "Still needed: a tank."], [{ ...base, lotId: "l1", qty: "0" }, "Still needed: a quantity above zero."]] as const) {
       const html = render(model);
       expect(html.split(reason)).toHaveLength(2);
       expect(html).not.toContain("Choose a tank");

@@ -159,7 +159,7 @@ describe("Count sheet starting bin", () => {
   };
   const everything = { materials: [malt, hops], onHand: [maltStock, hopStock] };
   const hopsOnly = { materials: [hops], onHand: [hopStock] };
-  type Drawn = { props: { onOpenChange: (open: boolean) => void; children: { props: { children: { props: { model: CycleCountViewModel; onBin: (id: string) => void } } } } } };
+  type Drawn = { props: { onOpenChange: (open: boolean) => void; footer: ReactElement; children: { props: { children: { props: { model: CycleCountViewModel; previewReason: string | null; onBin: (id: string) => void } } } } } };
   const sheet = (list: typeof everything) => draw<Drawn>(() => CountForm({ sheet: true, ...places, ...list })).props;
   const view = (list: typeof everything) => sheet(list).children.props.children.props;
   const shown = (list: typeof everything) => ({ binId: view(list).model.binId, lines: view(list).model.lines.map(line => line.material) });
@@ -170,6 +170,14 @@ describe("Count sheet starting bin", () => {
     sheet(everything).onOpenChange(false);
     sheet(hopsOnly).onOpenChange(true);
     expect(shown(hopsOnly)).toEqual({ binId: "freezer", lines: ["Nelson"] });
+  });
+
+  it("says what is missing beside Preview count, and not again beside Record count", () => {
+    sheet(everything).onOpenChange(true);
+    expect(view(everything).previewReason).toBe("Still needed: a counted quantity of zero or more.");
+    const footer = renderToStaticMarkup(sheet(everything).footer);
+    expect(footer).toMatch(/<button[^>]* disabled=""[^>]*>Record count</);
+    expect(footer).not.toContain("Still needed");
   });
 
   it("does not move while the sheet is open, though stock changes behind it", () => {

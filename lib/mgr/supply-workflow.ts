@@ -153,7 +153,7 @@ function kegFleetWorkflow(fleet: KegFleet): WorkflowDecision {
   };
 }
 
-export const KEG_DEPOSIT_RECOVERY = "Review the deposit refund and returned-shell records separately; recording one does not record the other.";
+export const KEG_DEPOSIT_RECOVERY = "Check the deposit refund and the returned kegs: recording one does not record the other.";
 export const canReturnKegs = (kegsOut: number) => kegsOut > 0;
 export const KEG_RETURN_POOL_RECOVERY = "This keg pool is out of service. Put it back in service on Keg fleet before recording a return.";
 

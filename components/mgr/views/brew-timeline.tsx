@@ -23,7 +23,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import { knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
+import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { packs } from "@/lib/mgr/pack-qty";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { processFields } from "./brew-day";
@@ -78,7 +78,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
     {brand}
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
       <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
-      {value.ingredientsPending && E.info("Record the real brew date, knockout volume and process now. Ingredient quantities are unknown—not zero. No material use is posted, including recipe quantities or saved Prep pulls. Fermentation readings can continue; reconcile ingredients on this batch later. Packages closed before reconciliation remain uncosted.")}
+      {value.ingredientsPending && E.polite(INGREDIENTS_PENDING)}
       {!value.ingredientsPending && value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients), confirmEmpty: false }), locked)}</div>}
       {timelineStages(value).map(stage => <details key={stage.stage} name={id + "-stage"} open={stage.stage === open || undefined} className={STAGE}>
         <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-x-2 md:cursor-auto md:list-none">
