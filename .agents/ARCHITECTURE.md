@@ -124,7 +124,9 @@ never copy it into a second place.
 
 Start at the route. A page reads authorized data and hands it to the form. The form
 owns input state, submission, navigation and recovery; a saved draft survives a
-failed send (`app/(app)/purchase-orders/new-po-form.tsx`). The view renders the
+failed send (`app/(app)/purchase-orders/new-po-form.tsx`). Entries that must also
+survive a reload build on `lib/mgr/order-draft.ts` or `lib/mgr/ship-draft.ts` and
+`components/mgr/draft-notice.tsx`. The view renders the
 actual options, values and actions. Put calculations shared between callers in the
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.
