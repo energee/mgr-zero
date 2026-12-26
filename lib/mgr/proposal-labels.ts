@@ -17,7 +17,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
 
 /** `before` is the field's value now, present only when the change edits a record that has that column.
- * `removed` names a current line the change drops; that row's `before` is the line's quantity, or a stop's place.
+ * `removed` names a current line the change drops; that row's `before` is what the line held (see `lost`).
  * `record` is on the field naming the record whose lines a waiting change replaces: whether MGR could read it to compare. */
 export type ProposalRow = {
   field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
@@ -385,6 +385,8 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
       const removedRows = (lines?.removed ?? []).map(({ item, id, held }, index): ProposalRow => {
         const quantity = leaves.find(leaf => leaf.name === replaced.quantity)!;
         const row: ProposalRow = { field: `removed[${index}]`, ...fieldMeaning(quantity), value: null, before: held };
+        // Words such as "24 used, 2 lost" say what each amount is, and a unit would follow only the last.
+        if (typeof held === "string") delete row.unit;
         const name = nameIn(idFieldKinds(commandName, item), id);
         return name ? { ...row, removed: name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
       });

@@ -455,6 +455,8 @@ describe("a change that replaces every line of a record", () => {
     expect(removed(rows).sort((a, b) => b.removed!.localeCompare(a.removed!))).toEqual([
       { removed: "Spare caps", before: "24 used, 2 lost, 6 unused", value: null }, { removed: "Broken caps", before: "0 used, 12 lost, 0 unused", value: null },
     ]);
+    // A unit after the words would read as the last amount's alone.
+    expect(rows.filter(r => r.removed && r.unit)).toEqual([]);
     expect(rows.find(r => r.field === "actuals[0].used")).toMatchObject({ value: 28, before: 30 });
     expect(rows.find(r => r.field === "actuals[0].loss")).toMatchObject({ value: 4, before: 2 });
   });
