@@ -242,8 +242,10 @@ Mash and fermentation schedules, `mash_temp_f`, `water_profiles` and `recipe_wat
 
 The removal reports date a row by `occurred_on`, or by the day it was recorded when that is null.
 `complete_batch` and `record_cellar_loss` set `occurred_on` when the completion or
-remaining transfer loss is dated on an earlier day. Existing negative loss and dump rows map
-to loss and destruction. Signed gain and measurement rows stay unclassified. A sample needs a state.
+remaining transfer loss is dated on an earlier day. `reattribute_loss` sets it on both rows to the
+loss's day, unless a report is filed for a period ending on or after that day. Existing negative
+loss and dump rows map to loss and destruction. Signed gain and measurement rows stay unclassified.
+A sample needs a state.
 A Taproom removal freezes its tax treatment from the channel whose immutable
 `system_code = 'taproom'`. Loss and destruction carry neither.
 
