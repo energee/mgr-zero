@@ -83,7 +83,6 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
                 {hint && <FieldDescription id={`${costId}-per1000`}>{hint}</FieldDescription>}
               </fieldset>
             </div>
-            {!correcting && <p className="text-sm text-muted-foreground">Starts at the amount due. Edit it to match what arrived. Leave blank to skip this line.</p>}
             {!correcting && line.due !== undefined && remaining && <p className="text-sm" aria-live="polite">{remaining}</p>}
             {line.lot !== undefined && <fieldset className="contents" disabled={skipped}>
               {E.edit("Lot code", line.lot, "text", undefined, {
@@ -105,8 +104,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
             <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
             {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
           </div> : E.info(model.email.note))}
-          {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
-          {E.info("MGR records that you sent it today; nothing is emailed from here.")}
+          {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia, "aria-describedby": "po-sent-effect", description: <FieldDescription id="po-sent-effect">Records that you sent it today. MGR does not email the vendor.</FieldDescription> })}
         </>}
       </fieldset>
       {receiving && <aside aria-label="Receipt preview" className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">
@@ -142,7 +140,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
       <summary className="cursor-pointer text-sm font-medium">{model.closure === "cancel" ? "Cancel purchase order" : "Close remaining quantity"}</summary>
       <fieldset disabled={submitting} className="mt-3 flex flex-col gap-3">
         {E.edit("Closure reason", model.closureReason ?? "", "text", undefined, { onChange: controls.closureReason, form: CLOSURE_FORM_ID })}
-        {E.info("Only the unreceived remainder is released. Posted receipts and stock stay in history.")}
+        {E.polite("Only what has not arrived is released.")}
         {E.pin(E.submit(model.closure === "cancel" ? "Cancel purchase order" : "Close short", { form: CLOSURE_FORM_ID, variant: "destructive", disabled: submitting, reason: submitReason(model.closureReason?.trim() ? [] : ["a closure reason"]) }))}
       </fieldset>
     </details>}

@@ -20,8 +20,12 @@ import BatchPage from "@/app/(app)/batches/[id]/page";
 import { RecordBrewDayForm } from "@/app/(app)/batches/[id]/record-brew-day-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
+import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
+import type { Ctx } from "@/lib/commands/registry";
 import RunPage from "@/app/(app)/packaging/[id]/page";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
+import { LatePackaging } from "@/app/(app)/packaging/late-packaging";
+import { E } from "@/components/mgr/e";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -41,6 +45,18 @@ it.each([
   state.answers.get_packaging_run = { run: { id, run_no: 7, packaging_pending: true }, outputs: [], lot: null };
   const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
+});
+
+it("asks for the counts before the batch is completed only while a tank's packaging is pending", async () => {
+  const help = vi.spyOn(E, "help");
+  const always = "Record the actual packages from a tank that was already emptied.";
+  for (const [kind, asked] of [["pending", true], ["completion", false], ["transfer", false]] as const) {
+    help.mockClear();
+    state.answers.list_late_packaging_sources = [{ occupancyId: "stay", lossId: null, kind }];
+    await LatePackaging({ ctx: { roles: ["admin"] } as Ctx, batchId: id });
+    expect([kind, help.mock.calls[0]![0]]).toEqual([kind, asked ? `${always} Do this before completing the batch or filing its report.` : always]);
+  }
+  help.mockRestore();
 });
 
 const closedRun = (counts_correctable: boolean) => ({
@@ -106,4 +122,11 @@ it("names every tank a batch is in and links each one, instead of offering the o
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual(["/cellar/vessels/small", "/cellar/vessels/large"]);
   expect(page.find(element => element.type === RecordBrewDayForm)?.props.model).toMatchObject({ vesselName: "FV1 and BT2", vesselHref: "/cellar" });
   expect(page.filter(element => element.type === BatchCompletionForm)).toHaveLength(1);
+});
+
+// Without the link the empty To list showed everyone an Add a vessel link to "#".
+it.each([["admin", "/cellar/vessels/new"], ["brewer", null]])("gives a tank's own Transfer the %s answer when no other vessel exists", async (role, href) => {
+  const ctx = { roles: [role], breweryId: "brewery" } as unknown as Ctx;
+  const actions = elements(await OccupancyActions({ ctx, occupancyId: "stay", batch: { id, label: "B-0012 · Pils" } }));
+  expect(actions.find(element => element.type === CellarTransferForm)?.props.addVesselHref).toBe(href);
 });
