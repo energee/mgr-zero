@@ -1,5 +1,5 @@
-<!-- How to restore a Production dump into an empty Supabase database, as rehearsed on 2026-12-24 (#1615, gate B1). -->
-# Restore a Production backup
+<!-- How to take a Production backup, and how to restore one into an empty Supabase database, as rehearsed on 2026-12-24 (#1615, gates B1 and B2). -->
+# Back up and restore Production
 
 A backup is three files: `roles.sql`, `schema.sql` and `data.sql`.
 They load into an **empty** Supabase database, in that order. Loaded as they are, they fail; follow the steps below.
@@ -8,7 +8,27 @@ They load into an **empty** Supabase database, in that order. Loaded as they are
 The files hold real customer records. Once QuickBooks or Square is connected, `data.sql` also holds their access tokens in plain text.
 Keep the files, and any copy you restore, private and out of Git.
 
-## Before you start
+## Take a backup
+
+Take one before every release that has a migration (owner, 2026-12-25). Merging the
+release applies its migrations, so take the backup before that merge. The dump only
+reads Production, and it needs Docker running.
+
+Run this from the repository, with Production's project ref as `REF` and a new folder
+outside the repository as `DIR`:
+
+```sh
+umask 077 && mkdir "$DIR"
+bunx supabase db dump "--remote=$REF" --role-only -f "$DIR/roles.sql"
+bunx supabase db dump "--remote=$REF" -f "$DIR/schema.sql"
+bunx supabase db dump "--remote=$REF" --data-only --use-copy -f "$DIR/data.sql"
+(cd "$DIR" && shasum -a 256 roles.sql schema.sql data.sql > SHA256SUMS)
+```
+
+Stop if a command fails or a file is empty. Record the time, the commit Production was
+running and the three checksums in the release PR. Never put the files there.
+
+## Before you restore
 
 1. Name the target and confirm it is empty. Never restore over Production without the owner's go-ahead.
 2. Check the files: `shasum -c SHA256SUMS`.
@@ -21,7 +41,7 @@ Set `DB` to the target's connection string, then define:
 load() { psql "$DB" -v ON_ERROR_STOP=1 -q "$@"; }
 ```
 
-## Steps
+## Restore steps
 
 1. **Roles.** `supabase_admin` belongs to Supabase, and changing it stops the load. Leave that line out.
 

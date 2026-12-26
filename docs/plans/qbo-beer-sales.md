@@ -117,6 +117,16 @@ live card or bank checkout.
    attempts. Reconcile the affected document IDs in QuickBooks. Fix the mapping for
    future pushes. Never replay a posted invoice as a new sale.
 
+### Start date on Production: 2027-01-01
+
+Sales before 2027-01-01 stay out of MGR's QuickBooks push (owner, 2026-12-17). MGR
+does not check the date, and the owner chose not to add a check (2026-12-25). So:
+
+1. Before connecting, record a payment in MGR on every 2026 invoice already billed in
+   QuickBooks. MGR then refuses to send that invoice and its credits. Voiding the
+   payment makes the invoice sendable again.
+2. After connecting, do not send an invoice for a sale before 2027-01-01.
+
 ## Open
 
 - `skus.qbo_item_id` and `skus.qbo_realm_id` are unused but still hold data. Drop

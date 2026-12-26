@@ -98,8 +98,8 @@ Owner dispositions (#1667):
 
 ## Database and deploy
 
-1. Take and identify a pre-migration backup. Confirm who can restore it.
-   The restore steps are in [`restore-backup.md`](restore-backup.md).
+1. If the release has a migration, [take a backup](restore-backup.md#take-a-backup)
+   before merging it. Record its time, commit and checksums in the release PR.
 2. Review the pending schema diff against the release SHA.
 3. Deploy through the existing `vercel.json` build command. Production builds
    run `scripts/vercel-build.sh`, which pushes migrations before building.

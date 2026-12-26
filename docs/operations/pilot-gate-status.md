@@ -33,10 +33,13 @@ Preview still pointed at the deleted project. Its secret records are separate, b
 their values cannot be read, so nothing proves they differ.
 
 **Migration hold:** the [owner accepted running without backups](https://github.com/energee/mgr-zero/issues/1615#issuecomment-6845003886)
-on 2026-11-12, then took one manual dump on 2026-12-21.
+on 2026-11-12, then took one manual dump on 2026-12-21. On 2026-12-25 the owner
+accepted a manual dump as the release backup and the 2026-12-24 local restore as the
+restore test. Supabase's own backups are not required.
 A PR with a migration needs no owner approval to merge into `dev` (owner decision, 2026-12-25):
 that merge never reaches the hosted database. The release PR into `main` applies
-migrations to Production, and only a human administrator merges it. B1–B3 remain open.
+migrations to Production, and only a human administrator merges it. B2 and B3 are
+repeated for each release.
 
 ## Owner decisions, 2026-09-18
 
@@ -72,11 +75,11 @@ has what each job's code covers since. As of 2026-09-14:
 | A1 | Public signup off | Turn on `disable_signup` in Production Auth | Auth config shows `disable_signup: true` | 2026-10-26: Management API `GET /v1/projects/<ref>/config/auth` shows `disable_signup: true` | done |
 | A2 | Leaked-password protection on | Turn it on in Production Auth | Auth config shows `password_hibp_enabled: true`; the `auth_leaked_password_protection` advisor no longer appears | 2026-10-26: needs a paid Supabase plan (`PATCH` returned 402). The owner deferred it past the pilot as an accepted risk: signup is off and a password change needs the current password | deferred |
 | D1 | Production deploys from `main` only | Keep the Vercel project's production branch set to `main` | Owner screenshot of Settings → Git. Every Production deployment in `vercel ls --prod` comes from a `main` commit | 2026-11-13: the [production branch and the inspected deployment](https://github.com/energee/mgr-zero/issues/1617#issuecomment-6846762727) were both `main`. Recheck for the release | open |
-| B1 | Restore rehearsed | Restore one Production backup into a scratch Supabase project | Owner records backup ID, restore duration and operator. Row counts of `breweries`, `orders` and `inventory_movements` match the source at backup time | 2026-12-24: the manual backup of 2026-12-21 was restored into an empty local stack and every table's row count matched ([steps and results](restore-backup.md)). A scratch hosted project has not been tried ([#1615](https://github.com/energee/mgr-zero/issues/1615)) | open |
-| B2 | Pre-migration backup per release | Before each release migration, take an on-demand backup and record its ID here | The ID appears in `GET /v1/projects/<ref>/database/backups` with a time before the release deployment | 2026-10-30: `supabase backups list` for Production returned `pitr_enabled: false` and `backups: []` (#1615) | open |
+| B1 | Restore rehearsed | Restore one Production backup into an empty local stack | Owner records backup date, restore duration and operator. Row counts of `breweries`, `orders` and `inventory_movements` match the source at backup time | 2026-12-24: the manual backup of 2026-12-21 was restored into an empty local stack and every table's row count matched ([steps and results](restore-backup.md)). A scratch hosted project has not been tried. The owner accepted the local restore on 2026-12-25 ([#1615](https://github.com/energee/mgr-zero/issues/1615)) | done |
+| B2 | Pre-migration backup per release | Before each release with a migration, [take a backup](restore-backup.md#take-a-backup) | The release PR has its time, commit and checksums, and the time is before the merge | 2026-10-30: `supabase backups list` for Production returned `pitr_enabled: false` and `backups: []` (#1615) | open |
 | B3 | Rollback target named | Name the previous deployment to promote if the build fails after migrations | Its SHA is recorded and its code tolerates the new schema | | open |
 | N1 | Direct database network access ([#1618](https://github.com/energee/mgr-zero/issues/1618)) | Keep SSL enforcement and limit password custody to Vercel and GitHub secrets. Move migrations out of the Vercel build before restricting access after the pilot. | Confirm the acceptance conditions still hold. | [Owner accepted open network access for the pilot only](https://github.com/energee/mgr-zero/issues/311#issuecomment-6619468723) on 2026-11-03. | accepted for pilot |
-| Q1 | QuickBooks invoice push and payment link | Connect the approved QuickBooks company. Push one real invoice; open its payment link | `get_qbo_sync_status` shows the push; owner screenshot of the invoice in QuickBooks | | open |
+| Q1 | QuickBooks invoice push and payment link | Follow the [start date steps](../plans/qbo-beer-sales.md#start-date-on-production-2027-01-01), then connect the approved QuickBooks company. Push one real invoice for a sale on or after 2027-01-01; open its payment link | `get_qbo_sync_status` shows the push; owner screenshot of the invoice in QuickBooks | | open |
 | Q2 | QuickBooks manual reconciliation (#646) | Run manual payment sync once | `get_qbo_sync_status` shows the operator, last success and no unexplained failure | | open |
 | Q3 | QuickBooks recovery (#641) | Disconnect and reconnect, or let a refresh token lapse in a sandbox | `get_qbo_connection` shows state `recovery_required` while broken, then `connected` after reconnect | | open |
 | V1 | VoiceOver pass on `/work` (#727) | Run and record the manual check in [`work-tabs-screen-reader.md`](../testing/work-tabs-screen-reader.md) | On the chosen release SHA, confirm #789 ancestry and record a passing traversal of the selected tab, changed filter results and labelled tab panel | [#789](https://github.com/energee/mgr-zero/pull/789) merged as `3f1271b82a763409e5c58ae4ce90f34d3795fd3a`. The owner [closed #727](https://github.com/energee/mgr-zero/issues/727) as code-complete on 2026-10-23. No VoiceOver traversal is recorded | open |

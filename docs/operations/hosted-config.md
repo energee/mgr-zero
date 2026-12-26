@@ -57,7 +57,8 @@ unused integration defaults: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`,
 QuickBooks setup uses server-only `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`,
 `QBO_REDIRECT_URI`, and `QBO_API_BASE`. The example API base is Intuit sandbox;
 production must use `https://quickbooks.api.intuit.com`. The redirect must
-exactly match the callback registered with Intuit.
+exactly match the callback registered with Intuit. Before connecting Production,
+follow the [start date steps](../plans/qbo-beer-sales.md#start-date-on-production-2027-01-01).
 
 A QuickBooks token refresh interrupted after Intuit answered (crash, deploy, or
 the 20-second token timeout) can leave a retired token stored. The next refresh
