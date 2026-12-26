@@ -118,18 +118,23 @@ redirects use it too. The `/api/command` and `/api/chat` Origin check accepts
 the origin the request was sent to as well as `APP_URL`, so a Vercel preview
 host passes it without an `APP_URL` of its own.
 
-Read-only inspection on 2026-10-30 for #1659 used
-`supabase config diff --remote=uogrvqmrbmolvtftotsf --output-format json`.
-The remote Site URL was `https://mgr-zero-mgr8.vercel.app/`.
-The repository variable `MGR_URL` points at `mgr-zero.vercel.app` instead.
-Which host is canonical is not yet confirmed (#1617).
-The remote redirect allowlist contained exact root and `/auth/confirm` URLs,
-but also `https://mgr-zero-mgr8.vercel.app/**`,
-`https://mgr-*-zero-mgr8.vercel.app`, and
-`https://mgr-*-zero-mgr8.vercel.app/**`. The no-wildcard acceptance remains
-open: the owner must approve the required exact callback origins and remove
-the wildcard entries. This inspection changed no hosted settings.
+The hosted Site URL is `https://mgr-zero.vercel.app`, the same host as
+`APP_URL`. Auth accepts any path on the Site URL's own host, so that callback
+needs no allowlist entry. On 2026-12-25 the owner approved removing three
+wildcard entries (#1659). The allowlist now holds only
+`https://mgr-zero-mgr8.vercel.app/` and
+`https://mgr-zero-mgr8.vercel.app/auth/confirm`.
 
+Change one hosted setting without touching the others: put only that property
+in a `supabase/config.toml` in an empty folder. Preview it with
+`supabase config diff --remote=<ref> --workdir <folder>`, then run
+`supabase config push` with the same flags. Properties the file does not name
+are left unchanged.
+
+To test an address without sending email, open
+`https://<ref>.supabase.co/auth/v1/verify?token=x&type=recovery&redirect_to=<encoded URL>`.
+Auth redirects to that address when it is allowed, and to the Site URL when it
+is not. A change can take up to a minute to apply.
 
 ## Browser security headers
 
