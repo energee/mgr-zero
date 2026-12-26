@@ -163,6 +163,6 @@ export function toReturnCreditViewProps({
     returningBeer,
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
     tape: returningBeer && !reason ? [] : tape,
-    note: refusedDeliveryId ? "Check in only refused beer here. Return accepted beer separately from the invoice." : "Full kegs return their shells automatically. For a deposit-only refund, check in empty kegs here only if they are arriving now.",
+    note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",
   };
 }

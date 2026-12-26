@@ -204,6 +204,22 @@ describe("agent proposals", () => {
     expect(status.createdAt).toBe(waiting.find(p => p.id === proposalId)!.created_at);
   });
 
+  it("lists a change nobody decided as expired for 7 days, and never a decided one", async () => {
+    const listed = async () => new Map((await runCommand("list_agent_proposals", {}, ctx) as { id: string; status: string }[]).map(p => [p.id, p.status]));
+    const expiredAgo = async (time: string, status = "pending") => {
+      const { proposalId } = await propose();
+      sql(`update public.agent_proposals set status = '${status}', expires_at = now() - interval '${time}' where id = '${proposalId}'`);
+      return proposalId as string;
+    };
+    const waiting = (await propose()).proposalId;
+    const recent = [await expiredAgo("1 minute"), await expiredAgo("6 days 23 hours")];
+    const gone = [await expiredAgo("7 days 1 minute"), await expiredAgo("1 day", "declined"), await expiredAgo("1 day", "committed")];
+    const list = await listed();
+    expect(list.get(waiting)).toBe("pending");
+    expect(recent.map(id => list.get(id))).toEqual(["expired", "expired"]);
+    expect(gone.map(id => list.has(id))).toEqual([false, false, false]);
+  });
+
   it.each(["C0123456789", "G0123456789"])("reads a Slack proposal's trusted thread metadata without changing who can approve it (%s)", async slackChannel => {
     const proposalId = sql(`insert into public.agent_proposals (brewery_id, actor_id, client_id, command, input, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name)
       values ('${breweryId}', '${person.id}', '${agent.clientId}', 'proposal_probe', '{"note":"from Slack"}', '${slackChannel}', '1700000000.123456', 'Sam (sam@mgr.test)', 'MGR connector')

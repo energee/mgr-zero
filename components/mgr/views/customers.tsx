@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { CUSTOMER_SHEET_PARAM } from "@/lib/mgr/order-sheet";
 import type { CustomersViewModel } from "@/lib/mgr/customers-view";
-import { portalEmailWorkflow } from "@/lib/mgr/administration-workflow";
 import { RecordTable } from "./record-table";
 
 export function CustomersView({
@@ -30,7 +29,7 @@ export function CustomersView({
   return (
     <>
       {E.back("More", "Customers", createAction !== undefined ? createAction : E.btn("New customer"), backHref)}
-      {model.missingPortalEmail && E.info(`Customers without a current portal login email. ${portalEmailWorkflow(true).recovery}`)}
+      {model.missingPortalEmail && E.info("Customers without a portal login email. Open one and use Invite to add a buyer.")}
       {search}
       {model.empty
         ? E.blank(model.empty)

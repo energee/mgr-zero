@@ -111,7 +111,7 @@ export function reportingWorkflow(name: string, data: unknown): WorkflowDecision
       return {
         state: "loss_review_available", attention: ["unattributed_cellar_loss"],
         actions: [{ command: "reattribute_loss", label: "Review and reattribute a loss" }],
-        recovery: "Choose the loss to review; do not assume remaining loss is a sample, taproom removal, or destruction. Reattributions post in the period they are saved, not the original loss period.",
+        recovery: "Choose the loss to review; do not assume remaining loss is a sample, taproom removal, or destruction. A reattribution posts on the day of the loss, or on the day it is saved once a report is filed for a period ending on or after that day.",
       };
     }
     case "list_compliance_reports": {

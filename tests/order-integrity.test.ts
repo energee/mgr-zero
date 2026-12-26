@@ -47,6 +47,26 @@ describe("order integrity", () => {
     await expect(runCommand("adjust_order_lines", first, picker)).rejects.toMatchObject({ code: "permission_denied" });
   });
 
+  // A beer switched off after the order was placed keeps the price it was ordered at, so it must not block the other lines.
+  it.each(["submitted", "confirmed"] as const)("edits another line of a %s order that holds a switched-off beer, and still refuses to add one", async status => {
+    const { orderId, lines, expectedLines } = await order(status, true);
+    const single = await order(status);
+    const reason = status === "confirmed" ? { reasonCode: "customer_request" as const } : { reason: "Buyer changed order" };
+    await admin.from("skus").update({ active: false }).eq("id", otherSkuId).throwOnError();
+    try {
+      await runCommand("adjust_order_lines", { orderId, expectedLines, ...reason, lines: [{ skuId, qty: 4 }, { skuId: otherSkuId, qty: 2 }] }, seller);
+      const after = (await admin.from("order_lines").select("id,sku_id,qty_ordered,unit_price_cents").eq("order_id", orderId).throwOnError()).data!;
+      expect(after).toHaveLength(2);
+      expect(after).toEqual(expect.arrayContaining(lines!.map(line => ({
+        id: line.id, sku_id: line.sku_id, qty_ordered: line.sku_id === skuId ? 4 : 2, unit_price_cents: 12000,
+      }))));
+      await expect(runCommand("adjust_order_lines", { orderId: single.orderId, expectedLines: single.expectedLines, ...reason, lines: [{ skuId, qty: 3 }, { skuId: otherSkuId, qty: 1 }] }, seller))
+        .rejects.toThrow(/not active and priced/);
+    } finally {
+      await admin.from("skus").update({ active: true }).eq("id", otherSkuId).throwOnError();
+    }
+  });
+
   it("rejects a missing baseline for a fresh replacement", async () => {
     const original = await order("submitted");
     const result = await seller.db.rpc("adjust_order_lines", { p_order: original.orderId, p_lines: [{ sku_id: skuId, qty: 1 }], p_reason: "Buyer changed order", p_request_id: crypto.randomUUID() });
