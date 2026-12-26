@@ -1,5 +1,6 @@
 // lib/mgr/vessel-detail-view.ts — view-model for Vessel detail (inventory and
 // live), its capacity field error, and what its Save vessel still needs.
+import type { ReactNode } from "react";
 import { formatGravity, type GravityUnit } from "./gravity-unit";
 import { formatAgo } from "@/lib/date-format";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
@@ -7,6 +8,10 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { vesselCapacity } from "@/lib/vessel-capacity";
 
 export type VesselReading = { id: string; at: string; temp_f: number | null; gravity_plato: number | null; ph: number | null; note: string | null };
+/** A list_fermentation_readings row; `void_reason` is set only on a voided one. */
+export type LoggedReading = VesselReading & { occupancy_id: string | null; vessel_name: string | null; void_reason?: string };
+/** One line of ReadingHistory. `voided` is the reason a reading was voided; `action` corrects a live one. */
+export type ReadingRow = { key: string; title: string; detail: string; who?: string; voided?: string; action?: ReactNode };
 export const VESSEL_TYPES = ["Fermenter", "Brite", "Barrel", "Kettle", "Other"];
 
 export function formatVesselReading(reading: VesselReading, unit: GravityUnit): string {
@@ -28,7 +33,7 @@ export type VesselDetailViewModel = {
   readingOverdueSince?: string | null;
   /** Absent on Add vessel: a vessel not saved yet has no occupancy or
    *  readings, so the view draws only its facts (#1116). */
-  readings?: { history: { key: string; title: string; detail: string; who?: string }[] };
+  readings?: { history: ReadingRow[] };
   name: string;
   type: string;
   typeOptions: string[];

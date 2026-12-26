@@ -1,8 +1,8 @@
 // lib/mgr/nav.ts — the navigation manifests both shells consume (plan §3):
 // the four staff tabs with their desktop-rail children, the staff pages
-// reached only from Settings or the Me sheet (UNLISTED_NAV), the portal's tabs,
+// with no rail or More entry (UNLISTED_NAV), the portal's tabs,
 // and the pure helpers AppShell needs — role filtering (a hidden entry
-// leaves no gap), shipped filtering, area grouping, and active tab/child
+// leaves no gap), shipped filtering, and active tab/child
 // resolution — plus navTitle, which names each staff page's browser tab. Planned
 // subareas (Taproom, Batches, Menu, …) are listed with `planned: true` and an
 // anchor on the parent route they will one day belong to, preserving the groups;
@@ -17,11 +17,6 @@ import type { IconSvgElement } from "@/components/mgr/icon";
 import type { StaffRole } from "@/lib/commands/registry";
 import { hasAnyRole } from "./roles";
 
-/** The areas More's entries are filed under, in the order they are drawn
- * (#1159). The More page and the rail's More group both head each area. */
-const NAV_GROUPS = ["Sales", "Production", "Setup", "Menu"] as const;
-export type NavGroup = (typeof NAV_GROUPS)[number];
-
 export type NavItem = {
   label: string;
   href: string;
@@ -30,12 +25,9 @@ export type NavItem = {
   /** One sentence-case line of what you do there, without a trailing period,
    * accurate for every role that can open the entry.
    * The More landing prints it under the card, Search under a Pages match,
-   * and Settings quotes it through navAbout; tests/mgr-nav.test.ts requires
+   * and a Settings row quotes it through navEntry; tests/mgr-nav.test.ts requires
    * it on every staff entry. */
   about?: string;
-  /** The area heading this child sits under; tests/mgr-nav.test.ts requires
-   * it on every More child. Beer and Work children have none. */
-  group?: NavGroup;
   /** Not built yet: shown in the design inventory, hidden by shippedNav(). */
   planned?: true;
   /** Desktop rail sub-entries; the tab itself is the phone target. */
@@ -84,31 +76,41 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: Settings01Icon,
     about: "Open setup and office pages",
     children: [
-      { label: "Invoices", href: "/invoices", roles: ["sales"], group: "Sales", about: "See what customers owe and open an invoice" },
-      { label: "Changes after confirm", href: "/orders/changes", roles: ["sales"], group: "Sales", about: "See what changed on confirmed orders, and why" },
-      { label: "Catalog", href: "/catalog", roles: ["sales"], group: "Sales", about: "Define brands, formats and SKUs" },
-      { label: "Menu", href: "/menu", roles: ["warehouse"], group: "Menu", about: "Choose what Square sells, where and for how much" },
-      { label: "Customers", href: "/customers", roles: ["sales"], group: "Sales", about: "Manage accounts, ship-tos and portal users" },
-      { label: "Price groups", href: "/pricing", roles: ["sales"], group: "Sales", about: "Set prices by group for each sale channel" },
-      { label: "Recipes", href: "/recipes", roles: ["brewer"], group: "Production", about: "Write and change recipes" },
-      { label: "Vendors", href: "/vendors", roles: ["brewer", "warehouse"], group: "Production", about: "Manage vendors, their terms and contracts" },
-      { label: "Compliance", href: "/compliance", roles: ["sales"], group: "Sales", about: "Review and file compliance reports" },
-      { label: "Planning", href: "/planning", roles: ["brewer", "warehouse"], group: "Production", about: "See what planned work is short of" },
-      { label: "Settings", href: "/settings", roles: ["admin"], group: "Setup", about: "Edit brewery details and connect integrations" },
+      { label: "Invoices", href: "/invoices", roles: ["sales"], about: "See what customers owe and open an invoice" },
+      { label: "Changes after confirm", href: "/orders/changes", roles: ["sales"], about: "See what changed on confirmed orders, and why" },
+      { label: "Catalog", href: "/catalog", roles: ["sales"], about: "Define brands, formats and SKUs" },
+      { label: "Menu", href: "/menu", roles: ["warehouse"], about: "Choose what Square sells, where and for how much" },
+      { label: "Customers", href: "/customers", roles: ["sales"], about: "Manage accounts, ship-tos and portal users" },
+      { label: "Price groups", href: "/pricing", roles: ["sales"], about: "Set prices by group for each sale channel" },
+      { label: "Compliance", href: "/compliance", roles: ["sales"], about: "Review and file compliance reports" },
+      { label: "Recipes", href: "/recipes", roles: ["brewer"], about: "Write and change recipes" },
+      { label: "Vendors", href: "/vendors", roles: ["brewer", "warehouse"], about: "Manage vendors, their terms and contracts" },
+      { label: "Planning", href: "/planning", roles: ["brewer", "warehouse"], about: "See what planned work is short of" },
+      { label: "Settings", href: "/settings", roles: ["admin"], about: "Edit brewery details and connect integrations" },
     ],
   },
 ];
 
 /**
- * Staff pages with no rail or More entry (#1513): Settings is the one home of
- * the admin setup pages, and the Me sheet links Chat. They are listed here so
- * each keeps its role gate (canOpen), browser-tab title (navTitle), about line
+ * Staff pages with no rail or More entry (#1513). Most are reached from
+ * Settings or the Me sheet; Water profiles is also linked from Catalog and
+ * Recipes, for a Brewer who cannot open Settings. They are listed here so each
+ * keeps its role gate (canOpen), browser-tab title (navTitle), about line
  * (navAbout) and Search match.
  */
 export const UNLISTED_NAV: readonly NavItem[] = [
+  { label: "Team", href: "/settings/team", roles: ["admin"], about: "Invite staff and set their roles" },
   { label: "Import", href: "/settings/import", roles: ["admin"], about: "Bring in customers, ship-tos, SKUs, prices and opening stock from CSV" },
+  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone and reporting basis" },
+  { label: "Production defaults", href: "/settings/production", roles: ["admin"], about: "Set reading and packaging times, the gravity unit and label pricing" },
+  { label: "Releases", href: "/settings/releases", roles: ["admin"], about: "Set the defaults for pre-orders, customer limits and the weekly digest" },
+  { label: "Fulfillment and pallets", href: "/settings/fulfillment", roles: ["admin"], about: "Set order quantities, the portal's warehouse and how you stack a pallet" },
+  { label: "Accounting", href: "/settings/accounting", roles: ["admin"], about: "Connect QuickBooks, map records and set payment defaults" },
+  { label: "Point of sale", href: "/settings/pos", roles: ["admin"], about: "Connect Square, map its locations and sync sales" },
+  { label: "AI and agents", href: "/settings/ai", roles: ["admin"], about: "Set the Ask MGR model, outside agents and material suggestions" },
   { label: "Sale channels", href: "/settings/channels", roles: ["admin"], about: "Name how you sell and how each is taxed" },
   { label: "Locations", href: "/locations", roles: ["admin"], about: "Manage warehouses, taprooms and their bins" },
+  { label: "Water profiles", href: "/catalog/water-profiles", roles: ["admin", "brewer"], about: "Keep the water profiles that recipes choose from" },
   { label: "Chat", href: "/settings/chat", about: "Link Slack and set your notifications" },
   { label: "Agents", href: "/settings/agents", about: "See and remove the AI agents connected to your account" },
   { label: "Changes to approve", href: "/proposals", about: "Approve or decline what your agents proposed" },
@@ -149,29 +151,23 @@ export function shippedNav(items: readonly NavItem[]): NavItem[] {
     .filter((i) => !i.children || i.children.length > 0);
 }
 
-/**
- * Split a tab's children under their area headings, in NAV_GROUPS order, each
- * keeping its order within the area. Children with no area come first under
- * no heading (Beer, Work). Pass role-filtered children: an area left with no
- * child is dropped, so its heading is never drawn empty.
- */
-export function navGroups<T extends { group?: NavGroup }>(items: readonly T[]): { group?: NavGroup; items: T[] }[] {
-  return [undefined, ...NAV_GROUPS]
-    .map((group) => ({ group, items: items.filter((i) => i.group === group) }))
-    .filter((g) => g.items.length > 0);
-}
-
 /** Every STAFF_NAV entry, groups and their children alike, and UNLISTED_NAV. */
 const STAFF_ENTRIES = [...STAFF_NAV.flatMap((i) => [i, ...(i.children ?? [])]), ...UNLISTED_NAV];
 
 /**
- * The `about` line of the staff entry labelled `label`, so a surface that
- * describes the same page (a Settings row, an inventory fixture) quotes it
- * instead of keeping its own copy. Throws for a label with no line, so a
- * renamed entry fails loudly rather than drawing a blank description.
+ * The staff entry labelled `label`, so a surface that links or describes the
+ * same page (a Settings row) quotes its href and about line instead of keeping
+ * its own copy. Throws for an unknown label, so a renamed entry fails loudly.
  */
+export function navEntry(label: string): NavItem {
+  const entry = STAFF_ENTRIES.find((i) => i.label === label);
+  if (!entry) throw new Error(`No staff nav entry is labelled ${label}`);
+  return entry;
+}
+
+/** The entry's `about` line. Throws when it has none, rather than drawing a blank description. */
 export function navAbout(label: string): string {
-  const about = STAFF_ENTRIES.find((i) => i.label === label)?.about;
+  const { about } = navEntry(label);
   if (!about) throw new Error(`STAFF_NAV has no about line for ${label}`);
   return about;
 }
@@ -196,9 +192,10 @@ const coveringEntry = (path: string) => longestMatch(path, STAFF_ENTRIES.map((i)
 /**
  * Whether `role` may open `path`, by the gate of the deepest staff entry
  * whose href covers it: /settings/chat follows Chat (every role), while
- * /settings/pos has no entry of its own and follows Settings (admin). A path
- * no entry covers has no nav gate and counts as open. Back links use this so
- * they never point a role at a page that sends it to No access (#444).
+ * /settings/accounting/mappings has no entry of its own and follows
+ * Accounting (admin). A path no entry covers has no nav gate and counts as
+ * open. Back links use this so they never point a role at a page that sends
+ * it to No access (#444).
  */
 export function canOpen(roles: readonly StaffRole[], path: string): boolean {
   const best = coveringEntry(path);
@@ -211,17 +208,13 @@ const SUBPAGE_TITLES: Readonly<Record<string, string>> = {
   "/kegs/report": "Keg report",
   "/kegs/history": "Keg event history",
   "/cellar/vessels/new": "Add vessel",
-  "/catalog/water-profiles": "Water profiles",
   "/catalog/brands/new": "New brand",
   "/recipes/new": "New recipe",
   "/orders/new": "New order",
   "/routes/new": "New route",
   "/purchase-orders/new": "New PO",
   "/compliance/licenses": "Licenses",
-  "/settings/accounting": "Accounting",
   "/settings/chat/preferences": "My notification preferences",
-  "/settings/pos": "Point of sale",
-  "/settings/team": "Team",
 };
 
 /** Browser-tab title without the root layout's " · MGR" suffix.

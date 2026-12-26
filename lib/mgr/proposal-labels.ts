@@ -38,6 +38,8 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
     record_stock_transfer_pick: ["stock_transfer_line"], receive_stock_transfer: ["stock_transfer_line"],
     correct_taproom_count: ["taproom_count_line"],
   },
+  // The void moves the row, so a card already approved finds its reading among the voided ones.
+  readingId: { void_fermentation_reading: ["fermentation_reading", "voided_reading"] },
   recordId: { correct_packaging_material_record: ["packaging_material_record"], correct_brew_record: ["brew_record"] },
   connectionId: { disconnect_qbo: ["qbo_connection"], disconnect_square: ["pos_connection"] },
   deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"] },

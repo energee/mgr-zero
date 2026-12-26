@@ -60,7 +60,8 @@ describe("production workflow decisions", () => {
     expect(productionWorkflow("get_packaging_run", { run: { ...run, occupancy_id: "tank" } })?.state).toBe("planned");
     const started = productionWorkflow("get_packaging_run", { run: { ...run, occupancy_id: "tank", started_at: "2026-10-01" } });
     expect(started?.actions).toContainEqual({ command: "close_packaging_run", label: "Close packaging run", blockedBy: "packaging_close_review_required" });
-    expect(started?.actions?.some(action => action.command === "cancel_packaging_run")).toBe(false);
+    expect(started?.actions).toContainEqual({ command: "cancel_packaging_run", label: "Cancel a run started by mistake" });
+    expect(started?.actions?.some(action => action.command === "reschedule_packaging_run")).toBe(false);
     expect(productionWorkflow("get_packaging_close_plan", {})?.actions).toEqual([{ command: "get_packaging_run", label: "Review current packaging run" }]);
   });
 

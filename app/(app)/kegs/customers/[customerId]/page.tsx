@@ -6,7 +6,6 @@
 // size, Returned and this customer (#1507); the count and bin stay to choose.
 // Reachable from Keg fleet; history filtered to this customer is one tap. The
 // customer is read with get_customer (getCustomerPageData), like its own page.
-import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { KegBalanceView } from "@/components/mgr/views/keg-balance";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -70,7 +69,7 @@ export default async function CustomerKegBalancePage({ params }: { params: Promi
         ? <KegEventForm label="Record return" pools={pools} locations={locations} bins={bins} customers={[customer]} stock={fleet.rows} balances={fleet.balances}
           prefill={{ poolId: r.pool_id, kegSize: r.keg_size as KegSize, reason: "returned", customerId }} />
         : null]))}
-      footer={<Link href={`/kegs/history?customer=${customerId}`}>{E.nav("Keg event history", "This customer's events")}</Link>}
+      footer={E.nav("Keg event history", "This customer's events", "", undefined, `/kegs/history?customer=${customerId}`)}
     />
   );
 }

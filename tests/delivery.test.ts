@@ -843,6 +843,9 @@ describe("route edges", () => {
     await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
     await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
     const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    // Nothing shipped, so no invoice is owed.
+    const { unassigned } = await runCommand("list_routes", {}, adminCtx) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+    expect(unassigned.find(document => document.id === sh!.id)).toMatchObject({ not_invoiced: false });
     const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh!.id, stopNo: 1 }] }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, adminCtx);
     const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
@@ -1053,6 +1056,10 @@ it("lists beer shipped Invoice on delivery with no invoice and no stop, until it
   expect(await rows(brewer)).toEqual([]);
   expect(await runCommand("list_work", {}, sales)).toContainEqual(expect.objectContaining({ kind: "orders", orderId: orderOf(waiting), verb: "View order" }));
   expect(sql(`select count(*) from public.scan_chat_today_candidates('${b.id}', now()) where reason = 'shipped_not_invoiced'`)).toEqual(["0"]);
+  // Deliveries marks the same order.
+  const { unassigned } = await runCommand("list_routes", {}, warehouse) as { unassigned: { id: string; not_invoiced?: boolean }[] };
+  expect(unassigned.find(document => document.id === waiting)).toMatchObject({ not_invoiced: true });
+  expect(unassigned.find(document => document.id === invoiced)).toMatchObject({ not_invoiced: false });
 
   await runCommand("save_route", { deliveryDate: "2026-09-20", stops: [{ shipmentId: waiting, stopNo: 1 }] }, adminCtx);
   expect(await rows(adminCtx)).toEqual([]);

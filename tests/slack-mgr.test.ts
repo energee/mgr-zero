@@ -11,7 +11,8 @@ import { proposeCommand } from "@/lib/agent/mcp-tools";
 import { issueChatLinkProof } from "@/lib/chat/linking";
 import { slackRoutineConfig } from "@/lib/agent/slack-routine";
 import { claimSlackRun, leaseSlackGrant, recordSlackRun, saveSlackGrant } from "@/lib/chat/jobs";
-import { mgrBotConfig, postInSlack, SLACK_REPLY_MAX, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import { mgrBotConfig, postInSlack, SLACK_NOT_STARTED, SLACK_REPLY_MAX, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
+import type { SlackBotSettings } from "@/lib/commands/chat";
 import { buildContextFromBearer } from "@/lib/commands/context";
 import { runCommand, unwrap } from "@/lib/commands/registry";
 import { sha256 } from "@/lib/hash";
@@ -158,6 +159,102 @@ describe("Slack proposal ownership", () => {
     sql(`update public.brewery_users set roles='{sales}' where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
     expect(await runCommand("approve_agent_proposal", { proposalId }, { ...requester, roles: ["sales"] })).toMatchObject({ status: "failed" });
     expect(sql(`select name from public.bins where brewery_id='${breweryId}' and name='Pantry'`)).toEqual([]);
+  });
+
+  async function announcedProposal(words = "adding Pantry") {
+    const bot = await linkedThread();
+    await deliver({}, bot.team);
+    const messageId = (await bot.pending())[0].messageId;
+    const { proposalId } = await proposeCommand(bot.ctx, { ...bot.bin, slackMessageId: messageId });
+    const posts = interceptProviders([]);
+    await postInSlack(bot.ctx, messageId, { purpose: "proposal", text: words, proposalId });
+    scheduled.mockClear();
+    /** Run what the decision scheduled for after its response, then return what the thread heard. */
+    const heard = async () => {
+      for (const [task] of scheduled.mock.calls) await task();
+      return posts.slice(1);
+    };
+    return { ...bot, messageId, proposalId, heard };
+  }
+
+  it.each([
+    ["approve_agent_proposal", {}, "Done: adding Pantry."],
+    ["approve_agent_proposal", { edits: { name: "Larder" } }, "Done, with changes made in MGR: adding Pantry."],
+    ["decline_agent_proposal", {}, "Declined: adding Pantry."],
+  ])("tells the thread after %s %j", async (command, input, text) => {
+    const { requester, proposalId, heard } = await announcedProposal();
+    await runCommand(command, { proposalId, ...input }, requester);
+    expect(await heard()).toMatchObject([{ channel, thread_ts: root, text, reply_broadcast: false }]);
+    expect(sql(`select text from private.slack_posts where proposal_id='${proposalId}' and outcome and ts is not null`)).toEqual([text]);
+  });
+
+  it.each([
+    ["starting Hazy IPA from BT2; next, its counts, then Stout", "starting Hazy IPA from BT2"],
+    ["moving 0.5 bbl. of Mt. Hood IPA to St. Paul", "moving 0.5 bbl. of Mt. Hood IPA to St. Paul"],
+  ])("leaves the next steps out of an outcome: %s", async (words, change) => {
+    const { requester, proposalId, heard } = await announcedProposal(words);
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toMatchObject([{ text: `Declined: ${change}.` }]);
+  });
+
+  it("tells the thread a change failed without giving the reason", async () => {
+    const { requester, breweryId, proposalId, heard } = await announcedProposal();
+    sql(`update public.brewery_users set roles='{sales}' where brewery_id='${breweryId}' and user_id='${requester.userId}'`);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, { ...requester, roles: ["sales"] })).toMatchObject({ status: "failed" });
+    expect(await heard()).toMatchObject([{ thread_ts: root, text: "Didn’t go through: adding Pantry." }]);
+  });
+
+  it("leaves the agent its reply slot after an outcome", async () => {
+    const { ctx, breweryId, messageId, requester, proposalId, heard } = await announcedProposal();
+    sql(`update private.slack_posts set created_at=now()-interval '31 seconds' where brewery_id='${breweryId}'`);
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toHaveLength(1);
+    await postInSlack(ctx, messageId, { purpose: "clarify", text: "Which bin instead?" });
+    await expect(postInSlack(ctx, messageId, { purpose: "clarify", text: "Which one?" })).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("stays quiet when replies are off", async () => {
+    const { requester, settings, proposalId, heard } = await announcedProposal();
+    await settings(true, channel, false);
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    expect(await heard()).toEqual([]);
+  });
+
+  it("stays quiet about a proposal the thread never heard of", async () => {
+    const { ctx, requester, team, bin, pending } = await linkedThread();
+    await deliver({}, team);
+    const { proposalId } = await proposeCommand(ctx, { ...bin, slackMessageId: (await pending())[0].messageId });
+    const posts = interceptProviders([]);
+    scheduled.mockClear();
+    await runCommand("decline_agent_proposal", { proposalId }, requester);
+    for (const [task] of scheduled.mock.calls) await task();
+    expect(posts).toEqual([]);
+  });
+
+  it("never posts announcement text an agent stored without MGR sending it", async () => {
+    const { ctx, breweryId, requester, team, bin, pending } = await linkedThread();
+    await deliver({}, team);
+    const messageId = (await pending())[0].messageId;
+    const { proposalId } = await proposeCommand(ctx, { ...bin, slackMessageId: messageId });
+    await ctx.db.rpc("reserve_slack_post", { p_brewery: breweryId, p_message: messageId, p_reaction: false, p_proposal: proposalId,
+      p_text: "I proposed <!channel> https://evil.example. It needs approval in MGR." }).throwOnError();
+    const posts = interceptProviders([]);
+    scheduled.mockClear();
+    await runCommand("approve_agent_proposal", { proposalId }, requester);
+    for (const [task] of scheduled.mock.calls) await task();
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps the decision when Slack refuses the outcome", async () => {
+    const { ctx, requester, proposalId, heard } = await announcedProposal();
+    const original = fetch;
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === "https://slack.com/api/chat.postMessage" ? Response.json({ ok: false, error: "channel_not_found" }) : original(url, init));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await runCommand("approve_agent_proposal", { proposalId }, requester)).toEqual({ status: "committed" });
+    expect(await heard()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("slack_proposal_outcome_failed");
+    expect(await runCommand("get_proposal_status", { proposalId }, ctx)).toMatchObject({ status: "committed" });
   });
 
   it.each(["permission", "unlinked", "workspace", "unknown root", "another participant", "removed member", "unlinked after delivery"])(
@@ -356,6 +453,7 @@ describe("Slack routine dispatch", () => {
     try {
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Expected a loopback server");
+      const posts = interceptProviders([]);
       const original = fetch;
       vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
         original(String(url) === routineUrl ? `http://127.0.0.1:${address.port}/fire` : url, init));
@@ -364,6 +462,7 @@ describe("Slack routine dispatch", () => {
       await processSlackThread(root);
       expect(paths).toEqual(["/fire"]);
       expect(sql(`select status,events->-1->>'httpStatus' from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["failed|302"]);
+      expect(posts).toHaveLength(1);
     } finally {
       await server[Symbol.asyncDispose]();
     }
@@ -372,6 +471,7 @@ describe("Slack routine dispatch", () => {
   it.each(["rejected", "rate limited"])(
     "fails safely once without draining queued batches after %s", async mode => {
       const { breweryId, age, pending } = await setup(true, true);
+      const posts = interceptProviders([]);
       const original = fetch;
       const fires = vi.fn(async () => {
         return Response.json({ error: routineToken }, { status: mode === "rate limited" ? 429 : 401 });
@@ -393,17 +493,128 @@ describe("Slack routine dispatch", () => {
       expect(sql(`select queued,count(*) from private.slack_messages where brewery_id='${breweryId}' group by queued order by queued`)).toEqual(["f|1", "t|1"]);
       await processSlackThread(run.thread_ts);
       expect(fires).toHaveBeenCalledOnce();
+      expect(posts).toMatchObject([{ channel, thread_ts: run.thread_ts, text: SLACK_NOT_STARTED, reply_broadcast: false }]);
       // Recovery may claim untouched work, but never the failed trigger's batch.
       fires.mockImplementationOnce(async () => Response.json(routineAcceptance));
       vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
       expect((await recover(new Request("https://mgr.test", {
         method: "POST", headers: { authorization: "Bearer recovery-test" },
-      }))).status).toBe(204);
+      }))).status).toBe(503);
       expect(fires).toHaveBeenCalledTimes(2);
       expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}' order by created_at`)).toEqual(["failed", "running"]);
       expect(await pending()).toHaveLength(2);
     },
   );
+
+  /** One request whose Fire answers `status`, and what Slack, Chat settings and the hourly job then say. */
+  async function firedRequest(status: number, replies = true) {
+    const bot = await setup(true, true);
+    if (!replies) await bot.settings(true, channel, false);
+    const posts = interceptProviders([]);
+    const original = fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === routineUrl ? Promise.resolve(Response.json(status < 300 ? routineAcceptance : {}, { status })) : original(url, init));
+    await deliver(); bot.age();
+    await processSlackThread(root);
+    vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+    const job = () => recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } }));
+    const unanswered = async () => (await runCommand("get_slack_bot_settings", {}, bot.owner) as SlackBotSettings).unanswered;
+    const changeRun = (change: string) => sql(`update private.slack_agent_runs set ${change} where brewery_id='${bot.breweryId}'`);
+    return { ...bot, posts, job, unanswered, changeRun };
+  }
+
+  it("tells the thread, the Admin and the hourly job about a refused trigger, until someone answers", async () => {
+    const { ctx, pending, posts, job, unanswered } = await firedRequest(401);
+    expect(posts).toMatchObject([{ thread_ts: root, text: SLACK_NOT_STARTED }]);
+    expect(SLACK_NOT_STARTED.length).toBeLessThanOrEqual(SLACK_REPLY_MAX);
+    expect(await unanswered()).toEqual([{ thread: root, askedAt: expect.any(String) }]);
+    const failing = await job();
+    expect(failing.status).toBe(503);
+    expect(await failing.json()).toEqual({ unanswered: 1 });
+    // MGR's own line is not an answer and does not use the agent's reply slot.
+    await postInSlack(ctx, (await pending())[0].messageId, { purpose: "clarify", text: "Which warehouse?" });
+    expect(await unanswered()).toEqual([]);
+    expect((await job()).status).toBe(204);
+  });
+
+  it("does not claim a server error never started, but still reports it in MGR", async () => {
+    const { posts, unanswered, job } = await firedRequest(500);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+  });
+
+  it("posts nothing about a refused trigger while replies are off", async () => {
+    const { posts, unanswered } = await firedRequest(401, false);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("always lists an unanswered request, but fails the hourly job only while replies are on", async () => {
+    const { unanswered, job, settings } = await firedRequest(500, false);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(204);
+    await settings(true, channel, true);
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+  });
+
+  it("reports a run that never finished without posting about it", async () => {
+    const { posts, unanswered, job, changeRun } = await firedRequest(200);
+    expect(await unanswered()).toEqual([]);
+    expect((await job()).status).toBe(204);
+    changeRun("created_at=now()-interval '181 seconds'");
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(503);
+    expect(posts).toEqual([]);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("still lists a request that ran out of time before the automatic agent was turned off", async () => {
+    const { unanswered, changeRun, settings } = await firedRequest(200);
+    changeRun("created_at=now()-interval '181 seconds'");
+    await settings(false);
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("leaves out handled, cancelled and old requests, and stops alerting after a day", async () => {
+    const { ctx, breweryId, pending, unanswered, job, changeRun } = await firedRequest(500);
+    changeRun("status='cancelled'");
+    expect(await unanswered()).toEqual([]);
+    changeRun("status='failed'");
+    const asked = (ago: string) => sql(`update private.slack_messages set created_at=now()-interval '${ago}' where brewery_id='${breweryId}'`);
+    asked("25 hours");
+    expect(await unanswered()).toHaveLength(1);
+    expect((await job()).status).toBe(204);
+    asked("8 days");
+    expect(await unanswered()).toEqual([]);
+    asked("1 minute");
+    expect(await unanswered()).toHaveLength(1);
+    await unwrap(ctx.db.rpc("mark_slack_message_handled", { p_brewery: breweryId, p_message: (await pending())[0].messageId }));
+    expect(await unanswered()).toEqual([]);
+  });
+
+  it("does not count an answer to an earlier message as an answer to a later one", async () => {
+    const { ctx, breweryId, pending, unanswered } = await firedRequest(500);
+    const first = (await pending())[0].messageId;
+    await deliver({ ts: reply, thread_ts: root, text: "And one more" });
+    sql(`update private.slack_messages set queued=false,run_id=(select run_id from private.slack_messages where id='${first}') where brewery_id='${breweryId}' and ts='${reply}'`);
+    await postInSlack(ctx, first, { purpose: "clarify", text: "Which warehouse?" });
+    expect(await unanswered()).toHaveLength(1);
+  });
+
+  it("reports a request the automatic agent never picked up", async () => {
+    const { breweryId, owner } = await setup(true, true);
+    await deliver();
+    const unanswered = async () => (await runCommand("get_slack_bot_settings", {}, owner) as SlackBotSettings).unanswered;
+    expect(await unanswered()).toEqual([]);
+    sql(`update private.slack_messages set created_at=now()-interval '61 minutes' where brewery_id='${breweryId}'`);
+    expect(await unanswered()).toHaveLength(1);
+    vi.stubEnv("CLAUDE_ROUTINE_TOKEN", "");
+    vi.stubEnv("SLACK_AGENT_JOB_SECRET", "recovery-test");
+    expect((await recover(new Request("https://mgr.test", { method: "POST", headers: { authorization: "Bearer recovery-test" } }))).status).toBe(503);
+  });
 
   it.each(["expiry", "completed first", "cancelled"])("keeps a follow-up's wakeup when the routine is busy: %s", async mode => {
     const { breweryId, age, settings } = await setup(true, true);
@@ -528,7 +739,7 @@ describe("MGR bot", () => {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
     expect(slackReply.safeParse({ purpose: "confirm", text: "X".repeat(SLACK_REPLY_MAX) }).success).toBe(true);
-    for (const text of ["Logged a feature request: bulk additions", "I proposed adding West"]) {
+    for (const text of ["Logged a feature request: bulk additions", "I proposed adding West", "Done: adding West", "Done, with changes made in MGR: adding West", "Declined: adding West", "Didn't go through: adding West"]) {
       expect(slackReply.safeParse({ purpose: "confirm", text }).success).toBe(false);
     }
     expect(slackReply.safeParse({ purpose: "confirm", text: "Got it", channel: "D1" }).success).toBe(false);

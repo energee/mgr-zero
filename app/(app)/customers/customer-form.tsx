@@ -107,7 +107,6 @@ export function CustomerForm({ channels }: { channels: { id: string; name: strin
           <CustomerPaymentTermsField value={paymentTerms} controls={{ id: "customer-terms", onChange: setPaymentTerms, displayValue: paymentTermLabel(paymentTerms) }} />
           <CustomerTaxTreatmentField value={taxTreatment} controls={{ id: "customer-tax", onChange: value => setTaxTreatment(value as TaxTreatment | "") }} />
           {/* upsert_customer takes no ship-to; ship-tos are upsert_ship_to on Customer detail. */}
-          {E.info("Add ship-to addresses on the customer’s page after you create the customer.")}
           <CommandFormMessage error={form.error} />
           <CommandFormFooter>
             {E.submit("Create customer", {

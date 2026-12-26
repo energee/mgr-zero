@@ -51,7 +51,7 @@ vi.mock("@/lib/supabase/server", () => ({
         let rows = [...(tables[table] ?? [])];
         let error: { message: string; code: string } | null = null;
         const query = {
-          select: () => query, in: () => query, limit: () => query, returns: () => query,
+          select: () => query, in: () => query, order: () => query, limit: () => query, returns: () => query,
           eq(column: string, value: unknown) {
             read.eq.push([column, value]);
             if (column.endsWith("_id") && !uuid.test(String(value))) error = { message: "invalid input syntax for type uuid", code: "22P02" };
@@ -134,6 +134,21 @@ describe("command route context (#759)", () => {
     await expect(buildRouteContext(BREWERY, { actorId: USER, breweryId: BREWERY, customerId: CUSTOMER }))
       .rejects.toMatchObject({ status: 409, code: "context_changed" });
     expect(reads.map(read => read.table)).toEqual(["portal_customers", "portal_brewery"]);
+    expect(scopes).toEqual([]);
+  });
+
+  it("ignores a picked account the buyer does not have, as the portal pages do", async () => {
+    selection.customerId = "00000000-0000-4000-8000-000000000008";
+    expect(await buildRouteContext(BREWERY, { actorId: USER, breweryId: BREWERY, customerId: CUSTOMER }))
+      .toMatchObject({ roles: ["customer"], customerId: CUSTOMER });
+    expect(reads.map(read => read.table)).toEqual(["portal_customers", "portal_brewery"]);
+  });
+
+  it("still refuses an expected account the buyer does not have", async () => {
+    const stranger = "00000000-0000-4000-8000-000000000008";
+    selection.customerId = stranger;
+    await expect(buildRouteContext(BREWERY, { actorId: USER, breweryId: BREWERY, customerId: stranger }))
+      .rejects.toMatchObject({ status: 403, code: "not_member" });
     expect(scopes).toEqual([]);
   });
 

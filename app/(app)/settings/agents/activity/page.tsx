@@ -13,5 +13,5 @@ export const metadata = { title: navTitle("/settings/agents/activity") };
 export default async function AgentActivityPage() {
   const brewery = await getActiveBrewery();
   const sessions = await runCommand("list_agent_sessions", {}, await buildContext(brewery.id)) as AgentSession[];
-  return <AgentActivityView backHref="/settings" rows={toAgentSessionRows(sessions, brewery.timeZone)} />;
+  return <AgentActivityView backHref="/settings/ai" rows={toAgentSessionRows(sessions, brewery.timeZone)} />;
 }
