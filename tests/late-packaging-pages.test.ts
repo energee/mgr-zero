@@ -24,6 +24,8 @@ import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import type { Ctx } from "@/lib/commands/registry";
 import RunPage from "@/app/(app)/packaging/[id]/page";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
+import { LatePackaging } from "@/app/(app)/packaging/late-packaging";
+import { E } from "@/components/mgr/e";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -43,6 +45,18 @@ it.each([
   state.answers.get_packaging_run = { run: { id, run_no: 7, packaging_pending: true }, outputs: [], lot: null };
   const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
+});
+
+it("asks for the counts before the batch is completed only while a tank's packaging is pending", async () => {
+  const help = vi.spyOn(E, "help");
+  const always = "Record the actual packages from a tank that was already emptied.";
+  for (const [kind, asked] of [["pending", true], ["completion", false], ["transfer", false]] as const) {
+    help.mockClear();
+    state.answers.list_late_packaging_sources = [{ occupancyId: "stay", lossId: null, kind }];
+    await LatePackaging({ ctx: { roles: ["admin"] } as Ctx, batchId: id });
+    expect([kind, help.mock.calls[0]![0]]).toEqual([kind, asked ? `${always} Do this before completing the batch or filing its report.` : always]);
+  }
+  help.mockRestore();
 });
 
 const closedRun = (counts_correctable: boolean) => ({
