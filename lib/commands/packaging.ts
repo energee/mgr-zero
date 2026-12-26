@@ -696,7 +696,7 @@ defineQuery({
         sku_name: skuNames.get(o.sku_id as string) ?? null,
         whole: kegSkus.has(o.sku_id as string),
         bbl_per_unit: bblPerUnit.get(o.sku_id as string) ?? null,
-      })),
+      })).sort((a, b) => (a.sku_name ?? "").localeCompare(b.sku_name ?? "")), // Replacing outputs gives them new ids.
     };
   },
 });

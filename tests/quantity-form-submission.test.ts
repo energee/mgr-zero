@@ -11,7 +11,9 @@ vi.mock("react", async importOriginal => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery" }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, opts: { build: () => unknown }) => ({
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
+  busy: false, error: null, run: (_command: string, input: unknown) => { harness.sent.push(input); },
+}), useCommandForm: (_name: string, opts: { build: () => unknown }) => ({
   open: true, setOpen: vi.fn(), submitting: false, error: null,
   submit: () => { harness.sent.push(opts.build()); },
   run: (_command: string, input: unknown) => { harness.sent.push(input); },
@@ -20,6 +22,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: stri
 import { QuantityForm } from "@/app/(app)/replenishment/quantity-form";
 import { RepackForm } from "@/app/(app)/packaging/repack-form";
 import { BinForm } from "@/app/(app)/locations/bin-form";
+import { CreditMemoForm } from "@/app/(app)/invoices/[id]/credit-memo-form";
 
 beforeEach(() => { harness.values = []; harness.sent = []; });
 
@@ -34,6 +37,39 @@ function submitRepack(qty: string): void {
   const surface = RepackForm({ locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", location_id: "warehouse", name: "Cold" }], parents: [{ id: "parent", label: "Lantern Pils · case", unit: "case", bblPerUnit: 0.096774, child: { skuId: "child", unit: "four-pack", quantity: 6 } }], formatsHref: "/catalog" });
   surface.props.children.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
 }
+
+/** Submit three Night Ferry kegs back, with these kegs shipped from each source; returns why the button is off. */
+function submitReturn(shipped: Record<string, number>, typed: Record<string, string>, refusedDeliveryId?: string): string | null {
+  harness.values = [typed, "bin", { line: "3" }, "warehouse", "unsold", false];
+  const surface = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", refusedDeliveryId,
+    lines: [{ id: "line", kind: "sku", skuId: "stout", label: "Night Ferry Stout", qty: 5, qtyReturnable: 3, unitPriceCents: 9000 }],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+    sources: Object.entries(shipped).map(([id, qty]) => ({ id, sku_id: "stout", qty: -qty, package_type: "keg", lot_id: id, location_id: "warehouse", lots: { code: id }, bins: { name: "Cold" } })),
+  });
+  surface.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
+  return surface.props.children.props.blockedReason;
+}
+
+// The invoice's own Return, and Return and credit from a refused stop, are the same form.
+describe.each([["an ordinary return", undefined], ["a refused delivery", "stop"]])("return sources on %s (#2463)", (_name, refusedDeliveryId) => {
+  const sent = (sources: [string, number][]) => [expect.objectContaining({
+    invoiceId: "invoice", refusedDeliveryId, lines: [{ invoiceLineId: "line", qty: 3, sources: sources.map(([movementId, qty]) => ({ movementId, binId: "bin", qty })) }],
+  })];
+
+  it("saves a line with one shipped source without a second entry", () => {
+    expect(submitReturn({ a: 5 }, {}, refusedDeliveryId)).toBeNull();
+    expect(harness.sent).toEqual(sent([["a", 3]]));
+  });
+
+  it("sends nothing until several sources add up to the line", () => {
+    for (const typed of [{}, { a: "3", b: "1" }, { a: "2" }, { a: "3", b: "-1" }] as Record<string, string>[])
+      expect(submitReturn({ a: 3, b: 2 }, typed, refusedDeliveryId)).toBe("Still needed: shipped source quantities that add up to 3 for Night Ferry Stout.");
+    expect(harness.sent).toEqual([]);
+    expect(submitReturn({ a: 3, b: 2 }, { a: "2", b: "1" }, refusedDeliveryId)).toBeNull();
+    expect(harness.sent).toEqual(sent([["a", 2], ["b", 1]]));
+  });
+});
 
 describe("bin form identity submissions", () => {
   it("preserves an exact unchanged historical padded name", () => {

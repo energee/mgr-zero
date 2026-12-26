@@ -16,7 +16,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-changed=$(git diff --name-only origin/main...HEAD)
+changed=$(git diff --name-only origin/dev...HEAD)
 if ! grep -Eq '^(app/|components/|lib/|scripts/|supabase/|tests/|package\.json|bun\.lock|tsconfig\.json|next\.config\.ts|eslint\.config\.mjs)' <<< "$changed"; then
   echo "pre-push: no code changes"
   exit 0
