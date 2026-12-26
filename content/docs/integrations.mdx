@@ -4,33 +4,33 @@ title: "Integrations"
 description: "What QuickBooks, Square, and Slack handle, what stays in MGR, and where to recover a failed action."
 ---
 
-MGR keeps brewery operations together while connected services handle accounting, register sales, and notifications. Connecting a service does not grant anyone a new MGR role. Check the brewery and connected company or workspace before changing a connection.
+Connecting a service does not grant anyone a new MGR role. Check the brewery and connected company or workspace before changing a connection.
 
 For setup and daily steps, use the [staff guide](/docs/staff-guide#settings). Buyers use the [portal invoice instructions](/docs/portal-guide#invoices).
 
 ## QuickBooks Online [#quickbooks-online]
 
-Admin connects the accounting company from **Settings → Accounting**. Admin and Sales can push eligible invoices and sync their payment status. Customer, item, vendor, and account mappings belong to the connected company. A similar name is not enough to identify the right record: choose the verified QuickBooks record or enter its exact ID. See [Invoices and credit memos](/docs/staff-guide#invoices) for mapping, confirmation, retry, and write-off steps.
+Admin connects the accounting company from **Settings → Accounting**. Admin and Sales can push eligible invoices and sync their payment status. Customer, item, vendor, and account mappings belong to the connected company. Choose the verified QuickBooks record or enter its exact ID, not one with a similar name. See [Accounting](/docs/staff-guide#accounting) for mapping, and [Invoices and credit memos](/docs/staff-guide#invoices) for confirmation, retry, and write-off steps.
 
 ### Pushed invoice [#screen-pushed-invoice]
 
 Pushing creates an invoice in QuickBooks; it does not email it. QuickBooks may show **Not sent** until someone delivers it there. MGR cannot tell whether QuickBooks emailed it or the customer viewed it.
 
-In **QuickBooks mappings**, an Admin chooses one active non-inventory item for **Beer Sales**. Ask your bookkeeper to confirm its income account and tax category. Every beer keeps its own invoice line, description, quantity and price. QuickBooks groups the revenue under that item. MGR keeps the SKUs and inventory; it does not create products in QuickBooks. Use separate items for refundable deposits and one-way keg fees.
+In **QuickBooks mappings**, an Admin chooses one active non-inventory item for **Beer Sales**. Ask your bookkeeper to confirm its income account and tax category. Every beer keeps its own invoice line, description, quantity and price, and QuickBooks groups the revenue under that item. MGR does not create products in QuickBooks. Use separate items for refundable deposits and one-way keg fees.
 
-QuickBooks owns customer exemptions and calculates final sales tax. Review the tax settings on Beer Sales and the one-way fee there. Refundable deposits and their refunds are non-taxable. For taxable sales, choose a saved QuickBooks rate or, where available, **Automatic calculation** before confirming the push. A zero result from automatic calculation does not mean the customer is exempt. Check the delivery address and where the company collects tax in QuickBooks.
+QuickBooks owns customer exemptions and calculates final sales tax. Review the tax settings on Beer Sales and the one-way fee item there. Refundable deposits and their refunds are non-taxable. For taxable sales, choose a saved QuickBooks rate or, where available, **Automatic calculation** before confirming the push. A zero result from automatic calculation does not mean the customer is exempt. Check the delivery address and where the company collects tax in QuickBooks.
 
-Online bank-transfer and card choices are copied from Accounting's push defaults when the invoice is pushed. Changing those defaults does not change an invoice already there.
+Online bank-transfer and card choices are copied from Accounting's push defaults when the invoice is pushed. Changing those defaults does not change an invoice already there. Turning both off also stops the portal opening payment links, even for earlier invoices.
 
 ### Payment [#screen-payment]
 
-Record a payment in QuickBooks for an invoice it received. **Sync QuickBooks** in MGR updates the current balance and payment state; until that sync succeeds, MGR can show older information. A partial payment leaves a balance due, and credit-only closure means **Settled**, not **Paid**.
+Record a payment in QuickBooks for an invoice it received. **Sync QuickBooks** in MGR updates the balance and payment state; until it succeeds, MGR can show older information. An invoice closed by credit alone reads **Settled**, not **Paid**.
 
-A payment processor can deduct fees before depositing the money in your bank. A smaller bank deposit is not by itself a customer short payment: reconcile against the invoice's QuickBooks balance. MGR does not supply a settlement date for QuickBooks payments. An invoice QuickBooks never received can instead take a [payment recorded in MGR](/docs/staff-guide#record-payment).
+A payment processor can deduct fees before the money reaches your bank, so a smaller deposit is not by itself a short payment: reconcile against the invoice's QuickBooks balance. MGR does not supply a settlement date for QuickBooks payments. An invoice QuickBooks never received can instead take a [payment recorded in MGR](/docs/staff-guide#record-payment).
 
 ### Credit memo [#screen-credit-memo]
 
-Use the invoice's return flow to record returned beer or a keg deposit refund. A credit memo is a separate billing record, not a change to the original invoice. In QuickBooks, a credit may be applied to a balance or remain available on the customer account. A keg deposit refund does not refund sales tax that was never charged.
+Use the invoice's return flow to record returned beer or a keg deposit refund. A credit memo is a separate record, not a change to the original invoice. In QuickBooks it may be applied to a balance or remain available on the customer account. A keg deposit refund does not refund sales tax that was never charged.
 
 Returning an empty keg and refunding its deposit are separate records. Check **Customer keg balance** when the refunded deposit and the kegs still on deposit disagree. See [Returns](/docs/staff-guide#invoices) and [Keg fleet](/docs/staff-guide#kegs).
 
@@ -42,35 +42,35 @@ A missing item mapping and an item archived in QuickBooks need different fixes. 
 
 ### Square sales receipt [#screen-square-sales-receipt]
 
-If your Square-to-QuickBooks connection books taproom sales as daily sales receipts, that connection owns those receipts, including Square's tips lines. MGR does not push taproom sales revenue to QuickBooks a second time. Importing Square sales into MGR supplies expected consumption for comparison with physical counts, not another accounting sale.
+If your Square-to-QuickBooks connection books taproom sales as daily sales receipts, that connection owns those receipts, including Square's tips lines. MGR does not push taproom sales revenue to QuickBooks a second time.
 
 ## Square [#square]
 
-Admin connects Square under **Settings → Point of sale**, maps its locations, and reviews items and sales there. Publishing and sales reconciliation are separate actions. See [Point of sale and Menu](/docs/staff-guide#settings), [Weekly count](/docs/staff-guide#taproom-counts), and [Variance by brand](/docs/staff-guide#taproom-variance).
+Admin connects Square under **Settings → Point of sale**, maps its locations, and reviews items and sales there. Publishing and sales reconciliation are separate actions. See [Point of sale and Menu](/docs/staff-guide#pos), [Weekly count](/docs/staff-guide#taproom-counts), and [Variance by brand](/docs/staff-guide#taproom-variance).
 
 ### Taproom sale [#screen-taproom-sale]
 
-A transaction's item variations identify what was served. A summary such as **Hazy IPA (Pint) × 2** is not enough to guess the stock quantity or serving size. Map the variation and location before reconciling it. Unmapped lines stay visible rather than being guessed; usable mapped lines can still contribute to the comparison.
+Map each item variation and location before reconciling a sale. MGR never guesses the stock quantity or serving size from a name such as **Hazy IPA (Pint) × 2**. Unmapped lines stay visible, and mapped lines still contribute to the comparison.
 
-Square sales provide expected consumption. Importing or reconciling them does not remove beer from stock. **Weekly count** records the physical depletion. With no usable sales observations, expected consumption stays unavailable; you can still count the beer.
+Square sales provide expected consumption, for comparison with physical counts. Importing or reconciling them does not remove beer from stock: **Weekly count** records the physical depletion. With no usable sales, expected consumption stays unavailable; you can still count the beer.
 
 ### Refund [#screen-refund]
 
-Square owns the refund and its refunded quantities. Refunds arrive with the sales information and reduce expected consumption for the refunded units. They do not themselves add physical stock in MGR. Review the mapped variation and the refund alongside the original sale; the physical count remains the stock observation.
+Square owns the refund and its quantities. Refunds arrive with the sales and reduce expected consumption for the refunded units. They do not add stock in MGR.
 
 ### Item library [#screen-item-library]
 
-MGR maintains only items it published or you explicitly adopted through mapping. Food, merchandise, guest taps, and other seller-owned items are not renamed or retired just because they appear in the same Square library. Square has no MGR ownership column, so a familiar name or appearance is not proof that an item is maintained by MGR.
+MGR maintains only items it published or you explicitly adopted through mapping. It never renames or retires food, merchandise, guest taps or other items of yours in the same library. Square does not mark which items MGR maintains, so a familiar name is not proof.
 
 ### Published item [#screen-published-item]
 
 A published beer has a Square item with serving or package variations. Each variation carries its own price and conversion, so an item can show a price range. On-premise and off-premise offerings can have separate items for the same beer.
 
-Publishing updates the maintained item rather than creating a new identity each time. Unrelated seller variations and fields remain intact, including existing tax assignments. Use an explicit mapping to adopt an existing item; MGR does not choose it from a matching name.
+Publishing updates the maintained item instead of creating a new one. Your other variations and fields stay as they are, including existing tax assignments. To adopt an existing item, map it; MGR does not choose it from a matching name.
 
 ### Retired item [#screen-retired-item]
 
-An offering removed from a location leaves the register without deleting the catalog object or breaking old sales. One serving can stop being available while another remains. Bringing an offering back uses its existing identity, so historical sales can still be understood.
+Removing an offering from a location takes it off the register. It does not delete the Square item or break old sales. One serving can stop being available while another remains. Bringing an offering back reuses the same item.
 
 ## Slack [#slack]
 
@@ -83,34 +83,34 @@ To [receive your own proposals](/docs/slack-assistant#approval), link through th
 
 ### Link identity [#screen-link-identity]
 
-Open the MGR notifications app's **Home** tab in Slack and choose **Link MGR account**. Sign in to MGR normally. Check both identities, the brewery, and workspace before choosing **Link accounts**. Matching emails or display names never link accounts automatically.
+Open the MGR notifications app's **Home** tab in Slack and choose **Link MGR account**. Check both identities, the brewery, and workspace before choosing **Link accounts**. Matching emails or display names never link accounts automatically.
 
-A missing, used, expired, or wrong-brewery link must be restarted from Slack Home. Removing staff access also removes access to that brewery's work; an old link is not continuing permission.
+A missing, used, expired, or wrong-brewery link must be restarted from Slack Home. Removing someone's staff access ends their access to that brewery's work, even with an old link.
 
 ### Personal queue [#screen-personal-queue]
 
-Linked App Home shows up to 20 current Today items allowed by your current roles. Open an item to act on it in MGR. With nothing waiting, it says **You’re caught up**. The queue stays current during quiet hours; quiet hours affect message delivery, not what work is due.
+Linked App Home shows up to 20 current Today items allowed by your current roles. Open an item to act on it in MGR. With nothing waiting, it says **You’re caught up**. The queue stays current during quiet hours.
 
 ### Personal DM [#screen-personal-dm]
 
-Eligible linked staff receive private reminders when work becomes due. A resolved task updates its message to **Resolved**. Snoozing or muting a reminder affects personal delivery only; it never completes the task. Deleting a Slack message does not change MGR.
+Eligible linked staff receive private reminders when work becomes due. A resolved task updates its message to **Resolved**. Snoozing or muting a reminder, or deleting its message, never completes the task.
 
-Customer contacts, prices, notes, and the text of buyer invoice questions stay in MGR. Follow the reminder's link to read the details after signing in.
+Customer contacts, prices, notes, and the text of buyer invoice questions stay in MGR. Follow the reminder's link to read them.
 
 ### Team digest [#screen-team-digest]
 
-The shared digest contains counts and safe operational labels, not customer details. It goes only to the admin-approved private channel where MGR is a member, not a public, archived, shared, or Slack Connect channel. Morning and midday windows use the brewery's local time. Personal mutes and quiet hours do not change this shared summary. If the shared destination becomes invalid, shared delivery stops; personal delivery is separate.
+The shared digest contains counts and safe operational labels, not customer details. It goes only to the admin-approved private channel where MGR is a member, not a public, archived, shared, or Slack Connect channel. It runs in morning and midday windows in the brewery's local time. Personal mutes and quiet hours do not change it. If the channel becomes invalid, the digest stops; personal reminders are separate.
 
 ### Notification preferences [#screen-notification-preferences]
 
-Open **Me → Chat** for your real preferences. The reminder reasons save separately from quiet hours. Snoozes, mutes, and quiet hours never remove due work from Today or App Home. Permissions differ by role, as described in the [staff guide](/docs/staff-guide#slack).
+Open **Me → Chat** for your preferences. The reminder reasons save separately from quiet hours. Snoozes, mutes, and quiet hours never remove due work from Today or App Home. What you can change depends on your role: see the [staff guide](/docs/staff-guide#slack).
 
-Chat's labelled **Sample data** previews show made-up work and never send messages. **Sample preferences** is not your saved configuration, and its save action is unavailable.
+Previews labelled **Sample data** show made-up work and never send messages. **Sample preferences** is not your saved configuration.
 
 ### Fermentation reading form [#screen-fermentation-reading-form]
 
-Recording an operational reading in Slack is not available. Open the reading in MGR to review the vessel and enter the reading. A new reading preserves the prior history; it does not edit an earlier observation.
+You cannot record a reading in Slack. Open it in MGR to review the vessel and enter the reading. A new reading does not edit an earlier one.
 
 ### Order confirmation form [#screen-order-confirmation-form]
 
-Confirming an order inside Slack is not available. Open it in MGR to review current quantities, prices, availability, and any warnings before confirming. A notification is a route to the work, not authority to bypass that review.
+You cannot confirm an order in Slack. Open it in MGR to review current quantities, prices, availability, and any warnings before confirming.

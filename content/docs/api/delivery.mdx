@@ -3,29 +3,36 @@ title: "Delivery & routes"
 description: "Routes, stops, departure, delivery and return."
 ---
 
-A route groups a driver's shipped orders and picked stock transfers into one
-run. It is built, saved, departed, and returned. Each stop is confirmed as
-closed with `confirm_delivery` along the way (delivered, partly refused, or
-fully refused), and `return_route` refuses until every stop on the route has
-an outcome. Refused beer stays outstanding after the route has returned. On an
-on-delivery invoice, `check_in_refused_return` checks it back in. On an invoice
-issued at shipment, `return_shipment` with `refusedDeliveryId` credits it.
-`list_refused_returns` lists what is still outstanding. Each `list_routes` stop
-includes its `outstanding_qty` and `invoice_timing` (`now` or `on_delivery`;
-`null` for a stock transfer). Outstanding quantities include both invoice timings.
+A route groups a driver's shipped orders and picked stock transfers into one run.
+It is saved, departed and returned. `confirm_delivery` closes each stop as
+delivered, partly refused or fully refused, and `return_route` refuses until every
+stop has an outcome.
 
-Refusal counts for non-keg beer accept up to two decimal places, no more than
-the shipped quantity. Kegs must be refused in whole units. Check-in allocations
-for non-keg beer can split a refusal across shipped movements to two decimal
-places. Each allocation must fit its original movement. Kegs return in whole units.
-An on-delivery invoice is created only when the customer accepts goods.
+Refused beer stays outstanding after the route has returned. How it comes back
+depends on the invoice timing:
+
+- On an on-delivery invoice, `check_in_refused_return` checks it back in.
+- On an invoice issued at shipment, `return_shipment` with `refusedDeliveryId`
+  credits it.
+
+Each `list_routes` stop includes its `outstanding_qty`, for both timings, and
+`invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
+
+Refusal counts for non-keg beer take up to two decimal places and cannot exceed
+the shipped quantity. A check-in can split a non-keg refusal across shipped
+movements to two decimal places, and each allocation must fit its original
+movement. Kegs are refused and returned in whole units. An on-delivery invoice is
+created only when the customer accepts goods.
 
 On an invoice issued at shipment, `confirm_delivery` refuses a refused quantity
-that exceeds the uncredited quantity of an invoice line for that SKU. The error
-is `bad_request` with the message `Cannot refuse units already credited on the
+above the uncredited quantity of that SKU's invoice line. The error is
+`bad_request` with the message `Cannot refuse units already credited on the
 invoice`. The stop stays open, and no refusal is recorded.
 
-An unattempted open stop leaves a departed route through `leave_delivery_for_later`. Its shipment or transfer becomes unassigned for another route without refusal, invoicing or stock movement. Only the assigned driver or an Admin may do this; a shipment also records an order event. `confirm_delivery` accepts `closed` only for compatibility with exact completed request replay. Fresh `closed` requests are refused after replay lookup; historical database rows remain valid.
+`leave_delivery_for_later` takes an unattempted open stop off a departed route.
+Only the assigned driver or an Admin may call it. A shipment also records an order
+event. `confirm_delivery` accepts the reason `closed` only to replay an exact
+completed request; a new `closed` request is refused.
 
 {/* ops:delivery */}
 

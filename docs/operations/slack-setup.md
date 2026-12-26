@@ -6,14 +6,16 @@ Production is the only hosted target for approved channel-bot work. The
 notifications app and scheduled notification delivery remain outside the pilot.
 Configured credentials are not evidence of approval or use.
 
-Before any Preview enablement:
+Before any Preview enablement
+([#2215](https://github.com/energee/mgr-zero/issues/2215)):
 
 1. Review Vercel variable **names and targets only**, including branch-specific
-   records. Do not export values. With owner approval, remove Preview access to
-   shared Slack OAuth and signing credentials, the Chat SDK encryption key and
-   the chat job secret. Retire unused Preview chat-state credentials separately.
-   Preserve Production targets. Do not change the shared `APP_URL` without
-   checking the other services that use it.
+   records. Do not export values. Since 2026-12-20 the Slack OAuth client ID and
+   secret, the signing secret, the Chat SDK encryption key and the chat job secret
+   are Production-only. Two Preview-only chat-state settings remain and their
+   database is unverified. The owner chose on 2026-12-21 to keep them for now;
+   isolate or retire them before enabling Preview. Do not change the shared
+   `APP_URL` without checking the other services that use it.
 2. For an approved test, require separate non-production Slack apps, workspace,
    bot and worker credentials, signing and encryption keys, job secrets and an
    isolated chat-state database. Use a Preview-only origin. Verify the OAuth
@@ -24,10 +26,11 @@ Before any Preview enablement:
    Slack agent recovery to the Production `MGR_URL`. Do not redirect it to
    Preview. Check notification scan, delivery and cleanup schedules separately.
 4. Recheck existing deployments as well as project settings. Removing a target
-   does not change an already deployed function. With approval, retire stale
-   deployments or replace them with isolated ones. Verify callbacks and jobs
-   using only synthetic traffic and non-production resources. Never send a
-   Production secret to Preview to test rejection.
+   does not change an already deployed function, and the owner chose on 2026-12-21
+   to keep the Preview builds made before the change. With approval, retire or
+   replace them. Verify callbacks and jobs using only synthetic traffic and
+   non-production resources. Never send a Production secret to Preview to test
+   rejection.
 
 Record the redacted scope decision and evidence on
 [#311](https://github.com/energee/mgr-zero/issues/311) before enabling anything.
@@ -82,64 +85,40 @@ settings:
    and reactions. Disconnect stops access, not Slack's installation; uninstall
    in Slack and revoke its token to remove it entirely.
 
-For manual MCP use, `list_slack_messages` returns newest pending messages.
-Use the returned `messageId` for `reply_in_slack_thread`, `react_to_slack_message`
-or `mark_slack_message_handled`, and pass it as `slackMessageId` to
-`propose_command`. A thread accepts one reply per 30 seconds across agents.
-Only the human assigned to the proposal can approve or decline it, in MGR.
-The proposing agent can still track its own proposals.
+An Admin can also work the inbox by hand from Claude or ChatGPT: see
+[Slack tools on the general connector](../../content/docs/api/index.mdx#mcp-slack).
 
 After a decision, MGR itself posts “Done”, “Declined” or “Didn’t go through” in
-the thread, followed by the words that announced the proposal up to “; next”. “Done, with
-changes made in MGR” means the reviewer edited a value first. No agent runs.
-MGR tries once. A failure logs `slack_proposal_outcome_failed` and does not
-affect the decision. A proposal announced before this shipped gets no outcome, nor does one whose
-announcement Slack did not confirm.
+the thread, followed by the words that announced the proposal up to “; next”.
+No agent runs. MGR tries once. A failure logs `slack_proposal_outcome_failed` and
+does not affect the decision. A proposal whose announcement Slack did not confirm
+gets no outcome.
 
 ## Route requests to the linked requester
 
-Keep the channel bot and notifications as **separate Slack apps**, installed in
-the **same Slack workspace**. Requester identity comes from the existing
-notifications app's verified account links, not from the channel bot's token,
-Slack email or display name.
+A proposal goes to the person who asked in Slack only when their MGR account is
+linked. Links come from the **notifications app**, never from the channel bot's
+token, a Slack email or a display name.
 
-1. Configure the existing notifications app using [Slack notifications](#slack-notifications)
+1. Set up the notifications app using [Slack notifications](#slack-notifications)
    below. If it is already installed, update that app rather than creating a
    replacement. In **Settings → Chat settings**, an Admin connects or
    reauthorizes it for the same brewery and workspace as the channel bot.
 2. Confirm that app's **Home** tab is enabled and `app_home_opened` events go to
    `/api/webhooks/slack`, not the channel bot's `/api/webhooks/slack/mgr`.
    Its OAuth and interactivity callbacks must use the current public `APP_URL`.
-   The existing notifications manifest supplies these settings. An older
-   installation may need the manifest update and reauthorization described below
+   An older installation may need the manifest update and reauthorization below
    to grant `users:read`; code and migrations do not grant Slack permissions.
-3. Each requester opens the **notifications app**, not the channel bot, in Slack.
-   On **Home**, choose **Link MGR account**, sign in to MGR, check the displayed
-   brewery, MGR account, Slack user and workspace, then choose **Link accounts**.
-   Slack and MGR emails can differ. MGR verifies the Slack identity and the
-   signed-in MGR identity; it never matches accounts by email, name or domain.
-   If the Slack profile cannot be verified, reauthorize the notification app's
-   profile permission and restart from Home.
+3. Each requester opens the notifications app in Slack. On **Home**, choose
+   **Link MGR account**, sign in to MGR, check the displayed brewery, MGR account,
+   Slack user and workspace, then choose **Link accounts**. The two emails can
+   differ. If the Slack profile cannot be verified, reauthorize the app's profile
+   permission and restart from Home.
 
-For a new proposal tied to a saved Slack message, MGR routes approval to the
-linked requester only when the root message is stored and every stored human
-message in that thread has the same author. Previously handled messages still
-count; a new batch does not reset the thread's authorship. The account link must
-be active for this brewery and the channel bot's workspace. The linked person
-must still be staff with permission to run that command.
-
-An unlinked requester, wrong workspace, missing root message, multiple human
-participants or insufficient permissions leaves the proposal assigned to the
-Admin who authorized the proposing connector. The channel bot stores new events,
-not earlier Slack history, so a reply to an older, unsaved root cannot qualify.
-Do not pick the latest speaker or ask the agent to infer identity from email.
-
-This routing applies to new proposals only. Linking accounts, changing roles or
-adding thread participants does not reassign an existing proposal. Its assigned
-human alone can approve or decline, using their current permissions in MGR.
-Proposal cards show the linked requester and Slack thread when routed. The
-connector owner cannot approve a requester-assigned proposal, but the proposing
-agent can still read its status.
+If a proposal still goes to the Admin who authorized the connector, check the
+fallback conditions in `docs/plans/agent-access.md`, Q10. The channel bot stores new
+events, not earlier Slack history, so a reply to an older, unsaved root never
+qualifies. Linking an account does not reassign an existing proposal.
 
 ## Automatic Claude worker
 
@@ -280,42 +259,36 @@ and replies “Logged a feature request: …”. Both providers use it.
    replacing that label, for example with `Ready to Fix`. No workflow acts on
    `needs review`.
 
-The repository is public. The issue holds Claude's own summary of the request,
-not the Slack message, and the bot is told to leave out names, amounts and
-quoted text. MGR refuses links, mentions and markup in it, puts the detail in a
-code block and starts the title with `Feature request:`. So the text cannot
-summon `@claude`, render a link, or match a watchdog issue's title. Read it as
-an untrusted request all the same. A run that has read MGR data with
-`run_query` cannot file a request, so text planted in a record cannot steer
-that data into a public issue. A run files at most one issue, and a failed
-or unanswered GitHub call is never retried. After a timeout the issue may exist
-even though the bot said it could not log it. The server log line
-`feature_request_failed` carries GitHub's status and the failure name, and
-`feature_request_filed` carries each new issue number.
+The repository is public. The issue holds Claude's own summary, not the Slack
+message, and the bot is told to leave out names, amounts and quoted text. MGR
+refuses links, mentions and markup, puts the detail in a code block and starts the
+title with `Feature request:`, so the text cannot summon `@claude`, render a link or
+match a watchdog issue's title. Read it as an untrusted request all the same. A run
+that has read MGR data with `run_query` cannot file a request, so text planted in a
+record cannot steer that data into a public issue. A run files at most one issue, and
+a failed or unanswered GitHub call is never retried. After a timeout the issue may
+exist even though the bot said it could not log it. The server logs
+`feature_request_failed` with GitHub's status and the failure name, and
+`feature_request_filed` with each new issue number.
 
 ### Production answers
 
 The bot may answer a question about a batch, a tank or a packaging run in the
-thread, in the same single line of at most 140 characters. The owner allowed
-this on 2026-12-16. Nothing else a query returns goes in Slack, least of all
-customer, order, price, money and staff records. Both providers and the general connector carry the rule as
-`SLACK_SHARE_RULE` (`lib/chat/mgr-bot.ts`), and the routine prompt above
-repeats it.
+thread, and nothing else a query returns goes in Slack (owner, 2026-12-16; reasons in
+`docs/plans/agent-access.md`, Phase 3). `SLACK_SHARE_RULE` (`lib/chat/mgr-bot.ts`)
+holds the rule for both providers and the general connector, and the routine prompt
+above repeats it.
 
 Only the prompt enforces the rule. The routine reads as the Admin who
 connected it, so the server would let it read any record that Admin can. Treat
 an answer that breaks the rule as a prompt failure: turn off **Automatic
-Claude agent**, then tighten the prompt. `list_batch_packaging_runs` returns
-every packaging run of one batch for these answers: planned, closed,
-cancelled and historical.
+Claude agent**, then tighten the prompt.
 
 ### How-to answers
 
-When someone asks how to do something, the routine calls `read_guide`. The
-tool lists the headings of the staff guide and How MGR works, then returns one
-section. The bot replies with where to click. A wrong or missing answer
-usually means the guide section is wrong or missing, so fix the guide. The
-direct worker below has no `read_guide`.
+The routine answers from `read_guide`, which returns sections of the staff guide and
+How MGR works. A wrong or missing answer usually means the guide section is wrong or
+missing, so fix the guide. The direct worker below has no `read_guide`.
 
 ### Direct Messages API
 
@@ -359,8 +332,6 @@ client, and `proposal_id` links both rows. Disconnect does not erase audit histo
 
 # Slack notifications
 
-How an operator configures the Slack app, its Chat SDK database login, and secret rotation for chat notifications.
-
 Slack setup uses `APP_URL`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`,
 `SLACK_SIGNING_SECRET`, `CHAT_SDK_ENCRYPTION_KEY`, `CHAT_STATE_DATABASE_URL`,
 and `CHAT_JOB_SECRET`. Keep all but `APP_URL` server-only. `APP_URL` is the
@@ -380,8 +351,10 @@ alter role mgr_chat_runtime set search_path = chat_sdk;
 ```
 
 Set `CHAT_STATE_DATABASE_URL` to that dedicated login, never the database owner.
-On the hosted pooler only, also set `CHAT_STATE_DATABASE_CA` to the PEM
-certificate from Supabase Database Settings; leave it unset locally.
+On hosted, connect through the session pooler (port 5432) and also set
+`CHAT_STATE_DATABASE_CA` to the PEM certificate from Supabase Database Settings;
+leave it unset locally. Both chat connection paths trust this CA and require certificate
+verification (`lib/chat/state.ts`). Do not disable verification to fix a TLS error.
 Its password is entered at the `psql` prompt and is not committed. Generate the
 Slack manifest after setting the public origin:
 
@@ -404,16 +377,8 @@ with a new key. The scheduled chat-state cleanup endpoint is
 The manifest requests `users:read` to show the Slack person's display name,
 user id, workspace name, and workspace id before linking. Existing workspaces
 need an owner-approved manifest update and administrator reauthorization to
-grant it. No hosted permission change is performed by applying the code or
-database migration. Until the profile lookup succeeds, Home does not issue
-a link proof. Older pending links without a display name must be restarted
-from Slack Home.
-
-
-If Slack rate-limits a notification, MGR waits the full requested delay from
-the failed call before retrying. Temporary failures also wait from the failure,
-not from the start of the batch. If credential lookup leaves too little time
-to send safely, that worker does not send; a later batch picks up the reminder.
+grant it. Until the profile lookup succeeds, Home does not issue a link proof.
+Older pending links without a display name must be restarted from Slack Home.
 
 Measured delivery and scan capacity against the 60 s delivery lease are in
 [worker capacity, 2026-10-23](worker-capacity-local-2026-10-23.md).
