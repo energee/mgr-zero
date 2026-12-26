@@ -18,7 +18,9 @@ const countKey = (row: BinMoveStock) => `${row.stock_id}:${row.lot_id ?? ""}:${r
 
 /** `counts` holds what was typed, by each line's `key`. A blank line is not counted and is not sent. `day` is Counted on. */
 export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<string, string>, day: string, today: string) {
-  const beer = stock.filter(row => row.bin_id === binId && row.kind === "sku").map(row => {
+  const inBin = stock.filter(row => row.bin_id === binId && row.kind === "sku")
+    .sort((a, b) => a.name.localeCompare(b.name) || binStockIdentity(a).localeCompare(binStockIdentity(b)));
+  const beer = inBin.map(row => {
     const typed = counts[countKey(row)] ?? "";
     return { row, typed, qty: Number(typed), valid: isNumber(typed) && Number.isInteger(Number(typed)) && Number(typed) >= 0 };
   });

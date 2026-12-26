@@ -33,6 +33,14 @@ it("holds the count until a whole number and a day are entered", () => {
   expect(toBinCount(stock, "cold", { "stout::6": "5" }, "", today).reason).toBe("Still needed: a counted date.");
 });
 
+it("lists beer by name, then lot, however the stock was read", () => {
+  const keys = (rows: typeof stock) => toBinCount(rows, "cold", {}, today, today).lines.map(line => line.key);
+  const older = { ...stock.find(row => row.stock_id === "pils")!, lot_id: "l0", lot_code: "A-0" };
+  const rows = [...stock, older];
+  expect(keys(rows)).toEqual(keys([...rows].reverse()));
+  expect(keys(rows)[0]).toBe("pils:l0:10");
+});
+
 it("blanks only the row whose stock moved while the sheet was open", () => {
   const counts = { "pils:l1:10": "8", "stout::6": "6" };
   const moved = stock.map(row => row.stock_id === "stout" ? { ...row, qty: 5 } : row);

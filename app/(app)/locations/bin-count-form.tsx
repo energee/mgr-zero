@@ -35,9 +35,8 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
     <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
-      {E.info("Count whole packages, including beer picked for an order that has not shipped. An open case counts as one. A blank line keeps its stock.")}
       {E.edit("Counted on", day, "date", undefined, { onChange: setPickedDay, max: today, required: true })}
-      <div>{count.lines.map(line => <div key={line.key}>
+      <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order that has not shipped. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
         {E.row(line.name, line.detail, E.edit("Counted", line.typed, "number", undefined, {
           "aria-label": `Counted · ${line.name} · ${line.detail.split(" · ")[0]}`, min: 0, step: "1", inputMode: "numeric", placeholder: "Blank",
           onChange: value => setCounts(current => ({ ...current, [line.key]: value })),

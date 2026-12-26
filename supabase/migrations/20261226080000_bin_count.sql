@@ -56,7 +56,7 @@ begin
     if not v_line.active then
       raise exception '% is retired, so its stock cannot change. Restore it in Catalog, or leave it blank.', v_line.name;
     end if;
-    -- Each adjustment is a request of its own there; its id is made from this one's.
+    -- record_inventory_movement wants a different request id for each adjustment, so make one per line from this count's.
     perform public.record_inventory_movement(p_brewery, v_line.sku_id, v_bin.location_id, p_bin, v_line.qty - v_now, 'adjustment',
       null, null, 'Bin count', md5(p_request_id::text || v_line.line_no)::uuid, v_line.lot_id, p_counted_on => p_counted_on);
     v_adjusted := v_adjusted + 1;
