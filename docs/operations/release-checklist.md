@@ -16,6 +16,7 @@ the pilot starts with:
 - The ordering walkthrough fixes (#304 and #305, both closed) are retested.
 - The in-scope [connected jobs](pilot-gate-status.md#owner-decisions-2026-09-18)
   (J01, J02, J06) are retested.
+- The [pilot scorecard](pilot-scorecard.md) Part A is signed off (#729).
 
 ## Every release
 
@@ -213,4 +214,3 @@ request IDs, logs and screenshots private.
   scheduler owners are recorded.
 - Open deferrals name an owner and trigger; none can affect stock, money,
   tenancy, authentication, or recovery truth in the released pilot.
-- The [pilot scorecard](pilot-scorecard.md) Part A is signed off (#729); release sign-off is not pilot success.
