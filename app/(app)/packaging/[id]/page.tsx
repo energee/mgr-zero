@@ -75,15 +75,16 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [tanks, locations, bins, today, closePlan, materialHistory, countHistory] = (await Promise.all([
+  const [tanks, locations, bins, today, closePlan, packages, materialHistory, countHistory] = (await Promise.all([
     picking || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
+    closing ? runCommand("list_skus", { active: true, brandId: run.brand_id }, ctx) : [],
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
     data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
@@ -116,7 +117,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   if (picking) action = <PickAndStartForm runId={run.id} occupancies={occupancies} />;
   else if (phase === "planned") action = <StartRunButton runId={run.id} />;
   else if (closing) action = <>
-    <CloseRunForm runId={run.id} outputs={outputs} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />
+    <CloseRunForm runId={run.id} outputs={outputs} packages={packages} locations={locations} bins={bins} today={today} initialPlan={closePlan!} />
     <CancelRun runId={run.id} />
   </>;
   return (

@@ -2,6 +2,7 @@ import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // The CSV map and its preview/command validation use the same field contract.
 import { z } from "zod";
 import { COUNTRY_CODES, CUSTOMER_TYPES, PAYMENT_TERMS, US_STATE_CODES } from "@/lib/mgr/enums";
+import { money } from "@/lib/mgr/money";
 export const IMPORT_ROW_CAP = 5000;
 /** The row cap as operators read it ("5,000"), in the upload help and the over-cap error. */
 export const IMPORT_ROW_CAP_LABEL = IMPORT_ROW_CAP.toLocaleString("en-US");
@@ -99,6 +100,35 @@ const openingQty = z.number().positive().multipleOf(0.01);
 export const isImportUuid = (value?: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value?.trim() ?? "");
 
+/** True when a price cell is whole cents its column can store. */
+const isWholeCents = (value: string) => /^[0-9]+$/.test(value) && Number(value) <= PG_INT_MAX;
+
+/** One line saying what a row adds, for Review and the results: a customer's or brand's name, a ship-to's
+ * customer and label, or a price or stock count with the records it is for. An ID reads as its record's name.
+ * An unknown ID and an invalid price read as typed. Blank cells are left out. */
+export function importRowSummary(kind: ImportKind, row: Record<string, string>, lookups: ImportLookups): string {
+  const cell = (field: string) => row[field]?.trim() ?? "";
+  const named = (field: string, lookup: string) => {
+    const value = cell(field);
+    if (!isImportUuid(value)) return value;
+    return lookups[lookup]?.find(item => item.id.toLowerCase() === value.toLowerCase())?.name ?? value;
+  };
+  const join = (parts: string[], separator = " · ") => parts.filter(Boolean).join(separator);
+  switch (kind) {
+    case "customers": return cell("name");
+    case "products_skus": return cell("product");
+    case "ship_tos": return join([named("customerId", "customers"), cell("label")]);
+    case "channel_prices": {
+      const typed = cell("unitPriceCents"), price = isWholeCents(typed) ? money(Number(typed)) : typed;
+      return join([named("saleChannelId", "channels"), named("priceGroupId", "groups"), named("formatId", "formats"), price]);
+    }
+    case "opening_balances": {
+      const place = join([named("locationId", "locations"), named("binId", "bins")], " / ");
+      return join([named("skuId", "skus"), place, cell("qty")]);
+    }
+  }
+}
+
 /** Reference cells keep their raw UUID/name for durable replay. With lookup data,
  * preview requires one trimmed, case-insensitive exact match; the RPC resolves
  * references authoritatively when lookup data is absent. */
@@ -127,7 +157,7 @@ export function validateImportRow(kind: ImportKind, row: Record<string, string>,
     if (f.type === "state" && !(US_STATE_CODES as readonly string[]).includes(value)) errors.push(`${label} must be a US state code, such as PA`);
     if (f.type === "country" && !(COUNTRY_CODES as readonly string[]).includes(value)) errors.push(`${label} must be a two-letter country code, such as JP`);
     if (["number", "positive", "cents"].includes(f.type ?? "")) {
-      if (!/^[+-]?[0-9]+(\.[0-9]+)?$/.test(value) || !Number.isFinite(Number(value)) || (f.type === "positive" && !openingQty.safeParse(Number(value)).success) || (f.type === "cents" && (!/^[0-9]+$/.test(value) || Number(value) > PG_INT_MAX))) errors.push(`${label} must be ${f.type === "positive" ? "a positive number with at most two decimal places" : f.type === "cents" ? "a whole number from 0 to 2,147,483,647 (100 cents = $1)" : "a decimal"}`);
+      if (!/^[+-]?[0-9]+(\.[0-9]+)?$/.test(value) || !Number.isFinite(Number(value)) || (f.type === "positive" && !openingQty.safeParse(Number(value)).success) || (f.type === "cents" && !isWholeCents(value))) errors.push(`${label} must be ${f.type === "positive" ? "a positive number with at most two decimal places" : f.type === "cents" ? "a whole number from 0 to 2,147,483,647 (100 cents = $1)" : "a decimal"}`);
     }
   }
   if (kind === "opening_balances" && references.binId && references.locationId && references.binId.location_id?.toLowerCase() !== references.locationId.id.toLowerCase()) errors.push("Bin must belong to Location");
