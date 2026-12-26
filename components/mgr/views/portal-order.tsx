@@ -1,4 +1,5 @@
-// Portal order detail with a Reorder link in the footer.
+// Portal order detail with the staff order's status badge beside the title and
+// a Reorder link in the footer.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { BrandHeading } from "@/components/mgr/views/brand-heading";
@@ -25,8 +26,10 @@ export function PortalOrderView({
 }) {
   return (
     <>
-      {E.back("Order history", model.title, undefined, model.backHref)}
-      {E.fld("Status", model.status)}
+      {E.back("Order history", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.status, model.status === "Cancelled" ? "" : "ok")}</span>, undefined, model.backHref)}
+      {model.preOrder ? E.polite(model.preOrder) : null}
+      {model.shipped ? E.fld("Shipped", model.shipped) : null}
+      {model.ships ? E.fld("Ships", model.ships) : null}
       {model.shipTo ? E.fld("Ship-to", model.shipTo) : null}
       {model.requested ? E.fld("Requested", model.requested) : null}
       {model.po ? E.fld("Your PO", model.po) : null}
@@ -37,6 +40,12 @@ export function PortalOrderView({
           {E.row(line.name, line.detail, line.amount, line.warning ? "w" : "")}
         </Fragment>
       ))}
+      {model.totals.length ? (
+        <section aria-label="Order total" className="flex flex-col border-t py-3">
+          <h2 className="text-sm font-medium">Order total</h2>
+          {model.totals.map(([label, value], index) => <Fragment key={index}>{E.fld(label, value)}</Fragment>)}
+        </section>
+      ) : null}
       {model.adjusted ? E.info(model.adjusted) : null}
       {model.changes.map((change, index) => <Fragment key={index}>{E.info(change)}</Fragment>)}
       {model.shortageExplanation ? E.info(model.shortageExplanation) : null}

@@ -1,7 +1,7 @@
 // lib/mgr/repack-view.ts — the Repack sheet's model. Derive both legs from the parent composition.
 // `lots` are the finished-goods lots the cases come out of (#613); the
 // four-packs keep the picked one.
-import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
+import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type RepackOption = { id: string; name: string };
@@ -23,7 +23,8 @@ export type RepackViewModel = {
 
 /** Repack allows fractions; its paired movements store numeric(12,2) units. */
 export function repackQuantityError(qty: string): string | undefined {
-  if (/[eE]/.test(qty)) return "Enter a decimal number without exponent notation.";
+  const notation = numberNotationError(qty);
+  if (notation) return notation;
   const value = Number(qty);
   if (!qty.trim() || !Number.isFinite(value) || value <= 0) return "Enter a quantity above zero.";
   if (value > 9999999999.99) return "Enter a quantity no greater than 9,999,999,999.99.";

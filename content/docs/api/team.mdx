@@ -57,7 +57,9 @@ can be accepted. Replaying the same request ID returns the same new
 
 `resend_staff_invite` takes the `userId` of a member whose `invited` is `true`. It
 sends that person's Auth invitation email again and returns `{ userId }`. Any other
-`userId` is refused with `409 no_pending_invite`. Only an admin may call it.
+`userId` is refused with `409 no_pending_invite`. A person who confirmed the
+address without signing in is refused with `409 invite_email_confirmed`; ask them
+to reset their password. Only an admin may call it.
 `revoke_staff` ends such a membership.
 
 For QuickBooks setup, read `connectionId` and `beerSalesItemId` from
@@ -342,7 +344,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -1282,7 +1284,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone the portal prints, and how many hours until a fermentation reading is overdue
+Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue
 
 | Field | Type | Required |
 | --- | --- | --- |

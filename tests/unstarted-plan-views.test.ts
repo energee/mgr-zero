@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { PlanActions, PackagingSourcePicker } from "@/components/mgr/views/plan-actions";
+import { CancelStartedRun, PlanActions, PackagingSourcePicker } from "@/components/mgr/views/plan-actions";
 import { ClosePackagingRunView } from "@/components/mgr/views/close-packaging-run";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,6 +18,16 @@ it("retains cancelled plans as history without offering physical work", () => {
   expect(runs.upcoming).toEqual([]);
   expect(runs.recent[0]).toMatchObject({ href: "/packaging/cancelled", status: "Cancelled" });
   expect(runs.recent[0]?.verb).toBeUndefined();
+  const [started] = toPackagingRunsViewProps([{ ...batch, run_no: 5, started_at: "2026-09-27T12:00:00Z", qty_planned: 12 }], "UTC").recent;
+  expect(started).toMatchObject({ status: "Started, then cancelled" });
+});
+
+it("offers Cancel run small on a started run, and keeps the start on the cancelled one", () => {
+  const control = renderToStaticMarkup(createElement(CancelStartedRun, {}));
+  expect(control).toContain("Cancel run");
+  expect(control).not.toContain("Reschedule");
+  const page = renderToStaticMarkup(createElement(ClosePackagingRunView, { model: { title: "Run", state: "Cancelled", cancelled: true, startedOn: "Sep 27, 2026" } }));
+  expect(page).toContain("Started Sep 27, 2026, then cancelled");
 });
 
 it("shows plan feedback and hides plan controls for cancelled work", () => {
@@ -29,7 +39,7 @@ it("shows plan feedback and hides plan controls for cancelled work", () => {
   expect(sourceWrapper.match(/<PackagingSourcePicker/g)).toHaveLength(1);
   for (const element of [
     createElement(BrewDayView, { model: { ...brewDayHazy, cancelled: true } }),
-    createElement(ClosePackagingRunView, { model: { title: "Run", plannedOn: "2026-09-28", cancelled: true }, planActions: createElement(PlanActions, { plannedOn: "2026-09-28" }) }),
+    createElement(ClosePackagingRunView, { model: { title: "Run", state: "Cancelled", plannedOn: "2026-09-28", cancelled: true }, planActions: createElement(PlanActions, { plannedOn: "2026-09-28" }) }),
   ]) {
     const html = renderToStaticMarkup(element);
     expect(html).toContain("Cancelled");

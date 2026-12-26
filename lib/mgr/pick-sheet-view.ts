@@ -6,8 +6,9 @@ import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
 import { docNo } from "./doc-no";
 import { plural } from "./plural";
+import { fromTicks, toTicks } from "./quantity-input";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
-import { nextAction, type OrderStatus } from "./order-status";
+import { nextAction, type ActionTone, type OrderStatus } from "./order-status";
 
 export type PickSheetRowView = {
   key: string;
@@ -16,8 +17,7 @@ export type PickSheetRowView = {
   href: string;
   /** The order's next step and the page that does it (#1503): Pick, Ship,
    *  Complete transfer or Put back. A row with none is a plain link to the order (#1026). */
-  verb?: string;
-  actionHref?: string;
+  action?: { verb: string; tone: ActionTone; href: string };
   /** Order was changed after pick (#811): count only the added or raised lines. */
   changedAfterPick?: boolean;
 };
@@ -73,15 +73,15 @@ export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: reado
       const rows = group.map((o) => {
         for (const l of o.order_lines) {
           const total = totals.get(l.sku_id) ?? { skus: l.skus, qty: 0 };
-          totals.set(l.sku_id, { ...total, qty: total.qty + Number(l.qty_ordered) });
+          totals.set(l.sku_id, { ...total, qty: fromTicks(toTicks(total.qty) + toTicks(Number(l.qty_ordered))) });
         }
-        const next = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, roles, o.kind === "taproom_transfer");
+        const action = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, roles, o.kind === "taproom_transfer");
         return {
           key: o.id,
           title: `${o.customers?.name ?? "Transfer"} · ${docNo("ORD", o.order_no, "Order")}`,
           detail: `${o.status} · ${plural(o.order_lines.length, "line")}`,
           href: `/orders/${o.id}`,
-          ...(next.verb === "Open" ? {} : { verb: next.verb, actionHref: next.href }),
+          ...(action.verb === "Open" ? {} : { action }),
           changedAfterPick: o.repick_since ? true : undefined,
         };
       });

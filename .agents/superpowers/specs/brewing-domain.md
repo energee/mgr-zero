@@ -13,6 +13,10 @@ User-facing volume displays are labeled **Volume**. Values of at least one barre
 
 Atomic formats own entered volume and choose from the units allowed by that input (`oz`, `gal`, `bbl`, `mL`, or `L`); composed formats derive it. A SKU only associates a brand with a format. Different volume or packaging, including a different BOM, requires a different format rather than a SKU override.
 
+## Pending brew ingredients
+
+A brew turn with unknown ingredient use counts toward knockout and can receive readings. It is not a zero-ingredient turn. Only a confirmed revision consumes stock. Until then, a material the turn's brew day planned cannot be counted, or its use would come out twice. A pending turn keeps the batch's liquid cost unknown, even if other turns have costs. Reconciliation does not reprice packages already closed.
+
 ## BOM & packaging
 
 A container's retail volume is always recorded for a single container unit — one can, one bottle — never as a case or pack total; the total volume of a selling format is its container's per-unit volume multiplied by the format's unit count (kegs instead carry a barrel volume directly). Every sellable package format (a case of 12oz cans, a keg, a growler) has a bill of materials: the packaging components — cans, lids, labels, boxes, kegs — required to produce one unit of that format, expressed as "quantity of material per package unit." A can format also takes one per-beer label row: the beer's own label item (`brands.label_material_id`), one label per can. A label is priced per label and read per 1,000, as the label vendor quotes it; a label order names each line from the beer as it is called now, its alias first and its name in brackets, never from the label item's stored name. Planned BOM requirements multiply planned outputs by each material line, rounding counted materials up per output before aggregating. At close, the operator confirms actual used, lost and unused quantities at explicit source bins and tracked lots. Used and lost quantities create separate negative material movements; unused quantities are observations only. Counted actuals are whole units, and measured actuals use stored base units with at most four decimal places. First-expiring stock is suggested, but a confirmed source is never silently changed. The immutable run record freezes the reviewed BOM and material facts. Materials are consumed through the packaging run as a whole, not tracked against an individual batch directly — sessions consume materials this way by design, not through any direct batch-to-material link; when a session pulls from multiple batches, the material draw is attributed to the run as a whole, and any leftover volume in a source vessel after a partial transfer is recorded as process loss rather than material consumption.
@@ -47,6 +51,9 @@ removals = ending. Rules that v1 got wrong at least once:
   records the old/new basis, actor, time and reason permanently, and flags every
   filed period whose report figures change or whose start the new basis
   invalidates. Filed snapshots remain unchanged; amended filings happen outside MGR.
+- Beer produced is the knockout volume of each current brew turn, on Brewed on. A batch
+  started by transfer produces nothing. Count overage and shortage are finished-goods
+  adjustments, on the day the ledger counts them.
 - Zero cells print as `0.00`, never blank.
 - The cellar column is the one identity exemption: beer leaves the cellar by being
   packaged, which is not a removal; its balance is carried on the beer-in-process line.

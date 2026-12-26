@@ -175,7 +175,7 @@ export const vesselFv3: VesselDetailViewModel = {
 };
 
 export const vesselNew: VesselDetailViewModel = {
-  title: "New vessel",
+  title: "Add vessel",
   name: "",
   type: "Fermenter",
   typeOptions: ["Fermenter", "Brite", "Barrel", "Kettle", "Other"],
@@ -197,8 +197,8 @@ export const hazyCloseFields: PackagingCloseFieldsModel = {
 };
 
 export const runClosedHazy: RunClosedViewModel = {
-  title: "RUN-0031 · closed",
-  brand: "Hazy IPA",
+  title: "RUN-0031 · Hazy IPA",
+  state: "Closed",
   source: "FV3 · B-0416",
   plannedOn: "2026-09-04",
   closedAt: "2026-09-05T20:00:00Z",

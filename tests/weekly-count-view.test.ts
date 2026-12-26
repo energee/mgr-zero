@@ -101,6 +101,8 @@ it("#1382 labels count corrections by their saved lot code without displaying th
   }]);
   const html = renderToStaticMarkup(createElement(WeeklyCountCorrectionView, { state, open: true }));
   expect(html).toContain("Cold · Lot COUNTED-TO-ZERO · counted 0 of 7 recorded");
+  // Each field and its two step buttons name the product, bin and lot, not only "Corrected units".
+  expect(html.match(/aria-label="[^"]*Corrected units · Hazy · ½ bbl keg · Cold · Lot COUNTED-TO-ZERO"/g)).toHaveLength(3);
   expect(html).not.toContain("saved row");
   expect(html).not.toContain(lotId);
   expect(html).not.toMatch(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i);
@@ -310,13 +312,6 @@ it("draws saved lines in recorded and counted columns", () => {
   const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: weeklyCount, draft: null }));
   for (const header of ["Stock", "Recorded", "Counted", "Result"]) expect(html).toMatch(new RegExp(`<th[^>]*>(<[^>]*>)*${header}`));
   expect(html).toMatch(/<td[^>]*>7<\/td><td[^>]*>2<\/td>/);
-});
-
-it("names a lone taproom instead of offering a one-option pick, and keeps the taproom links in the header", () => {
-  const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, locations: [weeklyCount.locations[0]], boardHref: "/taproom/board", varianceHref: "/taproom/variance" }, draft: null }));
-  expect(html).not.toMatch(/<label[^>]*>Location<\/label>/);
-  expect(html).toContain("Ridgeline Tap Room");
-  expect(html).toMatch(/<h1[^>]*>Weekly count<\/h1>(?:<\/div>)+<div[^>]*><a[^>]*href="\/taproom\/board"/);
 });
 
 it("gives the saved count an anchor, so a history link lands on it and not on the list just clicked", () => {

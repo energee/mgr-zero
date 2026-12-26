@@ -124,6 +124,11 @@ describe("Licenses", () => {
     for (const picker of pickers) expect(picker).toContain("disabled");
   });
 
+  it("shows a stored kind the Add license choices do not offer", () => {
+    const html = htmlOf(createElement(LicenseView, { model: { state: "PA", kind: "manufacturer" }, locked: true }));
+    expect(html).toMatch(/<button\b[^>]*aria-label="Kind"[^>]*>(?:<[^>]*>)*manufacturer</);
+  });
+
   it("names missing or invalid license identity without requiring optional details (#1262)", () => {
     expect(licenseSubmitReason({ state: "", kind: "brewery" })).toBe("Still needed: a state.");
     for (const state of ["123", "P", "PAA", "ZZ"]) {
@@ -409,6 +414,14 @@ describe("Lot trace", () => {
     expect(shipTo({ label: "main", country: "US", address1: "1 Sample St", city: "Sample", state: "PA", zip: "19100" })).toBe("main · 1 Sample St · Sample, PA 19100");
   });
 
+  it("labels a reversed sample as a correction, on the trail and the movements", () => {
+    const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [
+      { ...lotTraceHazy.movements[1], id: "back", qty: 2, bbl: 0.13, compensates_id: "sample" },
+    ] }, DEMO_TIME_ZONE);
+    expect(model.movements?.[0].title).toBe("+2 · Correction · Sample · Hazy IPA · 16 oz case");
+    expect(model.tape[0].label).toContain("Correction · Sample");
+  });
+
   it("rounds each movement's barrels like the balance and names the brand when the lot holds several SKUs", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,
@@ -487,6 +500,12 @@ describe("Lot trace", () => {
     expect(JSON.stringify(model)).not.toMatch(/\b\d{1,2}\/\d{1,2}\b/);
   });
 
+  it("names the day a movement counts on when it was recorded on another", () => {
+    const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [{ ...lotTraceHazy.movements[1], occurred_on: "2026-08-31" }] }, DEMO_TIME_ZONE);
+    expect(model.tape[0].when).toBe("Sep 2, 2026 · counts on Aug 31, 2026");
+    expect(model.movements![0].detail).toContain("Sep 2, 2026 · counts on Aug 31, 2026");
+  });
+
   it("does not repeat a brand-owned SKU name and keeps the empty-recipient state", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,
@@ -501,6 +520,43 @@ describe("Lot trace", () => {
 
 
 describe("Material lot trace (#817)", () => {
+  it.each([false, true])("flags pending member turns alongside recorded ingredients (recorded ingredients: %s)", recorded => {
+    const snapshot = {
+      ...lotTraceHazy,
+      ingredients: recorded ? lotTraceHazy.ingredients : [],
+      pending_turns: [{ id: "turn-2", batch_id: "batch-40", batch_no: 40, turn: 2, brewed_on: "2026-08-10" }],
+    };
+    const model = toLotTraceViewProps(snapshot, DEMO_TIME_ZONE, "/compliance", ["sales"]);
+    const html = htmlOf(createElement(LotTraceView, { model }));
+    expect(html).toContain("Ingredient trace incomplete");
+    expect(html).toContain("B-0040 · Turn 2");
+    expect(html).toContain("Ingredients pending · brewed Aug 10, 2026");
+    expect(model.ingredients).toEqual(recorded ? [expect.objectContaining({ title: "Citra hops", detail: "H-77 · Boil · 8 lb" })] : []);
+    expect(model.recipients).toEqual([]);
+    const cleared = toLotTraceViewProps({ ...snapshot, pending_turns: [] }, DEMO_TIME_ZONE);
+    expect(htmlOf(createElement(LotTraceView, { model: cleared }))).not.toContain("Ingredient trace incomplete");
+  });
+
+  it("separates brewery-wide unknown use from confirmed material-lot results", () => {
+    const snapshot = {
+      ...materialLotTraceCitra, used: [], batches: [], lots: [], recipients: [],
+      pending_turns: [{ id: "turn-1", batch_id: "unassigned", batch_no: 42, turn: 1, brewed_on: "2026-08-11" }],
+    };
+    const model = toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE, "/compliance");
+    const html = htmlOf(createElement(MaterialLotTraceView, { model }));
+    expect(html).toContain("Ingredient trace incomplete");
+    expect(html).toContain("Ingredients pending · brewery-wide");
+    expect(html).toContain("B-0042 · Turn 1");
+    expect(html).toContain("Ingredients pending · brewed Aug 11, 2026");
+    expect(html).toContain("they do not establish that this material lot was used in these turns");
+    expect(html).toContain("No recorded consumption");
+    expect(html).toContain("No recorded finished lots");
+    expect(html).toContain("No recorded shipments of these lots");
+    expect(model).toMatchObject({ uses: [], lots: [], recipients: [] });
+    const cleared = toMaterialLotTraceViewProps({ ...snapshot, pending_turns: [] }, DEMO_TIME_ZONE);
+    expect(htmlOf(createElement(MaterialLotTraceView, { model: cleared }))).not.toContain("Ingredient trace incomplete");
+  });
+
   it("shows current vessel/status for unpackaged batch use", () => {
     const snapshot = { ...materialLotTraceCitra, batches: materialLotTraceCitra.batches.map(batch => ({ ...batch, in_vessel: "FV-RECALL" })) };
     expect(htmlOf(createElement(MaterialLotTraceView, { model: toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE) }))).toContain("FV-RECALL");

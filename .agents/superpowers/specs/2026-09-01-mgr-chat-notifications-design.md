@@ -33,7 +33,7 @@ The first implementation is Slack-only. The MGR data model and notification cont
 - Personal DMs are state-change driven. The team channel receives morning and midday unresolved summaries.
 - Brewery timezone and default quiet hours control delivery; linked users may override their own quiet hours.
 - No notification class bypasses quiet hours in the first release. App Home remains current during quiet hours.
-- The first notification bundle is submitted orders, picks due, assigned next delivery, and overdue fermentation readings. Stage 2 extends these four to the seven reasons in `lib/commands/chat.ts`.
+- The first notification bundle is submitted orders, picks due, assigned next delivery, and overdue fermentation readings. Stage 2 expands to the seven reasons in `notificationReasonSchema` (`lib/chat/contracts.ts`): six personal reminders and one channel-only digest.
 - MGR owns a brewery-level fermentation reading cadence, default 24 hours and bounded to 1–168 hours. The same value drives Today and every chat provider.
 - Projection-only ships before any MGR domain mutation from Slack.
 - Fermentation reading is the first candidate operational modal after the trust and replay gates close.
@@ -125,7 +125,7 @@ The canonical frames live in `components/mgr/screens.tsx` (build step 8, the **C
 | Submitted order awaits confirmation | Sales, admin | Owning Today/order query; submitted transition | Safe order label, requested date, reason review is required | Order no longer submitted or actor no longer eligible | Open authenticated MGR order confirmation |
 | Confirmed order is due to pick | Warehouse, admin | Owning Today/pick query using requested ship date and state; undated confirmed orders have a null due time and are always due | Order label, source, line count, due time; undated detail is "pick due · no ship date" | Order leaves eligible pick state, receives a future ship date, or assignment/role changes | Open authenticated MGR pick flow |
 | Assigned next delivery is ready | Assigned driver, admin | Owning Today/route query using current route and open stop | Stop label, destination-safe label, scheduled time | Stop completes, route changes, or assignment changes | Open authenticated MGR delivery flow |
-| Fermentation reading is overdue | Brewer, admin | Owning Today/cellar query; open occupancy whose latest reading (or occupancy start when none) is at least the brewery's configured 1–168-hour cadence old | Vessel, reading age, prior-reading time | A qualifying reading lands, occupancy closes, cadence changes so it is no longer overdue, or actor loses access | Open authenticated MGR reading flow |
+| Fermentation reading is overdue | Brewer, admin | Owning Today/cellar query; open occupancy outside a brite tank whose latest reading (or occupancy start when none) is at least the brewery's configured 1–168-hour cadence old | Vessel, reading age, prior-reading time | A qualifying reading lands, occupancy closes, cadence changes so it is no longer overdue, or actor loses access | Open authenticated MGR reading flow |
 
 The notification layer does not invent due rules. Each reason depends on an owning MGR query that returns a stable subject reference, current reason, due time, state/version token, eligible actors, and resolution condition. If the application cannot provide that contract, the reason does not ship.
 
@@ -748,7 +748,7 @@ No domain writes from Slack.
 
 ### Stage 2 — daily operations projection
 
-Enable the seven current reasons (`submitted_order`, `pick_due`, `restock_due`, `delivery_next`, `fermentation_reading_overdue`, `invoice_question`, `operations_digest`; `lib/commands/chat.ts`) through App Home, state-change DMs, and twice-daily private operations summaries. Add quiet hours, message update/resolution, and integration health.
+Use `notificationReasonSchema` in `lib/chat/contracts.ts` for the full list of reasons. App Home and state-change DMs use the six `PERSONAL_NOTIFICATION_REASONS`. Send `operations_digest` only to the private operations channel twice a day. Add quiet hours, message update/resolution, and integration health.
 
 ### Stage 3 — integration-owned forms
 

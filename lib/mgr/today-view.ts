@@ -11,7 +11,7 @@ export type TodayIcon = "package" | "truck" | "route" | "thermo" | "beer" | "tas
 
 export type TodayRowView = {
   key: string;
-  /** The record: an order, invoice or vessel label. */
+  /** The record: an order, invoice, batch or vessel label. */
   title: string;
   /** The order this row is about, live only: tapping the row opens it in the order sheet (lib/mgr/order-sheet.ts). */
   orderId?: string;
@@ -40,6 +40,9 @@ export type TodayRowView = {
 
 /** A ship or route date is past due once its brewery day is before today's (#993); Work judges order rows by it too. */
 export const pastDueDay = (dueAt: string, timeZone: string, today: string) => breweryDate(timeZone, new Date(dueAt)) < today;
+
+/** A timed due instant (a tank reading's) is past due once it arrives; Work judges reading rows by it too. */
+export const pastDueTime = (due: Date, now: Date) => due <= now;
 
 /** A quick action above Today's rows; the inventory leaves out `href`. */
 export type TodayAction = { label: string; href?: string };
@@ -72,6 +75,8 @@ const SUBJECT_ICON: Record<TodayItem["subjectType"], TodayIcon> = {
   delivery: "route",
   occupancy: "thermo",
   invoice: "invoice",
+  brew_record: "beer",
+  packaging_run: "package",
 };
 
 /** The verb and tone each Today reason offers. Today and Work (lib/commands/landings.ts)
@@ -86,13 +91,18 @@ const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "s
   refused_credit: ["Return and credit", "attention"],
   fermentation_reading_overdue: ["Record", "info"],
   packaging_pending: ["Reconcile packaging", "attention"],
+  ingredients_pending: ["Reconcile ingredients", "attention"],
+  packaging_overdue: ["View run", "attention"],
+  shipped_not_invoiced: ["Add to route", "attention"],
   invoice_question: ["Answer", "info"],
 };
 
-/** The Today reader routes a transfer to Complete instead of Ship. */
+/** The Today reader routes a transfer to Complete instead of Ship, and uninvoiced beer to its order for someone who cannot plan routes. */
 export function todayAction(item: Pick<TodayItem, "reason" | "href">) {
   const [verb, tone] = TODAY_VERB[item.reason];
-  return { verb: item.reason === "ship_due" && item.href.endsWith("/complete") ? "Complete transfer" : verb, tone };
+  if (item.reason === "ship_due" && item.href.endsWith("/complete")) return { verb: "Complete transfer", tone };
+  if (item.reason === "shipped_not_invoiced" && item.href.startsWith("/orders/")) return { verb: "View order", tone };
+  return { verb, tone };
 }
 
 const reviewSubject = {
@@ -100,6 +110,8 @@ const reviewSubject = {
   delivery: { command: "get_delivery_stop", label: "Review delivery stop" },
   occupancy: { command: "list_occupancies", label: "Review occupied tanks" },
   invoice: { command: "list_invoice_questions", label: "Review buyer questions" },
+  brew_record: { command: "get_brew_record", label: "Review brew record" },
+  packaging_run: { command: "get_packaging_run", label: "Review packaging run" },
 } satisfies Record<TodayItem["subjectType"], { command: string; label: string }>;
 
 const reviewPendingPackaging = { command: "list_late_packaging_sources", label: "Review pending packaging" };
@@ -126,6 +138,9 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
   refused_credit: "Refused",
   fermentation_reading_overdue: "Reading due",
   packaging_pending: "Packaging pending",
+  ingredients_pending: "Ingredients pending",
+  packaging_overdue: "Packaging due",
+  shipped_not_invoiced: "Shipped, not invoiced",
   invoice_question: "Question",
 };
 
@@ -143,7 +158,7 @@ export type TodaySnapshot = {
   now?: Date;
 };
 
-/** Reasons whose dueAt is a real instant. The others (ship and route dates)
+/** Reasons whose dueAt is a real instant. The others (ship, route and packaging dates)
  *  store midnight of a calendar day that their detail already names, so a clock
  *  time there would be invented. */
 const TIMED_DUE: TodayItem["reason"][] = ["fermentation_reading_overdue"];
@@ -152,7 +167,7 @@ const TIMED_DUE: TodayItem["reason"][] = ["fermentation_reading_overdue"];
  *  "due 6:00 PM", in the brewery zone; a due time on another brewery day also names the date. */
 function dueText(due: Date, timeZone: string, now: Date): string {
   const when = breweryDate(timeZone, due) === breweryDate(timeZone, now) ? formatTimeOfDay(due, timeZone) : formatDateTime(due, timeZone);
-  return due <= now ? `since ${when}` : `due ${when}`;
+  return pastDueTime(due, now) ? `since ${when}` : `due ${when}`;
 }
 
 export const NOTHING_WAITING: EmptyState = { title: "No tasks due in your queue" };
@@ -171,16 +186,11 @@ export function toTodayViewProps(s: TodaySnapshot): TodayViewModel {
   };
 }
 
-/** An order's detail without what the State and Ships cells already say. get_today
- *  writes "<state> · ships <date>[ · changed after pick]" or "<state> · no ship date"
- *  (and Slack and Work still read that whole text); Today keeps the rest. */
-/** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due"). */
+/** The detail's parts without a leading one that repeats the State column ("reading due" under "Reading due").
+ *  get_today writes the whole text, which Slack and Work still read. For an order that is
+ *  "<state> · ships <date>[ · changed after pick | · picked short]" or "<state> · no ship date". */
 function withoutState(detail: string, state: string): string[] {
   return detail.split(" · ").filter((part, i) => !(i === 0 && part.toLowerCase() === state.toLowerCase()));
-}
-
-function orderDetail(detail: string, state: string, ships: string | undefined): string {
-  return withoutState(detail, state).filter((part) => !(ships && part.startsWith("ships "))).join(" · ");
 }
 
 function todayRows(s: TodaySnapshot): TodayViewModel {
@@ -217,12 +227,14 @@ function todayRows(s: TodaySnapshot): TodayViewModel {
       if (it.dueAt && !s.timeZone) throw new Error(`toTodayViewProps: ${it.safeLabel} has a dueAt and needs the brewery time zone`);
       const timed = it.dueAt && TIMED_DUE.includes(it.reason) ? new Date(it.dueAt) : null;
       const pastDay = Boolean(it.dueAt && !timed && pastDueDay(it.dueAt, s.timeZone!, today!));
-      const overdue = pastDay || Boolean(timed && timed <= now);
+      const overdue = pastDay || Boolean(timed && pastDueTime(timed, now));
       const order = it.subjectType === "order";
       const ships = order && it.dueAt ? formatMonthDay(breweryDate(s.timeZone!, new Date(it.dueAt))) : undefined;
-      let detail = it.detail;
-      if (timed) detail = [...withoutState(it.detail, TODAY_STATE[it.reason]), dueText(timed, s.timeZone!, now)].join(" · ");
-      else if (order) detail = orderDetail(it.detail, TODAY_STATE[it.reason], ships);
+      const said = withoutState(it.detail, TODAY_STATE[it.reason]);
+      const detail = [
+        ...said.filter((part) => !(ships && part.startsWith("ships "))),
+        ...(timed ? [dueText(timed, s.timeZone!, now)] : []),
+      ].join(" · ");
       return {
         key: `${it.reason}:${it.subjectId}`,
         title: it.safeLabel,

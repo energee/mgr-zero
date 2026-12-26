@@ -99,10 +99,10 @@ The live application is the UI source of truth. Start at the route or trigger,
 follow its authorized queries and commands, and change the existing form or
 view. Keep product rules in their current owners. Never invent missing data or
 permissions. Record unresolved product or schema decisions in the relevant plan.
-Use shared E controls first (`E.pick`, `E.edit`, `E.sw`), plus Qty,
-VolumeField, TimeWindowField and Palette. Lint rejects native selects and number
-inputs in product screens. Preserve responsive layout, accessibility, validation,
-request IDs, busy states and error recovery.
+Before writing markup, pick the control from "Choosing a screen control" in
+`.agents/ARCHITECTURE.md`. Lint rejects native selects and number inputs in
+product screens. Preserve responsive layout, accessibility, validation, request
+IDs, busy states and error recovery.
 
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
@@ -176,8 +176,8 @@ what a user is allowed to see.
    (`.agents/skills/browse/SKILL.md`): `bunx agent-browser --session <name> open
    http://localhost:<port>/...` (the port `next dev` printed) then `snapshot` /
    `get text` / `screenshot`, and
-   `close` the same session when done. `<name>` is the branch with `/` → `-`;
-   the skill has the exact incantation and why the session matters.
+   `close` the same session when done. The skill says how to form `<name>` and why
+   the session matters.
    A test failing on a missing column or relation usually means a stale
    test schema: run `MGR_TEST_DB_RESET=1 scripts/test-db.sh` before changing
    code (without the variable it resets only when the migrations changed).

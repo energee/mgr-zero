@@ -6,12 +6,15 @@ import { canRetireCommandFailure } from "@/lib/commands/failure";
 import type { PackName } from "./enums";
 import { fromPacks, packNoun, unitWord } from "./pack-qty";
 import { plural } from "./plural";
+import { isNumber } from "./quantity-input";
 
-// The count RPC replays a completed request before checking its revision.
-// This exact refusal therefore proves even an uncertain earlier send did not
-// commit. Other conflicts (including request identity mismatches) do not.
+// The count RPC replays a completed request before checking pending brews or
+// its revision. Either refusal therefore proves even an uncertain earlier send
+// did not commit. Other conflicts (including request identity mismatches) do not.
 export function canRetireMaterialCountFailure(status: number, retrying: boolean, code: string | undefined, message: string) {
-  return (status === 409 && code === "conflict" && message === "Material stock changed. Preview the count again.")
+  const refusedBeforeWriting = message === "Material stock changed. Preview the count again."
+    || message.startsWith("Reconcile ingredients on ");
+  return (status === 409 && code === "conflict" && refusedBeforeWriting)
     || canRetireCommandFailure(status, retrying, code);
 }
 
@@ -88,11 +91,11 @@ export function materialsHeldAt<M extends { id: string }>(
 /** The lines a count sends: each listed material with a quantity typed in
  *  `counts` (keyed by material id), in base units. `inPacks` marks the materials
  *  whose count was typed in packs. Null when none is typed or a typed one is
- *  not a number of zero or more, so the form withholds Preview count. */
+ *  not a plain-notation number of zero or more, so the form withholds Preview count. */
 export function countLines(materials: { id: string; packSize?: number }[], counts: Record<string, string>, inPacks: Record<string, boolean> = {}): { materialId: string; qty: number }[] | null {
   const typed = materials.filter((material) => (counts[material.id] ?? "") !== "");
   const lines = typed.map((material) => ({ materialId: material.id, qty: baseQty(material, counts[material.id], inPacks[material.id]) }));
-  const valid = lines.every((line) => Number.isFinite(line.qty) && line.qty >= 0);
+  const valid = typed.every((material) => isNumber(counts[material.id])) && lines.every((line) => line.qty >= 0);
   return lines.length > 0 && valid ? lines : null;
 }
 

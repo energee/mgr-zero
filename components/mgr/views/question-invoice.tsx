@@ -34,9 +34,9 @@ export function QuestionInvoiceView({
         {onBody && <FieldDescription className="text-right">{body.length.toLocaleString("en-US")} of {MAX_BODY.toLocaleString("en-US")} characters{body.length >= MAX_BODY ? " · longer text is cut off" : ""}</FieldDescription>}
       </Field>}
       {messages}
-      {footer !== undefined ? footer : sent
+      {footer !== undefined ? footer : E.pin(sent
         ? <Button type="button" onClick={onClose}>Close</Button>
-        : <Button type="submit" disabled={sending || (!!onBody && !body.trim())}>{sending ? "Sending…" : `Send to ${model.breweryName}`}</Button>}
+        : <Button type="submit" disabled={sending || (!!onBody && !body.trim())}>{sending ? "Sending…" : `Send to ${model.breweryName}`}</Button>)}
     </>
   );
 }

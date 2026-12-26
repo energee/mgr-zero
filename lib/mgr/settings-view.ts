@@ -1,11 +1,10 @@
-// lib/mgr/settings-view.ts — view-model for Settings (get_brewery extras).
-import type { GatewayModelOption } from "@/lib/chat/models";
-import type { ReportingBasisCorrection } from "@/lib/commands/compliance";
+// lib/mgr/settings-view.ts — view-model for the Settings list (what each row
+// says is set) and for its Brewery details, Production defaults and Material
+// suggestions forms.
+import { connectionStateLabel, timezoneLabel } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { phoneError } from "@/lib/mgr/phone";
-import type { UnitsViewModel } from "@/lib/mgr/units-view";
-import type { ReleaseSettingsValues, ReleaseShareRow } from "@/lib/mgr/release-settings-view";
-import type { PalletRulesValues } from "@/lib/mgr/pallet-rules-view";
+import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { dollarsInput, optionalMoneyError, toCents } from "@/lib/mgr/money";
 
 export type BrewerySettings = {
@@ -19,19 +18,26 @@ export type BrewerySettings = {
   label_break_qty: number | null; label_break_price_per_1000_cents: number | null;
 };
 
-export type BrewerySettingsValues = {
-  name: string; timezone: string; ttb: string; phone: string; hours: string;
-  daysToPackage: string; booksOpenedOn: string;
+/** The Brewery details form's fields as text. */
+export type BreweryDetailsValues = { name: string; timezone: string; ttb: string; phone: string; booksOpenedOn: string };
+
+export function toBreweryDetailsValues(brewery: BrewerySettings): BreweryDetailsValues {
+  return {
+    name: brewery.name, timezone: brewery.timezone, ttb: brewery.ttb_registry_no ?? "",
+    phone: brewery.customer_phone ?? "", booksOpenedOn: brewery.books_opened_on ?? "",
+  };
+}
+
+/** The Production defaults form's fields as text. */
+export type ProductionDefaultsValues = {
+  hours: string; daysToPackage: string;
   /** "" is None. The prices are dollars per 1,000 labels, two decimals. */
   labelVendorId: string; labelPrice: string; breakQty: string; breakPrice: string;
 };
 
-export function toBrewerySettingsValues(brewery: BrewerySettings): BrewerySettingsValues {
+export function toProductionDefaultsValues(brewery: BrewerySettings): ProductionDefaultsValues {
   return {
-    name: brewery.name, timezone: brewery.timezone, ttb: brewery.ttb_registry_no ?? "",
-    phone: brewery.customer_phone ?? "",
     hours: String(brewery.fermentation_reading_due_hours), daysToPackage: String(brewery.days_to_package),
-    booksOpenedOn: brewery.books_opened_on ?? "",
     labelVendorId: brewery.label_vendor?.id ?? "", labelPrice: dollarsInput(brewery.label_price_per_1000_cents),
     breakQty: brewery.label_break_qty == null ? "" : String(brewery.label_break_qty),
     breakPrice: dollarsInput(brewery.label_break_price_per_1000_cents),
@@ -45,7 +51,7 @@ export function labelVendorOptions(active: { id: string; name: string }[], store
   return [{ value: "", label: "None" }, ...vendors.map((vendor) => ({ value: vendor.id, label: vendor.name }))];
 }
 
-type LabelValues = Pick<BrewerySettingsValues, "labelVendorId" | "labelPrice" | "breakQty" | "breakPrice">;
+type LabelValues = Pick<ProductionDefaultsValues, "labelVendorId" | "labelPrice" | "breakQty" | "breakPrice">;
 
 /** The four label fields as set_brewery_operating_defaults takes them: null for None or a blank field. */
 function labelInput(values: LabelValues) {
@@ -58,7 +64,7 @@ function labelInput(values: LabelValues) {
 }
 
 /** The label fields to send, or undefined when none changed: the command then keeps the stored
- *  values, and a save of the other details does not take the cellar lock a label save takes. */
+ *  values, and a save of the other defaults does not take the cellar lock a label save takes. */
 export function labelSettingsChange(values: LabelValues, initial: LabelValues) {
   const input = labelInput(values);
   return JSON.stringify(input) === JSON.stringify(labelInput(initial)) ? undefined : input;
@@ -71,7 +77,7 @@ function labelReasons(values: LabelValues): string[] {
   if (optionalMoneyError(values.labelPrice) || (labelVendorId && price === null)) missing.push("a label price per 1,000");
   if ((values.breakQty.trim() === "") !== (values.breakPrice.trim() === "")) missing.push("both the break quantity and its price, or neither");
   else if (qty !== null) {
-    if (!Number.isInteger(qty) || qty < 1) missing.push("a break quantity of 1 or more (whole numbers)");
+    if (numberNotationError(values.breakQty) || !Number.isInteger(qty) || qty < 1) missing.push("a break quantity of 1 or more (whole numbers)");
     if (optionalMoneyError(values.breakPrice) || price === null || breakPrice === null || breakPrice >= price) missing.push("a break price below the label price");
   }
   return missing;
@@ -81,42 +87,41 @@ export function readingDueHoursIsValid(hours: number): boolean {
   return Number.isInteger(hours) && hours >= 1 && hours <= 168;
 }
 
-export function breweryOperatingDefaultsCommand(values: Pick<BrewerySettingsValues, "hours" | "daysToPackage">) {
-  const readingDueHours = Number(values.hours);
-  const daysToPackage = Number(values.daysToPackage);
+export function breweryOperatingDefaultsCommand(values: Pick<ProductionDefaultsValues, "hours" | "daysToPackage">) {
   return {
     name: "set_brewery_operating_defaults",
-    input: { readingDueHours, daysToPackage },
-    valid: readingDueHoursIsValid(readingDueHours)
-      && Number.isInteger(daysToPackage) && daysToPackage >= 1 && daysToPackage <= 120,
+    input: { readingDueHours: Number(values.hours), daysToPackage: Number(values.daysToPackage) },
   };
 }
 
-/** Compare the values sent by Settings, not harmless whitespace or numeric formatting. */
-export function brewerySettingsReason(values: BrewerySettingsValues, initial: BrewerySettingsValues): string | null {
+/** Why Save brewery is withheld, or null. Harmless whitespace is not a change. */
+export function breweryDetailsReason(values: BreweryDetailsValues, initial: BreweryDetailsValues): string | null {
   const missing: string[] = [];
   if (!values.name.trim()) missing.push("a brewery name");
   if (!values.timezone.trim()) missing.push("a timezone");
   if (phoneError(values.phone)) missing.push("a phone number, such as (503) 555-0142");
-  const { readingDueHours, daysToPackage } = breweryOperatingDefaultsCommand(values).input;
-  if (!readingDueHoursIsValid(readingDueHours)) missing.push("reading overdue hours from 1 to 168 (whole numbers)");
-  if (!Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
-  missing.push(...labelReasons(values));
   if (missing.length) return submitReason(missing);
-  // The label fields compare as the command values they send (labelSettingsChange); the rest compare here.
-  const labelKeys: (keyof BrewerySettingsValues)[] = ["labelVendorId", "labelPrice", "breakQty", "breakPrice"];
-  const otherKeys = (Object.keys(values) as (keyof BrewerySettingsValues)[]).filter(key => !labelKeys.includes(key));
-  const changed = labelSettingsChange(values, initial) !== undefined || otherKeys.some(key => {
-    if (key === "hours" || key === "daysToPackage") return Number(values[key]) !== Number(initial[key]);
-    return values[key].trim() !== initial[key].trim();
-  });
+  const changed = (Object.keys(values) as (keyof BreweryDetailsValues)[]).some(key => values[key].trim() !== initial[key].trim());
   return submitReason(changed ? [] : ["a change to brewery details"]);
 }
 
+/** Why Save production defaults is withheld, or null. Compares the numbers sent, not how they were typed. */
+export function productionDefaultsReason(values: ProductionDefaultsValues, initial: ProductionDefaultsValues): string | null {
+  const missing: string[] = [];
+  const { readingDueHours, daysToPackage } = breweryOperatingDefaultsCommand(values).input;
+  if (numberNotationError(values.hours) || !readingDueHoursIsValid(readingDueHours)) missing.push("reading overdue hours from 1 to 168 (whole numbers)");
+  if (numberNotationError(values.daysToPackage) || !Number.isInteger(daysToPackage) || daysToPackage < 1 || daysToPackage > 120) missing.push("days to package from 1 to 120 (whole numbers)");
+  missing.push(...labelReasons(values));
+  if (missing.length) return submitReason(missing);
+  const changed = labelSettingsChange(values, initial) !== undefined
+    || readingDueHours !== Number(initial.hours) || daysToPackage !== Number(initial.daysToPackage);
+  return submitReason(changed ? [] : ["a change to production defaults"]);
+}
+
 /** Server refreshes may arrive between independent writes. Keep locally edited fields. */
-export function refreshBrewerySettingsValues(previous: BrewerySettingsValues, values: BrewerySettingsValues, initial: BrewerySettingsValues): BrewerySettingsValues {
+export function refreshSettingsValues<T extends Record<string, string>>(previous: T, values: T, initial: T): T {
   const refreshed = { ...values };
-  for (const key of Object.keys(initial) as (keyof BrewerySettingsValues)[]) {
+  for (const key of Object.keys(initial) as (keyof T)[]) {
     if (values[key] === previous[key]) refreshed[key] = initial[key];
   }
   return refreshed;
@@ -140,39 +145,45 @@ export function suggestionOutcomesLine(outcomes: SuggestionOutcomes | undefined)
   return `${outcomes.suggested} of ${outcomes.asked} names got a suggestion · ${outcomes.kept} kept · ${outcomes.changed} changed`;
 }
 
+/** A Settings row's second line, and whether an Admin has something to fix there. */
+export type SettingsStatus = { detail: string; attention: boolean };
+
+/** Connection states that stopped working. Never having connected is a choice, not a fault. */
+const BROKEN_CONNECTION = ["recovery_required", "needs_reauthorization"];
+
+/** "QuickBooks · Connected · Demo Books". `state` is undefined when it could not be read. */
+export function connectionStatus(product: string, state: string | undefined, account?: string | null): SettingsStatus {
+  if (state === undefined) return { detail: `${product} · status unavailable`, attention: false };
+  const working = state === "connected" || state === "active";
+  return {
+    detail: [product, connectionStateLabel(state), ...(working && account ? [account] : [])].join(" · "),
+    attention: BROKEN_CONNECTION.includes(state),
+  };
+}
+
+/** COLA search and label retrieval refuse without the TTB number, so a blank one is asked for here too. */
+export function breweryStatus({ timezone, ttb }: { timezone: string; ttb: string }): SettingsStatus {
+  return ttb.trim() ? { detail: timezoneLabel(timezone), attention: false } : { detail: "Add your TTB registry number", attention: true };
+}
+
+/** `warehouse` is the portal fulfillment warehouse's name, undefined when none is set or it lost its Warehouse use. */
+export function fulfillmentStatus(warehouse: string | undefined): SettingsStatus {
+  return warehouse
+    ? { detail: `Portal orders ship from ${warehouse}`, attention: false }
+    : { detail: "Choose the warehouse portal orders ship from", attention: true };
+}
+
 export type SettingsViewModel = {
-  backHref?: string;
   name: string;
-  timezone: string;
-  timezoneOptions: string[];
-  ttb: string;
-  phone: string;
-  overdueHours: string;
-  daysToPackage: string;
-  /** The day compliance reports start counting (YYYY-MM-DD), or "" when unset. */
-  booksOpenedOn: string;
-  hasFiledReports?: boolean;
-  basisCorrections?: ReportingBasisCorrection[];
-  aiModel: string;
-  aiModels: GatewayModelOption[];
-  /** Whether outside agents such as Claude or ChatGPT may connect. */
-  agentsEnabled: boolean;
-  /** The TypeSafe key status and the "Suggest kinds for new materials" switch. */
-  suggestions: TypeSafeKeyStatus;
   /** Tenancy: "shared" (many breweries on one deployment) or "dedicated" (MGR_DEDICATED); not where the app runs. */
   deployment: string;
-  /** Portal fulfillment location id, or null when none is set. */
-  warehouseId: string | null;
-  warehouseOptions: { id: string; name: string }[];
-  locations: string;
   team: string;
-  /** The brewery gravity unit chips; live passes GravityUnitForm in their place. */
-  units?: UnitsViewModel;
-  /** The Releases section and each customer's limit; live passes ReleaseSettingsForm in their place. */
-  releases?: ReleaseSettingsValues;
-  releaseShares?: ReleaseShareRow[];
-  /** The Pallets section and its keg size columns; live passes PalletRulesForm in its place. */
-  pallets?: { values: PalletRulesValues; sizes: string[] };
+  locations: string;
+  brewery: SettingsStatus;
+  fulfillment: SettingsStatus;
+  accounting: SettingsStatus;
+  pos: SettingsStatus;
+  chat: SettingsStatus;
 };
 
 /**

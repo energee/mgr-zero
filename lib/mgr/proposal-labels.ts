@@ -9,6 +9,7 @@
 // A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
+import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
@@ -37,6 +38,8 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
     record_stock_transfer_pick: ["stock_transfer_line"], receive_stock_transfer: ["stock_transfer_line"],
     correct_taproom_count: ["taproom_count_line"],
   },
+  // The void moves the row, so a card already approved finds its reading among the voided ones.
+  readingId: { void_fermentation_reading: ["fermentation_reading", "voided_reading"] },
   recordId: { correct_packaging_material_record: ["packaging_material_record"], correct_brew_record: ["brew_record"] },
   connectionId: { disconnect_qbo: ["qbo_connection"], disconnect_square: ["pos_connection"] },
   deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"] },
@@ -68,7 +71,12 @@ const FUNCTION_READS: Record<string, (ctx: Ctx, input: unknown) => Promise<[id: 
   },
 };
 
-const LABELS: Record<string, RecordLabel> = RECORD_LABELS;
+/** A card names a SKU as an order line does, from its brand and format: a SKU saved as "Hazy #7 · Case" keeps
+ * that name after its brand is renamed. Search uses the RECORD_LABELS entry, which is the saved name. */
+const LABELS: Record<string, RecordLabel> = {
+  ...RECORD_LABELS,
+  sku: { table: "skus", select: "id, name, brands(name), formats(name)", label: row => lineLabel(row as BrandedSku).name },
+};
 
 /** Every kind of record this module can name. */
 export const LABEL_KINDS = [...Object.keys(LABELS), ...Object.keys(FUNCTION_READS)];

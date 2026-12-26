@@ -1,7 +1,9 @@
 import { BREW_DAY_STAGES, isBrewDayStage, type FermentationStage, type IngredientStage } from "./recipe-process-view";
 import { materialSourceKey, restoreSources } from "./material-source";
 import { batchQty } from "./pack-qty";
-import { fromTicks, toTicks } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
+import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
+import { isoDate } from "@/lib/commands/registry";
 // lib/mgr/brew-day-view.ts — view-model for Brew day.
 export type BrewDayLotView = { key: string; title: string; detail: string };
 /** `holding` is set on a vessel with beer in it now: the batch there ("Pils · B-0409"), or "" when it has no name. */
@@ -27,13 +29,13 @@ export type BrewPlanIngredient = { id: string; material_id: string; materialName
  *  before the brand was carried lacks recipeBrand and reads by its name. */
 export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { recipe_id?: string; version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
     mash_temp_f?: number | null; target_mash_ph?: number | null; pre_boil_bbl?: number | null; boil_minutes?: number | null;
-    whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
+    whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; whirlpool_rest_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
   ingredients?: BrewPlanIngredient[];
   waterAdditions?: BrewWaterAddition[] };
 /** A pinned plan's water addition (recipe_water_additions): an absolute amount in its own unit (g, mL or oz) and stage
  *  (mash, sparge or kettle); baseUnit is its material's stock unit. */
 export type BrewWaterAddition = { id: string; material_id: string; materialName: string; qty: number; unit: string; stage: string; baseUnit: string };
-export type BrewRecordView = { id: string; turn: number; initial_bbl: number; brewed_on: string; created_at: string; correction_reason: string | null; corrects_id: string | null;
+export type BrewRecordView = { id: string; turn: number; initial_bbl: number; brewed_on: string; created_at: string; correction_reason: string | null; corrects_id: string | null; ingredients_pending?: boolean;
   plan_snapshot: BrewPlan; process: Record<string, number>; additions: { id: string; material_name: string; unit: string; confirmed_qty: number; stage: IngredientStage; recipe_ingredient_id: string | null; lot_code: string | null; location_name: string; bin_name: string;
     source: { material_id: string; location_id: string; bin_id: string; lot_id: string | null } }[] };
 export type BatchPackagingRun = {
@@ -50,6 +52,8 @@ export type BrewDayViewModel = {
   actuals?: BrewActualDraft[];
   process?: Record<string, string>;
   confirmEmpty?: boolean;
+  /** Record the real knockout and process without confirming ingredients or posting material use. */
+  ingredientsPending?: boolean;
   plan?: BrewPlan;
   records?: BrewRecordView[];
   packagingRuns?: (BatchPackagingRun & { href: string })[];
@@ -110,13 +114,69 @@ export function brewPlanActuals(plan: BrewPlan, volume: number, sources: BrewMat
   });
 }
 
+const TEMP = "Enter a temperature from 25 to 212 °F.";
+const MINUTES = "Enter whole minutes, zero or more.";
+/** Each process reading's rule, matching record_brew_day and correct_brew_record. */
+const PROCESS_RULES: Record<string, { ok: (n: number) => boolean; help: string }> = {
+  mashWaterGal: { ok: n => n > 0, help: "Enter an amount above zero." },
+  targetMashPh: { ok: n => n >= MASH_PH_BOUNDS.min && n <= MASH_PH_BOUNDS.max, help: `Enter a mash pH from ${MASH_PH_BOUNDS.min} to ${MASH_PH_BOUNDS.max}.` },
+  spargeWaterGal: { ok: n => n >= 0, help: "Enter an amount of zero or more." },
+  preBoilBbl: { ok: n => n > 0, help: "Enter an amount above zero." },
+  boilMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
+  whirlpoolMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
+  whirlpoolRestMinutes: { ok: n => Number.isInteger(n) && n >= 0, help: MINUTES },
+  whirlpoolTempF: { ok: n => n >= READING_BOUNDS.tempF.min && n <= READING_BOUNDS.tempF.max, help: TEMP },
+  knockoutTempF: { ok: n => n >= READING_BOUNDS.tempF.min && n <= READING_BOUNDS.tempF.max, help: TEMP },
+};
+
+/** Blank observations were not measured; typed readings must satisfy the command's range and notation rules. */
+export function processErrors(process: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(process).flatMap(([key, value]) => {
+    if (!value.trim()) return [];
+    const notation = numberNotationError(value);
+    if (notation) return [[key, notation]];
+    const rule = PROCESS_RULES[key];
+    return rule && (!isNumber(value) || !rule.ok(Number(value))) ? [[key, rule.help]] : [];
+  }));
+}
+
+/** What typed knockout barrels still need to be recorded on any brew form, or undefined when they are ready: plain
+ *  notation above zero, to the three decimals record_brew_day and correct_brew_record store. */
+function knockoutBblNeed(typed: string): string | undefined {
+  const bbl = Number(typed);
+  if (!isNumber(typed) || bbl <= 0) return "knockout barrels above zero";
+  if (Math.round(bbl * 1000) / 1000 !== bbl) return "knockout barrels with at most three decimal places";
+}
+
+/** What to show under a Knockout barrels field; a blank one is not marked. */
+export function knockoutBblError(typed: string): string | undefined {
+  const need = typed.trim() && knockoutBblNeed(typed);
+  return numberNotationError(typed) ?? (need ? `Enter ${need}.` : undefined);
+}
+
+/** A new turn needs an exact vessel, valid date and recordable barrels within the vessel's capacity. */
+export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessels" | "initialBbl" | "brewedOn">): string[] {
+  const vessel = model.vessels.find(item => item.id === model.vesselId);
+  const bbl = Number(model.initialBbl), bblNeed = knockoutBblNeed(model.initialBbl);
+  return [
+    ...(vessel ? [] : ["a knockout vessel"]),
+    ...(bblNeed ? [bblNeed] : []),
+    ...(vessel && bbl > Number(vessel.capacity_bbl) ? [`at most ${Number(vessel.capacity_bbl)} bbl into ${vessel.name}`] : []),
+    ...(isoDate.safeParse(model.brewedOn).success ? [] : ["a brew date"]),
+  ];
+}
+
 export function canRecordBrewDay(model: BrewDayViewModel) {
-  // A new turn needs an open batch and its vessel. A correction of ingredients or process does not (correct_brew_record).
-  if (model.recorded || model.cancelled || (!model.correctionRecordId && (model.completion || !model.vessels.some(vessel => vessel.id === model.vesselId))) || !Number.isFinite(Number(model.initialBbl)) || Number(model.initialBbl) <= 0 || !model.brewedOn) return false;
-  if (model.correctionRecordId && !model.correctionReason?.trim()) return false;
+  // Corrections keep the recorded date and need no open occupancy, even after completion.
+  if (model.recorded || model.cancelled || Object.keys(processErrors(model.process ?? {})).length) return false;
+  if (model.correctionRecordId) {
+    if (!model.correctionReason?.trim() || model.ingredientsPending || knockoutBblNeed(model.initialBbl) || !isoDate.safeParse(model.brewedOn).success) return false;
+  } else if (model.completion || knockoutNeeds(model).length) return false;
+  // Draft ingredient amounts (including recipe and Prep prefills) never post in pending mode.
+  if (model.ingredientsPending) return !model.confirmEmpty;
   const actuals = model.actuals ?? [];
   if (!actuals.length) return Boolean(model.confirmEmpty);
-  if (actuals.some(row => !Number.isFinite(Number(row.qty)) || Number(row.qty) <= 0)) return false;
+  if (model.confirmEmpty || actuals.some(row => !isNumber(row.qty) || Number(row.qty) <= 0)) return false;
   return fitsStock(actuals.map(row => ({ source: row.source, qty: Number(row.qty) })), model.sources);
 }
 
@@ -142,11 +202,13 @@ export function brewActualPayload(model: BrewDayViewModel) {
 
 /** Typed process readings as numbers; a blank reading was not measured and is left out. */
 export const observedProcess = (process?: Record<string, string>) =>
-  Object.fromEntries(Object.entries(process ?? {}).filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)]));
+  Object.fromEntries(Object.entries(process ?? {}).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, Number(value)]));
 
 /** Submit the selected turn's correction or a new brew turn. Blank observations are omitted. */
 export function brewRecordPayload(values: BrewDayViewModel, batchId: string): [string, Record<string, unknown>] {
-  const facts = { initialBbl: Number(values.initialBbl), actuals: brewActualPayload(values), process: observedProcess(values.process), confirmEmpty: Boolean(values.confirmEmpty) };
+  const facts = values.ingredientsPending && !values.correctionRecordId
+    ? { initialBbl: Number(values.initialBbl), ingredientsPending: true, process: observedProcess(values.process) }
+    : { initialBbl: Number(values.initialBbl), actuals: brewActualPayload(values), process: observedProcess(values.process), confirmEmpty: Boolean(values.confirmEmpty) };
   return values.correctionRecordId
     ? ["correct_brew_record", { ...facts, recordId: values.correctionRecordId, reason: values.correctionReason }]
     : ["record_brew_day", { ...facts, batchId, vesselId: values.vesselId, brewedOn: values.brewedOn }];
@@ -173,18 +235,20 @@ export function brewTurnModel(model: BrewDayViewModel): BrewDayViewModel {
   const recordedBbl = currentBrewRecords(model.records ?? []).reduce((sum, record) => sum + record.initial_bbl, 0);
   const remaining = fromTicks(toTicks(Math.max(0, (model.plannedBbl ?? 0) - recordedBbl)));
   return { ...model, recorded: false, addingTurn: true, correctionRecordId: undefined, correctionReason: undefined,
-    initialBbl: remaining > 0 ? String(remaining) : "", brewedOn: model.today ?? "", process: {}, confirmEmpty: false,
+    initialBbl: remaining > 0 ? String(remaining) : "", brewedOn: model.today ?? "", process: {}, confirmEmpty: false, ingredientsPending: false,
     actuals: brewPlanActuals(model.plan ?? {}, remaining, model.sources ?? []) };
 }
 
+/** Correct one turn from its recorded additions. A turn with ingredients pending has none, so it starts from its frozen
+ *  plan at its own knockout, as Add brew turn does, for the brewer to check against the brew sheet. */
 export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordView): BrewDayViewModel {
   const sources = restoreSources(model.sources ?? [], record.additions.map(addition => ({
     source: { ...addition.source, material_name: addition.material_name, unit: addition.unit, location_name: addition.location_name, bin_name: addition.bin_name, lot_code: addition.lot_code, qty: 0 },
     qty: addition.confirmed_qty,
   })), brewSourceKey);
-  return { ...model, recorded: false, correctionRecordId: record.id, correctionReason: "", initialBbl: String(record.initial_bbl), brewedOn: record.brewed_on,
+  return { ...model, recorded: false, addingTurn: false, ingredientsPending: false, correctionRecordId: record.id, correctionReason: "", initialBbl: String(record.initial_bbl), brewedOn: record.brewed_on,
     plan: record.plan_snapshot, process: Object.fromEntries(Object.entries(record.process).map(([key, value]) => [key, String(value)])), sources,
-    actuals: record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: record.additions.length === 0 };
+    actuals: record.ingredients_pending ? brewPlanActuals(record.plan_snapshot, record.initial_bbl, sources) : record.additions.map(row => ({ key: row.id, source: brewSourceKey(row.source), recipeIngredientId: row.recipe_ingredient_id ?? undefined, stage: row.stage, qty: String(row.confirmed_qty) })), confirmEmpty: !record.ingredients_pending && record.additions.length === 0 };
 }
 
 /** The brands the batch page's Brand pick offers, by set_batch_brand's rule; null offers no pick. A cancelled batch

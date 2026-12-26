@@ -7,12 +7,11 @@ import { runPageQuery } from "@/lib/mgr/page-query";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { toMaterialLotTraceViewProps, type MaterialLotTraceSnapshot } from "@/lib/mgr/material-lot-trace-view";
 import "@/lib/commands/all";
-import { navTitle } from "@/lib/mgr/nav";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getMaterialLotTracePageData(id);
-  return { title: navTitle("/compliance/material-lots") };
+  const { trace } = await getMaterialLotTracePageData(id);
+  return { title: trace.lot.code };
 }
 
 const getMaterialLotTracePageData = cache(async function getMaterialLotTracePageData(id: string) {

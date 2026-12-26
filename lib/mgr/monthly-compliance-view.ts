@@ -1,6 +1,7 @@
-import type { Filing, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
+import type { Filing, FormFigure, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
 import { destinationStateTotals } from "./destination-state-export";
 import { money } from "./money";
+import { US_STATE_CODES } from "./enums";
 import { sentenceCase } from "./labels";
 import { bblExact, bblFixed } from "@/lib/volume";
 import { formatDate } from "@/lib/date-format";
@@ -45,6 +46,7 @@ export type ComplianceFiguresViewModel = {
   inProcess: string;
   inProcessAsOf?: string;
   packaged: string;
+  formFigures: { key: string; title: string; detail: string; bbl: string }[];
   removals: { key: string; title: string; bbl: string }[];
   cellarRemovals: { key: string; title: string; bbl: string }[];
   stateRows: string[][];
@@ -56,6 +58,12 @@ const REMOVAL_LABEL: Record<string, string> = {
   taxable: "Taxpaid removals", export: "Export", vessel_supplies: "Supplies for vessels", research: "Research",
   transfer_in_bond: "Transferred in bond", destruction: "Destroyed", loss: "Losses", sample: "Samples", festival_removal: "Festival removals",
 };
+const FORM_FIGURES: { key: FormFigure; title: string; detail: string }[] = [
+  { key: "beerProduced", title: "Beer produced", detail: "Adds each brew turn's volume, by Brewed on." },
+  { key: "returnedToBrewery", title: "Returned to brewery", detail: "Adds beer returned to finished goods. Included in In." },
+  { key: "countOverage", title: "Count overage", detail: "Adds adjustments that added stock. Included in In." },
+  { key: "countShortage", title: "Count shortage", detail: "Adds adjustments that removed stock. Included in Out." },
+];
 const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
 const removalBbl = (key: string, value: number) => key === "loss" ? bblExact(value, 8) : bblFixed(value);
 const label = (value: string) => REMOVAL_LABEL[value] ?? sentenceCase(value);
@@ -67,6 +75,10 @@ function toComplianceFigures(figures: Report["figures"]): ComplianceFiguresViewM
     inProcess: bblFixed(figures.inProcess),
     inProcessAsOf: figures.inProcessAsOf ? formatDate(figures.inProcessAsOf) : undefined,
     packaged: bblFixed(figures.packaged),
+    formFigures: FORM_FIGURES.flatMap(({ key, title, detail }) => {
+      const bbl = figures[key];
+      return bbl === undefined ? [] : [{ key, title, detail, bbl: bblFixed(bbl) }];
+    }),
     removals: Object.entries(figures.removals).map(([key, value]) => ({ key, title: label(key), bbl: removalBbl(key, value) })),
     cellarRemovals: Object.entries(figures.cellarRemovals ?? {}).map(([key, value]) => ({ key, title: `Cellar · ${label(key)}`, bbl: bblExact(value, 8) })),
     stateRows: destinationStateTotals(figures.stateTransactions ?? []).map(row => [row.state, bblExact(row.outwardBbl, 8), bblExact(row.returnedBbl, 8), bblExact(row.adjustmentBbl, 8), bblExact(row.volumeBbl, 8), money(row.invoicedCents), money(row.creditedCents), money(row.salesCents)]),
@@ -144,7 +156,7 @@ export function lossReviewReason(amount: string, remaining: string, target: Loss
   if (amountUnits === null) missing.push("a positive amount with up to eight decimal places");
   else if (remainingUnits === null || amountUnits > remainingUnits) missing.push(`an amount no greater than the remaining ${bblExact(Number(remaining), 8)}`);
   if (!target) missing.push("a target");
-  if (target === "sample" && !/^[A-Z]{2}$/.test(state)) missing.push("a two-letter destination state");
+  if (target === "sample" && !US_STATE_CODES.some(code => code === state)) missing.push("a US destination state");
   return submitReason(missing);
 }
 
@@ -158,5 +170,5 @@ export type BeforeBooksState = EmptyState & { detail: string; action?: { label: 
 export function beforeBooksState(booksOpenedOn: string, admin: boolean, today: string): BeforeBooksState {
   const title = `Books ${booksVerb(booksOpenedOn, today)} ${formatDate(booksOpenedOn)}`;
   const detail = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
-  return admin ? { title, detail, action: { label: "Open Settings", href: "/settings" } } : { title, detail };
+  return admin ? { title, detail, action: { label: "Open Settings", href: "/settings/brewery" } } : { title, detail };
 }

@@ -170,8 +170,9 @@ export function createRequestAuthContext(
     // portal_customers, not a customers embed: the buyer policy on the customers
     // base table would hide embedded rows. portal_brewery_rows() filters to
     // my_customer_ids(), so the brewery read needs no id filter and runs alongside.
+    // In name order: the first is the account a buyer gets until they pick one.
     const [{ data, error }, { data: breweries, error: breweryError }] = await Promise.all([
-      db.from("portal_customers").select("id, brewery_id, name").returns<CustomerMembershipRow[]>(),
+      db.from("portal_customers").select("id, brewery_id, name").order("name").order("id").returns<CustomerMembershipRow[]>(),
       db.from("portal_brewery").select("id, name, timezone, customer_phone"),
     ]);
     if (error) throw error;

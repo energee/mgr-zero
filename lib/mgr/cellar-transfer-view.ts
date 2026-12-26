@@ -62,7 +62,7 @@ export type TransferFields = {
  *  new batch of `newBrandId` (one of `brands`), "" for none: the beer then stays in its batch. `recipes` are the
  *  brewery's recipes, which name the recipe a new batch takes (splitRecipe). Another batch can
  *  only start in an empty destination. `on` is the day the beer moved, `today` the brewery's date and its latest.
- *  `addVesselHref` is New vessel for an admin; null for anyone else (vessels are
+ *  `addVesselHref` is Add vessel for an admin; null for anyone else (vessels are
  *  admin-managed), and absent in the inventory, whose link stays "#". */
 export type CellarTransferViewModel = TransferFields & {
   occupancies: TransferOccupancy[]; vessels: TransferVessel[];

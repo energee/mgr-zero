@@ -2,7 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { ReplenishmentView, type ReplenishmentViewProps } from "@/components/mgr/views/replenishment";
+import "@/lib/commands/orders";
+import { runCommand, type Ctx } from "@/lib/commands/registry";
 import { replenishmentLines } from "@/lib/replenishment-form";
+import { cappedDb, type Row } from "./capped-db";
 
 const props: ReplenishmentViewProps = {
   model: {
@@ -57,3 +60,38 @@ it("builds only positive lines, so an all-zero order has none to submit (#447)",
   expect(replenishmentLines(suggestions, { a: "0", b: "0", c: "0" })).toEqual([]);
 });
 
+const brewery = "10000000-0000-4000-8000-000000000001";
+const taproom = "20000000-0000-4000-8000-000000000002";
+const sku = "30000000-0000-4000-8000-000000000003";
+const warehouse = (tables: Record<string, Row[]>): Ctx => ({ userId: "warehouse", breweryId: brewery, roles: ["warehouse"], db: cappedDb(tables) });
+
+it.each([
+  [8, 5.9, true, 2.1], [3, 2.89, true, 0.11], [2, 5, true, 0],
+  // 4.4 − 1.4 is 3.0000000000000004 in floats, which must not round up to 4.
+  [4.4, 1.4, false, 3], [8, 5.9, false, 3],
+])("suggests par %d less %d on hand, fractions allowed %s, as exactly %d", async (par, onHand, fractional, suggested) => {
+  const suggestions = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
+    breweries: [{ id: brewery, fractional_order_quantities: fractional }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: par, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    on_hand: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, qty: onHand }],
+  })) as { skuId: string; suggested: number }[];
+  expect(suggestions[0]!.suggested).toBe(suggested);
+});
+
+it("totals two-decimal on-hand and reserved shortfall quantities exactly", async () => {
+  const stock = (qty: number, i: number) => ({ id: `row-${i}`, brewery_id: brewery, sku_id: sku, qty });
+  const [shortfall] = await runCommand("get_shortfalls", {}, warehouse({
+    atp: [{ brewery_id: brewery, sku_id: sku, qty: -3 }],
+    on_hand: [0.1, 0.2].map(stock),
+    allocations: [1.1, 2.2].map((qty, i) => ({ ...stock(qty, i), source: "taproom_standing", ref: `ref-${i}`, status: "open" })),
+    skus: [{ id: sku, brewery_id: brewery, name: "Pils case" }],
+  })) as { onHand: number; allocated: number }[];
+  expect(shortfall).toMatchObject({ onHand: 0.3, allocated: 3.3 });
+});
+
+it("marks the row whose transfer quantity has a third decimal", () => {
+  const model = { ...props.model, canEdit: true };
+  const html = (qty: string) => renderToStaticMarkup(createElement(ReplenishmentView, { ...props, model, qtys: { a: qty } }));
+  expect(html("1.23")).not.toContain("Enter at most two decimal places.");
+  expect(html("1.234")).toContain("Enter at most two decimal places.");
+});

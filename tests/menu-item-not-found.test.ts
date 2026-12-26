@@ -68,4 +68,8 @@ describe("menu item page", () => {
       expect(query).toHaveBeenCalledWith("get_pos_menu_item", { posLocationId: expected, formatId: FORMAT, brandId: FORMAT }, { breweryId: FORMAT });
     });
   }
+
+  it("names the tab after the item, as its heading does", async () => {
+    expect(await generateMetadata(pageProps())).toEqual({ title: "Pils · Pint" });
+  });
 });

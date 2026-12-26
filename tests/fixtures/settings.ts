@@ -1,6 +1,4 @@
-import type { SettingsViewModel } from "@/lib/mgr/settings-view";
-import { toUnitsViewProps } from "@/lib/mgr/units-view";
-import { unitsPlato } from "./settings-catalog";
+import type { SettingsStatus } from "@/lib/mgr/settings-view";
 
 export const DEMO_TIME_ZONE = "America/New_York";
 
@@ -10,20 +8,19 @@ export const basisCorrectionDemo = {
   reason: "Include verified opening inventory from the prior year",
 };
 
-export const settingsDemo: SettingsViewModel = {
+const connected = (detail: string): SettingsStatus => ({ detail, attention: false });
+
+/** The Settings list, then the values its pages' form views start from. */
+export const settingsDemo = {
   name: "Demo Brewing",
   timezone: DEMO_TIME_ZONE,
-  timezoneOptions: ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles"],
   ttb: "BR-PA-12345",
   phone: "(610) 555-0142",
-  overdueHours: "24",
-  daysToPackage: "14",
-  booksOpenedOn: "",
-  hasFiledReports: true,
-  basisCorrections: [basisCorrectionDemo],
-  agentsEnabled: false,
-  suggestions: { saved: false, last4: null, enabled: false },
-  aiModel: "anthropic/claude-sonnet-4.5",
+  brewery: connected("Eastern Time (America/New_York)"),
+  fulfillment: connected("Portal orders ship from Warehouse"),
+  accounting: connected("QuickBooks · Connected · Demo Books"),
+  pos: connected("Square · Not connected"),
+  chat: connected("Slack · Active · Demo Team"),
   aiModels: [
     { id: "anthropic/claude-sonnet-4.5", name: "Claude Sonnet 4.5" },
     { id: "openai/gpt-5.4", name: "GPT-5.4" },
@@ -33,7 +30,6 @@ export const settingsDemo: SettingsViewModel = {
   warehouseOptions: [{ id: "00000000-0000-4000-8000-0000000000f1", name: "Warehouse" }],
   locations: "Warehouse · Taproom",
   team: "3 members · 1 pending invite",
-  units: toUnitsViewProps(unitsPlato),
   releases: { openPct: "75", orderByDays: "7", capLiftDays: "14", digestDay: "1", shareWindowDays: "90", stockMultiplier: "2", maxSharePct: "50" },
   pallets: {
     sizes: ["half_bbl", "sixth_bbl"],

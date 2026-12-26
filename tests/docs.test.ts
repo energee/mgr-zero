@@ -191,8 +191,6 @@ describe("agent entry docs", () => {
     expect(tops.has("lib")).toBe(true);
     const docs = ["AGENTS.md", ".agents/ARCHITECTURE.md", "README.md", ...gitFiles(".agents/skills/*/SKILL.md")];
     const missing = docs
-      // The hugeicons skill is vendored and names paths in its own repo.
-      .filter((doc) => !doc.includes("/hugeicons/"))
       .flatMap((doc) =>
         [...read(doc).matchAll(/`([^`\s]+)`/g)]
           .map((m) => m[1].replace(/[/.,:;]+$/, "").split(/[:#]/)[0])

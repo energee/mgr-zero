@@ -1,7 +1,7 @@
 // tests/channels-units-view.test.ts — Sale channels, Channel, and gravity
 // unit adapters plus view HTML. Views own no sample data. The gravity unit has
-// no page of its own: the brewery default sits under Brewery details in
-// Settings and the personal choice in the Me sheet (#1509 item 7, #1513).
+// no page of its own: the brewery default sits on Production defaults
+// in Settings and the personal choice in the Me sheet (#1509 item 7, #1513).
 import { existsSync, readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -242,7 +242,17 @@ describe("Channel view", () => {
     expect(model.oneWayKegFee).toBe("10.00");
     const html = htmlOf(createElement(ChannelView, { model }));
     expect(html).toContain("One-way keg fee ($)");
+    // Drafts keep the captured fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
+    expect(html).toContain("A saved draft keeps its fee until it is saved again or its buyer submits it.");
     expect(html).toMatch(/Blank or 0 means no fee/);
+  });
+
+  it("sets Ships on pallets with a switch, as other on/off settings are", () => {
+    for (const pallets of [true, false]) {
+      const html = htmlOf(createElement(ChannelView, { model: { ...toChannelViewProps(channelExport), pallets } }));
+      expect(html).toMatch(new RegExp(`role="switch" aria-checked="${pallets}"[^>]*aria-label="Ships on pallets"`));
+      expect(html).not.toMatch(/>(Yes|No)<\/button>/);
+    }
   });
 
   it("withholds Save for a fee that is not whole cents", () => {
@@ -301,12 +311,10 @@ describe("Gravity unit", () => {
     expect(html).not.toContain("What everyone here sees");
   });
 
-  it("Settings draws the brewery default with Brewery details and no Units row (#1509 item 7)", () => {
+  it("Settings lists no Units row: gravity sits on Production defaults (#1509 item 7)", () => {
     const html = htmlOf(createElement(SettingsView, { model: settingsDemo }));
-    expect(html).toContain("What everyone here sees unless they choose their own under Me.");
-    expect(html.indexOf(">Brewery details<")).toBeLessThan(html.indexOf(">Gravity unit<"));
+    expect(html).toMatch(/Production defaults[\s\S]*?gravity unit/);
     expect(html).not.toMatch(/>Units</);
-    expect(html).not.toMatch(/Use brewery default/);
   });
 
   it("Me draws Chat and your gravity unit (#1513 item 4)", () => {
@@ -320,8 +328,8 @@ describe("Gravity unit", () => {
     expect(live).toContain("UNITS");
   });
 
-  it("the live Settings page and staff layout mount GravityUnitForm, each for its own part", () => {
-    expect(readFileSync("app/(app)/settings/page.tsx", "utf8")).toMatch(/unitsForm=\{<GravityUnitForm part="brewery"/);
+  it("the live Production defaults page and staff layout mount GravityUnitForm, each for its own part", () => {
+    expect(readFileSync("app/(app)/settings/production/page.tsx", "utf8")).toMatch(/<GravityUnitForm part="brewery"/);
     const layout = readFileSync("app/(app)/layout.tsx", "utf8");
     expect(layout).toMatch(/<GravityUnitForm part="mine"/);
     expect(layout).toContain('chatHref="/settings/chat"');
@@ -336,6 +344,6 @@ it("puts a gravity choice back on the stored unit when its save fails (#447)", (
 });
 
 it("shares the gravity unit controls between fixture and live adapters", () => {
-  for (const view of ["settings", "me"]) expect(readFileSync(`components/mgr/views/${view}.tsx`, "utf8")).toContain("<GravityUnitControls");
+  expect(readFileSync("components/mgr/views/me.tsx", "utf8")).toContain("<GravityUnitControls");
   expect(readFileSync("app/(app)/settings/gravity-unit-form.tsx", "utf8")).toContain("<GravityUnitControls");
 });

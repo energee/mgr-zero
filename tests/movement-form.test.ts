@@ -30,9 +30,10 @@ const lists = {
   skus: [{ id: "s1", label: "Lantern Pils · Case", bblPerUnit: 0.3 }],
   locations: [{ id: "l1", name: "Back warehouse", uses: [] }],
   bins: [{ id: "b1", location_id: "l1", name: "Cold" }],
-  channels: [{ id: "c1", name: "Taproom" }],
+  channels: [{ id: "c1", name: "Taproom", system_code: "taproom" }],
   onHand: [],
   skusHref: "/catalog",
+  timeZone: "UTC",
 };
 const filled = { skuId: "s1", locationId: "l1", binId: "b1", qty: 2 };
 const render = (props: Partial<Parameters<typeof MovementForm>[0]> = {}) => {
@@ -62,6 +63,15 @@ it("starts with no movement type picked and keeps Record movement disabled until
   expect(submitDisabled(html)).toBe(true);
   expect(html).toContain("Still needed: movement type.");
   expect(html).not.toContain("Preview:");
+});
+
+it("preselects the system Taproom channel after it is renamed", () => {
+  const html = render({
+    initial: { ...filled, type: "depletion" },
+    channels: [{ id: "c0", name: "DTC", system_code: null }, { id: "c1", name: "Tasting Room", system_code: "taproom" }],
+  });
+  expect(html).toMatch(/Channel[\s\S]*?Tasting Room/);
+  expect(html).not.toContain("DTC");
 });
 
 it("previews a complete movement beside the enabled button (#1113)", () => {

@@ -3,17 +3,20 @@
 // zod validation, role gating, and camelCase→p_* argument mapping.
 import { historyInput, historyResult, newestFirst, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import { z } from "zod";
-import { after } from "next/server";
+import { afterResponse } from "./after-response";
 import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, type QboStaffConnection } from "@/lib/mgr/qbo-ui";
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
+import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
-import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
+import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
+import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
-const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1);
+const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
+  // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
+  .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
 const readRoles = ["admin", "sales", "warehouse"] as const;
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -80,13 +83,11 @@ defineCommand({
 // Confirming queues the buyer email (private.order_email_deliveries); send it once the
 // response is out instead of waiting for the hourly hosted-jobs worker, which
 // stays the retry path. The worker logs its own sanitized failure, so the rejection is
-// dropped here. Outside a request scope (scripts) after() throws; skipping is safe
-// because the row stays queued for the scheduled worker. The worker is imported lazily
-// because it is "server-only", which plain bun scripts loading the commands cannot resolve.
+// dropped here. Skipping is safe because the row stays queued for the scheduled worker.
+// The worker is imported lazily because it is "server-only", which plain bun scripts
+// loading the commands cannot resolve.
 function sendConfirmationEmailSoon() {
-  try {
-    after(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
-  } catch { /* no request scope */ }
+  afterResponse(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
 }
 
 defineCommand({
@@ -103,8 +104,7 @@ defineCommand({
     expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
-    // A uuid in two letter cases is one SKU, as the RPC compares them.
-    lines: lines.refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line"),
+    lines,
   }).refine(i => i.reasonCode !== undefined || (i.reason ?? "").length > 0, { path: ["reason"], message: "Give a reason or a reason code" }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("adjust_order_lines", {
     p_order: i.orderId, p_lines: toLines(i.lines), p_reason: i.reason ?? null, p_request_id: execution.requestId, p_reason_code: i.reasonCode,
@@ -119,6 +119,22 @@ defineCommand({
   input: z.object({ orderId: z.string().uuid(), pickup: z.boolean() }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_pickup", {
     p_order: i.orderId, p_pickup: i.pickup, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous date, PO and ship-to.",
+  roles: [...salesRoles],
+  input: z.object({
+    orderId: z.string().uuid(),
+    requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
+    poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
+    shipToId: z.string().uuid().optional().describe("Another ship-to of the same customer; a taproom transfer has none"),
+  }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
+    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null,
+    p_ship_to: i.shipToId ?? null, p_request_id: execution.requestId,
   })),
 });
 
@@ -143,7 +159,7 @@ defineCommand({
   compensation: "Reverse by raising the line with adjust_order_lines, then picking it again.",
   roles: [...warehouseRoles],
   input: z.object({
-    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted, to two decimal places"),
+    orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
     reason: z.string().trim().min(1).describe("Why the line came up short"), resolution: z.literal("adjust_down"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_short_pick", {
@@ -168,7 +184,7 @@ defineCommand({
   })),
 });
 
-const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked, to two decimal places") })).min(1);
+const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1);
 
 defineCommand({
   name: "record_pick", description: "Record picked quantities per line after any pending put-back; order becomes picked once all lines are counted",
@@ -181,19 +197,20 @@ defineCommand({
 });
 
 defineCommand({
-  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short",
+  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day",
   compensation: "Cannot be undone; use return_shipment for sold beer, or create_stock_transfer to bring back a taproom transfer.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({
     orderId: z.string().uuid(), carrier: z.string().optional(), tracking: z.string().optional(),
-    ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line"),
+    ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
       shortReason: z.string().trim().min(1).optional(),
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
+    shippedOn: isoDate.optional().describe("The brewery-local day the beer left; left out means today. Wholesale orders only for an earlier day: not in the future, not before the books opened, after the end of every filed report period, and with the beer on hand that day and every day since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("ship_order", {
     p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
-    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_request_id: execution.requestId,
+    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_shipped_on: i.shippedOn, p_request_id: execution.requestId,
   })),
 });
 
@@ -239,7 +256,7 @@ defineQuery({
     const skuNames = new Map(skus.map(sku => [sku.id, sku.name]));
     const orderLines = new Map<string, { orderId: string; orderNo: number }>();
     for (const line of lines) if (line.orders) orderLines.set(line.id, { orderId: line.order_id, orderNo: line.orders.order_no });
-    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, (m.get(r.sku_id) ?? 0) + Number(r.qty)), new Map<string, number>());
+    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, fromTicks(toTicks(m.get(r.sku_id) ?? 0) + toTicks(Number(r.qty)))), new Map<string, number>());
     const onHandBySku = sum(onHand), allocatedBySku = sum(allocs);
     const reservationsBySku = new Map<string, typeof allocs>();
     for (const allocation of allocs) {
@@ -307,7 +324,7 @@ defineCommand({
   roles: ["admin"],
   input: z.object({
     customerId: z.string().uuid(), shipToId: z.string().uuid(), pickedUpOn: isoDate, note: z.string().optional(),
-    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: z.number().int().min(0) })).min(1),
+    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: cents })).min(1),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_historical_order", {
     p_brewery: ctx.breweryId, p_customer: i.customerId, p_ship_to: i.shipToId, p_picked_up_on: i.pickedUpOn,
@@ -407,14 +424,14 @@ defineQuery({
 });
 
 /** Changes made after confirm (Phase C of docs/plans/portal-release-windows.md): every
- *  lines_adjusted event with a reason code, newest first. order_change_rows takes the
+ *  lines_adjusted event with a reason code and every short pick, newest first. order_change_rows takes the
  *  filters as arguments, so they apply before rows are built. */
 defineQuery({
-  name: "list_order_changes", description: "Changes made to confirmed or picked orders, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change; filter by reason code, staff member or customer",
+  name: "list_order_changes", description: "Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change (empty for an older short pick, which did not record it); filter by reason code, staff member or customer",
   roles: [...salesRoles],
   input: z.object({
     ...historyInput,
-    reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Only changes with this reason code"),
+    reasonCode: z.enum(ORDER_CHANGE_FILTERS).optional().describe("Only changes with this reason code; short_pick is a line the warehouse counted short"),
     staffId: z.string().uuid().optional().describe("Only changes this staff member made (user id)"),
     customerId: z.string().uuid().optional(),
   }),
@@ -451,7 +468,7 @@ defineCommand({
   compensation: "Reverse with void_invoice_payment.",
   roles: [...salesRoles],
   input: z.object({
-    invoiceId: z.string().uuid(), amountCents: z.number().int().positive(), receivedOn: isoDate,
+    invoiceId: z.string().uuid(), amountCents: z.number().int().positive().max(PG_INT_MAX), receivedOn: isoDate,
     method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(200).optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_invoice_payment", {
@@ -514,11 +531,11 @@ async function invoicePushFacts(ctx: Ctx, invoiceIds: string[]) {
 }
 
 defineQuery({
-  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices",
+  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks",
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance"),
+    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
@@ -526,6 +543,9 @@ defineQuery({
     // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
       .eq("invoice_has_unpaid_balance", true);
+    // The computed field holds the payments for which start_qbo_push refuses a document.
+    if (i.status === "unsent") q = q.in("qbo_sync_status", ["pending", "push_failed"]).is("written_off_at", null)
+      .eq("invoice_has_mgr_payment", false);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
     const invoices = page.rows;
     const ids = invoices.map(inv => inv.id);
@@ -545,8 +565,18 @@ defineQuery({
   },
 });
 
+/** Whether a sale these credited lines belong to has an unvoided payment recorded
+ *  in MGR. start_qbo_push refuses a new push of its credit memo. */
+async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
+  const lines = await inChunks(creditedLineIds, async batch => (await unwrap(ctx.db.from("invoice_lines")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []);
+  const paidSales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []);
+  return paidSales.length > 0;
+}
+
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -564,8 +594,9 @@ defineQuery({
       unwrap(ctx.db.from("invoice_totals").select("local_credit_cents").eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
     ]);
     if (!invoice) throw new Error("Invoice not found");
-    const [staffLinks, lastPayment] = await Promise.all([
+    const [staffLinks, salePaid, lastPayment] = await Promise.all([
       invoiceStaffLinks(ctx, [invoice]),
+      creditedSalePaid(ctx, invLines.flatMap(line => line.credited_invoice_line_id ?? [])),
       // Record payment starts on the method this customer last paid with, on any invoice;
       // a voided payment was a mistake and never sets it (#1506).
       unwrap(ctx.db.from("invoice_payments").select("method, invoices!inner(customer_id), invoice_payment_voids(id)")
@@ -576,7 +607,7 @@ defineQuery({
     const push = pushes.get(invoice.id);
     return { invoice, lines: invLines, payments,
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
-      localCreditCents: totals!.local_credit_cents!,
+      localCreditCents: totals!.local_credit_cents!, creditedSalePaid: salePaid,
       hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };
@@ -584,27 +615,32 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty",
+  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const pars = await completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
-      .select("sku_id, par_qty, skus(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
-      .order("sku_id").range(start, start + PAGE_SIZE - 1));
+    const [brewery, pars] = await Promise.all([
+      unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
+      completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
+        .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+        .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+    ]);
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand)));
+      const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: fractional ? gap : Math.ceil(gap) };
     });
   },
 });
 
 export type ShipSources = { stock: import("./inventory").BinMoveStock[]; bins: { id: string; name: string; location_id: string }[]; destinationBins: { id: string; name: string; location_id: string }[] };
 defineQuery({
-  name: "get_order_ship_sources", description: "Recorded source bins and lots for a picked order; no customer recall contact data",
+  name: "get_order_ship_sources", description: "Recorded source bins and lots holding an order's SKUs at its source, for Pick and Ship; no customer recall contact data",
   roles: [...warehouseRoles], input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const order = await unwrap(ctx.db.from("orders").select("from_location_id,to_location_id,order_lines(sku_id)").eq("id", i.orderId).eq("brewery_id", ctx.breweryId).single());

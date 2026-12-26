@@ -10,7 +10,8 @@ import type { WorkKind, WorkRow } from "@/lib/commands/landings";
 
 export function WorkList({ rows, defaults, clock, createAction, chips }: { rows: WorkRow[]; defaults: WorkKind[]; clock: WorkClock; createAction: ReactNode; chips: string[] }) {
   // The server renders "all"; the browser's remembered chip takes over after hydration.
-  const filters = CHIPS.filter(name => chips.includes(name));
+  // A role may open a list, such as Packaging, whose rows never reach its queue; that is no filter.
+  const filters = CHIPS.filter(name => chips.includes(name) && (name === "all" || defaults.includes(name)));
   const [chip, pick] = useRememberedChoice<string>("mgr-work-filter", filters, "all");
   // Back restores the document, but Work scrolls inside the persistent shell.
   // Keep the position on this history entry, not on subsequent visits to Work.

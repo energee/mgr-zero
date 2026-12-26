@@ -20,7 +20,7 @@ export function AiModelSettingsView({ value, models, onChange, busy = false, err
   const options = known ? models : [selected, ...models];
   const { open, anchor, props: search } = useComboboxSearch(selected.name);
   return <FieldSet className="min-w-0">
-    <FieldLegend><h2 className="font-heading text-xl font-semibold">Ask MGR</h2></FieldLegend>
+    <FieldLegend><h2 className="font-semibold">Ask MGR</h2></FieldLegend>
     <FieldGroup>
       <Field data-disabled={!onChange || busy || models.length === 0 || undefined} data-invalid={Boolean(error) || undefined}>
         <FieldLabel htmlFor="brewery-ai-model">AI model</FieldLabel>

@@ -4,7 +4,13 @@
 import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+// The stop page runs for real; only its reads are answered here.
+const { stop } = vi.hoisted(() => ({ stop: vi.fn() }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", userId: "driver", roles: ["warehouse"] }) }));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: stop }));
+import DeliveryStopPage from "../app/(app)/work/deliveries/[id]/page";
 import { ConfirmDeliveryView, DeliveryReadoutView } from "../components/mgr/views/confirm-delivery";
 import { RefusedReturnFormView } from "../components/mgr/views/refused-return";
 import { DriverRouteView } from "../components/mgr/views/driver-route";
@@ -76,8 +82,9 @@ describe("Routes", () => {
   });
 
   it("capitalizes the stop and document states (#1486)", () => {
-    expect(src("app/(app)/routes/page.tsx")).toContain('"Shipped · no route"');
-    expect(src("app/(app)/routes/route-form.tsx")).toContain('"Shipped · no route"');
+    // A picked transfer has not shipped, so a waiting document never says it has. An On delivery order adds that it is not invoiced.
+    expect(src("app/(app)/routes/page.tsx")).toContain('"No route yet"');
+    expect(src("app/(app)/routes/route-form.tsx")).toContain('"On this route" : "No route yet"');
     expect(htmlOf(createElement(DriverRouteView, { model: returnRouteA }))).toMatch(/>Done</);
   });
 
@@ -107,6 +114,19 @@ describe("Routes", () => {
     expect(html).toMatch(/>Resume</);
     // "Open" is the Status pick's value; the route row itself has no Open verb.
     expect(html).not.toMatch(/<(?:a|button)\b[^>]*>Open<\/(?:a|button)>/);
+  });
+
+  it("marks a late route Overdue before its detail, with or without a next action", () => {
+    const model = toRoutesViewProps({ title: "Routes", rows: [
+      { key: "r", title: "Late plan", detail: "2 stops", overdue: true, href: "/routes/r" },
+      { key: "a", title: "Late run", detail: "Departed", overdue: true, verb: "Resume", tone: "info", href: "/routes/a" },
+      { key: "n", title: "On time", detail: "1 stop", href: "/routes/n" },
+    ] });
+    const text = htmlOf(createElement(RoutesView, { model, createAction: null })).replace(/<[^>]+>/g, "|").replace(/[|\s]+/g, " ");
+    expect(text).toMatch(/Late plan Overdue 2 stops/);
+    expect(text).toMatch(/Late run Overdue Departed/);
+    expect(text.match(/Overdue/g)).toHaveLength(2);
+    expect(src("app/(app)/routes/page.tsx")).toContain("routeOverdue(routePhase(route), route.delivery_date, today)");
   });
 
   it("headed Deliveries, the sidebar's name, in the inventory and the live page (#1104)", () => {
@@ -213,6 +233,29 @@ describe("Route", () => {
       expect(src(file)).not.toContain('backTo: "Routes"');
     }
   });
+  it("shows the order's note on the stop, and no Note row without one", () => {
+    expect(htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, note: "Ring at the side door" } }))).toContain("Ring at the side door");
+    expect(htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }))).not.toContain(">Note<");
+  });
+
+  it.each([["  Ring at the side door ", "Ring at the side door"], [" ", undefined], [null, undefined]])("the stop page passes the order's note %j", async (note, shown) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: null, signed_by: null, outcome: null, stock_transfers: null,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+        shipments: { invoice_timing: "now", orders: { order_no: 231, note, customers: { name: "Ridgeline" }, ship_tos: null } },
+      },
+      lines: [], invoice: null, signers: [],
+    });
+    const page = await DeliveryStopPage({ params: Promise.resolve({ id: `s-${note}` }) });
+    expect(page.props.model.note).toBe(shown);
+  });
+
+  it("wraps a long unbroken note, such as a pasted map link, inside its row", () => {
+    expect(htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, note: "https://maps.example/long" } })))
+      .toContain('<span class="wrap-anywhere">https://maps.example/long</span>');
+  });
+
   it("keeps Work route links within the staff navigation permissions", () => {
     expect(workHrefsFor(["brewer"])).toEqual({ all: "/work", batches: "/batches", runs: "/packaging" });
     expect(workHrefsFor(["warehouse"]).routes).toBe("/routes");
@@ -234,11 +277,12 @@ describe("Route", () => {
 });
 
 describe("Driver route", () => {
-  it("links only the next open stop to its delivery", () => {
+  it("links every open stop to its delivery and marks one Next", () => {
     const live = htmlOf(createElement(DriverRouteView, { model: driverRouteA }));
-    expect(live).toContain('href="/work/deliveries/s1"');
-    expect(live.match(/>Deliver</g)).toHaveLength(1);
-    expect(live).toContain(">Later<");
+    for (const key of ["s1", "s2", "s3"]) expect(live).toContain(`href="/work/deliveries/${key}"`);
+    expect(live.match(/>Deliver</g)).toHaveLength(3);
+    expect(live.match(/>Next</g)).toHaveLength(1);
+    expect(live.match(/>Later</g)).toHaveLength(2);
   });
 });
 

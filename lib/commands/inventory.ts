@@ -6,6 +6,7 @@ import { movementInput } from "./movement-input";
 import type { Database } from "@/lib/supabase/database";
 import { Constants } from "@/lib/supabase/database.generated";
 import { docNo, runNo, trfNo } from "@/lib/mgr/doc-no";
+import { LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { formatDate } from "@/lib/date-format";
 
 /**
@@ -18,18 +19,20 @@ export function insertMovement(ctx: Ctx, input: z.infer<typeof movementInput>, e
   return unwrap(ctx.db.rpc("record_inventory_movement", {
     p_brewery: ctx.breweryId, p_sku: input.skuId, p_location: input.locationId, p_bin: input.binId, p_qty: input.qty,
     p_type: input.type, p_sale_channel: input.saleChannelId ?? null, p_dest_state: input.destState ?? null,
-    p_note: input.note ?? null, p_lot: input.lotId ?? null, p_request_id: execution.requestId,
+    p_note: input.note ?? null, p_lot: input.lotId ?? null, p_request_id: execution.requestId, p_counted_on: input.countedOn,
     p_origin: execution.origin ?? "ui", p_conversation: execution.conversationId ?? null, p_preview_token: execution.previewToken ?? null,
   }));
 }
 
 defineCommand({
-  name: "record_movement", description: "Append a staff-entered inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry",
-  compensation: "Reverse with reverse_inventory_movement for an eligible standalone adjustment or loss; other types cannot be reversed.",
+  name: "record_movement", description: "Append a staff-entered inventory movement (immutable; corrections are reversals); depletion names a saleChannelId, which no other supported type may carry; an adjustment counted on an earlier day takes countedOn",
+  compensation: "Reverse with reverse_inventory_movement for a standalone adjustment, loss, depletion, destruction, sample or festival removal; other types cannot be reversed.",
   input: movementInput, roles: ["admin", "warehouse"],
   risk: "append_only", requiresConfirmation: true,
   idempotency: "dedupe", offlineReplay: false, atomicity: "rpc",
   preview: async (ctx, input, conversationId) => {
+    // The preview has no day, so refuse one rather than record the count as today's.
+    if (input.countedOn) throw new CommandError("Ask MGR cannot date a count. Use Record movement on Inventory and set Counted on.");
     const preview = await unwrap(ctx.db.rpc("preview_inventory_movement", {
       p_brewery: ctx.breweryId, p_sku: input.skuId, p_location: input.locationId, p_bin: input.binId, p_qty: input.qty,
       p_type: input.type, p_sale_channel: input.saleChannelId ?? null, p_dest_state: input.destState ?? null,
@@ -42,7 +45,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment or loss with an exact linked opposite entry; compound movements and counts keep their correction owner",
+  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner",
   compensation: "Cannot be undone; a reversal cannot be reversed, so enter the movement again with record_movement.",
   input: z.object({ movementId: z.string().uuid(), note: z.string().trim().min(1) }), roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reverse_inventory_movement", {
@@ -239,7 +242,7 @@ defineQuery({
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
-    packageType: z.enum(["keg", "can", "bottle"]).optional().describe("Keep only SKUs whose format packages this type"),
+    packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -271,7 +274,7 @@ defineQuery({
 defineQuery({
   // Brewers read locations too: a packaging run puts its output somewhere.
   name: "list_locations", description: "Locations and what each is used for, alphabetical; `use` keeps only the places put to that use (a place with several uses answers to each of them)",
-  input: z.object({ use: z.enum(["warehouse", "taproom", "storage"]).optional() }), roles: STAFF_ROLES,
+  input: z.object({ use: z.enum(LOCATION_USES).optional() }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // Postgres does the membership test (`uses @> {use}`): asking for taprooms
     // and scanning the answer would spend the row cap on locations the caller

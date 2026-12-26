@@ -26,6 +26,18 @@ describe("order changes report view-model", () => {
     }]);
   });
 
+  it("gives a short pick's cut, or no quantity when the old one was not kept", () => {
+    const detail = (changes: OrderChangeRow["changes"]) =>
+      toOrderChangesViewProps({ rows: [{ ...row, reason_code: "short_pick", note: null, changes }], staffNames: { u1: "Maria" }, timeZone: "UTC" }).rows[0].detail;
+    expect(detail([{ sku_id: "s1", name: "Pils", delta: -2 }])).toMatch(/^Short pick · Pils −2 · by Maria/);
+    expect(detail([])).toMatch(/^Short pick · by Maria/);
+  });
+
+  it("filters by a short pick, which staff cannot choose as a reason when changing lines", () => {
+    expect(orderChangesScope({ reason: "short_pick" }).reason).toBe("short_pick");
+    expect(ORDER_CHANGE_REASONS as readonly string[]).not.toContain("short_pick");
+  });
+
   it("names a former team member, and links nowhere without a live backHref", () => {
     const model = toOrderChangesViewProps({ rows: [{ ...row, note: null }], staffNames: {}, timeZone: "UTC" });
     expect(model.rows[0].detail).toMatch(/by a former team member · [^·]+$/);
@@ -46,7 +58,7 @@ describe("order changes report view-model", () => {
     const uuid = "00000000-0000-4000-8000-000000000001";
     const scope = orderChangesScope({ reason: "damaged", staff: "nope", customer: uuid });
     expect([scope.reason, scope.staff, scope.customer]).toEqual(["damaged", undefined, uuid]);
-    expect(scope.reasonOptions().map(o => o.label)).toEqual(["All reasons", "Short", "Damaged", "Customer request", "Brewery error", "Other"]);
+    expect(scope.reasonOptions().map(o => o.label)).toEqual(["All reasons", "Short", "Damaged", "Customer request", "Brewery error", "Other", "Short pick"]);
     expect(scope.staffOptions([{ id: uuid, name: "Maria" }])[1].href).toMatch(/^\/orders\/changes\?.*staff=/);
   });
 });

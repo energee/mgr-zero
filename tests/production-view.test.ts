@@ -45,7 +45,7 @@ describe("Production dates (#991)", () => {
     const history = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, timeZone: "America/New_York", records: [{ ...runClosedHazy.records![0]!, created_at: "2026-09-06T02:00:00Z" }] } }));
     expect(history).toMatch(/Original close<[^]*?Sep 5, 2026/);
     expect(history).not.toContain("2026-09-06");
-    expect(htmlOf(createElement(ClosePackagingRunView, { model: { title: "Run", plannedOn: "2026-09-28" } }))).toContain("Sep 28, 2026");
+    expect(htmlOf(createElement(ClosePackagingRunView, { model: { title: "Run", state: "Scheduled", plannedOn: "2026-09-28" } }))).toContain("Sep 28, 2026");
     const brewed = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true } }));
     expect(brewed).toContain("Sep 4, 2026");
     expect(brewed).not.toMatch(/Brewed on<[^]*?2026-09-04/);
@@ -127,7 +127,7 @@ describe("vessels are admin-managed", () => {
   it("Batches has no vessel setup: tanks are added and edited from Cellar", () => {
     const markup = htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesBrewer) }));
     expect(markup).toMatch(/data-variant="default"[^>]*>New batch</);
-    for (const gone of ["Vessel setup", ">Vessels<", "New vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
+    for (const gone of ["Vessel setup", ">Vessels<", "Add vessel", "No vessels yet"]) expect(markup).not.toContain(gone);
     expect(src("app/(app)/batches/page.tsx")).not.toContain("list_vessels");
   });
 });
@@ -361,7 +361,7 @@ describe("Brew day view", () => {
     expect(html).toMatch(/href="\/packaging\/one"[^>]*>RUN-1032/);
     expect(html).toContain('href="/packaging/two"');
     const text = textOf(html);
-    for (const label of ["Packaging history", "Dec 9, 2026", "Closed", "L-228", "86 × Case", "0 × Half", "8.32258 bbl", "Dec 16, 2026", "Scheduled", "Planned: 10 × Sixtel", "16 oz"]) expect(text).toContain(label);
+    for (const label of ["Packaging history", "Dec 9, 2026", "Closed", "L-228", "86 × Case", "0 × Half", "8.3 bbl", "Dec 16, 2026", "Scheduled", "Planned: 10 × Sixtel", "16 oz"]) expect(text).toContain(label);
     expect(text.indexOf("RUN-1036")).toBeLessThan(text.indexOf("RUN-1035"));
     expect(text.indexOf("RUN-1035")).toBeLessThan(text.indexOf("RUN-1032"));
     expect(text).not.toMatch(/90 × Case|12 × Half|Dec 8, 2026|0\.00 bbl/);
@@ -557,8 +557,8 @@ describe("Vessel detail view", () => {
     expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused New vessel names New vessel (#1116)", () => {
-    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "New vessel" : "Vessel detail")');
+  it("a refused Add vessel names Add vessel (#1116)", () => {
+    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail")');
   });
 
 
@@ -584,9 +584,10 @@ describe("Close packaging run view", () => {
 });
 
 describe("Finished records keep their facts (#1480)", () => {
-  it("a closed run shows its brand, source, planned day and closed day", () => {
+  it("a closed run shows its state, source, planned day, closed day and barrels drawn", () => {
     const html = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, closedAt: "2026-09-06T02:00:00Z", timeZone: "America/New_York" } }));
-    expect(html).toMatch(/Brand<[^]*?Hazy IPA/);
+    expect(html).toMatch(/<h1[^>]*>[^]*?RUN-0031 · Hazy IPA[^]*?Closed[^]*?<\/h1>/);
+    expect(html).toMatch(/Barrels drawn<[^]*?>40 bbl</);
     expect(html).toMatch(/Source<[^]*?FV3 · B-0416/);
     expect(html).toMatch(/Planned<[^]*?Sep 4, 2026/);
     // closed_at is an instant: 02:00 UTC on Sep 6 is still Sep 5 in New York.

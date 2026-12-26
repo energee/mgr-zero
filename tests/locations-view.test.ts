@@ -193,7 +193,7 @@ describe("Location detail", () => {
     expect(src).toMatch(/readOnly/);
     expect(src).not.toMatch(/from "@\/components\/mgr\/e"/);
     expect(src).toMatch(/backHref: "\/locations"/);
-    // The zone is the brewery's (Settings → Timezone), read from the membership (#1148).
+    // The zone is the brewery's (Settings → Brewery details), read from the membership (#1148).
     expect(src).toMatch(/timezone: brewery\.timeZone/);
   });
 
@@ -380,5 +380,12 @@ describe("Move stock", () => {
     expect(moveStockReason(kegs, { ...filled, qty: "1.5" })).toBe("Still needed: a whole number of kegs.");
     expect(moveStockReason(malt, { ...filled, qty: "12.5" })).toBeNull();
     expect(moveStockReason(malt, { ...filled, qty: "50" })).toBeNull();
+  });
+
+  it("limits finished goods to two decimals, which move_stock_bin enforces, but not materials", () => {
+    const cases = { bin_id: "cold", kind: "sku", qty: 8, unit: "case" } as const;
+    expect(moveStockReason(cases, { ...filled, qty: "1.005" })).toBe("Still needed: a quantity with at most two decimal places.");
+    expect(moveStockReason(cases, { ...filled, qty: "1.25" })).toBeNull();
+    expect(moveStockReason(malt, { ...filled, qty: "1.0005" })).toBeNull();
   });
 });

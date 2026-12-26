@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buyerStatus } from "../lib/mgr/order-status";
 import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { recipeIbu } from "../lib/recipe-ibu";
@@ -103,7 +103,6 @@ import { toPortalInvoiceViewProps } from "../lib/mgr/portal-invoice-view";
 import { invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
 import { toFormatsViewProps } from "../lib/mgr/formats-view";
 import { toFormatViewProps } from "../lib/mgr/format-view";
-import { toMoreViewProps } from "../lib/mgr/more-view";
 import { toPortalMeViewProps } from "../lib/mgr/portal-me-view";
 import { toPlanningViewProps } from "../lib/mgr/planning-view";
 import { toTodayViewProps } from "../lib/mgr/today-view";
@@ -115,7 +114,6 @@ import { toPackagingRunsViewProps } from "../lib/mgr/packaging-runs-view";
 import { toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
 import { toRoutesViewProps } from "../lib/mgr/routes-view";
 import { toWorkViewProps } from "../lib/mgr/work-view";
-import { toNewOrderViewProps } from "../lib/mgr/new-order-view";
 import { toPickViewProps } from "../lib/mgr/pick-view";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
 import { toShortPickViewProps } from "../lib/mgr/short-pick-view";
@@ -162,6 +160,9 @@ function markup(node: ReactNode): string {
 function plain(html: string): string {
   return html.replace(/<[^>]*>/g, " ");
 }
+
+// AppShell always has a path in the app; outside a router Next returns null.
+vi.mock("next/navigation", async (original) => ({ ...await original<typeof import("next/navigation")>(), usePathname: () => "/" }));
 
 describe("Product views and shared controls", () => {
   const recipeHtml = markup(createElement(RecipeView, { model: recipeHazyV4 }));
@@ -495,12 +496,12 @@ describe("Product views and shared controls", () => {
     const receive = markup(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
     expect(receive).not.toMatch(/Send PO/);
     const close = markup(createElement(ClosePackagingRunView, {
-      model: { title: "RUN-0031 · started", source: "FV3 · B-0416" },
+      model: { title: "RUN-0031 · Hazy IPA", state: "Started", source: "FV3 · B-0416" },
       action: createElement(PackagingCloseFields, { model: hazyCloseFields }),
     }));
     expect(close).toContain("Close packaging run");
     expect(close).not.toMatch(/Print labels/);
-    expect(close).toMatch(/started/);
+    expect(close).toMatch(/Started/);
     const delivery = markup(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }));
     expect(delivery).toMatch(/Route A/);
     expect(delivery).not.toMatch(/Type name/);
@@ -768,7 +769,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("keeps setup in Settings, not standing-work navigation", () => {
-    const more = markup(createElement(MoreView, { model: toMoreViewProps(moreNavs) }));
+    const more = markup(createElement(MoreView, { rows: moreNavs }));
     for (const label of ["Vendors", "Formats", "Price group", "Settings"]) expect(more).toContain(label);
     for (const label of ["Sale channels", "Locations", "Chat"]) expect(more).not.toContain(label);
     const settings = markup(createElement(SettingsView, { model: settingsDemo }));
@@ -802,7 +803,7 @@ describe("Product views and shared controls", () => {
     expect(history.match(/INV-1042/g)).toHaveLength(1);
     expect(history).not.toContain("INV-0198");
     expect(history).toContain("948");
-    expect(history).toContain("Pay");
+    expect(history).toContain("Unpaid");
     const payment = markup(createElement(PortalInvoiceView, { model: toPortalInvoiceViewProps(portalInvoiceUnpaid), variant: "pay" }));
     expect(payment).toContain("948");
     const grid = markup(createElement(PriceGroupsView, { model: toPriceGroupsViewProps(pricingGrid) }));
@@ -868,7 +869,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("pins Work create commits and puts Depart after the saved route action", () => {
-    const order = markup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }));
+    const order = markup(createElement(NewOrderView, { model: newOrderDraft }));
     const po = markup(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
     for (const html of [order, po]) expect(html).toMatch(/data-pin="true"[\s\S]*>Save draft<\/button>/);
     const route = markup(createElement(RouteView, { model: routeAPlan }));
@@ -906,7 +907,7 @@ describe("Product views and shared controls", () => {
       markup(createElement(PickView, { model: toPickViewProps(orderPick) })),
       markup(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent })),
       markup(createElement(ReturnCreditView, { model: toReturnCreditViewProps(orderReturnCredit) })),
-      markup(createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) })),
+      markup(createElement(NewOrderView, { model: newOrderDraft })),
       markup(createElement(SchedulePackagingRunView, { model: schedulePackagingRun })),
     ]) expect(html).toContain('aria-label="Decrease ');
     for (const html of [
@@ -989,7 +990,7 @@ describe("Product views and shared controls", () => {
 
   it("uses calendar pickers with hidden native validation fields in operational forms", () => {
     for (const node of [
-      createElement(NewOrderView, { model: toNewOrderViewProps(newOrderDraft) }),
+      createElement(NewOrderView, { model: newOrderDraft }),
       createElement(ScheduleBatchView, { model: scheduleBatchHazy }),
       createElement(SchedulePackagingRunView, { model: schedulePackagingRun }),
       createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }),

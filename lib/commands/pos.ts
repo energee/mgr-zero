@@ -79,6 +79,8 @@ type PosSale = {
   gross_cents: number | null; source_quantity: string | null; unsupported_reason: string | null;
   source_order_id: string | null; source_line_id: string | null;
 };
+/** The pos_sales columns every PosSale read selects. */
+const POS_SALE_COLUMNS = "id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id";
 type NamedRelation = { name: string } | { name: string }[] | null;
 type PosTarget = { sku_id: string | null; skus: NamedRelation; formats: NamedRelation };
 type PosExpectation = PosTarget & { sale_id: string; expected_bbl: number | null; serving_ounces: number | null; locations: NamedRelation };
@@ -89,7 +91,7 @@ type PosOrderVersion = { connection_id: string; external_order_id: string; sourc
 const relatedName = (relation: NamedRelation) => Array.isArray(relation) ? relation[0]?.name : relation?.name;
 
 function mappingLabel(target: PosTarget) {
-  // Packaged sales retain both the SKU and its format for volume calculations.
+  // Packaged sales keep the SKU whose stock was sold and the package sold, which can differ (a Four Pack from a Case).
   const name = relatedName(target.sku_id ? target.skus : target.formats);
   return name ? `${target.sku_id ? "SKU" : "Pour"} · ${name}` : null;
 }
@@ -126,7 +128,8 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
   for (const row of rows) {
     const order = `${row.connection_id}\0${row.external_order_id}`;
     const version = BigInt(row.source_version);
-    if ((newestByOrder.get(order) ?? BigInt(-1)) < version) newestByOrder.set(order, version);
+    const newest = newestByOrder.get(order);
+    if (newest === undefined || newest < version) newestByOrder.set(order, version);
   }
   const durableVersionByOrder = new Map(orderVersions.map((row) => [
     `${row.connection_id}\0${row.external_order_id}`, BigInt(row.source_version),
@@ -138,7 +141,8 @@ async function posSaleRows(ctx: Ctx, rows: PosSale[]) {
     const location = locationByExternal.get(`${row.connection_id}\0${row.external_location_id}`);
     return {
       id: row.id, externalOrderId: row.external_order_id, externalLineId: row.external_line_id,
-      sourceVersion: String(row.source_version), factKind: row.fact_kind, factStatus: row.fact_status,
+      // Null for an order Square gave no version: its stored rank is not a number to show (squareOrderVersion).
+      sourceVersion: row.source_version < 0 ? null : String(row.source_version), factKind: row.fact_kind, factStatus: row.fact_status,
       current: BigInt(row.source_version) === (durableVersionByOrder.get(`${row.connection_id}\0${row.external_order_id}`)
         ?? newestByOrder.get(`${row.connection_id}\0${row.external_order_id}`)),
       itemName: catalogRow?.external_item_name ?? row.external_item_id ?? "Unknown Square item",
@@ -160,7 +164,7 @@ defineQuery({
   input: z.object({}), roles: ["admin", "warehouse"],
   handler: async (ctx) => {
     const [sales, coverage] = await Promise.all([
-      unwrap(ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id")
+      unwrap(ctx.db.from("pos_sales").select(POS_SALE_COLUMNS)
         .eq("brewery_id", ctx.breweryId).order("ingested_at", { ascending: false }).order("id").limit(100)),
       unwrap(ctx.db.from("pos_sales_coverage").select("external_location_id,location_id,starts_at,ends_at,complete,observed_at")
         .eq("brewery_id", ctx.breweryId).order("ends_at", { ascending: false }).limit(100)),
@@ -173,10 +177,10 @@ defineQuery({
   name: "get_pos_sale", description: "Get one immutable Square fact and every retained source revision for its order",
   input: z.object({ saleId: z.string().uuid() }), roles: ["admin", "warehouse"],
   handler: async (ctx, input) => {
-    const selected = await unwrap(ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id")
+    const selected = await unwrap(ctx.db.from("pos_sales").select(POS_SALE_COLUMNS)
       .eq("brewery_id", ctx.breweryId).eq("id", input.saleId).maybeSingle()) as PosSale | null;
     if (!selected) throw new CommandError("Square sale fact not found", 404, "not_found");
-    const revisions = await completeRows("Square data", start => ctx.db.from("pos_sales").select("id,connection_id,external_order_id,external_line_id,source_version,fact_kind,fact_status,external_item_id,external_variation_id,external_location_id,sold_at,qty,gross_cents,source_quantity,unsupported_reason,source_order_id,source_line_id", { count: "exact" })
+    const revisions = await completeRows("Square data", start => ctx.db.from("pos_sales").select(POS_SALE_COLUMNS, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("connection_id", selected.connection_id).eq("external_order_id", selected.external_order_id)
       .order("source_version", { ascending: false }).order("external_line_id").order("id").range(start, start + PAGE_SIZE - 1)) as PosSale[];
     const enriched = await posSaleRows(ctx, revisions);

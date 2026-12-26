@@ -3,10 +3,12 @@
 // out when the viewer's role cannot read orders), and its default materials.
 // Live passes VendorForm as the Edit action and links the email, each order and
 // each material.
+import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ContractsView } from "@/components/mgr/views/contracts";
 import { PurchaseOrderRows } from "@/components/mgr/views/purchase-orders";
+import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import type { VendorDetailViewModel } from "@/lib/mgr/vendor-detail-view";
 
 export function VendorDetailView({ model, editAction, linkRows }: {
@@ -31,7 +33,7 @@ export function VendorDetailView({ model, editAction, linkRows }: {
             {E.row(order.title, order.status, order.discrepancy ? "Receipt before marked sent" : "", order.discrepancy ? "w" : "")}
             {E.fld("Marked sent", order.sent)}
             {E.fld("How it went out", order.sentVia)}
-            {order.receipts.map(receipt => <Fragment key={receipt.key}>{E.fld("Recorded receipt", linkRows && receipt.href ? <a href={receipt.href} className="underline">{receipt.date} · Inspect receipt</a> : receipt.date)}</Fragment>)}
+            {order.receipts.map(receipt => <Fragment key={receipt.key}>{E.fld("Recorded receipt", linkRows && receipt.href ? <Link href={receipt.href} prefetch={rowLinkPrefetch(receipt.href)} className="underline">{receipt.date} · Inspect receipt</Link> : receipt.date)}</Fragment>)}
           </section>) : E.info("No received-order date evidence is available.")}
         </div>
       </details>

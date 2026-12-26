@@ -5,6 +5,7 @@ import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
 import { RecordTable } from "@/components/mgr/views/record-table";
+import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import type { ReplenishmentAllocation, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { compareSortValues } from "@/lib/mgr/table-sort";
 import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
@@ -38,6 +39,7 @@ function TransferQuantity({ skuId, sku, value, canEdit, onQuantity }: {
     id,
     hideLabel: true,
     disabled: !canEdit,
+    error: hasAtMostTwoDecimals(Number(value)) ? undefined : "Enter at most two decimal places.",
     min: 0,
     step: "any",
     onChange: (qty) => { if (canEdit) onQuantity?.(skuId, qty); },
@@ -108,10 +110,9 @@ export function ReplenishmentView({
         {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
         {feedback}
         {/* With no pars there is nothing to order, so no withheld button or reason either. */}
-        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.submit("Create replenishment order", {
+        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
-          className: "w-fit",
-        }))}
+        })))}
       </form>
 
       {E.ttl("Standing allocations", "standing-allocations")}

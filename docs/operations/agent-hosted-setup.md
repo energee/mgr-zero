@@ -40,8 +40,8 @@ The sign-in server should publish its metadata, with `200`, not
 curl -s "$SUPABASE_URL/.well-known/oauth-authorization-server/auth/v1"
 ```
 
-Then turn on **Allow outside agents** for one brewery, under **Agents** in
-**Settings**, and connect one client to `$MGR_URL/api/mcp`.
+Then turn on **Allow outside agents** for one brewery, in
+**Settings → AI and agents**, and connect one client to `$MGR_URL/api/mcp`.
 
 ## Undo
 

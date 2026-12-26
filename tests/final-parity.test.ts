@@ -19,7 +19,7 @@ describe("final screen parity", () => {
     expect(await runPageQuery("list_brands", {}, warehouse)).toEqual([]);
     await expect(runPageQuery("list_movements", { limit: 0 }, warehouse)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(runCommand("get_atp", {}, brewer)).rejects.toMatchObject({ code: "permission_denied" });
-    expect(() => requirePagePermission(warehouse, "confirm_order")).toThrow(/redirect:\/denied\?/);
+    expect(() => requirePagePermission(warehouse, "confirm_order")).toThrow(/redirect:\/denied\?for=Confirm%20order&/);
     expect(() => requirePagePermission(warehouse, "ship_order")).not.toThrow();
     const sales = await makeStaffCtx(b.id, "sales");
     expect(() => requirePagePermission(sales, "ship_order")).toThrow(/redirect:\/denied\?/);

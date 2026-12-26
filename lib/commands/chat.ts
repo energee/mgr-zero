@@ -6,10 +6,10 @@ import { z } from "zod";
 import { defineCommand, defineQuery, unwrap, STAFF_ROLES, CommandError, type StaffRole } from "./registry";
 import { sha256 } from "@/lib/hash";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
-import { notificationReasonSchema, PERSONAL_NOTIFICATION_REASONS, type NotificationReason } from "@/lib/chat/contracts";
+import { PERSONAL_NOTIFICATION_REASONS, type NotificationReason } from "@/lib/chat/contracts";
 import { notificationQuietHoursSchema, personalQuietHoursSchema, quietHoursWindowSchema } from "@/lib/chat/quiet-hours";
 
-const reason = notificationReasonSchema.describe("The notification reason this setting applies to");
+const reason = z.enum(PERSONAL_NOTIFICATION_REASONS).describe("The personal reminder this setting applies to");
 
 export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean };
 

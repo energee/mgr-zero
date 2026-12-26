@@ -20,6 +20,11 @@ export function packagingPhase(run: RunLifecycle, hasSource: boolean) {
   return hasSource ? "planned" : "needs_source";
 }
 
+/** A run's phase in words, on its own page and in its batch's Packaging history. */
+export const PACKAGING_STATE: Record<ReturnType<typeof packagingPhase>, string> = {
+  needs_source: "Scheduled", planned: "Scheduled", started: "Started", closed: "Closed", cancelled: "Cancelled",
+};
+
 /** An active vessel is not known to be empty until its occupancy was reviewed. */
 export function vesselPhase(active: boolean, occupied?: boolean) {
   if (!active) return "retired";
@@ -40,7 +45,7 @@ type BrewDayResult = { batch: BatchLifecycle; occupancy: unknown | null };
 type BrewPlanResult = { batch: BatchLifecycle };
 type PackagingRunResult = { run: RunLifecycle & { occupancy_id: string | null } };
 type RecordResult = { records: unknown[] };
-type ReadingResult = Omit<RecentGravity, "gravity_plato"> & { gravity_plato: number | null };
+type ReadingResult = Omit<RecentGravity, "gravity_plato"> & { gravity_plato: number | null; occupancy_id?: string | null; void_reason?: string };
 
 /** The database owns the threshold and volume formula; only its explicit acknowledgement flag gates completion. */
 export function batchCompletionState(preview: CompletionReview | null, acknowledged = false): "completed" | "review_required" | "acknowledgement_required" | "ready" {
@@ -117,6 +122,7 @@ function packagingRunWorkflow(run: RunLifecycle & { occupancy_id: string | null 
     state, actions: [
       { command: "get_packaging_close_plan", label: "Review packaging close plan" },
       { command: "close_packaging_run", label: "Close packaging run", blockedBy: "packaging_close_review_required" },
+      { command: "cancel_packaging_run", label: "Cancel a run started by mistake" },
     ],
     attention: ["packaging_close_review_required"],
     recovery: "Review the current material plan, actual output, barrels drawn, packaged-on date and finished goods bin before closing.",
@@ -233,12 +239,9 @@ export function productionWorkflow(name: string, data: unknown): WorkflowDecisio
       return { state: rows.length ? "runs_available" : "no_open_runs", recovery: "Choose a run to review its exact source and next step." };
     }
     case "list_fermentation_readings": {
-      const readings = data as ReadingResult[];
-      const recent: RecentGravity[] = [];
-      for (const reading of readings) {
-        if (reading.gravity_plato !== null) recent.push(reading as RecentGravity);
-        if (recent.length === 2) break;
-      }
+      const gravities = (data as ReadingResult[]).filter(reading => reading.gravity_plato !== null && !reading.void_reason);
+      // A batch's readings can span tanks, and two tanks' beer makes no trend.
+      const recent = gravities.filter(reading => reading.occupancy_id === gravities[0].occupancy_id).slice(0, 2) as RecentGravity[];
       const state = fermentationState(recent);
       return {
         state: state === "Finished" ? "gravity_stable" : state === "Fermenting" ? "fermenting" : "insufficient_gravity_readings",

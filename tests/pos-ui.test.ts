@@ -1,14 +1,21 @@
 // POS presentation and an
 // uncertain provider response keeps one retryable identity without claiming success.
 import { existsSync, readFileSync } from "node:fs";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSyncActions } from "@/components/mgr/views/pos";
+import { describe, expect, it, vi } from "vitest";
+import PosSalePage from "@/app/(app)/settings/pos/sales/[id]/page";
+import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSaleDetailView, PosSyncActions } from "@/components/mgr/views/pos";
 import { classifyCommandFailure } from "@/lib/commands/client";
 import { isTerminalPublication, publicationNotice, readPublicationOutcome, reconcileBooleanChange, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, toPosMenuModel, toPosMenuSetup, toPosVariationRow } from "@/lib/mgr/pos-view";
 import { navFor, shippedNav, STAFF_NAV } from "@/lib/mgr/nav";
 import { integrationUnavailableReason } from "@/lib/mgr/integration-availability";
+import { OUNCES_PER_BBL } from "@/lib/volume";
+
+const readSale = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({}) }));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: readSale }));
 
 describe("POS UI truth", () => {
   it("uses explicit destinations instead of a live rendering mode", () => {
@@ -286,5 +293,73 @@ describe("Menu with no mapped Square location (#997)", () => {
   it("does not offer a settings destination when the caller supplies none", () => {
     const html = unmapped({ admin: true, connected: false, configured: false, observed: 0 });
     expect(html).not.toContain("/settings/pos");
+  });
+});
+
+describe("Square sale page", () => {
+  const queued = {
+    id: "sale-1", factKind: "sale", externalOrderId: "O1", externalLineId: "line-1", itemName: "Hazy IPA", variationName: "Pint",
+    factStatus: "accepted", mappingLabel: null as string | null, mappingStatus: "queued", grossCents: 700, locationName: "Taproom",
+    soldAt: "2026-12-20T18:00:00Z", quantity: "1", servingOunces: null as number | null, expectedBbl: null as number | null,
+    sourceOrderId: null as string | null, sourceLineId: null as string | null, sourceVersion: "1" as string | null, current: true,
+  };
+  const mapped = { ...queued, mappingLabel: "Pour · Pint", mappingStatus: "mapped" };
+  /** The page's text, with "|" where the markup was. */
+  async function saleText(sale: typeof queued, revisions = [sale]) {
+    readSale.mockResolvedValue({ sale, revisions });
+    const html = renderToStaticMarkup(await PosSalePage({ params: Promise.resolve({ id: sale.id }) }));
+    return html.replace(/(<[^>]*>)+/g, "|");
+  }
+
+  it("names the Square item, so staff know which one to map", async () => {
+    expect(await saleText(queued)).toContain("|Item|Hazy IPA · Pint|");
+  });
+
+  it("rounds expected barrels to four decimals", async () => {
+    expect(await saleText({ ...mapped, expectedBbl: 16 / OUNCES_PER_BBL, servingOunces: 16 })).toContain("|Expected consumption|0.004 bbl · 16 oz|");
+  });
+
+  it("shows a 12 oz package as 12 oz, though its stored barrels are rounded", async () => {
+    // formats.bbl_per_unit keeps 8 decimals, and the sale multiplies it back into ounces.
+    const servingOunces = 0.00302419 * OUNCES_PER_BBL;
+    expect(await saleText({ ...mapped, expectedBbl: 0.00302419, servingOunces })).toContain("|Expected consumption|0.003 bbl · 12 oz|");
+  });
+
+  it("says expected consumption waits for mapping only when mapping can supply it", async () => {
+    expect(await saleText(queued)).toContain("|Expected consumption|Not available until mapped|");
+    for (const status of ["unsupported", "removed"]) {
+      expect(await saleText({ ...queued, factStatus: status, mappingStatus: status })).toContain("|Expected consumption|None · this fact is not counted|");
+    }
+  });
+
+  it("names the item and line on every source revision of the order", async () => {
+    const pils = { ...queued, id: "sale-2", externalLineId: "line-2", itemName: "Pils", variationName: "Half pint" };
+    const text = await saleText(queued, [queued, pils]);
+    const revisions = text.slice(text.indexOf("Source revisions"));
+    expect(revisions).toContain("|Revision 1 · sale · Hazy IPA · Pint|accepted · 1 · queued · line line-1|");
+    expect(revisions).toContain("|Revision 1 · sale · Pils · Half pint|accepted · 1 · queued · line line-2|");
+  });
+
+  it("shows no revision number for an order Square gave no version", async () => {
+    const text = await saleText({ ...queued, sourceVersion: null });
+    expect(text).toContain("|Source identity|order O1 · line line-1|");
+    expect(text).toContain("|Revision · sale · Hazy IPA · Pint|");
+  });
+
+  it("identifies a return by its own line and names the line it returns", async () => {
+    const returned = { ...queued, factKind: "return", externalOrderId: "EX", externalLineId: "r1", sourceOrderId: "O1", sourceLineId: "same" };
+    const text = await saleText(returned);
+    expect(text).toContain("|Source identity|order EX · line r1 · revision 1 · returns order O1 line same|");
+    expect(text).toContain("· line r1|");
+  });
+
+  it("keys revisions by record, so two lines of one item stay separate rows", () => {
+    const row = { label: "Revision 1 · sale · Hazy IPA · Pint", detail: "accepted", current: true };
+    const page = PosSaleDetailView({
+      title: "Sale", revisions: [{ ...row, id: "a" }, { ...row, id: "b" }],
+      sale: { id: "a", label: "", detail: "", amount: "", status: "queued", location: "", soldAt: "", quantity: "", expected: "", source: "" },
+    }) as ReactElement<{ children: unknown[] }>;
+    const rows = page.props.children.find(Array.isArray) as ReactElement[];
+    expect(rows.map(element => element.key)).toEqual(["a", "b"]);
   });
 });

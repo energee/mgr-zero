@@ -92,7 +92,7 @@ it("reconciles an existing run after tank reuse, consuming only reviewed materia
   await expect(runCommand("record_late_packaging", payload, brewer)).rejects.toThrow(/eligible|pending|available/i);
   expect(await pending()).not.toContainEqual(expect.objectContaining({ occupancyId: old.occupancyId }));
   expect(stock(old)).toBe(18);
-  expect(await runCommand("get_packaging_run", { runId }, brewer)).toMatchObject({ outputs: [{ qty_planned: 16, qty_actual: 18 }] });
+  expect(await runCommand("get_packaging_run", { runId }, brewer)).toMatchObject({ counts_correctable: false, outputs: [{ qty_planned: 16, qty_actual: 18 }] });
   expect(sql(`select sum(qty) from material_movements where material_id='${materialId}'`, true).map(Number)).toEqual([32]);
   expect(balance(next)).toBe(22);
   expect(balance(old)).toBe(0);

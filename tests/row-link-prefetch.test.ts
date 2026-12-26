@@ -1,7 +1,9 @@
 // Pins the #1606 rule: a row link that names a record is not prefetched, so a
 // visible row runs no record read; links without a record id keep Next's default.
 import { readFileSync } from "node:fs";
+import Link from "next/link";
 import { describe, expect, it } from "vitest";
+import { E } from "@/components/mgr/e";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 
 const ID = "53d50a9f-2c04-4cdc-a90c-f58718605d7a";
@@ -40,6 +42,11 @@ describe("rowLinkPrefetch", () => {
   it("every link E draws goes through the rule", () => {
     const links = readFileSync("components/mgr/e.tsx", "utf8").split("\n").filter(line => line.includes("<Link "));
     expect(links.filter(line => !line.includes("prefetch={rowLinkPrefetch("))).toEqual([]);
+  });
+
+  it("E.link opens a page in place and leaves a jump on the same page to the browser", () => {
+    expect(E.link("Batch", `/batches/${ID}`)).toMatchObject({ type: Link, props: { href: `/batches/${ID}`, prefetch: false } });
+    for (const jump of [E.link("Enter a lot code", "#receipt-1-lot"), E.link("Edit pours")]) expect(jump.type).toBe("a");
   });
 
   // docs/plans/hosted-latency.md F5, decision D1: no staff route has a loading

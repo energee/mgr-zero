@@ -50,7 +50,7 @@ describe("Work filter tab accessibility (#727)", () => {
   it("labels each tab with the sidebar's name for its page, not its kind identity (#1104)", () => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse) }));
     const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text);
-    expect(tabs).toEqual(["All tasks", "Orders", "Batches", "Purchase orders", "Deliveries"]);
+    expect(tabs).toEqual(["All tasks", "Orders", "Batches", "Packaging", "Purchase orders", "Deliveries"]);
     const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*>(.*?)<\/a>/g)].map(([, text]) => text);
     expect(links).toEqual(["Queue", "Orders", "Transfers", "Batches", "Packaging", "Purchase orders", "Deliveries", "Pick", "Replenishment"]);
   });
@@ -60,7 +60,7 @@ describe("Work filter tab accessibility (#727)", () => {
       { id: "order-1", kind: "orders", label: "ORD-LIVE-1", detail: "submitted", href: "/orders/1", verb: "Confirm", tone: "success", dueAt: null },
       { id: "route-1", kind: "routes", label: "Route-LIVE-1", detail: "3 stops", href: "/routes/1", verb: "Resume", tone: "info", dueAt: null },
     ];
-    const html = render(createElement(WorkList, { rows, defaults: ["orders", "routes"], clock: { timeZone: "UTC", today: "2026-12-10" }, createAction: null, chips: [...WORK_FILTER_CHIPS, "pick", "replenishment"] }));
+    const html = render(createElement(WorkList, { rows, defaults: ["orders", "routes"], clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: [...WORK_FILTER_CHIPS, "pick", "replenishment"] }));
     const { shown } = expectTabsToControlPanels(html);
     expect(shown).toContain("ORD-LIVE-1");
     expect(shown).toContain("Route-LIVE-1");
@@ -110,7 +110,7 @@ describe("Work filter tab accessibility (#727)", () => {
     expect(shown).toContain("ORD-0231 · Ridgeline");
   });
 
-  it.each(["pick", "replenishment", "transfers", "runs"])("does not select %s as a result filter", chip => {
+  it.each(["pick", "replenishment", "transfers"])("does not select %s as a result filter", chip => {
     const html = render(createElement(WorkView, { model: toWorkViewProps(workWarehouse), chip }));
     const { selected, shown } = expectTabsToControlPanels(html);
     expect(selected).toBe("All tasks");

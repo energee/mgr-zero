@@ -5,7 +5,7 @@ import { shipToLine } from "./ship-to-view";
 import { bblFixed } from "@/lib/volume";
 import { batNo, docNo, runNo } from "./doc-no";
 import type { StaffRole } from "@/lib/commands/registry";
-import { movementSourceHref } from "./inventory-detail-view";
+import { countsOn, movementSourceHref, movementTypeLabel } from "./inventory-detail-view";
 import { canOpen } from "./nav";
 
 export type LotTraceRowView = { key: string; title: string; detail?: string; trailing?: string };
@@ -30,7 +30,10 @@ export type LotTraceMovementView = {
   referenceHref?: string;
 };
 
+export type PendingBrewTurn = { id: string; batch_id: string; batch_no: number; turn: number; brewed_on: string };
+
 export type LotTraceSources = {
+  pending_turns: PendingBrewTurn[];
   batches: { id: string; batch_no: number | null; brewed_on: string | null }[];
   transfers: { id: string; from_occupancy_id: string; to_occupancy_id: string; from_batch_id: string; to_batch_id: string; from_vessel: string; to_vessel: string; bbl: number; at: string }[];
 };
@@ -47,6 +50,7 @@ export type LotTraceViewModel = {
   memberBatches: (LotTraceRowView & { href?: string })[];
   sourceTransfers: LotTraceRowView[];
   ingredients: (LotTraceRowView & { href?: string; tracked: boolean })[];
+  pendingTurns: LotTraceRowView[];
   tape: LotTraceTapeView[];
   balances: LotTraceRowView[];
   recipientsEmpty?: string;
@@ -61,7 +65,7 @@ export type LotTraceSnapshot = LotTraceSources & {
   // The receiving packaging batch; `batches` includes every recorded lineage member.
   batch: { batch_no: number | null; brewed_on: string | null } | null;
   ingredients: { material_id: string; material: string; lot_id: string | null; code: string | null; unit: string; source: string; qty: number }[];
-  movements: { id: string; type: string; qty: number; bbl: number; bin: string; ref: string | null; ref_label?: string | null; ref_kind?: string | null; source_movement_id: string | null; created_at: string; sku: string; location: string }[];
+  movements: { id: string; type: string; qty: number; bbl: number; bin: string; ref: string | null; ref_label?: string | null; ref_kind?: string | null; source_movement_id: string | null; compensates_id: string | null; created_at: string; occurred_on: string; sku: string; location: string }[];
   on_hand_bbl: number;
   warning: string;
   balances: { sku_id: string; bin_id: string; sku: string; bin: string; location: string; qty: number; bbl: number }[];
@@ -70,6 +74,15 @@ export type LotTraceSnapshot = LotTraceSources & {
 
 const ownedSku = (brand: string, sku: string) =>
   sku.startsWith(`${brand} ·`) ? sku : [brand, sku].filter(Boolean).join(" · ");
+
+/** Pending turns identify missing records, never inferred supplier-lot use. */
+export function toPendingBrewTurnRows(turns: PendingBrewTurn[]): LotTraceRowView[] {
+  return turns.map(turn => ({
+    key: turn.id,
+    title: `${batNo(turn.batch_no)} · Turn ${turn.turn}`,
+    detail: `Ingredients pending · brewed ${formatDate(turn.brewed_on)}`,
+  }));
+}
 
 /** Both recall directions display the same authorized orders, addresses, shipments and invoices. */
 export function toRecipientViews(recipients: LotTraceSnapshot["recipients"], backHref?: string): LotTraceRecipientView[] {
@@ -101,19 +114,20 @@ export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backH
     drawn: s.run?.bbl_drawn != null ? bblFixed(s.run.bbl_drawn) : "—",
     memberBatches: s.batches.map(batch => ({ key: batch.id, title: batNo(batch.batch_no), detail: batch.brewed_on ? `brewed ${formatDate(batch.brewed_on)}` : "Brew date not recorded", href: backHref ? `/batches/${batch.id}` : undefined })),
     sourceTransfers: s.transfers.map(transfer => ({ key: transfer.id, title: `${transfer.from_vessel} to ${transfer.to_vessel}`, detail: formatDate(transfer.at, timeZone), trailing: `${bblFixed(Number(transfer.bbl))} transferred` })),
+    pendingTurns: toPendingBrewTurnRows(s.pending_turns),
     ingredients: s.ingredients.map(row => ({ key: `${row.material_id}:${row.lot_id}:${row.source}`, title: row.material, tracked: row.lot_id !== null, detail: `${row.code ?? "Untracked"} · ${sentenceCase(row.source)} · ${Number(row.qty)} ${row.unit}`, href: backHref && row.lot_id ? `/compliance/material-lots/${row.lot_id}` : undefined })),
     tape: s.movements.map((movement) => ({
       key: movement.id,
-      label: `${movement.qty > 0 ? "+" : "−"}${Math.abs(movement.qty)} · ${sentenceCase(movement.type)} · ${ownedSku(s.lot.brand, movement.sku)} · ${movement.location}`,
-      when: formatDate(movement.created_at, timeZone),
+      label: `${movement.qty > 0 ? "+" : "−"}${Math.abs(movement.qty)} · ${movementTypeLabel(movement)} · ${ownedSku(s.lot.brand, movement.sku)} · ${movement.location}`,
+      when: `${formatDate(movement.created_at, timeZone)}${countsOn(movement, timeZone)}`,
     })),
     balances: s.balances.map((balance) => ({ key: `${balance.sku_id}:${balance.bin_id}`, title: ownedSku(s.lot.brand, balance.sku), detail: `${balance.location} · ${balance.bin}`, trailing: `${balance.qty} units · ${bblFixed(balance.bbl)}` })),
     recipientsEmpty: s.recipients.length ? undefined : "No recorded shipments of this lot",
     recipients: toRecipientViews(s.recipients, backHref),
     movements: s.movements.map((movement) => ({
       id: movement.id,
-      title: `${movement.qty > 0 ? "+" : ""}${movement.qty} · ${sentenceCase(movement.type)} · ${ownedSku(s.lot.brand, movement.sku)}`,
-      detail: `${movement.location} · ${movement.bin} · ${formatDate(movement.created_at, timeZone)}`,
+      title: `${movement.qty > 0 ? "+" : ""}${movement.qty} · ${movementTypeLabel(movement)} · ${ownedSku(s.lot.brand, movement.sku)}`,
+      detail: `${movement.location} · ${movement.bin} · ${formatDate(movement.created_at, timeZone)}${countsOn(movement, timeZone)}`,
       trailing: `${bblFixed(movement.bbl)} recorded`,
       sourceHref: movement.source_movement_id ? `#movement-${movement.source_movement_id}` : undefined,
       reference: movement.ref_label ?? undefined,

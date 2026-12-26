@@ -32,13 +32,15 @@ export function unwrapLazy(node: ReactNode): ReactNode {
   return unwrapLazy(lazy._init(lazy._payload));
 }
 
-/** The text a node draws: host elements and fragments by their children. A
- *  function component's text is not in the tree, so it reads as "". */
+/** The text a node draws: host elements, fragments and links by their children.
+ *  A link is known by its href, since next/link's type differs between the
+ *  server and the browser. Any other function component's text is not in the
+ *  tree, so it reads as "". */
 function text(node: ReactNode): string {
   node = unwrapLazy(node);
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(text).join("");
-  if (isValidElement<{ children?: ReactNode }>(node) && (typeof node.type === "string" || node.type === Fragment)) return text(node.props.children);
+  if (isValidElement<{ children?: ReactNode; href?: string }>(node) && (typeof node.type === "string" || node.type === Fragment || node.props.href)) return text(node.props.children);
   return "";
 }
 

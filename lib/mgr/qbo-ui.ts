@@ -26,7 +26,7 @@ export function qboPushConfirmation(action: QboRemoteCreateAction, invoiceLabel:
   };
   if (action === "corrected_push") return {
     title: `Push corrected ${invoiceLabel} to QuickBooks?`,
-    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel}. Check the mapping and sales tax before sending.`,
+    detail: `MGR will create a corrected QuickBooks attempt for ${invoiceLabel}. Fix what caused the last push to fail, and check the mapping and sales tax, before sending.`,
     confirmLabel: "Confirm corrected push",
   };
   if (action === "repush") return {
@@ -47,13 +47,16 @@ export function qboMappingVersion(currentId?: string | null) {
 
 /** paidStatusShown means detail already conveys full paid status; callers need not repeat it.
  * localPaidCents is the unvoided sum of payments recorded in MGR; above zero,
- * start_qbo_push refuses the invoice, so no push action is offered (#1045). */
+ * start_qbo_push refuses the invoice, so no push action is offered (#1045).
+ * creditedSalePaid means the sale a credit memo credits has such a payment;
+ * start_qbo_push then refuses a new push of the memo. */
 export function qboInvoicePresentation(input: {
   kind: "invoice" | "credit_memo";
   roles: readonly StaffRole[];
   connected: boolean;
   syncStatus: "pending" | "pushed" | "push_failed" | "not_synced";
   localPaidCents: number;
+  creditedSalePaid?: boolean;
   hasPendingPush?: boolean;
   syncError?: string | null;
   remoteState?: "live" | "voided" | "deleted";
@@ -79,6 +82,9 @@ export function qboInvoicePresentation(input: {
   if (input.hasPendingPush) return input.connected
     ? { detail: "push result unknown · retry uses the same request", actions: ["retry"] }
     : { detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] };
+  if (input.creditedSalePaid && (input.syncStatus !== "pushed" || input.remoteState === "deleted")) {
+    return { detail: "Payments recorded in MGR for the credited sale · not sent to QuickBooks", actions: [] };
+  }
   if (input.remoteState === "deleted") {
     const actions: QboInvoiceAction[] = [];
     if (input.connected) {

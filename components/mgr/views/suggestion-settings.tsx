@@ -40,7 +40,7 @@ export function SuggestionSettingsView({ status, onSaveKey, onRemoveKey, onEnabl
     if (await onSaveKey(draft.trim())) { setDraft(""); setReplacing(false); }
   };
   return <FieldSet className="min-w-0">
-    <FieldLegend><h2 className="font-heading text-xl font-semibold">Material suggestions</h2></FieldLegend>
+    <FieldLegend><h2 className="font-semibold">Material suggestions</h2></FieldLegend>
     {status.saved && !replacing
       ? <>
         {E.row("TypeSafe API key", `Saved · ends in …${status.last4}`)}

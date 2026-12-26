@@ -22,7 +22,7 @@ describe("Account view", () => {
       ["Main ship-to", "Phoenixville, PA"],
       ["Dock ship-to", "Royersford, PA"],
     ]);
-    expect(model.membership).toEqual({ title: "You · buyer", detail: "this login", trailing: "active" });
+    expect(model.membership).toEqual({ title: "You · buyer", detail: "This login", trailing: "Active" });
     expect(model.deposits).toEqual([{
       key: "½ bbl",
       title: "Keg deposits held",
@@ -40,6 +40,11 @@ describe("Account view", () => {
   it("shows the place, not the street or zip get_portal_account also returns", () => {
     const shipTos = [{ id: "m", label: "Main", country: "US", address1: "123 Bridge St", city: "Phoenixville", state: "PA", zip: "19460" }];
     expect(toPortalAccountViewProps({ ...portalAccountRidgeline, shipTos }).shipTos[0]?.detail).toBe("Phoenixville, PA");
+  });
+
+  it("prints a stored keg size the way staff read it", () => {
+    const model = toPortalAccountViewProps({ ...portalAccountRidgeline, deposits: [{ kegSize: "half_bbl", kegsOnDeposit: 1, depositCents: 3000 }] });
+    expect(model.deposits[0]?.detail).toBe("1 × ½ bbl");
   });
 
   it("omits keg-deposit rows when the snapshot has none", () => {

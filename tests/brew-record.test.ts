@@ -21,6 +21,108 @@ async function plannedBrew(stock = 200) {
   return { brewery, brewer, owner, materialId, location, lot, recipe, version, batch, vessel, input };
 }
 
+describe("ingredients pending", () => {
+  it("fills the tank and accepts readings without using stock, then reconciles the same turn once after completion", async () => {
+    const f = await plannedBrew();
+    const { actuals, ...turn } = f.input;
+    const input = { ...turn, ingredientsPending: true };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const brew = await runCommand("record_brew_day", input, f.brewer, execution) as { record: { id: string }; occupancy: { id: string } };
+    expect(brew).toMatchObject({ record: { ingredients_pending: true, initial_bbl: 2, process: turn.process } });
+    expect(await runCommand("record_brew_day", input, f.brewer, execution)).toEqual(brew);
+    await expect(runCommand("record_brew_day", turn, f.brewer, execution)).rejects.toThrow(/different payload/);
+    const occupancyId = brew.occupancy.id;
+    await runCommand("record_fermentation_reading", { occupancyId, at: "2026-10-01T18:00:00Z", gravityPlato: 19.6, ph: 5.04 }, f.brewer);
+    const todayItem = expect.objectContaining({
+      reason: "ingredients_pending", subjectType: "brew_record", subjectId: brew.record.id, href: `/batches/${f.batch.id}`,
+    });
+    expect(await runCommand("get_today", {}, f.brewer)).toContainEqual(todayItem);
+
+    await runCommand("complete_batch", { batchId: f.batch.id, completedOn: "2026-10-03", confirmInTankBbl: 2 }, f.owner);
+    const reconcile = { recordId: brew.record.id, reason: "Malt sheet arrived", initialBbl: 2, actuals, process: turn.process };
+    await expect(runCommand("correct_brew_record", { ...reconcile, actuals: [{ ...actuals[0], qty: 201 }] }, f.brewer)).rejects.toThrow(/stock/i);
+    expect(await runCommand("get_today", {}, f.owner)).toContainEqual(todayItem);
+    expect(sql(`select count(*) from material_movements where brewery_id='${f.brewery.id}' and type='consumption'`)).toEqual(["0"]);
+    const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const saved = await runCommand("correct_brew_record", reconcile, f.brewer, request);
+    expect(await runCommand("correct_brew_record", reconcile, f.brewer, request)).toEqual(saved);
+    await expect(runCommand("correct_brew_record", reconcile, f.brewer)).rejects.toThrow(/already corrected/);
+    expect(await runCommand("get_today", {}, f.owner)).not.toContainEqual(todayItem);
+    expect(await runCommand("get_brew_record", { batchId: f.batch.id }, f.brewer)).toMatchObject({ records: expect.arrayContaining([
+      expect.objectContaining({ id: brew.record.id, ingredients_pending: true, additions: [] }),
+      expect.objectContaining({ corrects_id: brew.record.id, ingredients_pending: false, turn: 1, process: turn.process,
+        additions: [expect.objectContaining({ confirmed_qty: 115 })] }),
+    ]) });
+    expect(sql(`select qty from material_movements where brewery_id='${f.brewery.id}' and type='consumption'`).map(Number)).toEqual([-115]);
+    expect(await runCommand("list_fermentation_readings", { occupancyId }, f.brewer)).toMatchObject([{ gravity_plato: 19.6, ph: 5.04 }]);
+  });
+
+  it("keeps pending turns distinct and requires confirmation to reconcile one as zero", async () => {
+    const f = await plannedBrew();
+    const pending = { ...f.input, actuals: undefined, ingredientsPending: true };
+    const first = await runCommand("record_brew_day", pending, f.brewer) as { record: { id: string } };
+    const second = await runCommand("record_brew_day", { ...pending, brewedOn: "2026-10-02" }, f.brewer) as { record: { id: string } };
+    const correction = { recordId: first.record.id, reason: "Confirmed no material usage", initialBbl: 2, actuals: [] };
+    await expect(runCommand("correct_brew_record", correction, f.brewer)).rejects.toThrow(/no ingredients/);
+    await runCommand("correct_brew_record", { ...correction, confirmEmpty: true }, f.brewer);
+    const items = await runCommand("get_today", {}, f.brewer) as { reason: string; subjectId: string }[];
+    expect(items.filter(item => item.reason === "ingredients_pending")).toMatchObject([{ subjectId: second.record.id }]);
+    expect(await runCommand("list_occupancies", {}, f.brewer)).toMatchObject([{ bbl: 4 }]);
+  });
+
+  it("keeps a pending turn's brew-day ingredients required in Planning until it is reconciled", async () => {
+    const f = await plannedBrew(1000);
+    const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+    const vendor = await runCommand("upsert_vendor", { name: "Planning supply", leadTimeDays: 0 }, warehouse) as { id: string };
+    const material = async (name: string, category: string) =>
+      (await runCommand("upsert_material", { name, category, baseUom: "lb", purchaseUom: "lb", defaultVendorId: vendor.id }, warehouse) as { id: string }).id;
+    const malt = await material("Planning malt", "malt"), hop = await material("Planning hop", "hop");
+    const version = await runCommand("create_recipe_version", { recipeId: f.recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+      ingredients: [{ materialId: malt, perBblQty: 60, stage: "mash" }, { materialId: hop, perBblQty: 1, stage: "whirlpool" }, { materialId: hop, perBblQty: 3, stage: "dry_hop" }] }, f.brewer) as { id: string };
+    // The fixture's batch follows the recipe to this version; only the two batches below are planned.
+    await runCommand("cancel_batch", { batchId: f.batch.id }, f.brewer);
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 6, recipeVersionId: version.id }, f.brewer) as { id: string };
+    await runCommand("schedule_batch", { plannedOn: nextWeek, plannedBbl: 2, recipeVersionId: version.id }, f.brewer);
+    const required = async (ctx = f.brewer) => {
+      const rows = await runCommand("get_material_requirements", {}, ctx) as { material_id: string; required: number; needed_by: string; out_of_reach: boolean }[];
+      return Object.fromEntries(rows.map(row => [row.material_id, row]));
+    };
+    expect(await required()).toMatchObject({ [malt]: { required: 480 }, [hop]: { required: 32 } });
+
+    // Two of the six barrels: this turn's own knockout counts, and its later dry hop does not.
+    const pending = { batchId: batch.id, vesselId: f.vessel.id, initialBbl: 2, brewedOn: "2026-10-01", ingredientsPending: true };
+    const first = await runCommand("record_brew_day", pending, f.brewer) as { record: { id: string } };
+    // The brew is past, so the next batch dates the need and the shortage can still be drafted.
+    const outstanding = { [malt]: { required: 240, needed_by: nextWeek, out_of_reach: false }, [hop]: { required: 10 } };
+    for (const ctx of [f.brewer, warehouse, f.owner]) expect(await required(ctx)).toMatchObject(outstanding);
+    const drafted = await runCommand("draft_purchase_order_from_requirements", { materialIds: [malt] }, warehouse);
+    expect(drafted).toMatchObject({ purchaseOrderIds: [expect.any(String)], skipped: [] });
+
+    // A second turn with its use confirmed adds nothing; reconciling the first leaves only the next batch.
+    await runCommand("record_brew_day", { ...pending, brewedOn: "2026-10-02", ingredientsPending: undefined, actuals: [], confirmEmpty: true }, f.brewer);
+    expect(await required()).toMatchObject(outstanding);
+    await runCommand("correct_brew_record", { recordId: first.record.id, reason: "Sheet arrived", initialBbl: 2, actuals: [], confirmEmpty: true }, f.brewer);
+    expect(await required()).toMatchObject({ [malt]: { required: 120 }, [hop]: { required: 8 } });
+  });
+
+  it("rejects contradictory pending requests even at the direct RPC and preserves capacity guards", async () => {
+    const f = await plannedBrew();
+    const pending = { ...f.input, actuals: undefined, ingredientsPending: true };
+    for (const conflict of [{ actuals: f.input.actuals }, { actuals: [] }, { confirmEmpty: true }]) {
+      await expect(runCommand("record_brew_day", { ...pending, ...conflict }, f.brewer)).rejects.toMatchObject({ status: 400 });
+    }
+    const rpc = { p_brewery: f.brewery.id, p_batch: f.batch.id, p_vessel: f.vessel.id, p_brewed_on: pending.brewedOn,
+      p_initial_bbl: 2, p_ingredients_pending: true, p_request_id: crypto.randomUUID() };
+    for (const conflict of [{ p_actuals: [] }, { p_confirm_empty: true }]) {
+      const { error } = await f.brewer.db.rpc("record_brew_day", { ...rpc, ...conflict });
+      expect(error?.message).toMatch(/ingredients pending/i);
+    }
+    await expect(runCommand("record_brew_day", { ...pending, initialBbl: 11 }, f.brewer)).rejects.toThrow(/will not fit/);
+    expect(await runCommand("list_occupancies", {}, f.brewer)).toEqual([]);
+  });
+});
+
 describe("brew turn record revisions (#807)", () => {
   it("keeps each turn's materials and correction identity independent", async () => {
     const f = await plannedBrew(400);

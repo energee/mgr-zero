@@ -379,7 +379,7 @@ describe("QuickBooks current invoice state", () => {
         ? new Response(null, { status: 404 })
         : Response.json({ Payment: { Id: "invalid-payment", TotalAmt: 100, UnappliedAmt: 101, Line: [] } }));
     const requestId = crypto.randomUUID();
-    await expect(syncQboInvoices(f.ctx, requestId, client)).rejects.toThrow("QuickBooks is unavailable");
+    await expect(syncQboInvoices(f.ctx, requestId, client)).rejects.toThrow(failure === "missing" ? "could not read INV-0001" : "QuickBooks is unavailable");
     expect(transport).toHaveBeenCalledTimes(2);
     expect(sql(`select result is null from private.command_requests where request_id='${requestId}'`)).toEqual(["t"]);
     expect(sql(`select qbo_remote_state || '|' || qbo_balance_cents || '|' || qbo_cash_collected_cents || '|' || (paid_at is not null)::text
@@ -575,11 +575,11 @@ describe("QuickBooks current invoice state", () => {
     const { rows: portalList } = await runCommand("portal_invoices", {}, portalCtx) as { rows: Parameters<typeof toPortalInvoicesViewProps>[0]["invoices"] };
     expect(toPortalInvoiceViewProps(portalDetail)).toMatchObject({ total: "$105.00", payable: false, paid: false, status: "Review" });
     expect(toPortalInvoicesViewProps({ invoices: portalList }).rows[0])
-      .toMatchObject({ total: "$105.00", unpaid: true, detail: "review" });
+      .toMatchObject({ total: "$105.00", detail: "Review" });
     expect(toPortalOrderViewProps({
       ...portalOrderShipped,
       shipment: { id: "shipment-1", invoices: [{ ...invoice, invoice_lines: [{ amount_cents: 10000 }] }] },
-    }).invoice).toMatchObject({ amount: "$105.00", detail: "review", paid: false });
+    }).invoice).toMatchObject({ amount: "$105.00", detail: "Review", paid: false });
 
     const local = { ...invoice, qbo_total_cents: null, qbo_accountant_drift: false };
     expect(toInvoiceViewProps({ ...detail, invoice: local, questions: [], timeZone: "America/New_York" }).summary.total?.value).toBe("$100.00");
@@ -747,6 +747,17 @@ describe("QuickBooks current invoice state", () => {
     expect(settledAt()).not.toBe("null");
   });
 
+  it("marks a 400 with fault code 610 as deleted, and leaves any other 400 unresolved", async () => {
+    const refused = (code: string) => vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({ Fault: { Error: [{ Message: "Object Not Found", code }], type: "ValidationFault" } }, { status: 400 }));
+    const f = await stateFixture();
+    const state = () => sql(`select qbo_remote_state from invoices where id='${f.invoice.id}'`);
+    await expect(syncQboInvoices(f.ctx, crypto.randomUUID(), new QboOAuthClient(config, refused("6000")))).rejects.toThrow("could not read INV-0001");
+    expect(state()).toEqual(["live"]);
+    expect(await syncQboInvoices(f.ctx, crypto.randomUUID(), new QboOAuthClient(config, refused("610")))).toMatchObject({ deleted: 1 });
+    expect(state()).toEqual(["deleted"]);
+  });
+
   it("marks only a definitive 404 from the original current realm as deleted", async () => {
     expect(sql(`select r.role from pg_proc p cross join (values ('anon'),('authenticated'),('service_role')) r(role)
       where p.oid='public.complete_qbo_invoice_sync(uuid,uuid,uuid,uuid,text,jsonb)'::regprocedure
@@ -849,7 +860,7 @@ describe("QuickBooks current invoice state", () => {
       expect(model).toMatchObject({ paid: false, paidOn: undefined, payable: false, status: state.status });
     }
     expect(toPortalInvoicesViewProps({ invoices: [{ ...invoice, invoice_lines: [{ amount_cents: 10000 }] }] }).rows[0])
-      .toMatchObject({ detail: "voided", unpaid: false });
+      .toMatchObject({ detail: "Voided" });
   });
 });
 

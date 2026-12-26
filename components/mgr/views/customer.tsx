@@ -14,6 +14,7 @@ import { CUSTOMER_ALIAS_HELP, customerNameError, customerStateReason, RELEASE_DE
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DeleteCustomerControl } from "./delete-customer";
+import { DeleteSection } from "./confirm-delete";
 import { RevokePortalUserControl } from "./revoke-portal-user";
 
 const TERMS_OPTIONS = PAYMENT_TERMS.map(value => ({ value, label: PAYMENT_TERM_LABEL[value] }));
@@ -42,14 +43,13 @@ export function CustomerTaxTreatmentField({ value, controls }: { value: string; 
 type CustomerAccountValues = Pick<CustomerEditValues, "name" | "alias" | "type" | "country" | "state">;
 
 /** The create dialog and detail page bind the same account fields to their own controller. */
-export function CustomerAccountFields({ values, controls, nameLabel = "Customer name" }: {
+export function CustomerAccountFields({ values, controls }: {
   values: CustomerAccountValues;
   controls: Record<keyof CustomerAccountValues, FieldControls>;
-  nameLabel?: string;
 }) {
   const aliasHelpId = controls.alias.id ? `${controls.alias.id}-help` : undefined;
   return <>
-    {E.edit(nameLabel, values.name, "text", undefined, { ...controls.name, required: true })}
+    {E.edit("Customer name", values.name, "text", undefined, { ...controls.name, required: true })}
     <div className="flex min-w-0 flex-col gap-2">
       {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, "aria-describedby": aliasHelpId })}
       <FieldDescription id={aliasHelpId}>{CUSTOMER_ALIAS_HELP}</FieldDescription>
@@ -86,6 +86,8 @@ export type CustomerDetailSlot = {
    *  (the model's portalUsers `key`). A map, not a callback, because this view
    *  is a client component and the page renders the verbs on the server. */
   revokePortalUser?: Record<string, ReactNode>;
+  /** Resend and Cancel per open invitation, keyed like the model's invitations. */
+  invitationActions?: Record<string, ReactNode>;
 };
 
 export function CustomerView({
@@ -120,13 +122,13 @@ export function CustomerView({
   const shareError = releaseShareError(values.releaseSharePct ?? "");
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
-      <header className="min-w-0 [overflow-wrap:anywhere] [&_h1]:font-heading [&_h1]:text-2xl [&_h1]:tracking-tight @min-[48rem]:[&_h1]:text-3xl">
+      <header className="min-w-0 [overflow-wrap:anywhere]">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
       <div className="grid items-start gap-6 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <section aria-label="Account details" className="py-5">
-            <h2 className="mb-3 font-heading text-xl font-semibold">Account details</h2>
+          <section aria-label="Account details" className="flex flex-col gap-3">
+            {E.group("Account details")}
             <div className="flex flex-col gap-4">
               <CustomerAccountFields values={values} controls={{
                 name: { ...controls("name"), onBlur: () => { touched.touch(0); onNameBlur?.(values.name); }, error: touched.shown(0) ? nameError : undefined, note: nameNote },
@@ -135,9 +137,9 @@ export function CustomerView({
               <CustomerLicenseField value={values.licenseNumber} controls={controls("licenseNumber")} />
             </div>
           </section>
-          <section aria-label="Ship-tos" className="py-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-heading text-xl font-semibold">Ship-tos</h2>
+          <section aria-label="Ship-tos" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              {E.group("Ship-tos")}
               {detail?.addShipTo}
             </div>
             {detail ? <div className="flex flex-col gap-3">
@@ -149,26 +151,27 @@ export function CustomerView({
               </div>}
             </div> : E.nav("Ship-tos", model.shipTos)}
           </section>
-          {detail?.portalUsers !== null && <section aria-label="Portal users" className="py-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="min-w-0">
-                <h2 className="font-heading text-xl font-semibold">Portal users</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Buyer access to orders and invoices.</p>
-              </div>
+          {detail?.portalUsers !== null && <section aria-label="Portal users" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              {E.group("Portal users")}
               {detail
                 ? ("portalUsers" in detail ? detail.portalUsers : null)
                 : E.act("Invite")}
             </div>
-            {model.portalUsers.length ? <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">Buyer access to orders and invoices.</p>
+            {model.portalUsers.length || model.invitations.length ? <div className="flex flex-col gap-3">
               {model.portalUsers.map(u => <div key={u.key}>
                 {E.row(u.email, "", detail ? detail.revokePortalUser?.[u.key] : <RevokePortalUserControl name={u.email} />)}
+              </div>)}
+              {model.invitations.map(i => <div key={i.key}>
+                {E.row(i.email, i.detail, detail?.invitationActions?.[i.key], i.expired ? "w" : "")}
               </div>)}
             </div> : <p className="py-6 text-sm font-medium">No portal users yet</p>}
           </section>}
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <section aria-label="Trading terms" className="py-5">
-            <h2 className="mb-3 font-heading text-xl font-semibold">Trading terms</h2>
+          <section aria-label="Trading terms" className="flex flex-col gap-3">
+            {E.group("Trading terms")}
             <div className="flex flex-col gap-4">
               <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={controls("saleChannelId")} />
               <CustomerPaymentTermsField value={values.paymentTerms} controls={controls("paymentTerms")} />
@@ -184,7 +187,7 @@ export function CustomerView({
             </div>
           </section>
           <section aria-label="Customer activity" className="flex flex-col gap-3">
-            <h2 className="font-heading text-xl font-semibold">Customer activity</h2>
+            {E.group("Customer activity")}
             {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
             {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
             {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
@@ -202,13 +205,7 @@ export function CustomerView({
         <CommandFormMessage error={error} />
         {footer !== undefined ? footer : canWrite ? <div className="flex justify-end">{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</div> : null}
       </form>
-      {removal && <section aria-label="Delete customer" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Delete customer</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Only unused accounts can be deleted. Customer history stays protected.</p>
-        </div>
-        <div className="shrink-0 self-start">{removal}</div>
-      </section>}
+      {removal && <DeleteSection title="Delete customer" rule="Only unused accounts can be deleted. Customer history stays protected.">{removal}</DeleteSection>}
     </div>
   );
 }

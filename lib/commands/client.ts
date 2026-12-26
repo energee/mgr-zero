@@ -33,6 +33,11 @@ export function classifyCommandFailure(error: unknown, resumed = false): Command
   return { message, kind: definitive ? "definitive" : "unknown", ...(status === undefined ? {} : { status }), ...(code ? { code } : {}), ...(error instanceof CommandResponseError && error.issues ? { issues: error.issues } : {}) };
 }
 
+/** A server failure names the correlation ID its log line carries, worded as RouteErrorView words a page's. */
+function withReference(message: string, status: number, correlationId?: string) {
+  return status >= 500 && correlationId ? `${message.replace(/\.$/, "")}. Reference: ${correlationId}` : message;
+}
+
 export type CommandProvenance = { origin: Exclude<CommandOrigin, "chat"> }
   | { origin: "chat"; conversationId: string; previewToken: string };
 
@@ -46,21 +51,22 @@ export async function command(breweryId: string, name: string, input: unknown, r
     if (!signal) notifyDataChanged(breweryId);
     throw error;
   });
-  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; error?: Partial<PublicError> } | null;
+  const json = await res.json().catch(() => null) as { ok?: boolean; data?: unknown; requestId?: string; correlationId?: string; error?: Partial<PublicError> } | null;
   // Successful query envelopes omit requestId. Unknown outcomes may have
   // committed, so invalidate on failures too; never automatically retry writes.
   const validStatus = res.status >= 200 && res.status < 300;
   if ((!signal && (!json?.ok || !validStatus)) || (validStatus && json?.ok && json.requestId)) notifyDataChanged(breweryId);
   // Proxies and gateways can answer with HTML or an empty body; only trust the envelope.
-  // A lapsed session answers 401: the Session expired screen (login) takes over; queued writes are Program 15.
+  // A lapsed session answers 401: the sign-in page says the session expired and returns here; queued writes are Program 15.
   // ponytail: the transport navigates because no shell-level session handler exists yet; a typed
   // SessionExpired the app shell catches is the upgrade path once one does
   if (res.status === 401) {
-    const back = location.pathname.startsWith("/portal") ? "/portal/login?error=expired" : "/login?error=expired";
-    location.assign(new URL(back, location.origin).href);
+    const signIn = new URL(location.pathname.startsWith("/portal") ? "/portal/login" : "/login", location.origin);
+    signIn.search = String(new URLSearchParams({ error: "expired", next: location.pathname + location.search }));
+    location.assign(signIn.href);
     throw new CommandResponseError("session expired", 401);
   }
   if (typeof json?.ok !== "boolean" || json.ok && !validStatus) throw new Error(`malformed response (${res.status})`);
-  if (!json.ok) throw new CommandResponseError(json.error?.message ?? `request failed (${res.status})`, res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
+  if (!json.ok) throw new CommandResponseError(withReference(json.error?.message ?? `request failed (${res.status})`, res.status, json.correlationId), res.status, json.error?.code, json.error?.issues, json.error?.outcomeUnknown);
   return json.data;
 }

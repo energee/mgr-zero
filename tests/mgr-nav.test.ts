@@ -2,7 +2,7 @@
 // boundary: role filtering leaves no gaps, and the active tab is the longest
 // href prefix of the current path (so /orders/123 lights Work, / lights Today).
 import { describe, expect, it } from "vitest";
-import { activeChild, activeTab, canOpen, isUnder, navAbout, navGroups, navTitle, shippedNav, navFor, PORTAL_NAV, STAFF_NAV, UNLISTED_NAV, type NavItem } from "../lib/mgr/nav";
+import { activeChild, activeTab, canOpen, isUnder, navAbout, navTitle, shippedNav, navFor, PORTAL_NAV, STAFF_NAV, UNLISTED_NAV } from "../lib/mgr/nav";
 import { searchDestinations } from "../lib/mgr/search-palette-state";
 import { STAFF_ROLES } from "../lib/mgr/enums";
 import { workHrefsFor } from "../components/mgr/work-tabs";
@@ -121,13 +121,14 @@ describe("navTitle", () => {
   });
   it.each([
     ["/kegs/report", "Keg report"],
-    ["/kegs/history", "Keg history"],
-    ["/cellar/vessels/new", "New vessel"],
+    ["/kegs/history", "Keg event history"],
+    ["/cellar/vessels/new", "Add vessel"],
     ["/catalog/water-profiles", "Water profiles"],
     ["/catalog/brands/new", "New brand"],
     ["/recipes/new", "New recipe"],
     ["/routes/new", "New route"],
     ["/orders/new", "New order"],
+    ["/purchase-orders/new", "New PO"],
     ["/compliance/licenses", "Licenses"],
     ["/settings/accounting", "Accounting"],
     ["/settings/chat/preferences", "My notification preferences"],
@@ -181,37 +182,22 @@ describe("about", () => {
   });
 });
 
-describe("navGroups (#1159)", () => {
-  const moreFor = (roles: Parameters<typeof navFor>[1]) => navFor(shippedNav(STAFF_NAV), roles).find(t => t.label === "More")!.children!;
-  const drawn = (items: readonly NavItem[]) => navGroups(items).map(g => [g.group, g.items.map(i => i.label)]);
-
-  it("files every More entry under one area", () => {
-    for (const c of STAFF_NAV.find(t => t.label === "More")!.children!) expect.soft(c.group, c.label).toBeDefined();
-  });
-
-  it("draws admin's More under Sales, Production, Setup and Menu, with one Settings entry (#1513)", () => {
-    expect(drawn(moreFor(["admin"]))).toEqual([
-      ["Sales", ["Invoices", "Changes after confirm", "Catalog", "Customers", "Price groups", "Compliance"]],
-      ["Production", ["Recipes", "Vendors", "Planning"]],
-      ["Setup", ["Settings"]],
-      ["Menu", ["Menu"]],
-    ]);
-  });
-
-  it("drops an area the role has no entry under", () => {
-    expect(drawn(moreFor(["brewer"]))).toEqual([["Production", ["Recipes", "Vendors", "Planning"]]]);
-    expect(drawn(moreFor(["warehouse"]))).toEqual([["Production", ["Vendors", "Planning"]], ["Menu", ["Menu"]]]);
-  });
-
-  it("keeps a tab's ungrouped children together under no heading", () => {
-    const beer = STAFF_NAV.find(t => t.label === "Beer")!;
-    expect(navGroups(beer.children!)).toEqual([{ group: undefined, items: beer.children }]);
-  });
+it("lists More as one run, related pages together and Settings last", () => {
+  const moreFor = (roles: Parameters<typeof navFor>[1]) =>
+    navFor(shippedNav(STAFF_NAV), roles).find(t => t.label === "More")!.children!.map(c => c.label);
+  expect(moreFor(["admin"])).toEqual([
+    "Invoices", "Changes after confirm", "Catalog", "Menu", "Customers", "Price groups", "Compliance",
+    "Recipes", "Vendors", "Planning", "Settings",
+  ]);
+  expect(moreFor(["brewer"])).toEqual(["Recipes", "Vendors", "Planning"]);
 });
 
 describe("UNLISTED_NAV (#1513)", () => {
   it("keeps the pages Settings and Me link, out of the rail and More", () => {
-    expect(UNLISTED_NAV.map(i => i.label)).toEqual(["Import", "Sale channels", "Locations", "Chat", "Agents", "Changes to approve", "Agent activity"]);
+    expect(UNLISTED_NAV.map(i => i.label)).toEqual([
+      "Team", "Import", "Brewery details", "Production defaults", "Releases", "Fulfillment and pallets", "Accounting", "Point of sale", "AI and agents",
+      "Sale channels", "Locations", "Water profiles", "Chat", "Agents", "Changes to approve", "Agent activity",
+    ]);
     const drawnHrefs = STAFF_NAV.flatMap(t => [t.href, ...(t.children ?? []).map(c => c.href)]);
     for (const item of UNLISTED_NAV) expect.soft(drawnHrefs, item.label).not.toContain(item.href);
   });
@@ -219,5 +205,7 @@ describe("UNLISTED_NAV (#1513)", () => {
     expect(searchDestinations(["admin"], "locat").map(i => i.label)).toEqual(["Locations"]);
     expect(searchDestinations(["taproom"], "chat").map(i => i.label)).toEqual(["Chat"]);
     expect(searchDestinations(["sales"], "locat")).toEqual([]);
+    expect(searchDestinations(["brewer"], "water prof").map(i => i.label)).toEqual(["Water profiles"]);
+    expect(searchDestinations(["sales"], "water prof")).toEqual([]);
   });
 });

@@ -18,6 +18,21 @@ describe("finished-goods cost (#810 PR1)", () => {
     expect((await admin.from("packaging_run_outputs").select("unit_cost_cents").eq("run_id", saved.runId).single().throwOnError()).data!.unit_cost_cents).toBe(500);
   });
 
+  it("does not freeze partial costs while a turn is pending or reprice old packages on reconciliation", async () => {
+    const f = await costedBatch();
+    const pending = await runCommand("record_brew_day", {
+      batchId: f.batch.id, vesselId: f.vessel.id, initialBbl: 5, brewedOn: "2026-10-02", ingredientsPending: true,
+    }, f.ctx) as { record: { id: string } };
+    const early = await f.close();
+    expect(early.cost).toBeNull();
+    await seedMovement(f.brewery.id, { materialId: f.materialId, locationId: f.location.id, binId: f.location.binId,
+      lotId: f.lot.id, qty: 50, type: "receipt", unitCostCents: 100, createdBy: f.ctx.userId });
+    await runCommand("correct_brew_record", { recordId: pending.record.id, reason: "Confirmed third turn",
+      initialBbl: 5, actuals: f.turn.actuals }, f.ctx);
+    expect(Number((await f.close()).cost)).toBe(500);
+    expect(await runCommand("get_inventory_value", {}, f.ctx)).toEqual({ value_cents: 2000, uncosted_qty: 4 });
+  });
+
   it("absorbs this run's draw loss without changing the knockout denominator", async () => {
     const f = await costedBatch();
     expect(Number((await f.close(3, 2)).cost)).toBeCloseTo(2000 / 3);

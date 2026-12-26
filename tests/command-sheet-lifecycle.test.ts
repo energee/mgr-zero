@@ -1,0 +1,191 @@
+// tests/command-sheet-lifecycle.test.ts — a sheet that sends a command stays open until the answer arrives, so a
+// refusal is always seen. Count sheet also starts on the fullest bin of the list the page shows now.
+import type * as ReactModule from "react";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CycleCountViewModel } from "@/lib/mgr/cycle-count-view";
+
+// Run the real form callbacks with hook state kept between draws; no DOM, server or database is needed.
+const h = vi.hoisted(() => ({ cells: [] as unknown[], at: 0 }));
+vi.mock("react", async importOriginal => {
+  const cell = (initial: unknown) => {
+    const i = h.at++;
+    if (!(i in h.cells)) h.cells[i] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return i;
+  };
+  return {
+    ...await importOriginal<typeof ReactModule>(),
+    useState: (initial: unknown) => {
+      const i = cell(initial);
+      return [h.cells[i], (next: unknown) => { h.cells[i] = typeof next === "function" ? (next as (old: unknown) => unknown)(h.cells[i]) : next; }];
+    },
+    useRef: (initial: unknown) => h.cells[cell({ current: initial })],
+    useEffect: () => {},
+    useId: () => "id",
+  };
+});
+const action = vi.hoisted(() => ({
+  busy: false, blocked: false, error: null as string | null, failure: null, pending: null as { input: unknown } | null,
+  setError(next: string | null) { action.error = next; },
+  /** Answers the command in flight: a refusal with its reason, or a success without one. */
+  answer: (() => {}) as (refusal?: string) => void,
+  run(_name: string, _input: unknown, onSuccess?: (data: unknown) => void) {
+    action.busy = true;
+    return new Promise<boolean>(resolve => {
+      action.answer = refusal => {
+        if (refusal) action.error = refusal; else onSuccess?.({ id: "new" });
+        action.busy = false; // As in useCommandAction: onSuccess runs while the command still counts as busy.
+        resolve(!refusal);
+      };
+    });
+  },
+}));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+import { ChannelForm } from "@/app/(app)/settings/channels/channel-form";
+import { NewBrandSheet, RecipeNameSheet } from "@/app/(app)/recipes/[id]/schedule-sheets";
+import { CancelOrderControl } from "@/components/mgr/views/cancel-order";
+import { ShortPickForm } from "@/app/(app)/orders/[id]/short-pick-form";
+import { QuestionForm } from "@/app/(portal)/portal/invoices/[id]/question-form";
+import { CountForm } from "@/app/(app)/materials/count-form";
+import { orderShortPick } from "./fixtures/order-sheets";
+
+type Element = ReactElement<Record<string, never> & { children: Element }>;
+const event = { preventDefault() {}, stopPropagation() {} };
+let parentOpen: boolean; // Short pick and New brand are opened by the page around them.
+function draw<T = Element>(make: () => unknown): T { h.at = 0; return make() as T; }
+
+beforeEach(() => {
+  h.cells.length = 0;
+  parentOpen = false;
+  Object.assign(action, { busy: false, error: null, pending: null });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+});
+
+type Case = {
+  sheet: () => unknown;
+  /** The body view's props, which hold the field and its change handler. */
+  body: (sheet: Element) => Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  type: (body: ReturnType<Case["body"]>) => void;
+  send?: (body: ReturnType<Case["body"]>) => void;
+};
+const TYPED = "Zephyr";
+const inForm = (sheet: Element) => sheet.props.children.props.children.props;
+const cases: Record<string, Case> = {
+  "Add channel": {
+    sheet: () => ChannelForm({}), body: inForm,
+    type: body => body.controls.name(TYPED),
+  },
+  "Question invoice": {
+    sheet: () => QuestionForm({ invoiceId: "invoice", label: "INV-1", breweryName: "Brewery" }), body: inForm,
+    type: body => body.onBody(TYPED),
+  },
+  "New brand": {
+    sheet: () => NewBrandSheet({ open: parentOpen, onOpenChange: open => { parentOpen = open; }, onCreated() {} }), body: sheet => sheet.props.children.props,
+    type: body => body.onChange({ name: TYPED, alias: "" }), send: body => body.onSave(),
+  },
+  "Short pick": {
+    sheet: () => parentOpen ? ShortPickForm({ snapshot: orderShortPick, onClose: () => { parentOpen = false; } }) : null, body: inForm,
+    type: body => body.onReason(TYPED),
+  },
+  "Recipe name": {
+    sheet: () => RecipeNameSheet({ name: "Old", branded: false, note: "", busy: action.busy, error: action.error, trigger: null, onSave: values => action.run("update_recipe", values) }), body: sheet => sheet.props.children.props,
+    type: body => body.onChange({ name: TYPED, note: "" }), send: body => body.onSave(),
+  },
+  "Cancel order": {
+    sheet: () => CancelOrderControl({ trigger: null, busy: action.busy, error: action.error, onCancel: reason => action.run("cancel_order", { reason }) }),
+    body: sheet => (sheet.props.children.props.children as unknown as Element[])[0].props,
+    type: reason => reason.children[1].props.onChange({ target: { value: TYPED } }),
+  },
+};
+
+describe.each(Object.entries(cases))("%s", (name, { sheet, body, type, send }) => {
+  type Drawn = ReactElement<{ open: boolean; onOpenChange: (open: boolean) => void }> | null;
+  const isOpen = () => draw<Drawn>(sheet)?.props.open ?? false;
+  const close = () => draw<Drawn>(sheet)!.props.onOpenChange(false);
+  const view = () => body(draw(sheet));
+  const markup = () => renderToStaticMarkup(draw(sheet).props.children);
+  /** Answers the command, then lets the sheet's own promise callbacks run. */
+  const answer = async (refusal?: string) => { action.answer(refusal); await new Promise(resolve => setTimeout(resolve)); };
+  function openAndSend() {
+    parentOpen = true;
+    draw<Drawn>(sheet)!.props.onOpenChange(true);
+    type(view());
+    if (send) send(view());
+    else (draw(sheet).props.children.props as unknown as { onSubmit: (e: typeof event) => void }).onSubmit(event);
+    expect(action.busy).toBe(true);
+  }
+
+  it("closes when nothing is being sent", () => {
+    parentOpen = true;
+    draw<Drawn>(sheet)!.props.onOpenChange(true);
+    expect(isOpen()).toBe(true);
+    close();
+    expect(isOpen()).toBe(false);
+  });
+
+  it("stays open with its fields while the command runs, then shows a refusal and can close", async () => {
+    openAndSend();
+    close();
+    expect(isOpen()).toBe(true);
+    await answer("Refused");
+    expect(isOpen()).toBe(true);
+    expect(markup()).toContain(TYPED);
+    expect(markup()).toContain("Refused");
+    close();
+    expect(isOpen()).toBe(false);
+  });
+
+  it("closes once the command succeeds", async () => {
+    openAndSend();
+    await answer();
+    if (name === "Question invoice") { // It says the question was sent, with its own Close.
+      expect(view().sent).toBe(true);
+      view().onClose();
+    }
+    expect(isOpen()).toBe(false);
+  });
+});
+
+describe("Count sheet starting bin", () => {
+  const malt = { id: "malt", name: "Pale malt", uom: "lb" }, hops = { id: "hops", name: "Nelson", uom: "lb" };
+  const maltStock = { material_id: "malt", location_id: "warehouse", bin_id: "dry", qty: 900 };
+  const hopStock = { material_id: "hops", location_id: "warehouse", bin_id: "freezer", qty: 44 };
+  const places = {
+    locations: [{ id: "warehouse", name: "Warehouse" }],
+    bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }, { id: "freezer", location_id: "warehouse", name: "Freezer" }],
+  };
+  const everything = { materials: [malt, hops], onHand: [maltStock, hopStock] };
+  const hopsOnly = { materials: [hops], onHand: [hopStock] };
+  type Drawn = { props: { onOpenChange: (open: boolean) => void; children: { props: { children: { props: { model: CycleCountViewModel; onBin: (id: string) => void } } } } } };
+  const sheet = (list: typeof everything) => draw<Drawn>(() => CountForm({ sheet: true, ...places, ...list })).props;
+  const view = (list: typeof everything) => sheet(list).children.props.children.props;
+  const shown = (list: typeof everything) => ({ binId: view(list).model.binId, lines: view(list).model.lines.map(line => line.material) });
+
+  it("is the fullest bin of the list as it is filtered when the sheet opens", () => {
+    sheet(everything).onOpenChange(true);
+    expect(shown(everything)).toEqual({ binId: "dry", lines: ["Pale malt"] });
+    sheet(everything).onOpenChange(false);
+    sheet(hopsOnly).onOpenChange(true);
+    expect(shown(hopsOnly)).toEqual({ binId: "freezer", lines: ["Nelson"] });
+  });
+
+  it("does not move while the sheet is open, though stock changes behind it", () => {
+    sheet(everything).onOpenChange(true);
+    const moreHops = { ...everything, onHand: [maltStock, { ...hopStock, qty: 5000 }] };
+    expect(shown(moreHops).binId).toBe("dry");
+  });
+
+  it("keeps the chosen bin when the sheet is reopened on an unresolved request", () => {
+    sheet(everything).onOpenChange(true);
+    view(everything).onBin("freezer");
+    action.pending = { input: { locationId: "warehouse", binId: "freezer", revision: "r", lines: [{ materialId: "hops", qty: 40 }] } };
+    sheet(everything).onOpenChange(false);
+    sheet(everything).onOpenChange(true);
+    expect(shown(everything).binId).toBe("freezer");
+    action.pending = null; // Retired after a definite refusal, with the sheet still open.
+    expect(shown(everything)).toEqual({ binId: "freezer", lines: ["Nelson"] });
+  });
+});

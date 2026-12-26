@@ -16,8 +16,9 @@ export type InvoiceListMoney = {
   value: string;
 };
 
-/** list_invoices' `status`: unpaid keeps only invoices still owing money. */
-export type InvoiceFilter = "unpaid";
+/** list_invoices' `status`: unpaid keeps only invoices still owing money;
+ *  unsent, documents that still have to go to QuickBooks. */
+export type InvoiceFilter = "unpaid" | "unsent";
 
 /** /invoices with this customer and status; a filter change starts at the newest page, so no cursor. */
 export function invoicesHref(customerId: string | undefined, status: InvoiceFilter | undefined) {
@@ -33,6 +34,7 @@ export function invoiceStatusOptions(linked: boolean, customerId?: string): Scop
   return [
     { value: "all", label: "All invoices", href: linked ? invoicesHref(customerId, undefined) : undefined },
     { value: "unpaid", label: "Unpaid", href: linked ? invoicesHref(customerId, "unpaid") : undefined },
+    { value: "unsent", label: "Not sent to QuickBooks", href: linked ? invoicesHref(customerId, "unsent") : undefined },
   ];
 }
 
@@ -60,7 +62,7 @@ export type InvoiceListRow = {
   overdue: boolean;
   payment: string;
   accounting: string | null;
-  needsMapping: boolean;
+  needsCorrection: boolean;
   href?: string;
   quickbooksHref: string | null;
   /** What Record payment may take, by the invoice page's rule; null when the invoice takes no payment. */
@@ -76,9 +78,13 @@ function paymentFact(inv: InvoiceListRecord, { current, state, ledgerOwned }: In
     if (inv.total_cents <= 0 && state === "paid") return "No payment due";
     return sentenceCase(state);
   }
-  if (inv.qbo_balance_cents == null) return "Payment status unavailable";
+  if (inv.qbo_balance_cents == null) {
+    // A company switch clears the remote identity and balance but preserves paid_at.
+    if (current === "paid" && inv.was_pushed_to_qbo && inv.qbo_invoice_id == null) return "Paid";
+    return "Payment status unavailable";
+  }
   if (inv.qbo_balance_cents === 0) {
-    if (inv.qbo_cash_collected_cents > 0 && inv.qbo_cash_collected_cents >= inv.total_cents) return "Paid";
+    if (state === "paid") return "Paid";
     return inv.qbo_cash_collected_cents > 0
       ? `Settled / ${money(inv.qbo_cash_collected_cents)} cash received`
       : "Settled / no cash payment recorded";
@@ -126,7 +132,7 @@ export function toInvoiceListRow(inv: InvoiceListRecord, roles: readonly StaffRo
     overdue: dueDay !== null && state === "unpaid" && balanceCents != null && balanceCents > 0 && inv.total_cents > 0 && dueDay < breweryDate(timeZone, now),
     payment: paymentFact(inv, settlement),
     accounting: accountingFact(inv, state, roles, connected, inv.has_pending_qbo_push, qbo.detail),
-    needsMapping: qbo.actions.includes("fix_mapping"),
+    needsCorrection: qbo.actions.includes("corrected_push"),
     quickbooksHref: hasAnyRole(roles, ["admin", "sales"]) ? inv.quickbooks_link?.href ?? null : null,
     paymentBalanceCents,
   };

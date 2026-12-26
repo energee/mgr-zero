@@ -16,14 +16,14 @@ never copy it into a second place.
 | `lib/commands/agent-proposals.ts` | A person's side of an agent's proposal. `isProposable` is checked when proposing and again at approval, because a token can call `create_agent_proposal` directly. Approving runs the stored command on the person's session, in the brewery it was proposed for. |
 | `lib/commands/purchasing.ts` | Vendors, materials, contracts, purchase orders (create/send/receive/cancel/close-short), material requirements/planning, and material counts. `send_purchase_order` is an attestation (`sent_via` mailto/external, never `direct` until a provider is approved) — transport is a property, never a `po_status` fork. Lead time is an observed, never-stored vendor view (`ordered_on → received_on`), beside the typed lead time in business days, whose one rule is `public.add_business_days` with its TypeScript twin `lib/mgr/business-days.ts`; a contract's remaining commitment is four numbers (committed, received, on order, available). |
 | `lib/commands/releases.ts` | Portal releases (`docs/plans/portal-release-windows.md`): `release_sku`, `update_release`, `withdraw_release` (Admin/Sales), `list_releases` and `list_release_batches`. A release offers one SKU to portal buyers from a planned batch or packaged stock, from a ships-from date. `private.release_state` owns every count (confirmed, pre-ordered, remaining), whether a release is open, and what it holds back from the stock offer; `portal_availability`, `portal_releases`, the submit guard `private.assert_portal_offers` and `release_rows` all read it. `skus.portal_from_stock` turns a SKU's portal stock offer off; staff ordering is unchanged. |
-| `lib/commands/packaging.ts` | Packaging runs: schedule (brand-first, no tank required), start against one exact source occupancy, close (lot + output movements + BOM consumption, first-expiring-first for lot-tracked materials), and repack (breakdown only, admin/warehouse). |
+| `lib/commands/packaging.ts` | Packaging runs: schedule (brand-first, no tank required), start against one exact source occupancy, close (lot + output movements + BOM consumption, first-expiring-first for lot-tracked materials), repack (breakdown only, admin/warehouse), and late packaging (`docs/plans/late-packaging.md`): releasing an emptied tank with counts pending, resolving it, and recording packages against an ended tank stay. |
 | `lib/commands/delivery.ts` | Delivery routes: `save_route` (header + stops replaced in one call), `depart_route`, `leave_delivery_for_later`, `return_route`, `get_delivery_stop`. A departed route is frozen to replanning; an unattempted open stop can leave through `leave_delivery_for_later`, and return waits until no open stop remains. |
 | `lib/commands/transfers.ts` | Internal bin-to-bin and cross-location `stock_transfers` (create, which submits; pick/receive/cancel) — a document distinct from priced customer `orders`; bin-to-bin moves inside one location are structurally barred from becoming deliveries. |
 | `lib/commands/landings.ts`, `lib/commands/search.ts`, `lib/commands/settings.ts`, `lib/commands/tenancy.ts` | The Beer/Work/More landing aggregates; the Beer landing's below-par count and signed customer-keg sum belong to the caller-RLS-bound `get_beer_overview_aggregates` SQL RPC, with other counts still parallel and the taproom stock branch unchanged; cross-entity `search_entities` (parallel per-entity RLS-bound reads, not a definer function — RLS already decides the rows); brewery settings (`update_brewery`); the pre-tenant `provision_brewery` caller. |
-| `lib/commands/invites.ts` | Staff roster read; customer portal membership (`list_customer_users`, and `revoke_customer_user` for Admin or Sales); `update_staff_role` and `revoke_staff` (Admin only, always keeps one admin); staff/customer invitations, pending invitation resend/revoke, and pre-tenant invitation acceptance. Delegates Auth invitation delivery to `lib/supabase/invites.ts`. |
+| `lib/commands/invites.ts` | Staff roster read; customer portal membership (`list_customer_users`, and `revoke_customer_user` for Admin or Sales); `update_staff_role` and `revoke_staff` (Admin only, always keeps one admin); staff/customer invitations, open invitation lists (`list_pending_invitations`, `list_customer_invitations`) and resend/revoke, and pre-tenant invitation acceptance. Delegates Auth invitation delivery to `lib/supabase/invites.ts`. |
 | `lib/commands/qbo.ts` | QuickBooks Online: OAuth connect/disconnect, customer mapping, the company-wide Beer Sales item and tax choice (`docs/plans/qbo-beer-sales.md`; `set_qbo_item_mapping` is retired), invoice push and payment sync, and issued-token revoke on a failed OAuth completion. |
 | `lib/commands/taproom.ts` | Keg pools/events, durable explicit-bucket taproom counts, and tap interval reads plus atomic tap/kick/swap RPCs. Intervals freeze nominal size, never write inventory, and keep guest identity separate from own SKUs absent stock. Completed-period brand variance reads count-owned frozen sold depletion (with destruction reported separately) against immutable `pos_sale_expectations`; the draft projection reads expected consumption from the latest durable count through its server as-of without posting inventory or allocating lots. Both reuse `private.taproom_pos_allocations`; `pos_sales_coverage` records explicit source/location observation windows. `private.reconcile_pos_sale` owns first serving interpretation of raw order/line facts, with no application or service execute grant until the provider owner lands. |
-| `lib/commands/production.ts` | Recipe, batch, vessel, cellar and fermentation operations. Batch completion previews and commits one database-owned formula over all batch occupancies, frozen closed-run output movements, transfers and typed adjustments; completion accepts no caller amount or classification. |
+| `lib/commands/production.ts` | Recipe, batch, vessel, cellar and fermentation operations. A brew turn records actual ingredients or marks them pending, which consumes no stock until `correct_brew_record` reconciles it. Batch completion previews and commits one database-owned formula over all batch occupancies, frozen closed-run output movements, transfers and typed adjustments; completion accepts no caller amount or classification. |
 | `lib/commands/compliance.ts` | Compliance registry, lot trace, generated and immutable filed reports, and completion-loss review. Loss reattribution allocates one exact part of a completion root through a frozen append-only signed pair; report removal totals include it once, while the cellar breakdown is explanatory. Direct cellar Taproom volume files under its frozen Taproom tax treatment (#816). |
 | `lib/commands/all.ts` | The one side-effecting import that registers every command module. |
 | `app/api/command/route.ts` | The single HTTP entry point. Dispatches to the registry; contains no business logic. Cookie session or `Authorization: Bearer <supabase access_token>`. |
@@ -85,7 +85,7 @@ never copy it into a second place.
 | `.github/workflows/documentation-health.yml`, `scripts/documentation-health*.ts`, `scripts/update-documentation-health.ts` | Reconciles documentation health from GitHub evidence. `scripts/guide-coverage.ts` checks staff and portal routes against guide headings for the dashboard and full guide audits. `scripts/issue-dashboard.ts` maintains the pinned issue. The guide, API and Dreaming `report` jobs use `scripts/file-doc-findings.sh` to retain gaps by category and area. See `docs/operations/documentation-agent.md`. |
 | `content/docs/api/` (index plus one page per area), `lib/mgr/api-operations.ts`, `lib/mgr/api-schema.ts`, `lib/mgr/api-errors.ts` | The HTTP API reference, served at `/docs/api`. Generated blocks (envelope, role matrix, per-area operations with field tables and self-validating curl examples) are written between markers by `bun run docs:api`, deriving operations exclusively from the command registry and its schemas; `tests/api-docs.test.ts` fails on drift in either direction. |
 | `lib/mgr/field-vocabulary.ts` | What each operation input field means, keyed by field name, for outside agents: `meaning`, plus `unit` for a number and `entity` for an id. A name with more than one meaning stays out and uses `.describe()` on its schema. `tests/field-vocabulary.test.ts` fails on any input field with neither. |
-| `lib/mgr/record-labels.ts`, `lib/mgr/proposal-labels.ts` | How to read a record's readable name, and an approval card built from it. `record-labels.ts` holds each kind's table, select and name; `search_entities` and `proposal-labels.ts` both use it. `labelProposal` turns a proposed command's input into rows, with each id shown as a name through `ctx.db`. An id with no name shows as an unrecognised record with a warning. |
+| `lib/mgr/record-labels.ts`, `lib/mgr/proposal-labels.ts` | How to read a record's readable name, and an approval card built from it. `record-labels.ts` holds each kind's table, select and name; `search_entities` and `proposal-labels.ts` both use it, except that a card names a SKU by its brand's current name and search by its saved name. `labelProposal` turns a proposed command's input into rows, with each id shown as a name through `ctx.db`. An id with no name shows as an unrecognised record with a warning. |
 | `.github/workflows/doc-agent-watch.yml` | Opens one GitHub issue per problem when Dreaming, the documentation agent, the HTTP API agent or `hosted jobs` fails, or when no `dream:` commit lands on dev for 3 days. A hosted job's issue closes when that job next succeeds and reopens if it fails again; order-email issues are labeled `severity: high`. A Production deployment status from Vercel that fails, or a successful deploy whose `$MGR_URL/login` does not serve, opens one `severity: high` "Production deploy failing" issue; the next serving deploy closes it. |
 | `.agents/agents/http-api.md`, `.github/workflows/http-api-agent.yml` | Post-merge and weekly HTTP API reference maintenance, mirroring the documentation agent; a PR body with `API: none` skips it. Claude may edit only the `content/docs/api/*.mdx` prose — never hand-write the generated tables (`Bash` is absent from its allowlist; the workflow runs `bun run docs:api`) — and opens the reviewable `docs/http-api` pull request via the MGR App token. |
 | `app/icon.svg`, `lib/mgr-icon.ts`, `components/mgr-icon.tsx` | Canonical MGR mark. The SVG is the Next.js favicon; the module owns the path; the component is the in-app reuse. `docs/brand/mgr-github-app-icon.png` is a 1024px raster of the same path for the MGR GitHub App avatar. |
@@ -129,6 +129,36 @@ automatically; call `prune_chat_integration_logs` before hosted traffic
 ## Changing a workflow
 
 Start at the route. For example, the purchase-order page reads authorized data and hands it to the form. The form owns input state, submission, navigation and recovery. A saved draft survives a failed send. The view renders the actual options, values and actions. Put calculations shared between callers in the domain model; keep stock changes in transactional commands. Test the result or failure at its owner, then inspect the real seeded page on phone and desktop. Use small typed test inputs, not a parallel UI.
+
+## Choosing a screen control
+
+Look here before writing markup for a staff or portal screen. `E` is
+`components/mgr/e.tsx`; bare names are in `components/mgr/` or its `views/`.
+If nothing fits, say what you checked before adding a control.
+
+| You need | Use | Not |
+| --- | --- | --- |
+| Page title with a create button | `E.hd(title, action)`; `E.back(parent, title, action, href)` when the page has a parent | A hand-written `<h1>` or a size override |
+| Section heading | `E.group` (16px) for a page section, `E.ttl` (14px muted) for a list or field group | A raw `<h2>` with its own size |
+| List of records to compare and sort | `RecordTable` | `E.row` with facts joined into one string |
+| List of tasks to act on, in the query's order | `QueueTable` | `RecordTable` |
+| Search, sort or filter above a list | `ListControls`; `ScopePick` for a filter alone | Client state, or filtering in the page |
+| A document's read-only facts | `FactsGrid`; `E.fld` for one label and value | A two-column table |
+| Link row to another page | `E.nav` | `E.row` wrapped in a link |
+| Create or edit form | `CommandForm`, opened by `sheetTrigger` (ghost Edit on a row, Add beside the list) | A new Sheet or Dialog |
+| Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` (`lib/mgr/submit-reason.ts`) for the "Still needed" text | A disabled button with no reason |
+| Verb that cannot be undone | `IrreversibleSubmit` | A primary button |
+| Delete, remove, disconnect | `ConfirmDeleteControl` | A destructive button that runs on one tap |
+| Pick one from a list | `E.pick`; `E.searchPick` when the list is long | A native select |
+| Search results grouped by kind | `Palette` | A second command list |
+| Pick one of a few, or several | `E.chips`, `E.picks` | A hand-built `ToggleGroup` |
+| Setting that is on or off | `E.row` with `E.sw` | A checkbox or Yes/No chips |
+| Text, date or number field | `E.edit(label, value, type)`; `Qty` for a quantity with a unit, `VolumeField`, `TimeWindowField` | `Input` with its own label |
+| Document or record state | `E.status(label, tone)` | A coloured word |
+| Icon | `Icon` (`icon.tsx`), or a QuickBooks, Square or Slack mark from `brand-icons.tsx`; `docs/plans/hugeicons.md` says where icons go and how to find a name | The Hugeicons package component directly, or Lucide where that plan does not allow it |
+| Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
+| Caution or consequence | `E.note` (amber), `E.info` (blue); `E.help` beside the title for what a page is for | `E.info` for a routine fact |
+| Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
 
 ## Iron rules
 
@@ -194,8 +224,10 @@ a gap to close, not a convention to trust.
    rule (#788). Buyers read `portal_orders`: only the columns
    `portal_order_rows` returns, with ship-to and lines inlined. Buyers read
    `portal_sku_prices`: active, priced SKUs on the caller's channels, with no
-   QBO mapping; each row carries its format's package facts and pallet fit. `order_deposit_lines` has no portal projection. `sku_prices`
-   returns no customer rows, because it is `security_invoker` over `skus`.
+   QBO mapping; each row carries its format's package facts and pallet fit. Each
+   line of `portal_order_rows` carries its deposit's name and unit price, and
+   nothing else from `order_deposit_lines`. `sku_prices` returns no customer
+   rows, because it is `security_invoker` over `skus`.
    A definer projection is never inlined, so a filter on its view runs after
    every caller row is built; single-row reads pass an id to the rows function
    instead (`portal_order_rows(p_order)`).
@@ -292,14 +324,16 @@ a gap to close, not a convention to trust.
    the permit-checked label; the function keeps only labels saved on an approved
    COLA and never replaces a stored copy, so no client can supply the bytes.
    `lib/email/jobs.ts` may call only `lease_order_emails`,
-   `finish_order_email`, `release_digest_rows` and `queue_release_digest`
+   `finish_order_email`, `count_undelivered_order_emails` (returns only a
+   number), `release_digest_rows` and `queue_release_digest`
    (the last two through `lib/email/digest.ts`, which is handed the client).
    These service-only RPCs expose frozen confirmation deliveries, check
    recipient membership, and require the current lease token when recording
    provider outcomes. The digest pair reads each customer's open pre-orders on
    the brewery's digest day and queues one delivery per portal user and week;
    the recipient is read in the database, never taken from the job. The job
-   cannot execute domain commands.
+   may also call `link_order_emails`, which adds the site's address to saved
+   confirmations not yet attempted. It cannot execute domain commands.
    *Enforced by:* `no-restricted-imports` in `eslint.config.mjs`, run in CI.
 5. **Every mutation is one idempotent Postgres transaction.**
    Application roles have no direct table DML. A write handler calls one
@@ -330,9 +364,9 @@ a gap to close, not a convention to trust.
   shared helper. The same reflex applies when one column becomes many (a `kind`
   that becomes a set of `uses`): change the question the query answers, then
   let the callers ask it. The exception is a page that needs the whole list
-  anyway — `/settings` prints every location and offers the warehouses — where
-  a second filtered read is a round trip for rows already in hand, so derive
-  the subset from the list you fetched.
+  anyway — `/settings` prints every location and names the portal's
+  warehouse — where a second filtered read is a round trip for rows already
+  in hand, so derive the subset from the list you fetched.
 - **Replayable commands are idempotent at the server.** `/api/command` carries
   one stable `requestId` per write action. `private.command_requests` binds it
   to the authenticated actor, brewery, command, and canonical payload, commits
@@ -341,7 +375,7 @@ a gap to close, not a convention to trust.
   RPCs. It does not by itself enable the AI composer or an offline outbox;
   registry-owned preview/version contracts and explicit eligibility remain
   required below.
-- **AI proposals are registry-owned contracts.** The language layer emits
+- **Ask MGR writes require a registry-owned preview.** The language layer emits
   only a candidate command name + input; an internal registered
   `preview_command` (hidden from models) canonicalizes and issues a version token;
   commit revalidates and rejects stale state. The full contract (registry
@@ -352,8 +386,13 @@ a gap to close, not a convention to trust.
   `preview_command` (`lib/commands/preview.ts`), the `record_movement`
   Composer proposal (`lib/composer/state.ts`), and the offline outbox for
   fermentation readings (`lib/composer/outbox.ts`). Any other command needs
-  its own registry-owned preview contract before it can be proposed.
-- **Inventory correction needs durable identity.** The FG ledger links exact standalone adjustment/loss reversals through
+  its own registry-owned preview contract before Ask MGR can propose it in chat.
+- **Outside agents submit proposals for human approval.** MCP's `propose_command`
+  accepts tenant commands allowed by `canRun` and `isProposable`. A command
+  marked `agentHidden` is excluded. No preview hook is required. Approval
+  rechecks eligibility and runs the command on the reviewer's session. See
+  `docs/plans/agent-access.md` (Q4).
+- **Inventory correction needs durable identity.** The FG ledger links exact reversals of hand-entered adjustments and removals through
   unique same-tenant `compensates_id`; the trigger preserves original bucket,
   classification and frozen BBL. `source_movement_id` remains shipped-return
   provenance. Inventory SKU detail exposes only eligible standalone corrections.

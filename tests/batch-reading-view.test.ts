@@ -1,6 +1,9 @@
 import { formatLatestReading, formatVesselReading } from "@/lib/mgr/vessel-detail-view";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { batchesFromQuery, fermentationState } from "@/lib/mgr/batches-view";
+import { BatchesView } from "@/components/mgr/views/batches";
+import { batchesFromQuery, fermentationState, toBatchesViewProps } from "@/lib/mgr/batches-view";
 
 it("keeps split occupancies and absent readings explicit with exact recording links", () => {
   const batch = { id: "batch", batch_no: 1, planned_on: "2026-09-27", planned_bbl: 10, brewed_on: "2026-09-27", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1, FV2", active_occupancies: [
@@ -51,6 +54,14 @@ it("gives a completed batch its final ABV and attenuation from its first and las
   expect(done(batch)).toMatchObject({ abv: "8.9%", attenuation: "76%" });
   // One gravity reading is both first and last: the figures stay blank, and the columns still draw.
   expect(done({ ...batch, fg_reading: batch.og_reading })).toMatchObject({ abv: "", attenuation: "" });
+});
+
+it("leaves ABV and Attenuation out of a phone card with no figure, and draws them where there is one", () => {
+  const batch = { id: "batch", batch_no: 1, planned_on: "2026-09-27", planned_bbl: 10, brewed_on: "2026-09-27", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1",
+    og_reading: { id: "og", gravity_plato: 20 }, active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: null, current_gravity: null as { id: string; gravity_plato: number } | null }] };
+  const card = (row: typeof batch) => [...renderToStaticMarkup(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery([row])) })).matchAll(/<dt[^>]*>([^<]*)</g)].map(match => match[1]);
+  expect(card(batch)).toEqual(["Brand", "Recipe", "Brewed on", "Planned barrels", "Vessel and latest reading"]);
+  expect(card({ ...batch, active_occupancies: [{ ...batch.active_occupancies[0], current_gravity: { id: "latest", gravity_plato: 5 } }] })).toEqual(expect.arrayContaining(["ABV", "Attenuation"]));
 });
 
 const gravity = (at: string, gravity_plato: number) => ({ id: at, at, gravity_plato });

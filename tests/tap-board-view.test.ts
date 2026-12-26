@@ -2,10 +2,38 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "../components/mgr/e";
 import { createElement } from "react";
+import type * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TapBoardView, TapKegView } from "../components/mgr/views/tap-board";
 import { openTapBoardSheet, editTapBoardSheet, beginTapBoardAttempt, fillLabel, OPENING_FILLS, CLOSING_FILLS } from "../lib/mgr/tap-board-state";
+import { TapBoard } from "../app/(app)/taproom/board/tap-board";
+import type { CommandFailureDetail } from "../lib/commands/client";
 import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
+
+// Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
+const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn() }));
+vi.mock("react", async original => {
+  const react = await original<typeof React>();
+  function slot(initial: unknown) {
+    const index = live.cursor++;
+    if (!(index in live.values)) live.values[index] = initial;
+    return [live.values[index], (next: unknown) => { live.values[index] = typeof next === "function" ? next(live.values[index]) : next; }];
+  }
+  return { ...react,
+    useState: (initial: unknown) => live.active ? slot(initial) : react.useState(initial),
+    useRef: (initial: unknown) => live.active ? slot({ current: initial })[0] : react.useRef(initial),
+    useCallback: (callback: () => void, inputs: unknown[]) => live.active ? callback : react.useCallback(callback, inputs),
+    useEffect: (effect: () => void, inputs?: unknown[]) => { if (!live.active) react.useEffect(effect, inputs); },
+  };
+});
+vi.mock("../lib/commands/use-command-form", async original => ({
+  ...await original<object>(), useCommandAction: () => ({ busy: false, blocked: false, pending: null, run: live.run }),
+}));
+// The sheet draws through a portal, which static markup leaves out.
+vi.mock("../components/mgr/command-form", async original => ({
+  ...await original<object>(), CommandForm: ({ open, children }: { open?: boolean; children: React.ReactNode }) => open ? children : null,
+}));
+vi.mock("../lib/commands/client", async original => ({ ...await original<object>(), command: live.load }));
 
 it("shares guest requirements and coarse fill controls without inventing own SKU volume", () => {
   const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "actual-location");
@@ -67,10 +95,11 @@ it("keeps the outgoing captured SKU selectable for an atomic same-SKU swap", () 
 });
 
 it("freezes kick fields while retaining the unchanged retry", () => {
-  const sheet = { ...kickKeg, attempt: { kind: "unknown" as const, requestId: "frozen", payload: { openIntervalId: kickKeg.interval!.id, closeFill: 0 as const, reason: "Kicked empty" } } };
+  const sheet = { ...kickKeg, attempt: { kind: "unknown" as const, requestId: "frozen", message: "database error. Reference: ref-1", payload: { openIntervalId: kickKeg.interval!.id, closeFill: 0 as const, reason: "Kicked empty" } } };
   const html = renderToStaticMarkup(createElement(TapKegView, { sheet, skus: [], timeZone: "America/New_York" }));
   expect(html).toContain("<fieldset disabled");
   expect(html).toContain("Retry unchanged");
+  expect(html).toContain("Reference: ref-1");
   expect(html).not.toContain("Guest keg label");
 });
 
@@ -254,4 +283,51 @@ it("opens a new tap with no keg SKU chosen", () => {
   for (const file of ["components/mgr/views/tap-board.tsx", "app/(app)/taproom/board/tap-board.tsx"]) {
     expect(readFileSync(file, "utf8")).not.toMatch(/openTapBoardSheet\([^)]*skus\[0\]/);
   }
+});
+
+describe("A swap refused because the board changed", () => {
+  const { interval } = swapKeg;
+  const refusal = "Keg already closed by Dana at 2026-09-08 14:00:00+00; refresh the tap board";
+  const closed = { ...tapBoard.snapshot.history[0], ...interval!, closed_at: "2026-09-08T14:00:00Z", closed_by_label: "Dana" };
+
+  /** Swaps the open keg, has the command refuse it, and returns the sheet as the taproom then reads it. */
+  async function refusedSwap(history: () => Promise<unknown>, initial = tapBoard.snapshot) {
+    live.values = [];
+    live.run.mockImplementation(async (_name: string, _input: unknown, _done: unknown, options: { onFailure: (detail: CommandFailureDetail) => void }) => {
+      options.onFailure({ kind: "definitive", status: 409, code: "conflict", message: refusal });
+      return false;
+    });
+    live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve([]));
+    const draw = () => {
+      live.active = true;
+      live.cursor = 0;
+      try { return TapBoard({ breweryId: "brewery", locationId: "taproom", initial, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }); }
+      finally { live.active = false; }
+    };
+    draw().props.onOpen!("swap", interval);
+    await draw().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+    return renderToStaticMarkup(draw());
+  }
+
+  it("says once who closed the keg and when, and that the swap was not saved", async () => {
+    const html = await refusedSwap(async () => [closed]);
+    expect(html.match(/was closed [^<]* by Dana\. Review the board before acting\./g)).toHaveLength(1);
+    expect(html).toContain("Your change was not saved.");
+    expect(html).not.toContain(refusal);
+  });
+
+  it("keeps the refusal when the board could not be reloaded", async () => {
+    expect(await refusedSwap(async () => { throw new Error("offline"); })).toContain(refusal);
+  });
+
+  it("says it once when an earlier refresh had the closed keg and the reload fails", async () => {
+    const html = await refusedSwap(async () => { throw new Error("offline"); }, { ...tapBoard.snapshot, history: [closed] });
+    expect(html.match(/was closed [^<]* by Dana\. Review the board before acting\./g)).toHaveLength(1);
+    expect(html).toContain("Your change was not saved.");
+    expect(html).not.toContain(refusal);
+  });
+
+  it("keeps the refusal when this keg is still open", async () => {
+    expect(await refusedSwap(async () => [])).toContain(refusal);
+  });
 });

@@ -8,6 +8,12 @@ comes from the ship-to on the order, brand approvals and state registrations say
 where a beer may be sold, and loss is attributed to a cause rather than left as
 an unexplained gap between what was brewed and what was sold.
 
+Check `pending_turns` before relying on a recall trace. `trace_lot` lists turns
+with unconfirmed ingredient use in the finished lot's member batches, including
+blends. `trace_material_lot` lists all such turns at the brewery. A pending turn
+does not establish that a particular supplier lot was used. Reconcile those
+turns and repeat the trace before excluding recipients.
+
 Reports are generated from that history and then filed; generating one never
 changes the underlying records. Filing refuses not only an exact repeat of a
 period already on file but any period whose dates overlap one, in the same
@@ -36,6 +42,13 @@ the ISO period-end date. Current and upcoming periods instead show the live
 balance to date and omit that field; this is not a forecast of their period end.
 Older saved filings and correction records without that field retain their
 original filing-time or correction-time tank quantities; they are never rewritten.
+
+`figures` also carries four direct sums for the TTB form. `beerProduced` adds each
+current brew turn's `initial_bbl` on its `brewed_on` date. `returnedToBrewery` adds
+`return_in` movements. `countOverage` and `countShortage` add finished-goods
+`adjustment` movements that added or removed stock; a reversal stays with its
+original's figure. These three use the movement's `occurred_on` date and are already
+inside the lines' `in` or `out`. Saved filings from before these figures omit them.
 
 `search_colas` reads TTB's public COLA registry live, under the brewery's TTB
 registry number from Settings; nothing it returns is stored. It answers
@@ -113,7 +126,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
+Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -304,7 +317,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, every ledger movement that names the lot, and units still on hand; membership is not a proportional share
+One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, unreconciled ingredient turns in those batches, every ledger movement that names the lot, and units still on hand; membership is not a proportional share
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -321,7 +334,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage
+One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
 
 | Field | Type | Required |
 | --- | --- | --- |

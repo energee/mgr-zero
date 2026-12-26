@@ -2,7 +2,7 @@ import { OUNCES_PER_BBL } from "@/lib/volume";
 import { ALS, branded, LOC_TAPROOM, LOC_WAREHOUSE, LOCATIONS, RIDGELINE, SKU_HAZY, SKU_PILS, SKU_STOUT, TERESA } from "./demo";
 import type { CompleteTransferSnapshot } from "@/lib/mgr/complete-transfer-view";
 import type { ConfirmOrderSnapshot } from "@/lib/mgr/confirm-order-view";
-import type { NewOrderSnapshot } from "@/lib/mgr/new-order-view";
+import type { NewOrderViewModel } from "@/lib/mgr/new-order-view";
 import type { OrderSnapshot } from "@/lib/mgr/order-view";
 import { DEMO_TIME_ZONE } from "./settings";
 import type { OrdersListSnapshot } from "@/lib/mgr/orders-list-view";
@@ -224,7 +224,7 @@ export const ordersWorkList: OrdersListSnapshot = {
   ],
 };
 
-export const newOrderDraft: NewOrderSnapshot = {
+export const newOrderDraft: NewOrderViewModel = {
   customers: [RIDGELINE.name, ALS.name, TERESA.name],
   customer: RIDGELINE.name,
   shipTos: [...RIDGELINE.shipTos],
@@ -234,7 +234,7 @@ export const newOrderDraft: NewOrderSnapshot = {
   requestedShip: "2026-09-03",
   po: "4471",
   lines: [
-    { name: SKU_HAZY.name, qty: 4, atp: 11 },
-    { name: SKU_PILS.name, qty: 10, atp: -6 },
+    { name: SKU_HAZY.name, qty: 4 },
+    { name: SKU_PILS.name, qty: 10 },
   ],
 };

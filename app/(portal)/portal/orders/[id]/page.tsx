@@ -7,6 +7,7 @@
 import { PortalOrderView } from "@/components/mgr/views/portal-order";
 import { getPortalContext } from "@/lib/portal";
 import { runCommand } from "@/lib/commands/registry";
+import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/portal-order-view";
 import "@/lib/commands/all";
@@ -21,8 +22,8 @@ const getOrderData = cache(async function getOrderData(id: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await getOrderData(id);
-  return {};
+  const { order } = await getOrderData(id);
+  return { title: docNo("ORD", order.order_no, "Order") };
 }
 
 export default async function PortalOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {

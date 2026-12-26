@@ -16,15 +16,15 @@
 // recipe's efficiency and attenuation.
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
-import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
+import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
 import { gristKey, type RecipeOutcome } from "@/lib/mgr/recipe-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { saccharificationRest, type MashStep } from "@/lib/mgr/recipe-schedule";
 import { shiftDays } from "@/lib/mgr/release-view";
-import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
+import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS, readingReplacementInput } from "@/lib/composer/offline-policy";
+import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
 import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
@@ -194,12 +194,18 @@ defineQuery({
   name: "list_material_lots", description: "Lots with quantity on hand and crop year when recorded, oldest received first, for one material or all of them",
   input: z.object({ materialId: z.string().uuid().optional() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
-    let onHandQ = ctx.db.from("material_lot_on_hand").select("material_id, lot_id, received_on, qty").eq("brewery_id", ctx.breweryId).gt("qty", 0).order("received_on", { nullsFirst: false });
-    let lotsQ = ctx.db.from("material_lots").select("id, lot_code, crop_year").eq("brewery_id", ctx.breweryId);
-    if (i.materialId) { onHandQ = onHandQ.eq("material_id", i.materialId); lotsQ = lotsQ.eq("material_id", i.materialId); }
-    const [onHand, lots] = await Promise.all([unwrap(onHandQ), unwrap(lotsQ)]);
-    const lot = new Map((lots ?? []).map((x) => [x.id as string, x]));
-    return (onHand ?? []).map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: lot.get(l.lot_id as string)?.lot_code ?? "", crop_year: lot.get(l.lot_id as string)?.crop_year ?? null, qty: Number(l.qty), received_on: l.received_on as string | null }));
+    const [onHand, lots] = await Promise.all([
+      completeRows("Material lots on hand", start => {
+        const q = ctx.db.from("material_lot_on_hand").select("material_id, lot_id, received_on, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).gt("qty", 0);
+        return (i.materialId ? q.eq("material_id", i.materialId) : q).order("received_on", { nullsFirst: false }).order("lot_id").range(start, start + PAGE_SIZE - 1);
+      }),
+      completeRows("Material lots", start => {
+        const q = ctx.db.from("material_lots").select("id, lot_code, crop_year", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+        return (i.materialId ? q.eq("material_id", i.materialId) : q).order("id").range(start, start + PAGE_SIZE - 1);
+      }),
+    ]);
+    const lot = new Map(lots.map((x) => [x.id as string, x]));
+    return onHand.map((l) => ({ material_id: l.material_id as string, lot_id: l.lot_id as string, lot_code: lot.get(l.lot_id as string)?.lot_code ?? "", crop_year: lot.get(l.lot_id as string)?.crop_year ?? null, qty: Number(l.qty), received_on: l.received_on as string | null }));
   },
 });
 
@@ -724,7 +730,7 @@ defineQuery({
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_brew_day_plan", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
 });
 defineQuery({
-  name: "get_brew_record", description: "Frozen brew record revisions and their confirmed source-linked material additions",
+  name: "get_brew_record", description: "Frozen brew revisions and source-linked additions. An ingredients_pending revision still needs reconciliation only if no later record corrects it.",
   roles: ["admin", "brewer"], input: z.object({ batchId: z.string().uuid() }),
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_brew_record", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
 });
@@ -733,18 +739,22 @@ defineQuery({
 // Later same-batch turns top up that open tank without moving the first date.
 // A first turn still refuses overlapping occupancies, including backdated ones.
 defineCommand({
-  name: "record_brew_day", description: "Record a same-batch brew turn with actual ingredient sources and frozen process, opening or topping up its tank",
+  name: "record_brew_day", description: "Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.",
   compensation: "Cannot be undone; fix the record with correct_brew_record.",
   input: z.object({
     batchId: z.string().uuid(),
     vesselId: z.string().uuid(),
     initialBbl: z.number().positive(),
     brewedOn: isoDate, actuals: z.array(brewActual).optional(), process: brewProcess.optional(), confirmEmpty: z.boolean().optional(),
+    ingredientsPending: z.boolean().optional(),
+  }).refine(i => !i.ingredientsPending || (i.actuals === undefined && !i.confirmEmpty), {
+    message: "Ingredients pending cannot be combined with actuals or confirmation of zero use.", path: ["ingredientsPending"],
   }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_brew_day", {
     p_brewery: ctx.breweryId, p_batch: i.batchId, p_vessel: i.vesselId,
     p_actuals: i.actuals && brewActualRows(i.actuals), p_process: i.process, p_confirm_empty: i.confirmEmpty,
+    p_ingredients_pending: i.ingredientsPending,
     p_initial_bbl: i.initialBbl, p_brewed_on: i.brewedOn, p_request_id: execution.requestId,
   })),
 });
@@ -762,7 +772,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "correct_brew_record", description: "Correct a brew turn's ingredients and process after later additions, transfers or packaging using linked material compensation and replacement actuals; volume changes require an open occupancy with sufficient volume and unfiled books",
+  name: "correct_brew_record", description: "Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.",
   compensation: "Reverse by correcting the latest revision again with correct_brew_record.",
   input: z.object({ recordId: z.string().uuid().describe("The brew record to correct"), reason: z.string().trim().min(1).describe("Why the brew record is corrected"), initialBbl: z.number().positive().multipleOf(0.001),
     actuals: z.array(brewActual), process: brewProcess.default({}), confirmEmpty: z.boolean().default(false) }),
@@ -1039,12 +1049,16 @@ defineQuery({
 
 defineQuery({
   name: "get_batch_completion_preview",
-  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold",
+  description: "Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold. today is the brewery's current day, the latest completedOn that complete_batch accepts",
   input: z.object({ batchId: z.string().uuid() }),
   roles: ["admin", "brewer"],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_batch_completion_preview", {
-    p_brewery: ctx.breweryId, p_batch: i.batchId,
-  })),
+  handler: async (ctx, i) => {
+    const [preview, today] = await Promise.all([
+      unwrap(ctx.db.rpc("get_batch_completion_preview", { p_brewery: ctx.breweryId, p_batch: i.batchId })),
+      breweryToday(ctx),
+    ]);
+    return { ...preview as object, today };
+  },
 });
 
 defineCommand({
@@ -1134,7 +1148,7 @@ defineCommand({
 defineCommand({
   name: "record_fermentation_reading",
   description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); this is the only current operation eligible for exact offline replay",
-  compensation: "Cannot be undone; the reading stays in the log, so record a corrected one.",
+  compensation: "Correct or void it with void_fermentation_reading; both keep the original in the log.",
   input: fermentationReadingInput,
   roles: [...fermentationReadingOfflinePolicy.roles],
   idempotency: fermentationReadingOfflinePolicy.idempotency,
@@ -1146,14 +1160,49 @@ defineCommand({
   })),
 });
 
-// A plain read: fermentation_readings carries the staff_read policy, so
-// PostgREST already scopes this to the caller's brewery.
+// The only way to fix a reading (docs: staff guide, "Correct a reading"). The row
+// moves to fermentation_reading_voids, so no reader of fermentation_readings has
+// to skip it. A completed batch takes no new reading, but it can be corrected here.
+defineCommand({
+  name: "void_fermentation_reading",
+  description: "Void a mistyped or misplaced fermentation reading with a reason, on an open or a completed batch. Every gravity, ABV and attenuation figure, reading-overdue reminder and backdating check stops using it; the log keeps it marked voided. With replacement, its temperature, gravity, pH and note are recorded in its place at the same time and tank; a value left out is blank, not copied. Returns readingId and replacementId (null with no replacement)",
+  compensation: "Cannot be undone. Record the reading again while its tank holds the beer, or by batchId on a batch that was never in a tank; any other completed batch takes no new reading.",
+  input: z.object({
+    readingId: z.string().uuid().describe("The reading's id, from list_fermentation_readings"),
+    reason: z.string().trim().min(1).max(500).describe("Why the reading is wrong"),
+    replacement: readingReplacementInput.optional().describe("The right values; leave it out to void the reading only"),
+  }),
+  roles: ["admin", "brewer"], requiresConfirmation: true,
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("void_fermentation_reading", {
+    p_brewery: ctx.breweryId, p_reading: i.readingId, p_reason: i.reason, p_temp_f: i.replacement?.tempF ?? null,
+    p_gravity_plato: i.replacement?.gravityPlato ?? null, p_ph: i.replacement?.ph ?? null, p_note: i.replacement?.note ?? null,
+    p_request_id: execution.requestId,
+  })),
+});
+
+// The staff_read policies on both tables scope this to the caller's brewery.
+const READING_COLUMNS = "id, occupancy_id, at, temp_f, gravity_plato, ph, note, vessel_occupancies(vessels(name))";
 defineQuery({
-  name: "list_fermentation_readings", description: "Readings logged against one occupancy, newest first",
-  input: z.object({ occupancyId: z.string().uuid() }), roles: ["admin", "brewer"],
-  handler: (ctx, i) => unwrap(ctx.db.from("fermentation_readings")
-    .select("id, occupancy_id, at, temp_f, gravity_plato, ph, note")
-    .eq("brewery_id", ctx.breweryId).eq("occupancy_id", i.occupancyId).order("at", { ascending: false })),
+  name: "list_fermentation_readings",
+  description: "Readings logged against one occupancy, or against one batch in any tank, newest first, each with its vessel_name (null when it names no tank). voided adds the voided readings, each with its void_reason; no figure uses those",
+  input: z.object({
+    occupancyId: z.string().uuid().optional(), batchId: z.string().uuid().optional(),
+    voided: z.boolean().optional().describe("True adds voided readings"),
+  }).refine((i) => i.occupancyId || i.batchId, { message: "name a tank or a batch" }),
+  roles: ["admin", "brewer"],
+  handler: async (ctx, i): Promise<LoggedReading[]> => {
+    const scope = { ...(i.occupancyId && { occupancy_id: i.occupancyId }), ...(i.batchId && { batch_id: i.batchId }) };
+    const [live, voided] = await Promise.all([
+      completeRows("Fermentation readings", start => ctx.db.from("fermentation_readings").select(READING_COLUMNS, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).match(scope).order("at", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1)),
+      i.voided ? completeRows("Voided readings", start => ctx.db.from("fermentation_reading_voids").select(`${READING_COLUMNS}, reason`, { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).match(scope).order("at", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    ]);
+    const row = ({ vessel_occupancies: tank, ...reading }: (typeof live)[number]) => ({ ...reading, vessel_name: tank?.vessels.name ?? null });
+    // A replacement shares its voided reading's time and comes first: the sort keeps this order.
+    return [...live.map(row), ...voided.map(({ reason, ...reading }) => ({ ...row(reading), void_reason: reason }))]
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  },
 });
 
 export {};

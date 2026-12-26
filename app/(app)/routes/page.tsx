@@ -2,7 +2,7 @@
 // Status pick's routes from list_routes — Open (every route not yet returned)
 // by default, or ?status=returned newest first — with their next verb
 // (routeNext: Resume, Return once every stop has an outcome, or Assign; an
-// assigned route not yet departed, or a returned one, is a plain row link). Open also lists the shipped orders and picked transfers on no
+// assigned route not yet departed, or a returned one, is a plain row link). Open also lists the shipped wholesale orders and picked transfers on no
 // route; their Add to route opens /routes/new?add={id} with that document
 // ticked. New route → /routes/new.
 // Warehouse and Admin. New route is size="sm" like every Work list's create
@@ -17,6 +17,7 @@ import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
+import { routeOverdue, routePhase } from "@/lib/mgr/fulfillment-workflow";
 import { ROUTE_STATUSES, routeNext, toRoutesViewProps } from "@/lib/mgr/routes-view";
 import { listParams } from "@/lib/mgr/list-params";
 import "@/lib/commands/all";
@@ -31,15 +32,15 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
   const { status } = listParams(routesParams, await searchParams).params;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const { routes, unassigned, anyReturned } = (await runCommand("list_routes", { status }, ctx)) as RouteList;
+  const { routes, unassigned, anyReturned, today } = (await runCommand("list_routes", { status }, ctx)) as RouteList;
   const canPlan = canRun(ctx, "save_route");
   return <RoutesView model={toRoutesViewProps({ title: "Deliveries", status, anyReturned, linked: true, rows: [
     ...routes.map(route => ({
       key: route.id, title: (route.name ?? "Route") + " · " + formatDate(route.delivery_date),
       detail: route.departed_at ? (route.returned_at ? "Returned · " : "Departed · ") + route.stops.filter(stop => stop.delivered_at).length + " of " + route.stops.length + " delivered" : route.stops.length + (route.stops.length === 1 ? " stop · " : " stops · ") + driverLabel(route),
       ...routeNext(route, ctx),
-      href: "/routes/" + route.id, warning: !route.driver_user_id,
+      href: "/routes/" + route.id, warning: !route.driver_user_id, overdue: routeOverdue(routePhase(route), route.delivery_date, today),
     })),
-    ...(status === "open" && canPlan ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: "Shipped · no route", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
+    ...(status === "open" && canPlan ? unassigned : []).map(document => ({ key: document.id, title: document.label, detail: document.not_invoiced ? "Not invoiced · no route yet" : "No route yet", verb: "Add to route", tone: "attention" as const, href: `/routes/new?add=${document.id}`, warning: true })),
   ] })} createAction={canPlan ? <Button size="sm" asChild><Link href="/routes/new">New route</Link></Button> : null} workHrefs={workHrefsFor(brewery.roles)} />;
 }

@@ -87,9 +87,9 @@ defineQuery({
   input: z.object({}),
   handler: async (ctx) => {
     const [brands, approvals, registrations, licenses] = await Promise.all([
-      rows<{ id: string; name: string }>(ctx.db.from("brands").select("id, name").eq("brewery_id", ctx.breweryId).order("name")),
-      rows<Approval>(ctx.db.from("brand_approvals").select("*").eq("brewery_id", ctx.breweryId).order("kind")),
-      rows<Registration>(ctx.db.from("state_registrations").select("*").eq("brewery_id", ctx.breweryId).order("state")),
+      completeRows("Brands", start => ctx.db.from("brands").select("id, name", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
+      completeRows<Approval>("Brand approvals", start => ctx.db.from("brand_approvals").select("*", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
+      completeRows<Registration>("State registrations", start => ctx.db.from("state_registrations").select("*", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("state").order("id").range(start, start + PAGE_SIZE - 1)),
       rows<License>(ctx.db.from("brewery_state_licenses").select("*").eq("brewery_id", ctx.breweryId).order("state").order("kind")),
     ]);
     return {
@@ -106,9 +106,7 @@ defineQuery({
   roles: [...ROLES],
   input: z.object({ name: z.string().optional().describe("Only rows whose fanciful or brand name contains this text") }),
   handler: async (ctx, i): Promise<ColaSearch> => {
-    const brewery = await unwrap(ctx.db.from("breweries").select("ttb_registry_no").eq("id", ctx.breweryId).single());
-    const permit = brewery?.ttb_registry_no?.trim();
-    if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to search COLAs.", 400, "bad_request");
+    const permit = await colaPermit(ctx);
     // A TTB failure is an error, never an empty list: no match and no answer differ.
     const found = await searchColasByPermit(permit).catch((error: unknown) => {
       throw new CommandError(`TTB's COLA registry did not answer: ${error instanceof Error ? error.message : String(error)}`, 502, "upstream_unavailable");
@@ -122,7 +120,7 @@ const colaId = z.string().regex(/^\d{14}$/, "A TTB ID has exactly 14 digits").de
 async function colaPermit(ctx: Ctx): Promise<string> {
   const brewery = await unwrap(ctx.db.from("breweries").select("ttb_registry_no").eq("id", ctx.breweryId).single());
   const permit = brewery?.ttb_registry_no?.trim();
-  if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to retrieve COLA labels.", 400, "bad_request");
+  if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to use TTB's COLA registry.", 400, "bad_request");
   return permit;
 }
 
@@ -159,7 +157,7 @@ defineQuery({
         p_brewery: ctx.breweryId, p_ttb_id: i.ttbId, p_image_url: i.url,
       }));
       permit = savedPermit?.trim() ?? "";
-      if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to retrieve COLA labels.", 400, "bad_request");
+      if (!permit) throw new CommandError("Set the brewery's TTB registry number on Settings to use TTB's COLA registry.", 400, "bad_request");
     }
     const label = { p_brewery: ctx.breweryId, p_ttb_id: i.ttbId, p_image_url: i.url };
     const stored = await unwrap(ctx.db.rpc("get_stored_cola_label_image", label));
@@ -175,8 +173,10 @@ export type ReportLine = { class: "keg" | "can" | "bottle"; begin: number; in: n
 export type StateTransaction = { state: string; kind: string; eventDate: string; sourceId: string; originalSourceId: string | null; volumeBbl: number; salesCents: number; sourceStatus: string };
 /** Per-state sums of the facts; computed by destinationStateTotals, not returned by the report. */
 export type StateTotal = { state: string; volumeBbl: number; outwardBbl: number; returnedBbl: number; adjustmentBbl: number; invoicedCents: number; creditedCents: number; salesCents: number };
+/** Direct sums for lines of the TTB form. A snapshot filed before they were added has none. */
+export type FormFigure = "beerProduced" | "returnedToBrewery" | "countOverage" | "countShortage";
 export type Report = {
-  figures: { stateTransactions?: StateTransaction[]; jurisdiction: string; periodStart: string; periodEnd: string; lines: ReportLine[]; removals: Record<string, number>; cellarRemovals: Record<string, number>; byState: Record<string, number>; packaged: number; inProcess: number; inProcessAsOf?: string; balances: boolean };
+  figures: { stateTransactions?: StateTransaction[]; jurisdiction: string; periodStart: string; periodEnd: string; lines: ReportLine[]; removals: Record<string, number>; cellarRemovals: Record<string, number>; byState: Record<string, number>; packaged: number; inProcess: number; inProcessAsOf?: string; balances: boolean } & Partial<Record<FormFigure, number>>;
   warnings: string[];
 };
 
@@ -194,7 +194,7 @@ const positiveBblNumber = z.number().finite().positive()
 const exactPositiveBbl = z.union([positiveBblText, positiveBblNumber]);
 
 defineQuery({
-  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
+  name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
   roles: [...ROLES], input: period,
   handler: (ctx, i) => unwrap(ctx.db.rpc("generate_compliance_report", { p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd })) as Promise<Report>,
 });
@@ -353,10 +353,10 @@ type LotRow = {
   id: string; code: string; packaged_on: string; best_by: string | null; brands: { name: string } | null;
   packaging_runs: { id: string; run_no: number | null; bbl_drawn: number | null; vessel_occupancies: { vessels: { name: string } | null; batches: TraceBatch | null } | null; batches: TraceBatch | null } | null;
 };
-type LotMovement = { id: string; type: string; qty: number; bbl: number; sku_id: string; bin_id: string; ref: string | null; source_movement_id: string | null; created_at: string; skus: { name: string } | null; bins: { name: string } | null; locations: { name: string } | null };
+type LotMovement = { id: string; type: string; qty: number; bbl: number; sku_id: string; bin_id: string; ref: string | null; source_movement_id: string | null; compensates_id: string | null; created_at: string; occurred_on: string; skus: { name: string } | null; bins: { name: string } | null; locations: { name: string } | null };
 
 defineQuery({
-  name: "trace_lot", description: "One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, every ledger movement that names the lot, and units still on hand; membership is not a proportional share",
+  name: "trace_lot", description: "One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, unreconciled ingredient turns in those batches, every ledger movement that names the lot, and units still on hand; membership is not a proportional share",
   roles: [...ROLES],
   input: z.object({ lotId: z.string().uuid().describe("The finished-goods lot to trace") }),
   handler: async (ctx, i) => {
@@ -366,7 +366,7 @@ defineQuery({
         .select("id, code, packaged_on, best_by, brands(name), packaging_runs(id, run_no, bbl_drawn, vessel_occupancies(vessels(name), batches(id, batch_no, brewed_on)), batches(id, batch_no, brewed_on))")
         .eq("id", i.lotId).eq("brewery_id", ctx.breweryId).single()) as unknown as Promise<LotRow>,
       unwrap(ctx.db.rpc("trace_lot_sources", { p_brewery: ctx.breweryId, p_lot: i.lotId })) as unknown as Promise<LotTraceSources>,
-      completeRows("Lot trace", start => ctx.db.from("inventory_movements").select("id,type,qty,bbl,sku_id,bin_id,ref,source_movement_id,created_at,skus(name),bins(name),locations(name)", { count: "exact" })
+      completeRows("Lot trace", start => ctx.db.from("inventory_movements").select("id,type,qty,bbl,sku_id,bin_id,ref,source_movement_id,compensates_id,created_at,occurred_on,skus(name),bins(name),locations(name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("lot_id", i.lotId).order("created_at").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<LotMovement[]>,
       unwrap(ctx.db.rpc("trace_lot_ingredients", { p_brewery: ctx.breweryId, p_lot: i.lotId })),
     ]);
@@ -383,7 +383,7 @@ defineQuery({
         id: m.id, type: m.type, qty: Number(m.qty), bbl: Number(m.bbl),
         sku_id: m.sku_id, bin_id: m.bin_id, bin: m.bins?.name ?? "",
         ref: m.ref, ref_label: reference?.ref_label ?? null, ref_kind: reference?.ref_kind ?? null,
-        source_movement_id: m.source_movement_id, created_at: m.created_at,
+        source_movement_id: m.source_movement_id, compensates_id: m.compensates_id, created_at: m.created_at, occurred_on: m.occurred_on,
         sku: m.skus?.name ?? "", location: m.locations?.name ?? "",
       };
     });
@@ -412,7 +412,7 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {

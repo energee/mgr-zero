@@ -29,7 +29,7 @@ export function RouteErrorView({ reference, onRetry, customerListHref }: {
   </div>;
 
   return <div className="flex flex-col gap-2 text-sm">
-    <p role="alert" className="text-destructive">Something went wrong loading this page.</p>
+    <div role="alert" className="text-destructive">{E.hd("Something went wrong loading this page.")}</div>
     {reference && <p className="text-muted-foreground">Reference: {reference}</p>}
     {E.btn("Try again", "g", undefined, onRetry)}
   </div>;

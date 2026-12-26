@@ -2,6 +2,7 @@
 // values compare, and how a table's last sort is saved per browser.
 import { createElement, Fragment } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { E } from "../components/mgr/e";
 import { cellSortValue, compareSortValues, readSavedSort, saveSort, sortStorageKey } from "../lib/mgr/table-sort";
 
 const sorted = (values: (string | number)[]) => [...values].sort(compareSortValues);
@@ -27,6 +28,11 @@ describe("cellSortValue", () => {
     const lazy = (node: unknown) => ({ $$typeof: Symbol.for("react.lazy"), _payload: node, _init: (payload: unknown) => payload });
     expect(cellSortValue(lazy(createElement("div", null, "QuickBooks connection required")) as never)).toBe("QuickBooks connection required");
     expect(cellSortValue(createElement(Fragment, null, lazy(createElement("b", null, "Overdue")) as never, " Sep 12, 2026"))).toBe("Overdue Sep 12, 2026");
+  });
+
+  it("reads a page link by its text, as it reads an <a>, so a linked column keeps its sort", () => {
+    expect(cellSortValue(E.link("B-0002 · Pale Ale", "/batches/1"))).toBe("B-0002 · Pale Ale");
+    expect(cellSortValue(E.link("B-0002 · Pale Ale", "#"))).toBe("B-0002 · Pale Ale");
   });
 
   it("reads a function component as null: its text is not in the tree", () => {

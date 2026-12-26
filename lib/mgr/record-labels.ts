@@ -1,12 +1,15 @@
 // lib/mgr/record-labels.ts — how to read a record's readable name, for each kind
 // of record: its table, the columns to select, and the name those columns make.
 // search_entities filters these selects by what a person typed.
-// lib/mgr/proposal-labels.ts filters them by id, to show ids as names.
+// lib/mgr/proposal-labels.ts filters them by id, to show ids as names. It names a SKU itself by its
+// brand's current name; the `sku` entry here is the saved name, which search matches and shows.
 // A line's name says which document it is on, because a line alone means nothing.
-import { formatDate } from "@/lib/date-format";
+import { formatDate, formatDateTime } from "@/lib/date-format";
+import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { batNo, docNo, poNo, runNo, trfNo } from "@/lib/mgr/doc-no";
 import { recipeTitle, sentenceCase, type TitledRecipe } from "@/lib/mgr/labels";
 import { money } from "@/lib/mgr/money";
+import { formatVesselReading, type VesselReading } from "@/lib/mgr/vessel-detail-view";
 
 export type Row = Record<string, unknown>;
 
@@ -16,6 +19,10 @@ export type RecordLabel = { table: string; select: string; key?: string; label: 
 const name = (embed: unknown) => (embed as { name: string } | null)?.name ?? "";
 const named = (row: Row) => row.name as string;
 const date = (value: unknown) => formatDate(value as string);
+
+// The SKU on a line, by its brand's current name and its format. Empty when the line holds something else.
+const SKU = "name, brands(name), formats(name)";
+const skuName = (row: Row) => row.skus ? lineLabel(row.skus as BrandedSku).name : "";
 
 // A parent document's columns and name, shared by its own kind and by the rows on it.
 const ORDER = "order_no, customers(name)";
@@ -34,6 +41,9 @@ const transferName = (row: Row) => `${trfNo(row.transfer_no as number)} · ${nam
 const RECIPE = "name, brand:brands(name, alias)";
 const recipeName = (row: Row) => recipeTitle(row as TitledRecipe);
 const recipeVersionName = (row: Row) => `${recipeName(row.recipes as Row)} v${row.version}`;
+// A label has no brewery to ask for its time zone or gravity unit, so a reading shows UTC and °P.
+const READING = `id, at, temp_f, gravity_plato, ph, note, batches(${BATCH})`;
+const readingName = (row: Row) => `${formatDateTime(row.at as string, "UTC")} UTC: ${formatVesselReading(row as VesselReading, "plato")} on ${batchName(row.batches as Row)}`;
 const countName = (row: Row) => `count at ${name(row.locations)} on ${date(row.counted_on)}`;
 
 export const RECORD_LABELS = {
@@ -66,20 +76,20 @@ export const RECORD_LABELS = {
   format: { table: "formats", select: "id, name", label: named },
   price_group: { table: "price_groups", select: "id, name", label: named },
   sale_channel: { table: "sale_channels", select: "id, name", label: named },
-  release: { table: "releases", select: "id, ships_from, skus(name)", label: row => `${name(row.skus)} release from ${date(row.ships_from)}` },
+  release: { table: "releases", select: `id, ships_from, skus(${SKU})`, label: row => `${skuName(row)} release from ${date(row.ships_from)}` },
   brand_approval: { table: "brand_approvals", select: "id, kind, ttb_id, brands(name)", label: row => `${sentenceCase(row.kind as string)} ${row.ttb_id} · ${name(row.brands)}` },
   notification_destination: { table: "notification_destinations", select: "id, kind, external_destination_id", label: row => `${sentenceCase(row.kind as string)} · ${row.external_destination_id}` },
 
   // Lines and other rows that live on a document.
-  order_line: { table: "order_lines", select: `id, skus(name), orders(${ORDER})`, label: row => `${name(row.skus)} on ${orderName(row.orders as Row)}` },
+  order_line: { table: "order_lines", select: `id, skus(${SKU}), orders(${ORDER})`, label: row => `${skuName(row)} on ${orderName(row.orders as Row)}` },
   invoice_line: { table: "invoice_lines", select: `id, description, invoices(${INVOICE})`, label: row => `${row.description} on ${invoiceName(row.invoices as Row)}` },
   po_line: { table: "purchase_order_lines", select: `id, materials(name), purchase_orders(${PO})`, label: row => `${name(row.materials)} on ${poName(row.purchase_orders as Row)}` },
   stock_transfer_line: {
-    table: "stock_transfer_lines", select: `id, skus(name), materials(name), keg_pools(name), stock_transfers(${TRANSFER})`,
-    label: row => `${name(row.skus) || name(row.materials) || name(row.keg_pools)} on ${transferName(row.stock_transfers as Row)}`,
+    table: "stock_transfer_lines", select: `id, skus(${SKU}), materials(name), keg_pools(name), stock_transfers(${TRANSFER})`,
+    label: row => `${skuName(row) || name(row.materials) || name(row.keg_pools)} on ${transferName(row.stock_transfers as Row)}`,
   },
   taproom_count: { table: "taproom_counts", select: "id, counted_on, locations(name)", label: row => `Taproom ${countName(row)}` },
-  taproom_count_line: { table: "taproom_count_lines", select: "id, skus(name), taproom_counts(counted_on, locations(name))", label: row => `${name(row.skus)} on the ${countName(row.taproom_counts as Row)}` },
+  taproom_count_line: { table: "taproom_count_lines", select: `id, skus(${SKU}), taproom_counts(counted_on, locations(name))`, label: row => `${skuName(row)} on the ${countName(row.taproom_counts as Row)}` },
   invoice_payment: { table: "invoice_payments", select: `id, amount_cents, invoices(${INVOICE})`, label: row => `${money(row.amount_cents as number)} on ${invoiceName(row.invoices as Row)}` },
   invoice_question: { table: "invoice_questions", select: `id, body, invoices(${INVOICE})`, label: row => `Question on ${invoiceName(row.invoices as Row)}: ${row.body}` },
   receipt: { table: "receipts", select: `id, received_on, purchase_orders(${PO})`, label: row => `Receipt on ${poName(row.purchase_orders as Row)}, ${date(row.received_on)}` },
@@ -96,11 +106,13 @@ export const RECORD_LABELS = {
   },
 
   // Stock and the cellar.
-  movement: { table: "inventory_movements", select: "id, qty, type, occurred_on, skus(name)", label: row => `${row.qty} × ${name(row.skus)}, ${sentenceCase(row.type as string)} on ${date(row.occurred_on)}` },
-  allocation: { table: "allocations", select: "id, qty, skus(name)", label: row => `Allocation of ${row.qty} × ${name(row.skus)}` },
+  movement: { table: "inventory_movements", select: `id, qty, type, occurred_on, skus(${SKU})`, label: row => `${row.qty} × ${skuName(row)}, ${sentenceCase(row.type as string)} on ${date(row.occurred_on)}` },
+  allocation: { table: "allocations", select: `id, qty, skus(${SKU})`, label: row => `Allocation of ${row.qty} × ${skuName(row)}` },
   occupancy: { table: "vessel_occupancies", select: `id, vessels(name), batches(${BATCH})`, label: row => `${batchName(row.batches as Row)} in ${name(row.vessels)}` },
+  fermentation_reading: { table: "fermentation_readings", select: READING, label: readingName },
+  voided_reading: { table: "fermentation_reading_voids", select: READING, label: readingName },
   volume_adjustment: { table: "volume_adjustments", select: `id, bbl, reason, vessel_occupancies(batches(${BATCH}))`, label: row => `${row.bbl} bbl ${row.reason} on ${batchName((row.vessel_occupancies as { batches: Row }).batches)}` },
-  tap_interval: { table: "tap_intervals", select: "id, tap_number, label, skus(name), locations(name)", label: row => `Tap ${row.tap_number} at ${name(row.locations)}: ${row.label ?? name(row.skus)}` },
+  tap_interval: { table: "tap_intervals", select: `id, tap_number, label, skus(${SKU}), locations(name)`, label: row => `Tap ${row.tap_number} at ${name(row.locations)}: ${row.label ?? skuName(row)}` },
 
   // Recipes, brewing and packaging records.
   recipe_version: { table: "recipe_versions", select: `id, version, recipes(${RECIPE})`, label: recipeVersionName },

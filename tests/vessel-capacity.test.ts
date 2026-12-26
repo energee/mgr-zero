@@ -24,7 +24,7 @@ it.each([0.001, 0.01, 0.009, 1.001, 25.555, 100, 9_999_999.999])("accepts exact 
 });
 
 it("uses the actual stored bounds and precision in the shared inventory/live field", () => {
-  const html = renderToStaticMarkup(createElement(VesselDetailView, { model: { title: "New vessel", name: input.name, type: "Fermenter", typeOptions: ["Fermenter"], capacity: "0.0001" } }));
+  const html = renderToStaticMarkup(createElement(VesselDetailView, { model: { title: "Add vessel", name: input.name, type: "Fermenter", typeOptions: ["Fermenter"], capacity: "0.0001" } }));
   expect(html).toContain('min="0.001"');
   expect(html).toContain('max="9999999.999"');
   expect(html).toContain('step="0.001"');

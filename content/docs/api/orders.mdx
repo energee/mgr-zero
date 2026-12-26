@@ -23,6 +23,11 @@ order that is below zero. Setting a standing allocation returns
 SKU below zero; a release never warns. These are soft warnings. The write still
 succeeds, because the brewery, not the API, decides whether to oversell.
 
+An order holds each SKU once. `create_order`, `update_draft_order`,
+`create_replenishment_order` and `adjust_order_lines` refuse `lines` that repeat a
+`skuId` with `invalid_input` and "Give each SKU one line". Combine the quantities
+into one line.
+
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line
 IDs to their `qty_ordered` values from the order you reviewed. Take each `id` and
 `qty_ordered` from the `lines` that `get_order` returns, with the IDs exactly as it
@@ -79,7 +84,7 @@ is still awaiting its credit. An ordinary credit above `qty_returnable` is
 refused with `bad_request`. Keg deposit lines have no refusal, so both
 quantities match.
 
-`sync_qbo_payments` freezes each pushed document's Invoice or CreditMemo type and current-company identity. It reads the matching QuickBooks endpoint and applies the entire observed batch atomically. A confirmed missing credit memo becomes deleted; current state-report facts and exports then exclude its money without changing original local amounts, physical return movements, or filed snapshots. Deleted deposit refunds also stop reducing current keg-deposit balances without changing physical keg-return events. An explicit successful recreation makes the original credit money count again; filed snapshots remain immutable. Optional provider RemainingCredit is validated but is not stored as an invoice balance. Credit balances never count as invoice cash or prove payment or voiding. Uncertain or malformed provider responses leave the request unresolved for exact retry. Legacy invoice-only batches retain their exact target set on replay.
+`sync_qbo_payments` freezes each pushed document's Invoice or CreditMemo type and current-company identity. It reads the matching QuickBooks endpoint and applies the entire observed batch atomically. A confirmed missing credit memo becomes deleted; current state-report facts and exports then exclude its money without changing original local amounts, physical return movements, or filed snapshots. Deleted deposit refunds also stop reducing current keg-deposit balances without changing physical keg-return events. An explicit successful recreation makes the original credit money count again; filed snapshots remain immutable. Optional provider RemainingCredit is validated but is not stored as an invoice balance. Credit balances never count as invoice cash or prove payment or voiding. Uncertain or malformed provider responses leave the request unresolved for exact retry. When QuickBooks refuses to return one document, the error is `upstream_unavailable` (502) and its message names that document. Legacy invoice-only batches retain their exact target set on replay.
 
 `push_invoice_to_qbo` uses the company's Beer Sales item for every beer line
 without combining descriptions or prices. Deposits and one-way fees use their
@@ -106,8 +111,15 @@ customer's default QuickBooks code if configured. A successful push with
 If the invoice or credit memo still has `qbo_sync_status: "push_failed"` in the
 connected company, fix the rejection and use `newAttemptReason: "corrected"`
 with a new request ID. If changing companies reset the status to `pending`,
-remap the document and omit `newAttemptReason` from both the tax preview and
-the new push. Use a fresh request ID for that push.
+bind the customer with
+[set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (admin or
+sales). Then an Admin maps the new company's items. Map
+[set_qbo_beer_sales_mapping](/docs/api/team#set_qbo_beer_sales_mapping) when the
+document has beer lines, [set_qbo_deposit_mapping](/docs/api/team#set_qbo_deposit_mapping)
+when it has keg deposit or refund lines, and
+[set_qbo_one_way_fee_mapping](/docs/api/team#set_qbo_one_way_fee_mapping) when
+it has one-way fee lines. Then omit `newAttemptReason` from both the tax preview
+and the new push. Use a fresh request ID for that push.
 
 An uncertain push must instead reuse the original request. MGR checks the
 saved document before sending it again. A pending attempt cannot be redirected
@@ -139,6 +151,8 @@ Each `list_invoices` row and the `invoice` in `get_invoice` report `has_qbo_cred
 An Admin can write off such an invoice with `write_off_invoice` before it is fully paid, for its remaining balance. Its payments stay, and it takes no new payment.
 
 `list_invoices` with `status: "unpaid"` keeps invoices with a positive QuickBooks balance, plus invoices not marked paid that have a positive local balance or an unknown QuickBooks-owned balance. It excludes written-off, voided and deleted invoices. A zero balance or credit is left out even when the invoice was never marked paid.
+
+`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets earlier invoices to never pushed, so they are listed again, including paid ones.
 
 ### Place and ship a wholesale order [#wholesale-walkthrough]
 
@@ -192,6 +206,8 @@ allocations. A shipped order cannot be cancelled.
 If a write times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
 retry as the original user with identical input and the same `requestId`. The
 [retry rules](/docs/api#idempotency) explain the other cases.
+
+`get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format. It is left out when the format has no volume yet. Its `eventSkus` array names the SKUs that an earlier order change mentioned but that no line holds now, so history can show their names. Each entry has `id`, `name`, `brands` (`name` and `alias`) and `formats` (`name`).
 
 {/* ops:orders */}
 
@@ -335,7 +351,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -421,7 +437,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-Recorded source bins and lots for a picked order; no customer recall contact data
+Recorded source bins and lots holding an order's SKUs at its source, for Pick and Ship; no customer recall contact data
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -473,12 +489,12 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices
+Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `customerId` | uuid | no |
-| `status` | unpaid | no |
+| `status` | unpaid or unsent | no |
 | `limit` | integer | no |
 | `cursor` | string | no |
 | `page` | integer | no |
@@ -494,13 +510,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Changes made to confirmed or picked orders, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change; filter by reason code, staff member or customer
+Changes made to confirmed or picked orders, short picks included, newest first, one page at a time: each with its order, customer, staff member, reason code, note and per-SKU quantity change (empty for an older short pick, which did not record it); filter by reason code, staff member or customer
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `limit` | integer | no |
 | `cursor` | string | no |
-| `reasonCode` | short or damaged or customer_request or brewery_error or other | no |
+| `reasonCode` | short or damaged or customer_request or brewery_error or other or short_pick | no |
 | `staffId` | uuid | no |
 | `customerId` | uuid | no |
 
@@ -719,6 +735,43 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "resolve_short_pick", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000", "lineId": "00000000-0000-0000-0000-000000000000", "qtyPicked": 1, "reason": "string", "resolution": "adjust_down" } }'
 ```
 
+## set_fractional_order_quantities [#set_fractional_order_quantities]
+
+`command` · admin
+
+Allow or stop fractional quantities, such as 2.5 cases, on staff orders, picks and shipments. Kegs are always whole, and an order that already has a fraction keeps it
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `enabled` | boolean | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_fractional_order_quantities", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "enabled": true } }'
+```
+
+## set_order_date_and_po [#set_order_date_and_po]
+
+`command` · admin, sales
+
+Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `orderId` | uuid | yes |
+| `requestedShipDate` | date (YYYY-MM-DD) or null | no |
+| `poNumber` | string | no |
+| `shipToId` | uuid | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_order_date_and_po", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## set_order_pickup [#set_order_pickup]
 
 `command` · admin, sales
@@ -760,7 +813,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -769,6 +822,7 @@ Ship a picked order (refused while any line has no picked count): movements + al
 | `carrier` | string | no |
 | `tracking` | string | no |
 | `invoiceTiming` | now or on_delivery | no |
+| `shippedOn` | date (YYYY-MM-DD) | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

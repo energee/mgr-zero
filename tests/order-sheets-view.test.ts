@@ -50,6 +50,11 @@ describe("Short pick view", () => {
     expect(model.verb).toBe("Adjust order to 7 cases");
   });
 
+  it("names a two-decimal missing quantity exactly", () => {
+    const model = toShortPickViewProps({ ...orderShortPick, line: { ...orderShortPick.line, qty_ordered: 2, qty_picked: 1.1 } });
+    expect(model.resolveTitle).toBe("Resolve the missing 0.9");
+  });
+
   it("names what Adjust order still needs", () => {
     expect(shortPickNeeds(10, "7", "damaged")).toBeNull();
     // The sheet opens with the count filled and no reason.
@@ -176,6 +181,32 @@ describe("Pick view", () => {
     });
     expect(html(createElement(PickView, { model }))).toContain("Only 3 available");
     expect(toPickViewProps(orderPick).lines.every(l => l.available === undefined)).toBe(true);
+  });
+
+  it("lists every bin and lot holding a line's beer, worded as Ship words them", () => {
+    const [h, p] = orderPick.lines;
+    const at = (stock_id: string, bin_id: string, lot_code: string | null, qty: number) =>
+      ({ bin_id, kind: "sku" as const, stock_id, lot_id: lot_code, keg_size: null, name: "", unit: "each", lot_code, qty });
+    const model = toPickViewProps({ ...orderPick, sources: {
+      stock: [at(h.sku_id, "b1", "L-0901", 3), at(h.sku_id, "b2", "L-0915", 12), at(p.sku_id, "b1", null, 40)],
+      bins: [{ id: "b1", name: "Cooler A" }, { id: "b2", name: "Cooler B" }],
+    } });
+    const sources = Object.fromEntries(model.lines.map(l => [l.key, l.sources]));
+    expect(sources[h.id]).toEqual(["Cooler A · L-0901 · 3 available", "Cooler B · L-0915 · 12 available"]);
+    expect(sources[p.id]).toEqual(["Cooler A · Untracked / legacy stock · 40 available"]);
+    expect(sources["l-stout"]).toEqual([]);
+    const markup = html(createElement(PickView, { model }));
+    expect(markup).toContain('aria-label="½ bbl keg Hazy IPA is in"');
+    expect(markup).toContain("Cooler B · L-0915 · 12 available");
+  });
+
+  it("shows the order's note, and says a pickup is a pickup", () => {
+    const model = toPickViewProps({ ...orderPick, order: { ...orderPick.order, pickup: true, note: " Leave by the side door " } });
+    expect(model.subtitle).toBe("Ridgeline Tap Room · ships Sep 10, 2026 · pickup");
+    expect(html(createElement(PickView, { model }))).toContain("Leave by the side door");
+    // A pasted link has no spaces, so it must be allowed to break on a phone.
+    expect(html(createElement(PickView, { model }))).toContain('<span class="wrap-anywhere">Leave by the side door</span>');
+    expect(toPickViewProps({ ...orderPick, order: { ...orderPick.order, note: " " } }).note).toBeUndefined();
   });
 });
 

@@ -11,14 +11,14 @@ const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
 const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles, timeZone: "America/New_York" }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: state.roles }) }));
 vi.mock("@/lib/uuid", () => ({ isUuid: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), usePathname: () => "/catalog", useSearchParams: () => new URLSearchParams(), notFound() { throw new Error("not found"); } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: "", fieldErrors: {}, run() {} }), useCommandForm: () => ({ open: false, setOpen() {}, busy: false, error: "", fieldErrors: {}, submit() {} }) }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query }));
+vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission() {} }));
 const brand = { id: "brand", name: "Hazy", abv: 6.8, description: "Juicy", category: "Core", price_group_id: "group", hops: "Citra", styles: { name: "IPA" }, skus: [{ id: "sku", name: "Hazy keg", format_id: "keg", active: false, upc: "123456" }] };
 const customer = { id: "buyer", name: "Buyer", type: "retailer", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
 const shipTo = { id: "ship", label: "Dock", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
@@ -38,6 +38,10 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
     case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
+    case "list_customer_invitations": return [
+      { userId: "invited", inviteId: null, email: "new@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: true },
+      { userId: null, inviteId: "invite", email: "known@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: false },
+    ];
     // One unpaid pushed invoice with a QuickBooks balance: Open balance reads $250.00 (#1585).
     case "list_invoices": return { rows: [{ id: "inv", kind: "invoice", qbo_invoice_id: "qbo", paid_at: null, qbo_balance_cents: 25000, has_pending_qbo_push: false, was_pushed_to_qbo: true, local_paid_cents: 0, local_credit_cents: 0, total_cents: 25000 }], nextCursor: null };
     case "list_customers": state.customerInput = input ?? {}; return [customer];
@@ -49,14 +53,19 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
-    case "list_vendors": case "get_material_on_hand": return [];
+    case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
+    case "list_movements": return { rows: [], nextCursor: null, total: 0 };
+    case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
       { id: "planned", name: "North loop", delivery_date: "2026-09-11", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "gone", name: "Hill route", delivery_date: "2026-09-10", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-10T14:00:00Z", returned_at: null, stops: [{ id: "s1", stop_no: 1, delivered_at: null }] },
       { id: "done", name: "Mill route", delivery_date: "2026-09-09", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-09T14:00:00Z", returned_at: null, stops: [{ id: "s2", stop_no: 1, delivered_at: "2026-09-09T15:00:00Z" }] },
       { id: "nobody", name: "River run", delivery_date: "2026-09-12", driver_user_id: null, driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "former", name: "Lake loop", delivery_date: "2026-09-13", driver_user_id: "driver-2", driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
-    ], anyReturned: false, unassigned: [], drivers: [], today: "2026-09-10" };
+    ], anyReturned: false, unassigned: [
+      { id: "deferred", kind: "shipment", label: "ORD-0012 · Ridgeline", not_invoiced: true },
+      { id: "billed", kind: "shipment", label: "ORD-0013 · Ridgeline", not_invoiced: false },
+    ], drivers: [], today: "2026-09-10" };
     default: throw new Error(name);
   }
 }
@@ -65,6 +74,7 @@ import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
 import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
+import InventoryPage from "@/app/(app)/inventory/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
 import RecipesPage from "@/app/(app)/recipes/page";
@@ -107,6 +117,18 @@ it.each([
   expect(markup.includes('href="/catalog"')).toBe(canCreate);
   if (!canCreate) expect(markup).toContain("An admin or sales member can add a brand in Catalog.");
 });
+it.each([
+  { roles: ["brewer"], allowed: false },
+  { roles: ["warehouse"], allowed: true },
+  { roles: ["brewer", "warehouse"], allowed: true },
+  { roles: ["admin"], allowed: true },
+])("gates the Repack action and its inputs for $roles", async ({ roles, allowed }) => {
+  state.roles = roles;
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(render(page.props.actions).includes(">Repack<")).toBe(allowed);
+  expect(state.calls.includes("list_repack_parents")).toBe(allowed);
+});
+
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
 // that page lets in (upsert_brand, the /pricing reads, list_water_profiles).
 it.each([
@@ -178,11 +200,21 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(page.props.detail.shipTos[0].remove).toBeNull();
   expect(page.props.detail.shipTos[1].remove.props).toMatchObject({ command: "delete_ship_to", input: { shipToId: "back" }, redirect: "/customers/buyer" });
   expect(page.props.detail.revokePortalUser.user.props).toMatchObject({ command: "revoke_customer_user", input: { customerId: "buyer", userId: "user" } });
+  expect(page.props.detail.invitationActions.invited.props).toEqual({ customerId: "buyer", userId: "invited", email: "new@buyer.test", canResend: true });
+  expect(page.props.detail.invitationActions.invite.props).toEqual({ inviteId: "invite", email: "known@buyer.test", canResend: true });
   const html = render(page);
+  expect(html).toContain("Resend");
+  // Resend is an Admin command; Sales can still cancel.
+  state.roles = ["sales"];
+  const sales = render(await CustomerDetail({ id: "buyer" }));
+  expect(sales).toContain("new@buyer.test");
+  expect(sales).toContain(">Cancel<");
+  expect(sales).not.toContain("Resend");
   for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete ship-to", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
   state.roles = ["warehouse"]; state.calls = [];
   const readonly = render(await CustomerDetail({ id: "buyer" }));
   expect(state.calls).not.toContain("list_customer_users");
+  expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
   expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
@@ -321,9 +353,24 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
 });
+it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
+  const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");
+  expect(text).toMatch(/ORD-0012 · Ridgeline\s+Not invoiced · no route yet/);
+  expect(text).toMatch(/ORD-0013 · Ridgeline\s+No route yet/);
+});
 it("encodes a Catalog category with a space and an ampersand in its scope link", async () => {
   const page = await CatalogPage({ searchParams: Promise.resolve({ q: "hazy", sort: "abv" }) });
   const scopes = page.props.controls.props.scopes as { label: string; options: { value: string; href?: string }[] }[];
   const category = scopes.find((s) => s.label === "Category")?.options.find((o) => o.value === "Barrel & Wood");
   expect(category?.href).toBe("/catalog?q=hazy&sort=abv&category=Barrel+%26+Wood");
+});
+
+it("prefills Record movement from a link only with a real destination state", async () => {
+  const prefilled = async (destState: string | string[]) => {
+    const page = await InventoryPage({ searchParams: Promise.resolve({ recordMovement: "1", destState }) } as unknown as Parameters<typeof InventoryPage>[0]);
+    return (page.props.createAction as { props: { initial: { destState?: string } } }).props.initial.destState;
+  };
+  expect(await prefilled("pa")).toBe("PA");
+  expect(await prefilled("ZZ")).toBeUndefined();
+  expect(await prefilled(["PA", "OH"])).toBeUndefined();
 });

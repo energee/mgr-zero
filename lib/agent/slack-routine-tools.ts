@@ -10,6 +10,7 @@ import { buildContextFromBearer } from "@/lib/commands/context";
 import { CommandError, runCommand, unwrap, type Ctx } from "@/lib/commands/registry";
 import type { RpcResults } from "@/lib/supabase/rpc-results";
 import { FEATURE_REQUEST, featureRequest, fileFeatureRequest } from "./feature-requests";
+import { guideSection, READ_GUIDE, readGuide } from "./guide";
 import { answer, proposeCommand, requireSlackAgent } from "./mcp-tools";
 import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "./operations";
 import { slackRoutineConfig } from "./slack-routine";
@@ -68,6 +69,10 @@ export function registerSlackRoutineTools(server: McpServer) {
     description: `Read one authorized MGR query. ${SLACK_SHARE_RULE}`, inputSchema: operation,
   }, ({ slackRunId, name, input }, req) => step(req, slackRunId, { tool: "run_query", operation: name, kind: "query" },
     async ctx => boundToolResult(await runCommand(name, input ?? {}, ctx))));
+  // The guides are public, so reading one takes no run. It leaves request_feature open, unlike run_query.
+  server.registerTool("read_guide", {
+    description: READ_GUIDE, inputSchema: guideSection,
+  }, ({ section }, req) => routineAnswer(req, { tool: "read_guide" }, () => readGuide(section)));
   server.registerTool("propose_command", {
     description: "Propose one change from this thread for human approval in MGR. Never executes it.", inputSchema: operation,
   }, ({ slackRunId, name, input }, req) => routineAnswer(req, { tool: "propose_command", operation: name, kind: "command" },
@@ -80,7 +85,7 @@ export function registerSlackRoutineTools(server: McpServer) {
     return { status: "logged" };
   }));
   server.registerTool("reply_in_slack_thread", {
-    description: "One short plain-text question, listening-check or cancellation answer, answer from production records, a few words that you cannot do a request, a proposal or a logged feature request. Skip it when nothing needs asking. Use purpose proposal after proposing and purpose feature after request_feature. MGR writes the claim around your words. No mentions, links or formatting.",
+    description: "One short plain-text question, listening-check or cancellation answer, answer from production records or the guide, a few words that you cannot do a request, a proposal or a logged feature request. Skip it when nothing needs asking. Use purpose proposal after proposing and purpose feature after request_feature. MGR writes the claim around your words. No mentions, links or formatting.",
     inputSchema: slackReply.omit({ proposalId: true, featureIssue: true }).extend({ slackRunId }),
   }, ({ slackRunId, ...reply }, req) => step(req, slackRunId, { tool: "reply_in_slack_thread", purpose: reply.purpose }, async (ctx, target) => {
     const confirmed = { proposalId: target.proposalId ?? undefined, featureIssue: target.featureIssue ?? undefined };

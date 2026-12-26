@@ -4,17 +4,14 @@
 // needs, and how the positive form quantity becomes the signed API input.
 import type { BinMoveStock } from "./commands/inventory";
 import { movementInput } from "./commands/movement-input";
+import { US_STATE_CODES } from "@/lib/mgr/enums";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { hasAtMostTwoDecimals, numberNotationError } from "@/lib/mgr/quantity-input";
 
 /** The staff-facing movement kinds, in the staff guide's order. sale_removal and
  *  taproom_transfer come from order flows, so they are not entered here. */
-export const MOVEMENT_TYPES = [
-  "opening_balance", "production_in", "adjustment", "depletion",
-  "destruction", "loss", "sample", "festival_removal", "return_in",
-] as const;
-export type MovementType = (typeof MOVEMENT_TYPES)[number];
+export const MOVEMENT_TYPES = movementInput.shape.type.options;
 /** The kind options both lists show, index-aligned with MOVEMENT_TYPES. */
 export const MOVEMENT_KIND_LABELS = MOVEMENT_TYPES.map(sentenceCase);
 
@@ -46,13 +43,13 @@ export function movementFieldErrors(type: string, quantity: string, state: strin
   const qty = numberNotationError(quantity) ?? qtyError(Number(quantity));
   return {
     ...(qty ? { qty } : {}),
-    ...(requiresDestState(type) && !/^[A-Z]{2}$/.test(state.trim().toUpperCase()) ? { destState: "Enter a two-letter state, such as PA." } : {}),
+    ...(requiresDestState(type) && !US_STATE_CODES.some(code => code === state.trim().toUpperCase()) ? { destState: "Enter a US state code, such as PA." } : {}),
   };
 }
 
 /** The sentence beside the withheld Record movement button (E.submit's
  *  `reason`): every field still missing or wrong, or null when it can be sent. */
-export function movementReason(i: { type: string; skuId: string; locationId: string; binId: string; saleChannelId: string; qty: string; destState: string }): string | null {
+export function movementReason(i: { type: string; skuId: string; locationId: string; binId: string; saleChannelId: string; qty: string; destState: string; countedOn?: string }): string | null {
   const errors = movementFieldErrors(i.type, i.qty, i.destState);
   const missing: string[] = [];
   if (!i.type) missing.push("movement type");
@@ -61,7 +58,9 @@ export function movementReason(i: { type: string; skuId: string; locationId: str
   if (!i.binId) missing.push("bin");
   if (requiresChannel(i.type) && !i.saleChannelId) missing.push("a channel");
   if (errors.qty) missing.push(errors.qty === QTY_TOO_LARGE ? "a smaller quantity" : "a quantity above zero (up to two decimals)");
-  if (errors.destState) missing.push("a two-letter destination state");
+  if (errors.destState) missing.push("a US destination state");
+  // Picking the chosen day again in the calendar clears it.
+  if (i.countedOn === "") missing.push("a counted date");
   return submitReason(missing);
 }
 

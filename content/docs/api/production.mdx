@@ -16,6 +16,19 @@ and predicted gravity. `versions` lists all available version numbers, newest
 first. A missing recipe or version returns `404 not_found`; history has the
 same Admin/Brewer and brewery access restrictions as the current recipe.
 
+For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zero,
+an empty array with `confirmEmpty: true`. If usage is unknown, send
+`ingredientsPending: true` and omit `actuals` and `confirmEmpty`. This opens or
+tops up the tank and records the process without deducting materials. Use the
+returned occupancy for readings. Do not send a second brew turn to add ingredients.
+
+`get_brew_record` retains the original `ingredients_pending` flag in history.
+Only a flagged revision with no later record pointing to it through `corrects_id` is outstanding.
+Reconcile with `correct_brew_record` using that `recordId`, a reason, actual
+ingredients and the recorded `initialBbl` and `process`. Use a new request ID
+for reconciliation. An uncertain retry must reuse the same ID and inputs.
+Packages closed while ingredients are pending remain uncosted.
+
 The cellar map is the read behind vessel work: what is in each tank, and for how
 long. Fermentation readings are appended to an open occupancy, a brewed batch,
 or both, and are what an overdue reading notification is measured against. A
@@ -119,7 +132,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Correct a brew turn's ingredients and process after later additions, transfers or packaging using linked material compensation and replacement actuals; volume changes require an open occupancy with sufficient volume and unfiled books
+Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -205,7 +218,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold
+Preview the server-derived batch baseline, frozen packaged volume, prior attributed removals, residual and completion threshold. today is the brewery's current day, the latest completedOn that complete_batch accepts
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -256,7 +269,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Frozen brew record revisions and their confirmed source-linked material additions
+Frozen brew revisions and source-linked additions. An ingredients_pending revision still needs reconciliation only if no later record corrects it.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -382,11 +395,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Readings logged against one occupancy, newest first
+Readings logged against one occupancy, or against one batch in any tank, newest first, each with its vessel_name (null when it names no tank). voided adds the voided readings, each with its void_reason; no figure uses those
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `occupancyId` | uuid | yes |
+| `occupancyId` | uuid | no |
+| `batchId` | uuid | no |
+| `voided` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -473,7 +488,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a same-batch brew turn with actual ingredient sources and frozen process, opening or topping up its tank
+Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -484,6 +499,7 @@ Record a same-batch brew turn with actual ingredient sources and frozen process,
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `ingredientsPending` | boolean | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -794,6 +810,25 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "upsert_water_profile", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "name": "string", "calciumPpm": 1, "magnesiumPpm": 1, "sodiumPpm": 1, "sulfatePpm": 1, "chloridePpm": 1, "bicarbonatePpm": 1 } }'
+```
+
+## void_fermentation_reading [#void_fermentation_reading]
+
+`command` · admin, brewer
+
+Void a mistyped or misplaced fermentation reading with a reason, on an open or a completed batch. Every gravity, ABV and attenuation figure, reading-overdue reminder and backdating check stops using it; the log keeps it marked voided. With replacement, its temperature, gravity, pH and note are recorded in its place at the same time and tank; a value left out is blank, not copied. Returns readingId and replacementId (null with no replacement)
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `readingId` | uuid | yes |
+| `reason` | string | yes |
+| `replacement` | object | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "void_fermentation_reading", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "readingId": "00000000-0000-0000-0000-000000000000", "reason": "string" } }'
 ```
 
 {/* end ops:production */}

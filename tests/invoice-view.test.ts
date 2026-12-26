@@ -96,9 +96,14 @@ describe("Invoice view", () => {
     expect(toInvoiceViewProps({ ...invoiceFailedAls, lines: [{ ...line, description: "Dart Frog #6 · Case" }] }).lines[0].description).toBeUndefined();
   });
   it("never presents a QuickBooks sync confirmation as a payment date", () => {
-    const paid = { ...invoicePartlyPaid, invoice: { ...invoicePartlyPaid.invoice, paid_at: "2026-09-21T02:00:00Z", qbo_balance_cents: 0 } };
+    const paid = { ...invoicePartlyPaid, invoice: { ...invoicePartlyPaid.invoice, paid_at: "2026-09-21T02:00:00Z", qbo_balance_cents: 0, qbo_cash_collected_cents: 61500 } };
     expect(toInvoiceViewProps(paid).state.label).toBe("Paid");
     expect(toInvoiceViewProps(paid).facts.map(f => f.label)).not.toContain("Paid");
+  });
+  it("heads a QuickBooks balance closed by part cash and credit Settled, as the register does", () => {
+    const closed = { ...invoicePartlyPaid, invoice: { ...invoicePartlyPaid.invoice, paid_at: "2026-09-21T02:00:00Z", qbo_balance_cents: 0 } };
+    expect(toInvoiceViewProps(closed).state.label).toBe("Settled");
+    expect(toInvoiceViewProps(closed).summary.settlement).toContainEqual({ label: "Cash received in QuickBooks", value: "$300.00" });
   });
   it("shows only actual received dates or imported historical payment dates", () => {
     const paid = {
