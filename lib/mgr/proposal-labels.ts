@@ -179,11 +179,12 @@ function editedRecord({ command, input, before = true }: Proposal) {
 /** Whether an input's id and a stored one name the same record. The database compares ids in any letter case. */
 const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.toLowerCase() : null) === stored;
 
-/** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by its
- * place in the input ("lines[0].qty"). `omitted` are the filled fields a kept line leaves out. `removed` are the current
- * lines left unmatched. A purchase order may hold one material twice, so every exact match is paired first, then lines
- * of the same quantity, then the rest in order. When several lines of one material change, a row may therefore show
- * another line's old quantity, cost, contract or lot. The number of lines removed is right either way. */
+/** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by
+ * its place in the input ("lines[0].qty"). `omitted` are the fields a kept line leaves out that the save clears, or
+ * sets from a contract. `removed` are the current lines left unmatched. A purchase order may hold one material
+ * twice, so every exact match is paired first, then lines of the same quantity, then the rest in order. When several
+ * lines of one material change, a row may therefore show another line's old quantity, cost, contract or lot. The
+ * number of lines removed is right either way. */
 function compareLines({ list, item, quantity, columns }: LinesReplaced, input: Row, record: Row) {
   const befores = new Map<string, unknown>();
   const omitted: { at: string; name: string; value: unknown }[] = [];
@@ -211,7 +212,9 @@ function compareLines({ list, item, quantity, columns }: LinesReplaced, input: R
     befores.set(at, held);
     // A purchase order line's cost, contract and expected lot are optional, and the save clears one left out.
     // The exception is a cost: a line that names a contract takes the contract's price, which may be unset.
-    if (line[name] === undefined && held !== null) omitted.push({ at, name, value: name === "unitCostCents" && line.contractId ? "Contract price, if it has one" : null });
+    if (line[name] !== undefined) continue;
+    if (name === "unitCostCents" && line.contractId) omitted.push({ at, name, value: "Contract price, if it has one" });
+    else if (held !== null) omitted.push({ at, name, value: null });
   }
   return { befores, omitted, removed: unmatched.map(line => ({ id: line[column(item)] as string, qty: line[columns[quantity]] })) };
 }

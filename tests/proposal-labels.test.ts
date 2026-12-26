@@ -341,6 +341,15 @@ describe("a change that replaces every line of a record", () => {
     expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price, if it has one", before: 450 });
   });
 
+  it("says a contract sets the cost of a line that had none", async () => {
+    const contract = await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400 }, adminCtx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10 }] }, adminCtx) as { id: string };
+    const label = (line: object) => labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, ...line }] });
+    expect((await label({ contractId: contract.id })).find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price, if it has one", before: null });
+    // With no contract either, nothing sets a cost, so there is nothing to say.
+    expect((await label({})).find(r => r.field === "lines[0].unitCostCents")).toBeUndefined();
+  });
+
   describe("a purchase order line's contract and expected lot", () => {
     let numbered: string, unnumbered: string, otherUnnumbered: string, linePoId: string;
     const contract = async (extra: object) => ((await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400, ...extra }, adminCtx)) as { id: string }).id;
