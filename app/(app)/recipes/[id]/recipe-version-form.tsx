@@ -58,7 +58,7 @@
 // saves on its own (set_recipe_base), as the brand pick does.
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
@@ -141,9 +141,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const [sheetOpen, setSheetOpen] = useState<"numbers" | "water" | null>(null);
   const [newBrandOpen, setNewBrandOpen] = useState(false);
   const { batchBbl, numbers, notes, lines, mashSchedule, fermentationSchedule, water } = draft;
-  // The sheet as it stands now, for submit(): it can still be edited while create_recipe is out.
-  const latest = useRef(draft);
-  useEffect(() => { latest.current = draft; }, [draft]);
 
   const { setError } = action;
   useEffect(() => {
@@ -266,8 +263,11 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
 
   // A final recipe starts from a base: its base is picked in the parent fields while it is being created, else saved.
   const final = creating ? parent.baseId !== "" : Boolean(page?.startsFrom);
+  /** The sheet as kept in the tab. A brewer who leaves while the recipe is being sent, comes back and changes it does so in a new editor. */
+  const keptSheet = () => readRecipeDraft(sessionStorage.getItem(key), baseVersionId)?.draft ?? draft;
   async function submit() {
     let id = createdId;
+    let sheet = draft;
     if (!id) {
       const ok = await action.run("create_recipe", { name: parent.name || undefined, brandId: parent.brandId || undefined, note: parent.note || undefined, baseRecipeId: parent.baseId || undefined }, (d) => {
         const got = (d as { id?: unknown } | null)?.id;
@@ -275,22 +275,23 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         id = got;
         setCreatedId(got);
         setSentId(undefined);
+        sheet = keptSheet();
         // The recipe exists now, so its sheet is kept under it: New recipe must not offer to create it again.
         sessionStorage.removeItem(key);
-        keep(latest.current, parent, { id: got });
+        keep(sheet, parent, { id: got });
       }, {
         requestId: sentId,
         // Kept before it goes out, so a reload mid-send knows it too.
-        onSent: (requestId) => { setSentId(requestId); keep(latest.current, parent, { requestId }); },
+        onSent: (requestId) => { setSentId(requestId); keep(draft, parent, { requestId }); },
         // A refused recipe was not made: its fields unlock, and the next send is a new request.
-        onFailure: ({ kind }) => { if (kind === "definitive") { setSentId(undefined); keep(latest.current, parent, {}); } },
+        onFailure: ({ kind }) => { if (kind === "definitive") { setSentId(undefined); keep(keptSheet(), parent, {}); } },
       });
       if (!ok) return;
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
     }
     // A save on the recipe's own page stays there: run() refreshes the page, which remounts this editor on the new copy.
     const savedKey = recipeDraftKey(context, id);
-    await action.run("create_recipe_version", versionInput(id, latest.current, final), (d) => {
+    await action.run("create_recipe_version", versionInput(id, sheet, final), (d) => {
       sessionStorage.removeItem(savedKey);
       const moved = movedBatchesText((d as { moved_batches?: number } | null)?.moved_batches);
       if (moved) toast.success(moved);
@@ -338,6 +339,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const brandAbv = live.abv === null ? undefined : Math.round(live.abv * 10) / 10;
   return (<>
     {canCreateBrand ? <NewBrandSheet open={newBrandOpen} onOpenChange={setNewBrandOpen} abv={brandAbv} onCreated={brandCreated} /> : null}
+    {/* A new recipe is held still while it is sent, so what is saved is what the brewer sent. */}
+    <div className="contents" inert={creating && action.busy}>
     <RecipeView
       model={{
         ...page, title, backHref, batchBbl, ...numbers, notes,
@@ -393,5 +396,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         },
       }}
     />
+    </div>
   </>);
 }

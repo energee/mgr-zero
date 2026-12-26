@@ -9,21 +9,17 @@ import type { ReactElement } from "react";
 const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), setError: vi.fn(), busy: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
-  // State kept between renders of one editor; `slots = []` is a fresh visit to the page.
+  // State kept between renders of one editor; `slots = []` is a fresh visit to the page, whose earlier editor keeps its own.
   useState: (initial: unknown) => {
-    const slot = harness.next++;
-    if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
-    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
+    const slot = harness.next++, slots = harness.slots;
+    if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
+    return [slots[slot], (value: unknown) => { slots[slot] = typeof value === "function" ? value(slots[slot]) : value; }];
   },
   // Runs after a render, on the first one and whenever a dependency changed.
   useEffect: (effect: () => void, deps: unknown[]) => {
     const slot = harness.next++, before = harness.slots[slot] as unknown[] | undefined;
     if (!before || deps.some((dep, index) => !Object.is(dep, before[index]))) harness.effects.push(effect);
     harness.slots[slot] = deps;
-  },
-  useRef: (initial: unknown) => {
-    const slot = harness.next++;
-    return harness.slots[slot] ??= { current: initial };
   },
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
@@ -54,11 +50,12 @@ const page: Props = { title: "New recipe", backHref: "/recipes", brands: [{ id: 
 function render(props: Props = page) {
   harness.next = 0;
   harness.effects = [];
-  const view = find(RecipeEditor(props), RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
+  const drawn = RecipeEditor(props);
+  const view = find(drawn, RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
   const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
   harness.effects.forEach(effect => effect());
   const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
-  return { fields, ferment, controls: view.controls!, notice: words(view.parentForm) };
+  return { fields, ferment, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
 }
 /** Open the page again in the same tab: new state, then what runs once it has loaded. */
 function visit(props?: Props) {
@@ -165,7 +162,7 @@ it("unlocks the fields when the create is refused, and sends the corrected recip
 it.each([
   ["refused", { kind: "definitive" as const }],
   ["created", undefined],
-])("keeps an edit made while the recipe is being sent, when it is then %s", async (_answer, failure) => {
+])("keeps an edit made after leaving and coming back while the recipe is being sent, when it is then %s", async (_answer, failure) => {
   const conditioning = { name: "Conditioning", kind: "conditioning", tempF: 50, days: 5 };
   visit().fields!.onChange(typed);
   render().ferment.onChange([primary]);
@@ -176,8 +173,7 @@ it.each([
   }));
   harness.run.mockResolvedValue(false);
   render().controls.onSubmit();
-  render().ferment.onChange([primary, conditioning]);
-  render();
+  visit().ferment.onChange([primary, conditioning]);
   answer();
   if (failure) { expect(visit().ferment.stages).toEqual([primary, conditioning]); return; }
   await vi.waitFor(() => expect(harness.run).toHaveBeenCalledTimes(2));
@@ -185,8 +181,11 @@ it.each([
   expect(visit({ ...page, title: "Harvest ale", recipeId: "r1" }).ferment.stages).toEqual([primary, conditioning]);
 });
 
-it("offers no Discard while the recipe is being sent", () => {
+it("holds the sheet still and offers no Discard while the recipe is being sent", () => {
   visit().fields!.onChange(typed);
+  expect(render().inert).toBe(false);
   harness.busy = true;
-  expect(render().controls.onDiscard).toBeUndefined();
+  const sending = render();
+  expect(sending.inert).toBe(true);
+  expect(sending.controls.onDiscard).toBeUndefined();
 });
