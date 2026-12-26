@@ -61,7 +61,7 @@ Once Slack is connected, `/settings/chat` previews App Home, a personal DM, the 
 | `submitted_order` | Admin, Sales | As soon as the order is submitted |
 | `pick_due` | Admin, Warehouse | The requested ship date. An order with no date has a null due time and is always due |
 | `restock_due` | Admin, Warehouse | Staged beer must go back to stock, for example after a picked order is cancelled |
-| `delivery_next` | The assigned driver only; every Admin and Warehouse person when the route has no driver | The next open stop of a route that has departed and not returned, from its delivery date |
+| `delivery_next` | The assigned driver only (owner, 2026-12-26: Admins see the other stops on Today); every Admin and Warehouse person when the route has no driver | The next open stop of a route that has departed and not returned, from its delivery date |
 | `fermentation_reading_overdue` | Admin, Brewer | An open occupancy outside a brite tank whose latest reading, or start when it has none, is older than the brewery's cadence |
 | `invoice_question` | Admin, Sales | A buyer's question is unanswered |
 
@@ -216,7 +216,6 @@ Any cross-tenant disclosure, unauthorized action, token exposure, repeated dupli
 
 Open:
 
-- **Next stop for Admins.** The approved design sent `delivery_next` to the assigned driver and Admins. The code sends it to the driver only, although an Admin's Today lists it. The owner has not said which is right.
 - **Schedule.** `.github/workflows/hosted-jobs.yml` has no chat scan, delivery or state-cleanup job.
 - **Log prune.** `prune_chat_integration_logs` (90 days, service role) must run on a schedule first. It deletes finished callback receipts, used or expired action intents, and suppressed or terminal deliveries. It does not delete sent or updated deliveries, or occurrences.
 - **Preview credentials.** Preview stays disabled: owner decision 2026-12-19, #2215.

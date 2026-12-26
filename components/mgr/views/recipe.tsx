@@ -58,7 +58,6 @@ import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import { FieldDescription } from "@/components/ui/field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { plural } from "@/lib/mgr/plural";
 import { assumptions, brewDayBand, brewDayFacts, brewDayMoments, cellarFacts, cellarMoments, cellarProfile, scheduleReadOut, sentence, type Fact, type GoesInMoment, type GoesInRow } from "@/lib/mgr/recipe-day-view";
@@ -449,7 +448,7 @@ export function RecipeView({
       {model.priceGroupOptions && !readOnly ? (
         <div className="mt-8 max-w-xs">
           {E.pick("Default price group · optional", model.priceGroup ?? "", model.priceGroupOptions, {
-            description: <FieldDescription>A pre-fill for the brand a batch packages into. Changing it does not change the recipe.</FieldDescription>,
+            help: "Fills in for the brand a batch packages into. Changing it does not change the recipe.",
           })}
         </div>
       ) : null}

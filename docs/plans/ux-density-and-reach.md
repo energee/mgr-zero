@@ -1,6 +1,6 @@
 # UX: density and one-hand reach
 
-Status: proposed. The plan as a whole has no recorded approval, but the owner's 2026-11-04 decision on phone rows (`docs/plans/rows-like-today.md`) relies on task 4. Done so far: task 10 (a State label that read "(required) (required)"), and the desktop sidebar, which lists only the active tab's children (approved 2026-12-24, #2437).
+Status: approved by the owner 2026-12-26. Start with task 4, the two-line phone rows, because `docs/plans/rows-like-today.md` relies on it. Many screens have changed since the audit below, so check each finding on today's screen before building it. Done so far: task 10 (a State label that read "(required) (required)"), and the desktop sidebar, which lists only the active tab's children (approved 2026-12-24, #2437).
 
 The owner asked for three things:
 

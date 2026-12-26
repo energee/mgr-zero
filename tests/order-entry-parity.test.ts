@@ -112,7 +112,7 @@ describe("staff order entry hierarchy", () => {
   it("starts with customer and beer, keeps fulfillment visible, and tucks references into a disclosure", () => {
     const model = { ...newOrderDraft, customer: "", shipTo: "", po: "", note: "" };
     const html = renderToStaticMarkup(createElement(NewOrderView, { model }));
-    expect(html).toContain("Choose a customer to see their ship-to addresses and priced beer.");
+    expect(html).toContain("Choose customer first");
     expect(html.indexOf(">Customer<")).toBeLessThan(html.indexOf(">Beer<"));
     expect(html.indexOf(">Beer<")).toBeLessThan(html.indexOf(">Fulfillment<"));
     expect(html.indexOf(">Fulfillment<")).toBeLessThan(html.indexOf("Customer PO and note"));
@@ -140,7 +140,7 @@ describe("Edit draft reads like New order", () => {
 
   it("warns about a past ship date and still saves", () => {
     const past = render({ requestedShipDate: "2026-10-05" });
-    expect(past).toContain("This requested ship date is in the past for your brewery. You can still save the order.");
+    expect(past).toContain("This date is in the past. You can still save the order.");
     expect(past).not.toMatch(/<button[^>]*type="submit"[^>]*disabled/);
     expect(render()).not.toContain("in the past");
   });
@@ -160,7 +160,7 @@ describe("Edit draft reads like New order", () => {
 describe("past Requested ship date (#1489)", () => {
   const html = (requestedShip: string) => renderToStaticMarkup(createElement(NewOrderView, { model: { ...newOrderDraft, requestedShip, today: "2026-10-23" } }));
   it("warns before the brewery's today without blocking Save draft", () => {
-    expect(html("2026-10-05")).toContain("This requested ship date is in the past for your brewery. You can still save the order.");
+    expect(html("2026-10-05")).toContain("This date is in the past. You can still save the order.");
     expect(html("2026-10-23")).not.toContain("in the past");
     expect(html("")).not.toContain("in the past");
   });
