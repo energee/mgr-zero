@@ -1,6 +1,6 @@
 // app/(app)/locations/[id]/page.tsx — Location detail (screen record
 // Location detail): name and uses with Edit → update_location, then the
-// location's bins (#1507). Timezone is the brewery's (Settings → Timezone,
+// location's bins (#1507). Timezone is the brewery's (Settings → Brewery details,
 // read from the membership). Bins come from list_bins, each with its stock
 // count from get_bin_move_stock for Warehouse or admin, who also get Add/Edit
 // via bin-form.tsx and Move stock via move-stock-form.tsx, or the reason it

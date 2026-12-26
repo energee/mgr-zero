@@ -5,8 +5,7 @@ import { useRouter } from "next/navigation";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
-import { E } from "@/components/mgr/e";
-import { Button } from "@/components/ui/button";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { readRecoveries } from "@/lib/commands/recovery";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -185,7 +184,7 @@ export function OrderForm({
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
       <NewOrderView feedback={<>
         {feedback}
-        {notice && E.info(<>{notice} {restored && <Button type="button" variant="ghost" size="sm" onClick={startOver}>Start over</Button>}</>, restored ? "note" : "alert")}
+        {notice && <DraftNotice onStartOver={restored ? startOver : undefined}>{notice}</DraftNotice>}
       </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
