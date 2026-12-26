@@ -138,8 +138,8 @@ type LinesReplaced = { record: string; list: string; item: string; quantity: str
 const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", item: "skuId", quantity: "qty", columns: { qty: "qty_ordered" } };
 
 /** The commands whose removed lines the card lists. Their SQL deletes every current line their list leaves out. Only
- * update_packaging_run may leave out the list itself, which keeps the lines. save_route, save_batch_pulls,
- * replace_format_components and replace_format_bom also delete what they leave out, and the card does not compare them. */
+ * update_packaging_run may leave out the list itself, which keeps the lines. Other commands also drop what their list
+ * leaves out, such as save_route and correct_packaging_run_outputs, and the card does not compare them. */
 const LINES_REPLACED: Record<string, LinesReplaced> = {
   update_draft_order: ORDER_LINES_REPLACED,
   adjust_order_lines: ORDER_LINES_REPLACED,
