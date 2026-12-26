@@ -136,9 +136,11 @@ Two items are open:
   URLs, but also `https://mgr-zero-mgr8.vercel.app/**`,
   `https://mgr-*-zero-mgr8.vercel.app` and `https://mgr-*-zero-mgr8.vercel.app/**`.
   The owner must approve the exact callback origins and remove the wildcard entries (#311).
-- **Canonical host.** The Site URL uses `mgr-zero-mgr8.vercel.app`, but the
-  repository variable `MGR_URL` uses `mgr-zero.vercel.app`. Both are aliases of the
-  same deployment (#1617). The owner has not said which is canonical.
+- **Official address.** It is `https://mgr-zero.vercel.app` (owner, 2026-12-26). The
+  repository variable `MGR_URL` already uses it. The Supabase Site URL still uses
+  `mgr-zero-mgr8.vercel.app`, an alias of the same deployment (#1617). To finish: set the
+  Site URL, and confirm `APP_URL` in Vercel and each provider's callback use the official
+  address. Keep the old address's exact callbacks until no sent link uses them.
 
 Restart the local Supabase stack after changing its redirect allowlist.
 

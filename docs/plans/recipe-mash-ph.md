@@ -1,6 +1,6 @@
 # Recipe mash pH estimate
 
-Status: plan, awaiting approval. Nothing is built. It depends on
+Status: deferred until after v1 (owner, 2026-12-26). Nothing is built. It depends on
 `docs/plans/recipe-srm.md`, also unbuilt.
 
 The Water sheet takes a **Target mash pH**, which is a wish. The brewer wants the

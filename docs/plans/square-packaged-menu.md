@@ -33,6 +33,8 @@ A Square location's menu publishes what its taproom bin can sell: draft pours an
 
 ## Not built
 
-- Counting the taproom in 4-packs. Counts stay in cases, with fractions allowed.
+- Counting the taproom in 4-packs. Counts stay in whole cases, and an opened case counts as
+  one until it is empty (owner, 2026-12-26). Stock can read up to five 4-packs too high for
+  each opened case.
 - 4-packs on the website feed. `get_published_pos_menu` returns pours only.
 - Selling whole cases on Square.

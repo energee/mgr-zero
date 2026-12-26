@@ -163,7 +163,12 @@ late packaging. An ordinary close and late packaging now share
 both. The branch patches `close_packaging_run` and `get_packaging_close_plan` instead, and
 its migrations need later timestamps.
 
-The branch differs from the rules below. No record shows which the owner chose:
+The branch differs from the rules below. They were compared on 2026-12-26, and the owner
+has not chosen yet. **Recommended: the branch's rules, with one change.** They stop a
+discard that another run needs, and a late receipt settles only a run someone marked.
+The change: when labels are short, ask about any sent order, whatever its expected date.
+The branch skips an order expected after the run, so labels that arrived early would stay
+on hand after being used. The branch's rules:
 
 - **Discard** needs a second confirmation when another open run of the beer needs labels,
   or when that need is unknown.

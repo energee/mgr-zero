@@ -7,16 +7,25 @@ The state of each gate is in the [pilot gate status](pilot-gate-status.md).
 A successful deployment is not release sign-off.
 Ask MGR's hosted composer gate (#329) has its own runbook: [Ask MGR hosted verification](ask-mgr-hosted-verification.md).
 
-## Stop gates
+## Before the pilot starts
+
+These are not needed for each release (owner, 2026-12-26). Prove them on the release
+the pilot starts with:
+
+- Every pilot blocker in the [pilot gate status](pilot-gate-status.md) record is done (#311).
+- The ordering walkthrough fixes (#304 and #305, both closed) are retested.
+- The in-scope [connected jobs](pilot-gate-status.md#owner-decisions-2026-09-18)
+  (J01, J02, J06) are retested.
+
+## Every release
 
 - `main` CI is green on the release SHA.
-- The ordering walkthrough fixes (#304 and #305, both closed) are retested on the
-  release revision.
-- The in-scope [connected jobs](pilot-gate-status.md#owner-decisions-2026-09-18)
-  (J01, J02, J06) are retested on the release SHA.
+- If the release has a migration, a [backup is taken](restore-backup.md#take-a-backup)
+  and the schema change is reviewed.
+- The deployment to go back to is named (gate B3).
+- After the release, the [hosted smoke](#hosted-smoke) result is recorded.
 - Ted has approved hosted Supabase provisioning, Vercel provisioning, and the
   deployment. Approval of one does not imply the others.
-- Every pilot blocker in the [pilot gate status](pilot-gate-status.md) record is done (#311).
 - Run `bun audit --json` and `bun audit --prod --json` on the final lockfile.
   Record the release SHA, Bun version and both exit statuses in the release PR.
   Use `bun why <package>` to identify the affected versions and their parents.
