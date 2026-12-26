@@ -300,6 +300,45 @@ describe("toProposalViewProps", () => {
   });
 });
 
+describe("a change that replaces every line", () => {
+  const rows: Parameters<typeof toProposalViewProps>[0]["rows"] = [
+    { field: "poId", value: "PO-0007 · Maltsters", record: "read" }, { field: "vendorId", value: "Maltsters", before: "Maltsters" },
+    { field: "lines[0].materialId", value: "Citra" }, { field: "lines[0].qtyOrdered", value: 8, unit: "purchase units", before: 12 }, { field: "lines[0].unitCostCents", value: "Contract price", unit: "cents", before: 8.25 },
+    { field: "lines[1].materialId", value: "Mosaic" }, { field: "lines[1].qtyOrdered", value: 5, unit: "purchase units", before: 5 },
+    { field: "removed[0]", value: null, before: 10, unit: "purchase units", removed: "Pilsner malt" },
+  ];
+
+  it("shows what a changed line was, and a row for each line removed", () => {
+    const model = toProposalViewProps({ ...proposal, rows });
+    expect(model.rows.slice(2)).toEqual([
+      { field: "lines[0]", label: "Lines 1: Citra", value: [
+        { label: "Qty ordered", value: "8 purchase units", was: "12 purchase units" }, { label: "Unit cost", value: "Contract price", was: "$0.0825" },
+      ] },
+      { field: "lines[1]", label: "Lines 2: Mosaic", value: [{ label: "Qty ordered", value: "5 purchase units", unchanged: true }] },
+      { field: "removed[0]", label: "Removed: Pilsner malt", value: "None", was: "10 purchase units" },
+    ]);
+    expect(model.note).toBeNull();
+    const text = renderToStaticMarkup(createElement(ProposalCard, { model })).replace(/<[^>]+>/g, "");
+    expect(text).toContain("Qty ordered was 12 purchase unitsnow 8 purchase units");
+    expect(text).toContain("Removed: Pilsner maltwas 10 purchase unitsnow None");
+  });
+
+  it("does not call a field unread when only the lines have a before", () => {
+    const model = toProposalViewProps({ ...proposal, rows: [
+      { field: "orderId", value: "ORD-0007", record: "read" }, { field: "reason", value: "Short" }, { field: "lines[0].qty", value: 8, before: 12 },
+    ] });
+    expect(model.note).toBeNull();
+  });
+
+  it("warns that it could not compare, even beside an unnamed record", () => {
+    const unread = { field: "orderId", value: "ORD-0007", record: "unread" as const };
+    const text = "MGR could not compare this change with the record as it is now, so anything it removes is not listed. Check the record before you approve.";
+    expect(toProposalViewProps({ ...proposal, rows: [unread] }).note).toEqual({ text, role: "alert" });
+    expect(toProposalViewProps({ ...proposal, rows: [{ ...unread, warning: true }] }).note)
+      .toEqual({ text: `${text} Some records could not be named. Check them before you approve.`, role: "alert" });
+  });
+});
+
 describe("proposalEdits", () => {
   const { rows } = toProposalViewProps({ ...proposal, rows: [
     { field: "name", value: "Akis" }, { field: "abv", value: 5.2, unit: "percent" }, { field: "unitPriceCents", value: 4500, unit: "cents" },

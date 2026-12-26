@@ -5,15 +5,15 @@
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { DirectionIcon } from "@/components/mgr/icon";
-import type { ProposalViewModel } from "@/lib/mgr/proposal-view";
+import type { ComparedValue, ProposalViewModel } from "@/lib/mgr/proposal-view";
 
 type Row = ProposalViewModel["rows"][number];
 
-/** A changed field reads "old, arrow, new", the old one struck through; a screen reader hears "was … now …".
- *  A field an edit leaves as it is says so. A list item's fields read one to a line, each after its own label. */
-function fieldDisplay({ value, was, unchanged }: Row) {
-  if (typeof value !== "string") return value.map(field => <span key={field.label} className="block"><span className="font-medium text-foreground">{field.label}</span> {field.value}</span>);
+/** A changed value reads "old, arrow, new", the old one struck through; a screen reader hears "was … now …".
+ *  A value an edit leaves as it is says so. */
+function comparedDisplay({ value, was, unchanged }: ComparedValue) {
   const changed = was !== undefined;
+  if (!changed && !unchanged) return value;
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {changed && <>
       <span className="text-muted-foreground line-through"><span className="sr-only">was </span>{was}</span>
@@ -22,6 +22,12 @@ function fieldDisplay({ value, was, unchanged }: Row) {
     <span className={changed ? "font-medium text-foreground" : undefined}>{changed && <span className="sr-only">now </span>}{value}</span>
     {unchanged && <span className="text-muted-foreground">· unchanged</span>}
   </span>;
+}
+
+/** A list item's fields read one to a line, each after its own label. */
+function fieldDisplay({ value, was, unchanged }: Row) {
+  if (typeof value === "string") return comparedDisplay({ value, was, unchanged });
+  return value.map(field => <span key={field.label} className="block"><span className="font-medium text-foreground">{field.label}</span> {comparedDisplay(field)}</span>);
 }
 
 /** While a person edits the card, `values` holds each editable field's text, keyed by field. */

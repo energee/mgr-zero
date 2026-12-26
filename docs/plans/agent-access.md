@@ -329,6 +329,10 @@ field in every command's schema has a label, or the test fails.
   clears it (`CLEARED_WHEN_OMITTED` in `lib/mgr/proposal-labels.ts`,
   2026-12-11). Making those commands keep an omitted field is a separate change;
   remove a command's entry when it does.
+- Four commands replace every line of a record: `update_draft_order`,
+  `adjust_order_lines`, `update_purchase_order` and `update_packaging_run`
+  (2026-12-25). While the change waits, the card compares its lines with the
+  current ones and lists each line approving deletes (`LINES_REPLACED`).
 - A person may edit a proposal before approving (2026-12-11). Approve takes
   optional `edits`, top-level text or number fields the agent sent, never a
   record id; their form is checked against the command's schema before the

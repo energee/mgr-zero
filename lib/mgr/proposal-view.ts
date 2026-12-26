@@ -23,7 +23,9 @@ function fieldValue(value: unknown, unit?: string) {
   if (typeof value === "boolean") return value ? "Yes" : "No";
   // "cents" and "cents per bbl": money is stored in cents and read in dollars. Only a purchase price holds a
   // fraction of a cent; it reads as its field does, "$0.0825", so 8.25 and 8.3 cents never look the same.
-  if (typeof value === "number" && unit?.startsWith("cents")) {
+  if (unit?.startsWith("cents")) {
+    // Words in place of an amount, "Contract price", are not cents.
+    if (typeof value !== "number") return String(value);
     const dollars = Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`;
     return `${dollars}${unit.slice("cents".length)}`;
   }
@@ -45,16 +47,20 @@ function fieldEdit({ field, value, unit }: ProposalRow): FieldEdit | undefined {
   return { kind: "money", text: dollarsInput(value), ...(field === "purchaseUnitCostCents" && { decimals: PRICE_DECIMALS }) };
 }
 
-/** On an edit (`editing`), a field the change sets to something else says what it was, and one it leaves as it is is
- *  `unchanged`. A field with no before is neither: the note names it. A new record's rows carry neither. */
-function fieldRow(row: ProposalRow) {
-  const { field, value, unit, before } = row;
+/** A value beside the one it replaces: a value the change sets to something else says what it `was`, and one it
+ *  leaves as it is is `unchanged`. A value with no before is neither: it is new, or the note says it was not read. */
+function comparedValue({ value, unit, before }: ProposalRow): ComparedValue {
   const now = fieldValue(value, unit);
-  const edit = fieldEdit(row);
-  const base = { field, label: fieldLabel(field, unit), value: now, ...(edit && { edit }) };
-  if (before === undefined) return base;
+  if (before === undefined) return { value: now };
   const was = fieldValue(before, unit);
-  return { ...base, ...(was === now ? { unchanged: true as const } : { was }) };
+  return { value: now, ...(was === now ? { unchanged: true } : { was }) };
+}
+
+/** A line the change removes is titled by its record; its value is the quantity it had, going to None. */
+function fieldRow(row: ProposalRow) {
+  const { field, unit, removed } = row;
+  const edit = fieldEdit(row);
+  return { field, label: removed ? `Removed: ${removed}` : fieldLabel(field, unit), ...comparedValue(row), ...(edit && { edit }) };
 }
 
 /** The record a list item is titled by: the first it names that is not just a place, so the lines of a count read
@@ -68,7 +74,7 @@ function titleRecord(rows: ProposalRow[]) {
 /** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: the label is its place in the
  *  list and its titleRecord, "Outputs 1: Hazy IPA · Case", and the value is its other fields, "Qty planned 24".
  *  The place names the list, which can carry the meaning: units under "Refused" were not delivered.
- *  Nothing in a list can be edited or compared (fieldEdit).
+ *  Nothing in a list can be edited (fieldEdit).
  *  The fields stay apart, not joined into one string: an agent's text could otherwise pass for another field. */
 function itemRow(item: string, rows: ProposalRow[]) {
   const record = titleRecord(rows);
@@ -76,7 +82,7 @@ function itemRow(item: string, rows: ProposalRow[]) {
   return {
     field: item, label: record ? `${place}: ${record.value}` : place,
     value: rows.filter(row => row !== record)
-      .map(({ field, value, unit }) => ({ label: fieldLabel(field.slice(item.length), unit), value: fieldValue(value, unit) })),
+      .map(row => ({ label: fieldLabel(row.field.slice(item.length), row.unit), ...comparedValue(row) })),
   };
 }
 
@@ -95,15 +101,19 @@ function cardRows(rows: ProposalRow[]): ProposalViewModel["rows"] {
 }
 
 /** An edit's fields whose current value MGR could not read, so the card cannot say whether they change.
- *  Only top-level fields: a nested one has no column of its own to read. */
+ *  Only top-level fields: a nested one has no column of its own to read. The field naming the edited record has none either. */
 function uncompared(rows: ProposalRow[]) {
-  if (!rows.some(row => "before" in row)) return [];
-  return rows.filter(row => row.field !== "id" && isTopLevel(row.field) && !("before" in row)).map(row => fieldLabel(row.field, row.unit));
+  const fields = rows.filter(row => row.field !== "id" && !row.record && isTopLevel(row.field));
+  if (!fields.some(row => "before" in row)) return [];
+  return fields.filter(row => !("before" in row)).map(row => fieldLabel(row.field, row.unit));
 }
 
 /** `text` is what the field's input starts with; a money field is typed in dollars, to two decimal places
  *  unless `decimals` says a purchase price takes PRICE_DECIMALS. */
 export type FieldEdit = { kind: "text" | "number" | "money"; text: string; decimals?: typeof PRICE_DECIMALS };
+
+/** `was` is the value now, when the change sets something else; `unchanged` says it sets the same. */
+export type ComparedValue = { value: string; was?: string; unchanged?: true };
 
 export type ProposalViewModel = {
   agentName: string;
@@ -115,7 +125,7 @@ export type ProposalViewModel = {
   undo: string;
   /** `field` is the row's place in the input ("outputs[0]" for a list item), which also keys it: two rows can share a label.
    *  A list item's `value` is its fields, each with its own label. */
-  rows: { field: string; label: string; value: string | { label: string; value: string }[]; was?: string; unchanged?: true; edit?: FieldEdit }[];
+  rows: { field: string; label: string; value: string | ({ label: string } & ComparedValue)[]; was?: string; unchanged?: true; edit?: FieldEdit }[];
   canDecide: boolean;
   /** An unknown command can still be declined, but never approved or edited. */
   canApprove: boolean;
@@ -124,8 +134,8 @@ export type ProposalViewModel = {
   note: { text: string; role: "note" | "alert" } | null;
 };
 
-function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: {
-  status: string; failure: string | null; hasWarning: boolean; unread: string[]; edited: boolean; unrecognised: boolean;
+function noteFor({ status, failure, hasWarning, recordUnread, unread, edited, unrecognised }: {
+  status: string; failure: string | null; hasWarning: boolean; recordUnread: boolean; unread: string[]; edited: boolean; unrecognised: boolean;
 }): ProposalViewModel["note"] {
   if (status === "failed") return { text: `This change did not complete.${failure ? ` ${failure}` : ""}${edited ? " It ran with your changes." : ""}`, role: "alert" };
   if (status === "committed" && edited) return { text: "Approved with your changes and saved.", role: "note" };
@@ -134,7 +144,11 @@ function noteFor({ status, failure, hasWarning, unread, edited, unrecognised }: 
     return text ? { text, role: "note" } : null;
   }
   if (unrecognised) return { text: "MGR does not recognise this change, so it cannot run. Decline it.", role: "alert" };
-  if (hasWarning) return { text: "Some records could not be named. Check them before you approve.", role: "alert" };
+  // Often both: a record MGR cannot read cannot be named either. Neither may hide the other.
+  const alerts: string[] = [];
+  if (recordUnread) alerts.push("MGR could not compare this change with the record as it is now, so anything it removes is not listed. Check the record before you approve.");
+  if (hasWarning) alerts.push("Some records could not be named. Check them before you approve.");
+  if (alerts.length) return { text: alerts.join(" "), role: "alert" };
   return unread.length ? { text: `MGR could not read what ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} now. Check ${unread.length === 1 ? "it" : "them"} before you approve.`, role: "note" } : null;
 }
 
@@ -164,7 +178,7 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     canEdit: canApprove && viewRows.some(row => row.edit),
     note: pending && block && !unrecognised && decision.recovery
       ? { text: decision.recovery, role: "alert" }
-      : noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
+      : noteFor({ status, failure, hasWarning: rows.some(row => row.warning), recordUnread: rows.some(row => row.record === "unread"), unread: uncompared(rows), edited, unrecognised }),
   };
 }
 
