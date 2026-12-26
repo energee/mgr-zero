@@ -63,6 +63,8 @@ it("works out each material from the counted packages, rounding counted material
   // 1.1 × 10 is 11.000000000000002 in floating point and must stay 11; 0.25 × 5 rounds up to 2.
   expect(countedRequirements([each, measured], { case: "10", pack: "5" }).map(row => row.qty)).toEqual([13, 1]);
   expect(countedRequirements([measured], { case: "3" })[0].qty).toBe(0.3);
+  // A measured material is rounded once, on its total: 0.12345 twice is 0.2469, not 0.247.
+  expect(countedRequirements([{ ...measured, bom: [{ skuId: "case", qtyPerUnit: 0.012345 }, { skuId: "pack", qtyPerUnit: 0.012345 }] }], { case: "10", pack: "10" })[0].qty).toBe(0.2469);
   // One carton for 24 cases, stored as 0.041667, is just over one carton, so the server asks for two.
   expect(countedRequirements([{ ...each, bom: [{ skuId: "case", qtyPerUnit: 0.041667 }] }], { case: "24" })[0].qty).toBe(2);
 });

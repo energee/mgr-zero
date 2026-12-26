@@ -112,9 +112,9 @@ export function countedRequirements(planned: PackagingRequirement[], counts: Rec
     const needs = material.bom.map(({ skuId, qtyPerUnit }) => {
       const need = plannedPackageQty(counts[skuId]) * qtyPerUnit;
       // Drop float noise first, so 10 at 1.1 each needs 11 and not 12.
-      return toTicks(material.unit === "each" ? Math.ceil(Number(need.toFixed(8))) : need);
+      return material.unit === "each" ? Math.ceil(Number(need.toFixed(8))) : need;
     });
-    return { ...material, qty: fromTicks(needs.reduce((sum, ticks) => sum + ticks, 0)), counted: material.bom.every(({ skuId }) => Boolean(counts[skuId]?.trim())) };
+    return { ...material, qty: fromTicks(toTicks(needs.reduce((sum, need) => sum + need, 0))), counted: material.bom.every(({ skuId }) => Boolean(counts[skuId]?.trim())) };
   });
 }
 

@@ -45,7 +45,7 @@ export type ScheduleRunDraft = { brandId: string; occupancyId: string; plannedOn
 const bblPerUnit = (sku: ScheduleRunData["skus"][number]) =>
   sku.format_volume?.bbl_per_unit == null ? undefined : Number(sku.format_volume.bbl_per_unit);
 
-/** The planned count of a package, or 0 when the field is blank, not a number, or finer than the column stores. */
+/** A typed package count, planned (Schedule) or actual (Close), or 0 when the field is blank, not a number, or finer than the column stores. */
 export const plannedPackageQty = (value: string | undefined) => {
   const qty = Number(value);
   return value && isNumber(value) && qty > 0 && hasAtMostTwoDecimals(qty) ? qty : 0;
@@ -77,11 +77,12 @@ export function scheduleRunReason(model: Pick<SchedulePackagingRunViewModel, "br
 
 type PlannedPackage = { qty: number; bblPerUnit: number | undefined };
 
-/** Barrels one planned package count draws: 0 for none, undefined when its volume is unknown. */
+/** Barrels one package count draws: 0 for none, undefined when its volume is unknown. */
 const packageBbl = ({ qty, bblPerUnit }: PlannedPackage) => qty === 0 ? 0 : bblPerUnit === undefined ? undefined : qty * bblPerUnit;
 
-/** A run's planned draw in barrels, or undefined when a planned package's volume is unknown.
- *  Schedule run shows what it leaves in the tank; Close packaging run starts Barrels drawn from it (#1508). */
+/** The barrels a run's typed package counts draw, or undefined when a counted package's volume is unknown.
+ *  Schedule run passes planned counts to show what is left in the tank. Close packaging run passes the actual
+ *  counts, so Barrels drawn follows them (#1508). */
 export function plannedDrawBbl(rows: PlannedPackage[]): number | undefined {
   const bbl = rows.map(packageBbl);
   return bbl.every((value) => value !== undefined) ? bbl.reduce<number>((sum, value) => sum + value!, 0) : undefined;
