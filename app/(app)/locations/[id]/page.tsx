@@ -39,7 +39,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
   const taproomBin = bins.find(b => b.for_taproom);
   return <LocationView
     model={toLocationViewProps({ location, timezone: brewery.timeZone, taproomBin: taproom ? taproomBin?.name ?? EVERY_BIN : undefined, backHref: "/locations" })}
-    taproomBinControl={taproom && brewery.roles.includes("admin") ? <TaproomBinForm key={taproomBin?.id ?? ""} locationId={id} bins={bins} currentId={taproomBin?.id ?? ""} /> : undefined}
+    taproomBinControl={taproom && brewery.roles.includes("admin") ? <TaproomBinForm locationId={id} bins={bins} currentId={taproomBin?.id ?? ""} /> : undefined}
     headerAction={brewery.roles.includes("admin") ? <LocationForm location={location} /> : null}
     readOnly
     bins={<LocationBinsView

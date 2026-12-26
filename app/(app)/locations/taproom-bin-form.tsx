@@ -11,12 +11,14 @@ import { FieldDescription } from "@/components/ui/field";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { EVERY_BIN } from "@/lib/mgr/location-view";
 
-/** `currentId` is the marked bin, or "" when every bin at the location is the taproom's.
- *  The page keys this form by it, so a change saved elsewhere starts the pick afresh. */
+/** `currentId` is the marked bin, or "" when every bin at the location is the taproom's. */
 export function TaproomBinForm({ locationId, bins, currentId }: { locationId: string; bins: readonly { id: string; name: string }[]; currentId: string }) {
   const id = useId(), helpId = `${id}-help`;
   const { busy, error, run } = useCommandAction();
   const [binId, setBinId] = useState(currentId);
+  // Follow a bin saved elsewhere, without redrawing the pick and losing keyboard focus.
+  const [seen, setSeen] = useState(currentId);
+  if (seen !== currentId) { setSeen(currentId); setBinId(currentId); }
   const pick = async (next: string) => {
     if (busy || next === binId) return;
     setBinId(next);
@@ -25,7 +27,7 @@ export function TaproomBinForm({ locationId, bins, currentId }: { locationId: st
   };
   return <>
     {E.pick("Taproom bin", binId, [{ value: "", label: EVERY_BIN }, ...bins.map(bin => ({ value: bin.id, label: bin.name }))], {
-      id, disabled: busy, onChange: next => void pick(next), "aria-describedby": helpId,
+      id, onChange: next => void pick(next), "aria-describedby": helpId,
       description: <FieldDescription id={helpId}>{binId ? "Weekly count lists only this bin, and a kicked keg leaves from here first." : "Weekly count lists every bin at this location."}</FieldDescription>,
     })}
     <CommandFormMessage error={error} />

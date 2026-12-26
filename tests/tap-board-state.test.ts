@@ -91,7 +91,7 @@ describe("what closing a tap does to stock", () => {
   });
 
   it("speaks up after an empty kick or swap only when there was no keg to remove", () => {
-    const none = "Porter came off tap, but MGR had no keg of it here to take out of stock. Check the stock at this location.";
+    const none = "Porter came off tap, but MGR had no unpicked keg of it here to take out of stock. Check the stock at this location.";
     expect(missingKegNotice(sheet("kick", own), { movement_id: null })).toBe(none);
     expect(missingKegNotice(sheet("swap", own), { outgoing: { movement_id: null } })).toBe(none);
     expect(missingKegNotice(sheet("kick", own), { movement_id: id })).toBeUndefined();

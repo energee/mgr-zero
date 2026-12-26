@@ -86,12 +86,17 @@ revoke all on function private.remove_kicked_keg(public.tap_intervals, uuid) fro
 -- 3. A count or a correction may not take a beer below its own kegs on tap:
 -- kicking those later would remove them again. p_count is the count or the
 -- correction just written, which its movements carry as ref. One that removed
--- nothing passes, however little stock MGR had. The bins it covered are checked
--- too, in case Admin has named another taproom bin since.
+-- nothing passes, however little stock MGR had. Only the bins it counted are
+-- judged, or today's taproom bin alone when it is one of them. Beer in any other
+-- bin would hide that a keg on tap is missing.
 create function private.assert_taps_stocked(p_brewery uuid, p_location uuid, p_count uuid) returns void
 language plpgsql set search_path = '' as $$
 declare v_short record;
 begin
+  with counted as (
+    select distinct bin.id, bin.for_taproom from public.taproom_count_lines line
+    join public.bins bin on bin.id = line.bin_id where line.count_id = p_count
+  )
   select sku.name, taps.kegs, stock.qty into v_short
   from (
     select sku_id, count(*) kegs from public.tap_intervals
@@ -102,8 +107,7 @@ begin
     select m.sku_id, sum(m.qty) qty, sum(m.qty) filter (where m.ref = p_count) changed
     from public.inventory_movements m
     where m.brewery_id = p_brewery and m.location_id = p_location
-      and (m.bin_id = coalesce((select id from public.bins where location_id = p_location and for_taproom), m.bin_id)
-        or m.bin_id in (select bin_id from public.taproom_count_lines where count_id = p_count))
+      and m.bin_id in (select id from counted where for_taproom or not exists (select 1 from counted where for_taproom))
     group by m.sku_id
   ) stock on stock.sku_id = taps.sku_id
   join public.skus sku on sku.id = taps.sku_id and sku.brewery_id = p_brewery

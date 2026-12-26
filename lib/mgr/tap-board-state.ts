@@ -59,8 +59,7 @@ export type TapBoardSheet = {
   attempt: Attempt;
 };
 
-/** `notice` is what the last saved action left to check (missingKegNotice); opening a sheet clears it. */
-export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet | null; refreshing?: boolean; notice?: string };
+export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet | null; refreshing?: boolean };
 export const TAP_BOARD_POLL_MS = 30_000;
 
 const KICKED_EMPTY = "Kicked empty";
@@ -227,11 +226,12 @@ export function tapStockNote({ kind, interval, fields }: TapBoardSheet): string 
  *  Null means no keg left stock. */
 export type SavedTap = { movement_id?: string | null; outgoing?: { movement_id: string | null } };
 
-/** What to check after our own keg came off empty and MGR had none to remove. */
+/** What to check after our own keg came off empty and MGR had none to remove: no
+ *  stock, or only kegs picked for an order or a transfer. */
 export function missingKegNotice({ kind, interval, fields }: TapBoardSheet, saved: SavedTap): string | undefined {
   if (kind === "tap" || !interval?.sku_id || fields.closeFill !== 0) return;
   if ((saved.outgoing ?? saved).movement_id) return;
-  return `${tapLabel(interval)} came off tap, but MGR had no keg of it here to take out of stock. Check the stock at this location.`;
+  return `${tapLabel(interval)} came off tap, but MGR had no unpicked keg of it here to take out of stock. Check the stock at this location.`;
 }
 
 /** Our own kegs on tap for the weekly count, one entry per beer and size: "2 Porter". */

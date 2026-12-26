@@ -117,7 +117,6 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
       {sheet && <form onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
     </CommandForm>
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
-    <CommandFormMessage tone="warning">{state.notice}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>
     <div aria-busy={Boolean(state.refreshing)}>
       {navigation.locations.length === 0 ? noTaproomLocations(navigation.locationsHref) : state.snapshot.open.length === 0 ? E.polite("No kegs are on tap.") :

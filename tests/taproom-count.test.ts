@@ -1048,13 +1048,25 @@ it("checks a correction against today's stock and today's taps", async () => {
   const saved = await countAs(f, 3);
   expect(saved.error).toBeNull(); assert(saved.data !== null);
   await kickKeg(f, first);
+  await stockWarehouse(f);
   const owner = await makeStaffCtx(f.brewery.id, "admin"), before = state(f);
   const correctTo = (qtyCounted: number) => runCommand("correct_taproom_count", { countId: saved.data!.id, corrections: [{ lineId: saved.data!.lines[0].id, qtyCounted }], reason: "Misread" }, owner);
   // Three counted, one kicked since: correcting to 1 would leave none for the keg still on tap.
   await expect(correctTo(1)).rejects.toThrow(/on tap here/);
-  // Naming another bin since does not excuse the bin that was counted.
+  // Naming another bin since does not excuse the bin that was counted, however much that one holds.
   await nameTaproomBin(await warehouseBin(f));
   await expect(correctTo(1)).rejects.toThrow(/on tap here/);
   expect(state(f)).toEqual(before);
   await correctTo(2);
+});
+
+it("judges a correction to a count of every bin by the taproom bin named since", async () => {
+  const f = await fixture(1); await tapKeg(f);
+  await stockWarehouse(f);
+  const saved = await f.ctx.db.rpc("record_taproom_count", await args(f));
+  expect(saved.error).toBeNull(); assert(saved.data !== null);
+  await nameTaproomBin(f.location.binId);
+  const owner = await makeStaffCtx(f.brewery.id, "admin"), line = saved.data.lines.find(row => row.bin_id === f.location.binId)!;
+  await expect(runCommand("correct_taproom_count", { countId: saved.data.id, corrections: [{ lineId: line.id, qtyCounted: 0 }], reason: "Misread" }, owner))
+    .rejects.toThrow(/on tap here/);
 });

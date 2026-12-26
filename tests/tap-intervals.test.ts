@@ -383,10 +383,10 @@ it("a kick with no such keg in stock closes the tap, removes nothing and says so
 
 it("a kick never takes a keg picked for a transfer or an order", async () => {
   const f = await fixture(), warehouse = await warehouseBeside(f), staff = await makeStaffCtx(f.brewery.id, "admin");
-  await stock(f, 1, { bin: warehouse });
-  const zelienople = await seedLocation(f.brewery.id, { name: "Second taproom", uses: ["taproom"] });
-  const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: f.location.id, toLocationId: zelienople.id,
-    lines: [{ skuId: f.cat.skuId, qty: 1, fromBinId: warehouse, toBinId: zelienople.binId }] }, staff) as { transferId: string };
+  await stock(f, 1);
+  const second = await seedLocation(f.brewery.id, { name: "Second taproom", uses: ["taproom"] });
+  const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: f.location.id, toLocationId: second.id,
+    lines: [{ skuId: f.cat.skuId, qty: 1, fromBinId: f.location.binId, toBinId: second.binId }] }, staff) as { transferId: string };
   const line = (await admin.from("stock_transfer_lines").select("id").eq("transfer_id", transferId).single()).data!;
   await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: line.id, qty: 1 }] }, staff);
   expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
@@ -406,8 +406,31 @@ it("a kick never takes a keg picked for a transfer or an order", async () => {
   }
   expect(await removals(f)).toEqual([]);
 
+  // On the truck, the taproom bin's keg is still held. The free one is in the warehouse.
+  expect((await admin.from("stock_transfers").update({ status: "in_transit" }).eq("id", transferId)).error).toBeNull();
   await stock(f, 1, { bin: warehouse });
-  expect((await kick(f, (await open(f))!.id)).movement_id).not.toBeNull();
+  await kick(f, (await open(f))!.id);
+  expect(await removals(f)).toEqual([{ qty: -1, bin_id: warehouse, lot_id: null }]);
+});
+
+it("two kegs of one beer kicked at once never remove the same stock twice", async () => {
+  const f = await fixture(); await stock(f, 1);
+  const first = await open(f), other = await open(f), client = new Client({ connectionString: DB });
+  assert(first !== null); assert(other !== null);
+  await client.connect(); let pending: PromiseLike<unknown> | undefined;
+  try {
+    await client.query("begin");
+    await client.query("select set_config('request.jwt.claim.sub',$1,true)", [f.ctx.userId]);
+    await client.query("set local role authenticated");
+    await client.query("select public.kick_keg($1,$2,0,'Empty',$3)", [f.brewery.id, first.id, crypto.randomUUID()]);
+    const rival = kick(f, other.id); pending = rival;
+    // The second kick waits on this brewery's ledger lock (private.lock_ledger's key).
+    await expect.poll(() => sql(`select 1 from pg_locks where locktype='advisory' and objsubid=1 and not granted
+      and ((classid::bigint<<32)|objid::bigint)=hashtextextended('ledger:inventory_movements:${f.brewery.id}',0)`).length, { timeout: 10_000 }).toBe(1);
+    await client.query("commit");
+    expect(await rival).toMatchObject({ closing_fill: 0, movement_id: null });
+    expect((await removals(f))!.map(row => row.qty)).toEqual([-1]);
+  } finally { await client.query("rollback"); await client.end(); if (pending) await pending; }
 });
 
 it("a swap at Empty removes the keg coming off, and its replacement knows none is left", async () => {
