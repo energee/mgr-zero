@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { classifyCommandFailure, command } from "@/lib/commands/client";
-import { type CommandExecution, type Ctx, defineCommand, UncertainCommandError } from "@/lib/commands/registry";
+import { CommandError, type CommandExecution, type Ctx, defineCommand, UncertainCommandError } from "@/lib/commands/registry";
 import { POST } from "@/app/api/command/route";
 import { MAX_COMMAND_BODY_BYTES } from "@/lib/commands/request-limits";
 import { makeBrewery, makeStaff, seedCatalog, sql } from "./helpers";
@@ -220,6 +220,46 @@ describe("POST /api/command bearer auth", () => {
     expect(Array.isArray(json.data)).toBe(true);
     // #1490: the stages a hosted save splits into, durations only.
     expect(res.headers.get("server-timing")).toMatch(/^auth;dur=[\d.]+, admission;dur=[\d.]+, command;dur=[\d.]+$/);
+  });
+
+  it.each([
+    ["a database error", () => new CommandError("database error", 500, "db_error"), "db_error", "database error", "CommandError", undefined],
+    ["an unhandled exception", () => new TypeError("no row for buyer@example.test"), "internal_error", "internal error", "TypeError", undefined],
+    ["a raw database failure", () => ({ message: "no row for buyer@example.test", code: "57014" }), "internal_error", "internal error", "object", "57014"],
+  ])("logs %s once under the reference the person sees, without the exception's own text", async (_case, failure, code, message, error, cause) => {
+    executionHandler.mockRejectedValueOnce(failure());
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const requestId = randomUUID();
+    const response = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: {}, requestId }, adminToken));
+    const { correlationId } = await response.clone().json();
+    // The registry logs a handler's own exception; this route adds only its structured line.
+    const lines = log.mock.calls.filter(([line]) => String(line).startsWith("{")).map(([line]) => JSON.parse(line));
+    const internal = log.mock.calls.filter(([line]) => String(line).startsWith("internal error"));
+    log.mockRestore();
+    expect(lines).toEqual([{ event: "command_failed", command: "execution_metadata_probe", correlationId, requestId, code, status: 500, error, ...(cause && { cause }) }]);
+    expect(internal).toEqual([]);
+
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    try {
+      const shown = await command(breweryId, "execution_metadata_probe", {}).catch(classifyCommandFailure);
+      expect(shown).toMatchObject({ kind: "unknown", status: 500, code, message: `${message}. Reference: ${correlationId}` });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("neither logs nor adds a reference to a refusal the person can fix", async () => {
+    executionHandler.mockRejectedValueOnce(new CommandError("Pick a tank.", 400));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() }, adminToken));
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    try {
+      expect(await command(breweryId, "execution_metadata_probe", {}).catch(classifyCommandFailure)).toMatchObject({ status: 400, message: "Pick a tank." });
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("rejects a missing command request id without calling the handler", async () => {

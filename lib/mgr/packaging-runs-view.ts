@@ -36,7 +36,7 @@ export type PackagingRunRowView = {
   date: string;
   source: string | null;
   quantity: string;
-  status?: "Closed" | "Cancelled";
+  status?: "Closed" | "Cancelled" | "Started, then cancelled";
   overdue?: boolean;
   shortfall?: string;
   /** Set on the first Recent row of each planned day: the day, its closed runs and their barrels. */
@@ -136,7 +136,7 @@ function row(run: PackagingRunSnapshot, today: string, href?: string): Packaging
   };
   const phase = packagingPhase(run, Boolean(run.vessel_name));
   // Finished runs open their record without suggesting they can be reopened.
-  if (phase === "cancelled") return { ...common, status: "Cancelled" };
+  if (phase === "cancelled") return { ...common, status: run.started_at ? "Started, then cancelled" : "Cancelled" };
   if (phase === "closed") return {
     ...common,
     status: "Closed",

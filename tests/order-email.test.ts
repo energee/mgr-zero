@@ -128,6 +128,86 @@ it("blocks uncertainty beyond the provider dedupe window", async () => {
   expect(sql(`select state||':'||last_error from private.order_email_deliveries where id='${deliveryId}'`, true)).toEqual(["blocked:retry_window_expired"]);
 });
 
+it("keeps a customer name with a line break on one subject line", async () => {
+  const name = (await admin.from("customers").select("name").eq("id", customer.customerId).single()).data!.name;
+  await admin.from("customers").update({ name: "Demo Bar\n(Main St)" }).eq("id", customer.customerId).throwOnError();
+  try {
+    const { deliveryId } = await confirmed();
+    const [subject] = sql(`select to_jsonb(payload->>'subject') from private.order_email_deliveries where id='${deliveryId}'`, true);
+    expect(JSON.parse(subject)).toMatch(/confirmed for Demo Bar \(Main St\)$/);
+  } finally {
+    await admin.from("customers").update({ name }).eq("id", customer.customerId).throwOnError();
+  }
+});
+
+it("names the account, the brewery's phone and the order, and never rewrites an attempted email", async () => {
+  const text = (id: string) => sql(`select to_jsonb(payload->>'text') from private.order_email_deliveries where id='${id}'`, true).map(row => JSON.parse(row) as string)[0];
+  const link = async (origin: string) => expect((await rawDatabase(admin).rpc("link_order_emails", { p_origin: origin })).error).toBeNull();
+  const names = (await admin.from("customers").select("name, breweries(name)").eq("id", customer.customerId).single()).data!;
+  const { deliveryId } = await confirmed();
+  const [subject] = sql(`select payload->>'subject' from private.order_email_deliveries where id='${deliveryId}'`, true);
+  expect(subject).toMatch(new RegExp(`confirmed for ${names.name}$`));
+  expect(text(deliveryId)).toContain(` for ${names.name} with ${names.breweries.name} is confirmed.`);
+  // No phone saved and one account: neither line is there.
+  expect(text(deliveryId)).not.toMatch(/Questions about this order|more than one customer account/);
+
+  const second = await seedCustomer(staff.breweryId, { name: "Second account" });
+  sql(`update public.breweries set customer_phone='555-0100' where id='${staff.breweryId}';
+    insert into public.customer_users(customer_id,user_id) values('${second.customerId}','${buyer.id}')`);
+  try {
+    const next = await confirmed();
+    expect(text(next.deliveryId)).toContain(`Questions about this order? Call ${names.breweries.name} at 555-0100.`);
+    expect(text(next.deliveryId)).toContain(`To see this order, open Me and switch to ${names.name}.`);
+    await link("https://mgr.test");
+    await link("https://changed.test");
+    expect(text(next.deliveryId)).toMatch(new RegExp(`\\nOpen the order: https://mgr\\.test/portal/orders/${next.orderId}$`));
+    const first = (await lease(next.deliveryId))!;
+    expect(first.payload.text).toBe(text(next.deliveryId));
+    expect(first.payload).not.toHaveProperty("portal_path");
+  } finally {
+    sql(`update public.breweries set customer_phone=null where id='${staff.breweryId}'; delete from public.customer_users where customer_id='${second.customerId}'`);
+  }
+
+  // Sent once without the link: every retry must send exactly those words.
+  const attempted = await confirmed();
+  const before = (await lease(attempted.deliveryId))!.payload.text;
+  sql(`update private.order_email_deliveries set state='pending' where id='${attempted.deliveryId}'`);
+  await link("https://mgr.test");
+  expect(text(attempted.deliveryId)).toBe(before);
+  expect((await rawDatabase(staff.db).rpc("link_order_emails", { p_origin: "https://mgr.test" })).error?.code).toBe("42501");
+});
+
+it("counts mail an outage holds or lost, never a bad address, and clears by itself", async () => {
+  const count = async () => {
+    const result = await rawDatabase(admin).rpc("count_undelivered_order_emails");
+    expect(result.error).toBeNull();
+    return result.data as number;
+  };
+  const { deliveryId } = await confirmed();
+  // The queue is shared by every brewery on the test stack, so compare with what is already there.
+  const before = await count();
+  const added = async (state: string, error: string | null, firstAttempt: string, nextAttempt = "0 hours") => {
+    sql(`update private.order_email_deliveries set state='${state}',last_error=${error ? `'${error}'` : "null"},
+      first_attempt_at=now()-interval '${firstAttempt}',next_attempt_at=now()-interval '${nextAttempt}',lease_token=null,lease_expires_at=null where id='${deliveryId}'`);
+    return await count() - before;
+  };
+  expect(await added("pending", "provider_uncertain", "10 minutes")).toBe(0);
+  expect(await added("pending", "provider_uncertain", "2 hours")).toBe(1);
+  expect(await added("accepted", null, "2 hours")).toBe(0);
+  // The run that gives up returns no email to send, and still counts it for a day,
+  // even when no run had reached the email for days.
+  for (const firstAttempt of ["23 hours 5 minutes", "5 days"]) {
+    expect(await added("pending", "provider_uncertain", firstAttempt, "22 hours")).toBe(1);
+    expect(await lease(deliveryId)).toBeUndefined();
+    expect(await count() - before).toBe(1);
+  }
+  expect(await added("blocked", "retry_window_expired", "5 days", "23 hours")).toBe(1);
+  expect(await added("blocked", "retry_window_expired", "5 days", "25 hours")).toBe(0);
+  expect(await added("blocked", "provider_rejected", "2 hours")).toBe(0);
+  expect(await added("blocked", "no_recipient", "2 hours")).toBe(0);
+  expect((await rawDatabase(staff.db).rpc("count_undelivered_order_emails")).error?.code).toBe("42501");
+});
+
 it("rechecks buyer access and never retargets a changed email", async () => {
   const { deliveryId } = await confirmed();
   await admin.from("customer_users").delete().eq("customer_id", customer.customerId).eq("user_id", buyer.id);
@@ -162,6 +242,7 @@ it("recovers a provider-accepted lost response through the durable runner once",
   expect((await admin.from("customer_users").insert({ customer_id: customer.customerId, user_id: buyer.id })).error).toBeNull();
   const { deliveryId } = await confirmed();
   vi.stubEnv("RESEND_API_KEY", "mock-only");
+  vi.stubEnv("APP_URL", "https://mgr.test");
   vi.stubEnv("ORDER_EMAIL_FROM", "MGR <orders@example.test>");
   const accepted = new Map<string, transport.OrderEmail>();
   const send = vi.spyOn(transport, "sendOrderEmail").mockImplementation(async (id, message) => {
@@ -178,6 +259,7 @@ it("recovers a provider-accepted lost response through the durable runner once",
   await runOrderEmailBatch();
   expect(send.mock.calls.filter(([id]) => id === deliveryId)).toHaveLength(2);
   expect(accepted.get(deliveryId)?.from).toBe("MGR <orders@example.test>");
+  expect(accepted.get(deliveryId)?.text).toContain("Open the order: https://mgr.test/portal/orders/");
 });
 
 // The worker itself is covered above; here only that confirming runs it once the response is out.

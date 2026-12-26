@@ -112,6 +112,39 @@ describe("bins", () => {
     expect((await admin.from("bins").select("id").eq("id", bins[0].id)).data).toEqual([{ id: bins[0].id }]);
   });
 
+  it("set_taproom_bin names one of the taproom's own bins, and delete_bin then keeps it", async () => {
+    const loc = (await runCommand("create_location", { name: "Warehouse and taproom", uses: ["warehouse", "taproom"] }, ctx)) as Row;
+    const elsewhere = (await runCommand("create_location", { name: "Second taproom", uses: ["taproom"] }, ctx)) as Row;
+    const storage = (await runCommand("create_location", { name: "Not a taproom", uses: ["storage"] }, ctx)) as Row;
+    const firstBin = async (locationId: string) => ((await runCommand("list_bins", { locationId }, ctx)) as Row[])[0].id;
+    const binId = await firstBin(loc.id);
+    const named = async () => ((await runCommand("list_bins", { locationId: loc.id }, ctx)) as (Row & { for_taproom: boolean })[])
+      .filter((bin) => bin.for_taproom).map((bin) => bin.id);
+    expect(await named()).toEqual([]);
+
+    await expect(runCommand("set_taproom_bin", { locationId: loc.id, binId: await firstBin(elsewhere.id) }, ctx)).rejects.toThrow(/bin at this location/);
+    await expect(runCommand("set_taproom_bin", { locationId: storage.id, binId: await firstBin(storage.id) }, ctx)).rejects.toThrow(/taproom location/);
+    const warehouse = await makeStaffCtx(ctx.breweryId, "warehouse");
+    await expect(runCommand("set_taproom_bin", { locationId: loc.id, binId }, warehouse)).rejects.toMatchObject({ code: "permission_denied" });
+    expect(await named()).toEqual([]);
+
+    // Naming one bin replaces the last one named.
+    const [, second] = (await runCommand("list_bins", { locationId: loc.id }, ctx)) as Row[];
+    await runCommand("set_taproom_bin", { locationId: loc.id, binId: second.id }, ctx);
+    await runCommand("set_taproom_bin", { locationId: loc.id, binId }, ctx);
+    expect(await named()).toEqual([binId]);
+    await expect(runCommand("delete_bin", { binId }, ctx)).rejects.toThrow(/taproom bin/);
+
+    await runCommand("set_taproom_bin", { locationId: loc.id, binId: null }, ctx);
+    expect(await named()).toEqual([]);
+    await runCommand("delete_bin", { binId }, ctx);
+
+    // Once the place is no longer a taproom, the mark holds nothing back.
+    await runCommand("set_taproom_bin", { locationId: loc.id, binId: second.id }, ctx);
+    await runCommand("update_location", { locationId: loc.id, name: "Warehouse", uses: ["warehouse"] }, ctx);
+    await runCommand("delete_bin", { binId: second.id }, ctx);
+  });
+
   it("a bin belongs to the caller's brewery or the RPC refuses it", async () => {
     const otherCtx = await makeStaffCtx((await makeBrewery()).id, "admin");
     const loc = (await runCommand("create_location", { name: "Tenant WH", uses: ["warehouse"] }, ctx)) as Row;

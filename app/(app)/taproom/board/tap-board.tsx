@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { command, type CommandFailureDetail } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import {
@@ -10,6 +11,7 @@ import {
   createTapBoardRefreshGuard,
   editTapBoardSheet,
   failTapBoardAttempt,
+  missingKegNotice,
   openTapBoardSheet,
   pollErrorAfterTapBoardSave,
   replaceTapBoardSnapshot,
@@ -17,6 +19,7 @@ import {
   submitAndRefreshTapBoard,
   tapBoardCommand,
   TAP_BOARD_POLL_MS,
+  type SavedTap,
   type TapBoardSnapshot,
   type TapBoardState,
   type TapHistory,
@@ -88,9 +91,12 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
     let writeFailure: CommandFailureDetail | undefined;
     const result = await submitAndRefreshTapBoard(
       async () => {
-        const saved = await action.run(tapBoardCommand(submitted), attempt.payload, undefined, {
-          requestId: attempt.requestId, refresh: false, onFailure: detail => { writeFailure = detail; },
-        });
+        // Weekly count sends staff here to kick empty kegs. The refresh after a save makes the browser's
+        // Back load that page again, instead of showing the stock it had before the kick.
+        const saved = await action.run(tapBoardCommand(submitted), attempt.payload, data => {
+          const notice = missingKegNotice(submitted, data as SavedTap);
+          if (notice) toast.warning(notice, { duration: Infinity, closeButton: true });
+        }, { requestId: attempt.requestId, onFailure: detail => { writeFailure = detail; } });
         if (!saved) throw new Error(writeFailure?.message ?? "Tap action failed");
       },
       loadLatest,

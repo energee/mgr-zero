@@ -18,6 +18,8 @@ vi.mock("@/components/mgr/command-form", async (original) => {
 it("freezes the shared bucket controls while keeping exact retry available", () => {
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: "private-lot-id", qty_before: 3 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   state = updateCountQuantity(state, state.draft.lines[0].key, "2");
+  const saving = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: beginCountAttempt(state, "frozen-request"), roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
+  expect(saving).toContain("Recording…");
   state = failCountAttempt(beginCountAttempt(state, "frozen-request"), "unknown", "No response");
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
   expect(html).toContain("Retry unchanged count");
@@ -83,6 +85,15 @@ it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", 
   expect(html).toContain("0 of 1 counted");
   expect(html).toMatch(/<input[^>]*value=""/);
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
+});
+
+it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
+  const render = (model: object) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", ...model } }));
+  const html = render({ onTap: ["2 Porter", "1 Pils"] });
+  expect(html).toContain("On tap now: 2 Porter, 1 Pils.");
+  expect(html).toMatch(/Kick any empty keg on the <a[^>]*href="\/taproom\/board"/);
+  expect(render({ onTap: [] })).not.toContain("On tap now");
+  expect(render({})).not.toContain("On tap now");
 });
 
 it("keeps correction permission and explicit slot suppression in the shared page", () => {
@@ -314,13 +325,36 @@ it("draws saved lines in recorded and counted columns", () => {
   expect(html).toMatch(/<td[^>]*>7<\/td><td[^>]*>2<\/td>/);
 });
 
+it("explains a count put back after a reload without waiting for a touch, and leaves blanks quiet", () => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["a", "b"].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  state = updateCountQuantity(state, state.draft.lines[0].key, "5");
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
+  expect(html).toContain("counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).not.toContain("Count every displayed bucket explicitly");
+});
+
+it("says that counts were cleared without marking the kept ones invalid", () => {
+  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id: null, qty_before: 4 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: { ...state, cleared: true }, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
+  expect(html).toContain("some counts were cleared");
+  expect(html).not.toContain('aria-invalid="true"');
+});
+
+it("tells Taproom exactly which stock is over, by the lot code Warehouse looks up", () => {
+  let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["private-lot-id", null].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Amber · Sixtel", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "5");
+  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: { [state.draft.lines[0].key]: "A12" }, timeZone: "America/New_York" }));
+  expect(html).toContain("Amber · Sixtel · Cold · Lot A12: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).toContain("Amber · Sixtel · Cold · Untracked: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+});
+
 it("gives the saved count an anchor, so a history link lands on it and not on the list just clicked", () => {
   const html = renderToStaticMarkup(createElement(WeeklyCountView, { model: weeklyCount, draft: null }));
   expect(html).toMatch(/<section[^>]*id="saved-count"/);
 });
 
 it.each([
-  ["stale", "This count is out of date. Start a fresh recount; entered quantities will be cleared."],
+  ["stale", "This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all."],
   ["unknown", "No trustworthy response arrived."],
   ["error", "Counted quantity is not allowed"],
 ] as const)("shows a %s refusal inside the pinned Record count bar, where the tap happened", (kind, text) => {

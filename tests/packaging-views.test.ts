@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
-import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
+import { PackagingCloseFields, PackagingCountCorrection } from "../components/mgr/views/close-packaging-run";
 import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
 import { RepackView } from "../components/mgr/views/repack";
 import { SchedulePackagingRunView } from "../components/mgr/views/schedule-packaging-run";
@@ -313,6 +314,34 @@ describe("packaging views", () => {
     expect(retry).not.toContain("an actual count for every output");
   });
 
+  it("Correct counts edits the recorded counts and draw, and asks for a bin only when the run made no stock", () => {
+    const model = { ...hazyCloseFields, reason: "Counted the pallet again", choosesBin: false, bblDrawn: "0", outputs: [
+      { id: "cases", name: "Pale cases", planned: 20, recorded: 20, qty: "0" },
+      { id: "kegs", name: "Pale kegs", planned: 4, recorded: 0, qty: "0", whole: true },
+    ] };
+    const render = (patch: Partial<typeof model> = {}) => htmlOf(createElement(PackagingCountCorrection, { model: { ...model, ...patch } }));
+    const ready = render();
+    expect(ready).toMatch(/Pale cases[\s\S]*20 planned · 20 recorded[\s\S]*aria-label="Actual units to record · Pale cases"[^>]*value="0"/);
+    expect(ready).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Correct counts<\/button>/);
+    expect(ready).not.toContain("Finished goods");
+    for (const [patch, message] of [
+      [{ reason: " " }, "Still needed: a correction reason."],
+      [{ bblDrawn: "" }, "Still needed: barrels drawn of zero or more."],
+      [{ bblDrawn: "-1" }, "Still needed: barrels drawn of zero or more."],
+      [{ outputs: [{ ...model.outputs[0], qty: "" }] }, "Still needed: an actual count for every output."],
+      [{ outputs: [{ ...model.outputs[1], qty: "1.5" }] }, "Still needed: valid actual counts (whole numbers for kegs, at most two decimal places for the rest)."],
+      [{ choosesBin: true, locationId: "", binId: "" }, "Still needed: a finished goods location and a finished goods bin."],
+    ] as const) {
+      const html = render(patch as Partial<typeof model>);
+      expect(html).toContain(message);
+      expect(html).toMatch(/<button\b[^>]*disabled=""[^>]*>Correct counts<\/button>/);
+    }
+    expect(render({ choosesBin: true })).toContain("Finished goods bin");
+    const retry = htmlOf(createElement(PackagingCountCorrection, { model: { ...model, reason: "" }, disabled: true, retry: true }));
+    expect(retry).not.toContain("Still needed");
+    expect(retry).toMatch(/<button\b(?![^>]*disabled=)[^>]*>Retry unchanged correction<\/button>/);
+  });
+
   it("requires a correction reason and complete replacement material actuals", () => {
     const { plan, actuals: rows, locations, bins } = hazyCloseFields;
     const complete = { plan, rows, locations, bins, reason: "Counted damaged cans" };
@@ -507,21 +536,21 @@ describe("packaging views", () => {
   });
 
   // #1125: copy and labels only; repack has no damage input.
-  it("labels the Repack fields and says plainly that repack records no damage", () => {
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
+  it("labels the Repack fields and says on the page that repack records no damage", () => {
+    const view = createElement(RepackView, { model: repackCase, footer: null });
+    const html = htmlOf(view);
     const forId = /<label[^>]*for="([^"]+)"[^>]*>Packages to repack<\/label>/.exec(html)?.[1];
     expect(forId).toBeTruthy();
     expect(html).toMatch(new RegExp(`<input[^>]*id="${forId}"`));
     expect(html).toMatch(/>Package to break down</);
     expect(html).not.toMatch(/Damaged on break/);
-    expect(html).toContain("Repack doesn’t record damage");
+    expect(html).toMatch(/<input[^>]*aria-describedby="[^"]+-qty-note"/);
+    expect(html).toContain(">Repack does not record damage.<");
+    expect(helpTexts(view)["Packages to repack"]).toMatch(/Up to two decimal places, and what it makes must fit two as well\.$/);
   });
 
-  it("explains Untracked stock where the Lot picker offers it, tied to the picker", () => {
+  it("explains Untracked stock beside the Lot picker that offers it", () => {
     // The inventory fixture carries the lot list, so the frame shows the picker and its help.
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
-    const id = /<p[^>]*id="([^"]+)"[^>]*>Untracked stock is stock recorded without a lot\./.exec(html)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<button[^>]*aria-label="Lot"[^>]*aria-describedby="${id}"|<button[^>]*aria-describedby="${id}"[^>]*aria-label="Lot"`));
+    expect(helpTexts(createElement(RepackView, { model: repackCase, footer: null })).Lot).toBe("Untracked stock was recorded without a lot. If this bin holds lotted packages, pick their lot.");
   });
 });

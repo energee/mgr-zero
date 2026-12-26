@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { EntrySurface } from "@/components/mgr/entry-surface";
 import { EntryView } from "@/components/mgr/views/entry";
 import { passwordReturnHref, toPasswordSavedViewProps, toSetPasswordViewProps } from "@/lib/mgr/entry-view";
-import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, signInPath } from "@/lib/auth/password";
+import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, signInPath } from "@/lib/auth/password";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { createServerClient } from "@/lib/supabase/server";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
@@ -30,7 +30,7 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
       <EntryView model={toPasswordSavedViewProps(error, !!user)} primaryHref={user ? null : signInPath(portal === "1")} extraAction={user ? endPasswordSessions : undefined} />
     </EntrySurface>;
   }
-  if (!user) redirect("/reset?expired=1");
+  if (!user) redirect(expiredResetPath(portal === "1" || !!next?.startsWith("/portal")));
   const recovery = !claimsError && hasRecentRecovery(verified?.claims ?? null, user.id);
   const buyer = (await homePath(createRequestAuthContext(() => Promise.resolve(db)))) === "/portal";
   const model = toSetPasswordViewProps(user.email ?? "signed in", error, recovery);
