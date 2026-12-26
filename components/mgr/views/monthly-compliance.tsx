@@ -73,7 +73,9 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
       {loss.reason ? E.info(loss.reason) : null}
       {loss.allocations.length ? <div className="mt-3 grid gap-2">{loss.allocations.map((allocation) => <Fragment key={allocation.key}>{E.fld(`${allocation.title} · ${allocation.detail}`, allocation.bbl)}</Fragment>)}</div> : null}
     </section>)}
-    {model.losses.length ? E.info("A reattribution counts in the period you save it. Earlier filed snapshots stay unchanged.") : null}
+    {model.losses.length ? E.info(model.filing
+      ? "This period is filed, so its figures stay as filed. A reattribution saved now counts on the day you save it."
+      : "A reattribution counts on the day of the loss, so the figures below change. If a report is already filed for a period ending on or after that day, it counts on the day you save it.") : null}
     {E.row(model.filing ? "2 · Review original filed figures" : "2 · Review generated figures", "", E.status(figuresStatus, model.balances ? "" : "w"))}
     {!model.filing ? E.info("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.") : null}
     <ComplianceFigures model={model} warnings={model.warnings} inProcessDetail={model.filing ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />

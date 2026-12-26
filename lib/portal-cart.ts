@@ -1,4 +1,5 @@
 import { isoDate } from "@/lib/commands/registry";
+import { submitReason } from "@/lib/mgr/submit-reason";
 import { isUuid } from "@/lib/uuid";
 // lib/portal-cart.ts — pure decisions behind the portal cart's Save draft /
 // Submit buttons (app/(portal)/portal/cart.tsx), kept out of the component so
@@ -24,8 +25,7 @@ export function cartDoneMessage(purpose: "draft" | "submit", placed: number): st
 
 /** Why Save draft and Review order are disabled for missing input, or null; busy and missing-source states have their own messages. */
 export function cartMissingInput(s: { shipToId: string; lineCount: number }): string | null {
-  const missing = [!s.shipToId && "choose a ship-to", s.lineCount === 0 && "enter a quantity above zero"].filter(Boolean).join(" and ");
-  return missing ? `Before saving or reviewing this order, ${missing}.` : null;
+  return submitReason([...(s.shipToId ? [] : ["a ship-to"]), ...(s.lineCount ? [] : ["a quantity above zero"])]);
 }
 
 /** Both buttons need a ship-to, at least one positive line and no past
