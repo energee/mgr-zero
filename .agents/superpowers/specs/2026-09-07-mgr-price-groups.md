@@ -43,8 +43,7 @@ brand whose keg is in one group and case in another.
 same formula packaged under two brands can carry two prices, and a group on the
 version would cut a new immutable version every time a band changed. The optional
 default on the recipe parent was dropped (#903, closed not planned 2026-10-16),
-because the brand owns the group. `recipes.default_price_group_id` still exists
-and nothing reads it.
+because the brand owns the group.
 
 **D7 — Bands suggest, a person confirms.** The cost ceiling is dollars per barrel
 of recipe cost. The brand page suggests the first group, in position order, whose

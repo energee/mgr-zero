@@ -71,9 +71,9 @@ A name nobody saved counts in neither kept nor changed.
 
 ## Results
 
-`bun --env-file=.env.local scripts/experiment-material-category.ts --live --cases <file>`
-asks about each name in both criteria orders. `--dry-run` sends nothing and still prints
-the keyword lookup's baseline. All names are made up.
+The experiment asked about each name in both criteria orders and compared the answers with
+a keyword lookup. All names are made up. If the script is gone from the tree, find it with
+`git log -- scripts/experiment-material-category.ts`.
 
 | Measure | Messy holdout (207 names) | Clean holdout (40 names) |
 | --- | --- | --- |

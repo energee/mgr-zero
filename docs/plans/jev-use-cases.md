@@ -136,8 +136,9 @@ Shown as described in "Suggestions in forms" below.
 
 ## Shared plumbing
 
-- **Experiment shape:** `scripts/experiment-material-category.ts` (`--dry-run`, `--live`,
-  both criteria orders). Compare with a plain-code baseline first.
+- **Experiment shape:** a script with `--dry-run` and `--live` that asks in both criteria
+  orders, as the material-kind experiment did (`jev-suggestions.md`, Results). Compare with
+  a plain-code baseline first.
 - **Client:** `experimental_decide` from the AI SDK with `resolveDecisionModel`. Do not
   copy the production experiment's `fetch`.
 - **Reads:** one `defineQuery` operation serves the UI, `/api/command`, MCP and Ask MGR.
