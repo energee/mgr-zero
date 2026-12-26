@@ -68,10 +68,10 @@ describe("Order history view", () => {
 
   it("gives the brewery's number as a phone link when it has one, so Call is something the buyer can do", () => {
     const withPhone = htmlOf(createElement(PortalOrdersView, { model: toPortalOrdersViewProps({ ...portalOrdersList, breweryPhone: "(610) 555-0142" }) }));
-    expect(withPhone).toContain("Need a change? Contact Demo Brewing.");
+    expect(withPhone).toContain("To change a placed order, contact Demo Brewing.");
     expect(withPhone).toMatch(/Call <a href="tel:\(610\) 555-0142"[^>]*>\(610\) 555-0142<\/a>\./);
     const without = htmlOf(createElement(PortalOrdersView, { model: toPortalOrdersViewProps(portalOrdersList) }));
-    expect(without).toContain("Need a change? Contact Demo Brewing.");
+    expect(without).toContain("To change a placed order, contact Demo Brewing.");
     expect(without).not.toContain("tel:");
     // The page passes the phone it already loaded with the buyer's account.
     expect(readFileSync("app/(portal)/portal/orders/page.tsx", "utf8")).toContain("breweryPhone: customer.breweryPhone");
@@ -183,7 +183,7 @@ describe("Order detail view", () => {
       },
     });
     expect(model.lines[0]).toMatchObject({ detail: "ordered 10 · shipped 4", warning: true });
-    expect(model.shortageExplanation).toMatch(/Two cases damaged during picking.*unshipped 6.*no units remain to ship/i);
+    expect(model.shortageExplanation).toMatch(/Two cases damaged during picking.*other 6 units were cancelled/i);
     expect(model.shortageExplanation).not.toMatch(/nothing remains due/i);
     expect(model.invoice?.detail).toBe("Unpaid");
     expect(model.invoice?.amount).toBe(money(4 * SKU_HAZY.unit_price_cents));

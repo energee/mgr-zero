@@ -139,6 +139,16 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
     expect(reason).toContain(skuName);
   });
 
+  it("Complete transfer asks no reason for a line picked short: a transfer has no Reason field (#2528)", () => {
+    const form = (kind: string) => html(createElement(ShipForm, { timeZone: "UTC", available: { bins: [], destinationBins: [], stock: [] }, snapshot: {
+      order: { id: "o", order_no: 8, kind, from_location_id: "w", to_location_id: "t" },
+      lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 5, qty_picked: 3, qty_shipped: null, skus: { name: "Pils keg" } }],
+      locations: [{ id: "w", name: "Warehouse" }, { id: "t", name: "Taproom" }],
+    } as ShippingSnapshot }));
+    expect(describedButton(form("wholesale"), "Ship order")).toContain("a reason for shipping Pils keg short");
+    expect(describedButton(form("taproom_transfer"), "Complete transfer")).not.toContain("a reason");
+  });
+
   it("Record brew day names what is still open, even after every row is confirmed", () => {
     const confirmed = { ...brewTimelineQuarry, ingredients: brewTimelineQuarry.ingredients.map(row => ({ ...row, confirmed: true })) };
     describedButton(html(createElement(BrewTimelineView, { model: confirmed })), "Record brew day", /^Still needed: a source for Chit Malt\.$/);

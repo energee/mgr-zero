@@ -87,7 +87,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
     {E.edit("Requested ship date", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
     {dateWarning && E.note(dateWarning)}
     {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
-    {E.info("Saving keeps this order a draft and refreshes line prices. Submit from the order when ready.")}
+    {model.kind === "wholesale" && E.info("Saving reprices every line at current prices.")}
     {E.sp()}
     {E.pin(<>
       <CommandFormMessage error={error} />

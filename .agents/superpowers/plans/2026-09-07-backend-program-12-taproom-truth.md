@@ -15,7 +15,7 @@ the caller-supplied completion loss first sketched here.
   movement, and needs no Taproom channel or POS connection.
 - `get_taproom_count({ countId })` returns the saved count, its prior count, every
   observation and the frozen BBL of each linked movement.
-- `get_taproom_count_snapshot({ locationId })` returns all current movement buckets, including historical zero balances, safe bin/SKU labels, today's brewery-local date, prior count identity, and a revision binding relevant movement IDs and prior count. SQL aggregation reads beyond API row limits. No raw lots or printed lot codes are exposed.
+- `get_taproom_count_snapshot({ locationId })` returns every current movement bucket whose recorded stock is not zero, with safe bin/SKU labels, today's brewery-local date, prior count identity, and a revision binding relevant movement IDs and prior count. SQL aggregation reads beyond API row limits. No raw lots or printed lot codes are exposed.
 - `record_taproom_count` is open to Admin, Warehouse and Taproom. Quantities are whole
   packaged units remaining. A partly full keg counts as one until it is gone. Fill chips
   never enter the ledger.

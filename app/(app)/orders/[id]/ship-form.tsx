@@ -13,7 +13,7 @@ import { ShipView } from "@/components/mgr/views/ship";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
 import { ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
-import { shipSourceLabel, toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
+import { shipSourceLabel, shipsShort, toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
 import { readShipDraft, shipBasis, shipDraftKey, writeShipDraft, type ShipChoices } from "@/lib/mgr/ship-draft";
 import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/shipment-done-view";
 import { toCompleteTransferViewProps } from "@/lib/mgr/complete-transfer-view";
@@ -23,11 +23,11 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & { kind: string; to_location_id: string | null } };
 
 /** The ship_order lines: quantities, chosen sources, and a trimmed reason for
- *  each line shipped below picked (the server refuses one without). */
+ *  each line shipped short (the server refuses one without). */
 export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, allocations: ShipmentAllocations, available: ShipSources, reasons: Record<string, string> = {}) {
   return lines.map(line => ({
     lineId: line.id, qty: Number(qtys[line.id]),
-    shortReason: Number(qtys[line.id]) < Number(line.qty_picked ?? 0) ? reasons[line.id]?.trim() || undefined : undefined,
+    shortReason: shipsShort(line, Number(qtys[line.id])) ? reasons[line.id]?.trim() || undefined : undefined,
     sources: Number(qtys[line.id]) === 0 ? [] : (allocations[line.id] ?? []).map(row => {
       const source = available.stock.find(stock => `${stock.bin_id}:${stock.lot_id ?? ""}` === row.key && stock.stock_id === line.sku_id);
       return { binId: source?.bin_id, lotId: source?.lot_id ?? null, qty: Number(row.qty), toBinId: row.toBinId || undefined };
@@ -72,6 +72,12 @@ export function shipmentSourceNeeds(lines: ShippingSnapshot["lines"], qtys: Reco
     if (new Set(keys).size !== keys.length) missing.push(`each bin and lot chosen only once for ${name}`);
     return missing;
   });
+}
+
+/** The reasons still missing from lines that ship short. */
+export function shortReasonNeeds(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, reasons: Record<string, string>): string[] {
+  return lines.filter(line => shipsShort(line, Number(qtys[line.id])) && !reasons[line.id]?.trim())
+    .map(line => `a reason for shipping ${lineLabel(line.skus).name} short`);
 }
 
 /** Match ship_order: save a submitted shortage reason, otherwise keep the
@@ -151,7 +157,10 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       label: shipSourceLabel(stock, available.bins),
     })),
   }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} disabled={busy} />;
-  const needs = shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer);
+  const needs = [
+    ...(transfer ? [] : shortReasonNeeds(snapshot.lines, qtys, reasons)),
+    ...shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer),
+  ];
   // Picking the chosen day again in the calendar clears it.
   if (pickedDay === "") needs.unshift("a shipped date");
   const reason = submitReason(needs);
@@ -160,7 +169,10 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   const messages = <CommandFormMessage error={error} />;
   const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
-  return <form className="contents" onSubmit={event => {
+  // Shipping cannot be undone, so only the button ships: Enter in a box does not submit (#2459).
+  return <form className="contents" onKeyDown={event => {
+    if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault();
+  }} onSubmit={event => {
     event.preventDefault();
     if (busy || reason) return;
     const ship = buildShipLines(snapshot.lines, qtys, allocations, available, reasons);

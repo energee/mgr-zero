@@ -3,7 +3,7 @@
 import { docNo } from "./doc-no";
 import { money } from "./money";
 import { orderLineCents } from "./order-view";
-import { isNumber, numberNotationError } from "./quantity-input";
+import { isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type ReturnCreditLineView = {
@@ -87,16 +87,26 @@ export function returnQuantityError(qty: string, line: Pick<ReturnCreditLineView
 }
 
 /** Only beer needs a disposition; empty-keg check-in needs a destination but
- * a refund on its own asks for neither. */
-export function returnCreditReason({ lines, quantities, reason, locationId, binMissing, returnEmptyKegs = false }: {
-  lines: ReturnCreditLineView[]; quantities: Record<string, string>; reason: string; locationId: string; binMissing: boolean; returnEmptyKegs?: boolean;
+ * a refund on its own asks for neither. `returning` is the lines about to be
+ * sent (buildReturnLines): return_shipment refuses one whose shipped sources do
+ * not add up to its quantity, so that line's beer is named here first. */
+export function returnCreditReason({ lines, quantities, returning = [], reason, locationId, binMissing, returnEmptyKegs = false }: {
+  lines: ReturnCreditLineView[]; quantities: Record<string, string>; returning?: { invoiceLineId: string; qty: number; sources?: { qty: number }[] }[];
+  reason: string; locationId: string; binMissing: boolean; returnEmptyKegs?: boolean;
 }): string | null {
-  const missing = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line)).map(line => `a valid quantity for ${line.name}`);
+  const invalid = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line));
+  const missing = invalid.map(line => `a valid quantity for ${line.name}`);
   if (!missing.length && !lines.some(line => Number(quantities[line.key]) > 0)) missing.push("a quantity to return");
   const returningBeer = lines.some(line => line.step !== "1" && Number(quantities[line.key]) > 0);
   if (returningBeer && !reason) missing.push("a reason");
   if ((returningBeer || returnEmptyKegs) && !locationId) missing.push("a return location");
   if ((returningBeer || returnEmptyKegs) && binMissing) missing.push("a return bin");
+  for (const line of lines) {
+    const sent = returning.find(item => item.invoiceLineId === line.key);
+    if (!sent?.sources || invalid.includes(line)) continue;
+    const sourceTicks = sent.sources.reduce((ticks, source) => ticks + toTicks(source.qty), 0);
+    if (sourceTicks !== toTicks(sent.qty)) missing.push(`shipped source quantities that add up to ${sent.qty} for ${line.name}`);
+  }
   return submitReason(missing);
 }
 
@@ -153,6 +163,6 @@ export function toReturnCreditViewProps({
     returningBeer,
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
     tape: returningBeer && !reason ? [] : tape,
-    note: refusedDeliveryId ? "Check in only refused beer here. Return accepted beer separately from the invoice." : "Full kegs return their shells automatically. For a deposit-only refund, check in empty kegs here only if they are arriving now.",
+    note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",
   };
 }
