@@ -43,9 +43,10 @@ function linesChanged(lines: SavedLine[], edits: LineEdits): boolean {
  *  With `coded` (a confirmed or picked order) the reason is a code from ORDER_CHANGE_REASONS
  *  and `reason` is its note, required only for other; without it (Confirm order's
  *  submitted order) `reason` is the required free text.
+ *  `skus` are the ones an added line may pick. An added line put back with a SKU no longer among them holds the save, because its picker reads blank.
  *  `onEdit` hears every change made on screen; setEdits, which puts back kept changes, does not call it. */
-export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved, onEdit, coded = false }: {
-  onSaved?: (data: unknown) => void; onEdit?: (edits: LineEdits) => void; coded?: boolean;
+export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved, onEdit, coded = false, skus = [] }: {
+  onSaved?: (data: unknown) => void; onEdit?: (edits: LineEdits) => void; coded?: boolean; skus?: { id: string }[];
 } = {}) {
   const action = useCommandAction();
   const [edits, setEdits] = useState(() => noEdits(lines));
@@ -86,7 +87,7 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
       if (coded && !reasonCode) { action.setError("Choose a reason"); return; }
       if (coded && reasonCode === "other" && !trimmedReason) { action.setError("Add a note for Other"); return; }
       if (!coded && !trimmedReason) { action.setError("Reason required"); return; }
-      if (added.some((l) => !l.skuId)) { action.setError("Choose a SKU for each added line, or remove it."); return; }
+      if (added.some((l) => !skus.some((sku) => sku.id === l.skuId))) { action.setError("Choose a SKU for each added line, or remove it."); return; }
       // A blank quantity is held above with its line's correction, never dropped:
       // adjust_order_lines replaces every line, so dropping it would remove the SKU (#433).
       void action.run("adjust_order_lines", { orderId, expectedLines: Object.fromEntries(reviewedLines.map(line => [line.id, Number(line.qty_ordered)])), ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
@@ -141,7 +142,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
       setNotice(null);
     } catch { setNotice(NOT_KEPT); }
   }
-  const edit = useLineQuantities(orderId, lines, { coded: true, onEdit: keep, onSaved: (data) => { sessionStorage.removeItem(key); onSaved(data); } });
+  const edit = useLineQuantities(orderId, lines, { coded: true, skus, onEdit: keep, onSaved: (data) => { sessionStorage.removeItem(key); onSaved(data); } });
   const { setEdits } = edit;
   // The server drew this order without the tab's storage, so the kept changes come in after it loads.
   useEffect(() => {

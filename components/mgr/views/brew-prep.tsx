@@ -53,9 +53,9 @@ export function BrewFooter({ children }: { children: ReactNode }) {
 /** The verbs of an unsaved change: stuck to the bottom of the page's or sheet's scroll at every width, so they are in
  *  reach wherever the change was made. The negative offsets reach the page column's padding (app-shell: p-4, md:py-6,
  *  and md:px-8 as --page-bleed) or, where --page-bleed is unset, the sheet's (record-sheet: px-4, md:px-6 md:pb-6).
- *  A phone with a home indicator pads the sheet further; the shadow covers that strip, as on the brand page's bar. */
+ *  A phone with a home indicator pads the sheet further; the shadow covers that strip. --bar is the surface under it, the page or the sheet, as on the brand page's bar. */
 export function SaveBar({ children }: { children: ReactNode }) {
-  return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 shadow-[0_2rem_0_var(--background)] md:-bottom-6 md:-mx-[var(--page-bleed,1.5rem)] md:flex-row md:items-end md:justify-end md:gap-4 md:px-[var(--page-bleed,1.5rem)]">{children}</div>;
+  return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-(--bar) px-4 py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)] md:-bottom-6 md:-mx-[var(--page-bleed,1.5rem)] md:flex-row md:items-end md:justify-end md:gap-4 md:px-[var(--page-bleed,1.5rem)]">{children}</div>;
 }
 
 /** What happens after knockout: the rows cellarPlanRows made, on Prep, Brew day and the recorded plan sheet, under

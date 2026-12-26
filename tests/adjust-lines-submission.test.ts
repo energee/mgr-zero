@@ -36,7 +36,7 @@ function submit(state: { qtys?: Record<string, string>; reason?: string; code?: 
   const event = { preventDefault: vi.fn(), target: nested ? {} : form, currentTarget: form } as unknown as FormEvent<HTMLFormElement>;
   harness.values = [null, { qtys: state.qtys ?? { line: "2", gone: "1" }, reason: state.reason ?? "", added: state.added ?? [], removed: state.removed ?? [], reasonCode: state.code ?? "customer_request" }];
   OrderLinesEditor({
-    orderId: "order", lines, editable: true, skus: [], warnings: [], onSaved: vi.fn(),
+    orderId: "order", lines, editable: true, skus: [{ id: "new", label: "New SKU" }], warnings: [], onSaved: vi.fn(),
     model: toOrderViewProps(orderConfirmedWholesale),
   }).props.onSubmit(event);
 }
@@ -66,6 +66,12 @@ describe("order line edit submit boundaries", () => {
   it("leaves a blank note out", () => {
     submit({ reason: "  ", code: "short" });
     expect(harness.run.mock.calls[0][1]).toEqual({ orderId: "order", expectedLines: { line: 5, gone: 1 }, reasonCode: "short", lines: [{ skuId: "sku", qty: 2 }, { skuId: "old", qty: 1 }] });
+  });
+
+  it("holds a kept added line whose SKU is no longer offered: the picker shows it blank", () => {
+    submit({ qtys: { line: "5", gone: "1", n1: "3" }, added: [{ key: "n1", skuId: "retired" }] });
+    expect(harness.run).not.toHaveBeenCalled();
+    expect(harness.setError).toHaveBeenCalledWith("Choose a SKU for each added line, or remove it.");
   });
 
   it("leaves a removed line out and sends an added one with its quantity", () => {
