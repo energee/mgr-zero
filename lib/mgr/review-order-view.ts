@@ -29,10 +29,9 @@ export type ReviewOrderLineView = {
 
 export type ReviewOrderViewModel = {
   lines: ReviewOrderLineView[];
-  depositDetail?: string;
-  depositAmount?: string;
+  depositAmount: string;
   subtotal: string;
-  amountBeforeTax?: string;
+  amountBeforeTax: string;
   tax: string;
   shipTo: string;
   requestedDate: string;
@@ -40,8 +39,8 @@ export type ReviewOrderViewModel = {
   po: string;
   info: string;
   placeVerb: string;
-  deposits?: { key: string; name: string; detail: string; amount: string }[];
-  oneWayFees?: { key: string; name: string; detail: string; amount: string }[];
+  deposits: { key: string; name: string; detail: string; amount: string }[];
+  oneWayFees: { key: string; name: string; detail: string; amount: string }[];
   estimatedTotal?: string;
   note?: string;
   /** The cart's pallet fit; the quote carries no package facts, so it comes from the cart. */
@@ -66,7 +65,6 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
     })),
     deposits: quote.deposits.map((deposit, index) => ({ key: String(index), name: `${deposit.name} deposit`, detail: `Quantity ${deposit.qty} at ${money(deposit.unitPriceCents)}`, amount: money(deposit.amountCents) })),
     oneWayFees: (quote.oneWayFees ?? []).map((fee, index) => ({ key: String(index), name: "One-way keg fee", detail: `${fee.name} · quantity ${fee.qty} at ${money(fee.unitPriceCents)}`, amount: money(fee.amountCents) })),
-    depositDetail: "Quoted keg deposits",
     depositAmount: money(quote.depositCents),
     subtotal: money(quote.subtotalCents),
     amountBeforeTax: money(quote.amountBeforeTaxCents),

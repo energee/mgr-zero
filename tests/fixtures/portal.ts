@@ -63,7 +63,6 @@ export const ridgelineShop: ShopSnapshot = {
     { brand_name: "Pils", planned_week: "2026-09-21", listed: true },
     { brand_name: "Saison", planned_week: "2026-10-05", listed: false },
   ],
-  depositCentsPerKeg: 3000,
 };
 
 export const ridgelineQuote: PortalQuote = {
