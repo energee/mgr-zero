@@ -361,10 +361,10 @@ describe("Shipment done view", () => {
     expect(model.tape[0][0]).toContain("one keg dented");
     expect(model.tape[0][0]).not.toMatch(/\b[A-Z]{2}\b/);
   });
-  it("names each line by brand and format, and names no destination on a pickup order", () => {
+  it("names each line by brand and format, then its destination as the Ship page does", () => {
     const lines = [{ ...orderShipmentDone.lines[0], skus: { name: "Amphibian #6 · Case", brands: { name: "Dart Frog #6", alias: "Amphibian #6" }, formats: { name: "Case" } } }];
-    const pickup = toShipmentDoneViewProps({ ...orderShipmentDone, order: { ...orderShipmentDone.order, pickup: true, ship_tos: { country: "US", state: "PA" } }, lines });
-    expect(pickup.tape[0][0]).toBe("−4 Dart Frog #6 · Case · removed for sale");
+    const model = toShipmentDoneViewProps({ ...orderShipmentDone, order: { ...orderShipmentDone.order, ship_tos: { country: "US", state: "PA" } }, lines });
+    expect(model.tape[0][0]).toBe("−4 Dart Frog #6 · Case · removed for sale · ships to PA");
   });
   it("#815 shows saved shell shortages without inventing warnings on legacy receipts", () => {
     // Two short pools at one location must read differently: pool and size are named.
