@@ -26,7 +26,12 @@ never its requested quantity. After a partial pick, a line never picked counts a
 zero, so a receipt quantity for it is refused. If the transfer has a stop on a route
 that has not departed, depart the route or remove the stop before receiving.
 `get_stock_transfer` reads a line with no pick as `qty_picked: 0`, not `null`,
-on a picked or in-transit transfer.
+on a picked or in-transit transfer. Once a transfer is received, each line also
+has `qty_received`, worked out from the ledger rows. Those rows name the item
+and the bin, not the line. Lines with the same item and the same two bins share
+the amount: picked lines are filled first, then in entry order. `qty_received`
+is `null` when one item's lines cross between several source and destination
+bins and the bin totals do not settle the line.
 
 `create_bin` and `update_bin` reject a name already used by another bin at the same
 location, comparing after trimming spaces and ignoring case. The refusal is
@@ -251,7 +256,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One stock transfer with its lines, location and bin names
+One stock transfer with its lines, location and bin names, and what each line received
 
 | Field | Type | Required |
 | --- | --- | --- |

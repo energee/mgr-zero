@@ -1208,15 +1208,19 @@ A saved **New transfer** link opens the dialog over the list. For Sales alone it
 
 Select a row in **Transfers**. Check **From**, **To** and **Status**. Lines appear in entry order, in **units** for SKUs, **kegs** for keg pools or the material's base unit.
 
-- For a new **Submitted** transfer, use the full requested quantity. There is no separate Pick button. **Receive** records the full pick first, then receives the stock.
-- If a transfer already shows *picked of requested*, receive only the picked amount. For example, **3 of 5 units** means receive 3, not 5. A line picked at zero moves nothing.
+- For a new **Submitted** transfer, enter up to the requested quantity. There is no separate Pick button. **Receive** records what you entered as the pick, then receives it.
+- If a transfer already shows *picked of requested*, enter up to the picked amount. For example, **3 of 5 units** means receive 3 or fewer. A line picked at zero moves nothing.
 - If the transfer is on a planned route, depart the route or remove the stop before receiving it.
 
-For each SKU or material, enter how much came from each source in the bin. Each lot shows its available quantity. Stock recorded without a lot reads **Untracked / legacy stock**. A single source starts with the full amount. With several sources the entries start blank; split the amount across the actual sources so the line totals match.
+For each line, enter how much came from each source in the bin. Each lot shows its available quantity. Stock recorded without a lot, and every empty keg, reads **Untracked / legacy stock**. A single source starts with the full amount. With several sources the entries start blank; split the amount across the sources you took it from. The line above them totals what you entered, such as **Receiving 8 of 10.**
+
+**To receive less than the transfer asked for**, enter the smaller amount. Enter **0** on a line when none of it is received. A line left blank is unfinished, so **Receive** stays unavailable. If nothing at all is received, cancel the transfer instead.
+
+What you do not receive never leaves the source bin's record, and it is not added at the destination. The received transfer shows **8 of 10 units** and **2 not received** on that line. A transfer made by an agent or the API can move one item between several bins at once. If MGR cannot tell which line moved what, the line says **received quantity not known**. The stock recorded in each bin is still right: open **Contents** on the [location's page](#locations) to see it. A received transfer is final. If the missing stock is still in the source bin, create a new transfer for it when it is ready to move. If it is gone, [record a loss](#inventory) at the source bin. For a missing material, count it there. For missing empty kegs, use [Record keg event](#record-a-keg-event) with the reason **Lost** at the source bin. Until you do, MGR still counts it as in stock at the source.
 
 Select **Receive**. MGR checks lines drawing on the same stock together. If picking fails, the transfer keeps its status. A successful pick does not reserve stock: if two transfers pick the same stock, the second receipt can fail.
 
-If you see **Not enough stock in the selected bin and lot**, check the quantity still available. Correct the lot split if the stock is in another lot in that bin. If the bin cannot cover the transfer, cancel it and create a new one for the available amount or choose a different source. A failed receipt moves no stock, but the pick can remain recorded. If the outcome is unknown, resolve the saved request before taking another action.
+If you see **Not enough stock in the selected bin and lot**, check the quantity still available. Correct the lot split if the stock is in another lot in that bin. If the bin cannot cover the transfer, enter the amount it can cover, or cancel the transfer and choose a different source. A failed receipt moves no stock, but the pick can remain recorded. If the outcome is unknown, resolve the saved request before taking another action.
 
 Receipt records both sides of the move together. Stock changes location without counting as a removal, and the keg fleet total stays the same. For samples, losses and other lot-specific changes, see [Record a movement](#inventory).
 
@@ -1422,7 +1426,7 @@ A pool is one group of kegs you count together: **Owned**, **Leased**, or **Pay 
 
 Both costs take zero or more, with at most two decimal places; exponent notation is not accepted.
 
-### Record a keg event
+### Record a keg event [#record-a-keg-event]
 
 1. Select **Record keg event** and choose the pool and size. It needs at least one location and one pool in service; until then it is unavailable and says what is missing, such as *Recording a keg event needs a keg pool in service.*
 2. Choose the **Reason**. The reason is the direction, so the quantity is always positive:
