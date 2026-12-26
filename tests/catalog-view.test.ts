@@ -865,6 +865,12 @@ describe("Format view", () => {
     expect(html).not.toMatch(/→/);
   });
 
+  it("does not link New format, itself a sheet on Catalog, to a page that adds a smaller package", () => {
+    const html = htmlOf(createElement(FormatView, { model: { ...toFormatViewProps(formatCan), composed: true }, canCompose: true }));
+    expect(html).toContain("No eligible smaller packages exist yet. Create a package format, then return here.");
+    expect(html).not.toContain("<a ");
+  });
+
   it("offers Pallet fit only to Admin, with what it means", () => {
     expect(htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan) }))).not.toMatch(/Pallet fit/);
     const html = htmlOf(createElement(FormatView, { model: toFormatViewProps(formatCan), canSetPalletFit: true }));

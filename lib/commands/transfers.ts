@@ -4,7 +4,8 @@
 // command-request claim; a move inside one location is move_stock_bin
 // (inventory.ts), and create_stock_transfer refuses same-location pairs.
 import { z } from "zod";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap } from "./registry";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
+import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, type Ctx } from "./registry";
 import { stockLine } from "./stock-line";
 
 const roles = ["admin", "warehouse"] as const;
@@ -63,8 +64,56 @@ defineCommand({
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_stock_transfer", { p_transfer: i.transferId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
 
+type TransferLine = { sku_id: string | null; material_id: string | null; keg_pool_id: string | null; keg_size: string | null; from_bin_id: string; to_bin_id: string; qty: number; qty_picked: number | null };
+
+/** What each line of a received transfer moved, read from the rows its receipt wrote: one out of the source bin and one into the destination bin.
+ *  A line takes up to its pick from what both bins recorded. Lines with the same item and the same two bins share those rows, in entry order.
+ *  The rows do not name their line. When one item's lines cross between several source and destination bins, a line these bin totals cannot settle reads null. */
+async function receivedPerLine(ctx: Ctx, transfer: { id: string; received_at: string | null }, lines: TransferLine[]): Promise<(number | null)[]> {
+  const receivedAt = transfer.received_at!;
+  const note = `transfer ${transfer.id}`;
+  const [skus, materials, kegs] = await Promise.all([
+    // Beer rows carry the clock, not the transaction's start, so they come just after received_at. The next day bounds the scan.
+    lines.some(line => line.sku_id) ? completeRows("Received beer", start => ctx.db.from("inventory_movements").select("sku_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).gte("created_at", receivedAt).lt("created_at", new Date(Date.parse(receivedAt) + 86_400_000).toISOString())
+      .eq("ref", transfer.id).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    lines.some(line => line.material_id) ? completeRows("Received materials", start => ctx.db.from("material_movements").select("material_id, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("created_at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+    lines.some(line => line.keg_pool_id) ? completeRows("Received kegs", start => ctx.db.from("keg_events").select("pool_id, keg_size, bin_id, qty", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("at", receivedAt).eq("note", note).order("id").range(start, start + PAGE_SIZE - 1)) : [],
+  ]);
+  // A transfer is between two locations, so a bin is only ever a source or a destination.
+  const left = new Map<string, number>();
+  const key = (item: string | null, kegSize: string | null, binId: string | null) => [item, kegSize, binId].join();
+  const add = (at: string, qty: number) => left.set(at, (left.get(at) ?? 0) + toTicks(Math.abs(qty)));
+  for (const row of skus) add(key(row.sku_id, null, row.bin_id), row.qty);
+  for (const row of materials) add(key(row.material_id, null, row.bin_id), row.qty);
+  for (const row of kegs) add(key(row.pool_id, row.keg_size, row.bin_id), row.qty);
+  const waiting = lines.map((line, index) => {
+    const item = line.sku_id ?? line.material_id ?? line.keg_pool_id;
+    const bins = [key(item, line.keg_size, line.from_bin_id), key(item, line.keg_size, line.to_bin_id)];
+    return { index, picked: line.qty_picked !== null, most: toTicks(line.qty_picked ?? line.qty), bins };
+  }).sort((a, b) => Number(b.picked) - Number(a.picked)); // An unpicked line takes only what the picked ones leave.
+  /** One bin settles a line when it recorded nothing, recorded the full pick of every line using it, or serves this pair of bins alone. */
+  const settles = (bin: string, pair: string[]) => {
+    const sharing = waiting.filter(line => line.bins.includes(bin));
+    const recorded = left.get(bin) ?? 0;
+    return recorded === 0 || recorded >= sharing.reduce((sum, line) => sum + line.most, 0) || sharing.every(line => line.bins.join() === pair.join());
+  };
+  const received = lines.map((): number | null => null);
+  for (;;) {
+    const next = waiting.findIndex(({ bins }) => bins.some(bin => settles(bin, bins)));
+    if (next < 0) break;
+    const [{ index, most, bins }] = waiting.splice(next, 1);
+    const moved = Math.min(most, ...bins.map(bin => left.get(bin) ?? 0));
+    for (const bin of bins) left.set(bin, (left.get(bin) ?? 0) - moved);
+    received[index] = fromTicks(moved);
+  }
+  return received;
+}
+
 defineQuery({
-  name: "get_stock_transfer", description: "One stock transfer with its lines, location and bin names",
+  name: "get_stock_transfer", description: "One stock transfer with its lines, location and bin names, and what each line received",
   roles: [...readRoles],
   input: z.object({ transferId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -84,7 +133,9 @@ defineQuery({
     const binIds = [...new Set(lines.flatMap(line => [line.from_bin_id, line.to_bin_id]))];
     const bins = await inChunks(binIds, async chunk => (await unwrap(ctx.db.from("bins").select("id, name")
       .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []);
-    return { transfer, lines, bins };
+    if (status !== "received") return { transfer, lines, bins };
+    const received = await receivedPerLine(ctx, transfer!, lines);
+    return { transfer, lines: lines.map((line, index) => ({ ...line, qty_received: received[index] })), bins };
   },
 });
 

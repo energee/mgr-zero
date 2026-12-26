@@ -335,13 +335,16 @@ defineCommand({
 
 // ---- queries ----
 
+/** Who an order is for, as orderParty names it. */
+const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
+
 defineQuery({
-  name: "list_orders", description: "Orders newest-first with each one's delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
+  name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
   roles: [...readRoles],
   input: numberedHistorySchema({ customerId: z.string().uuid().optional(), status: z.enum(ORDER_FILTERS).optional().describe("Only orders in this status; delivered means shipped with the stop closed delivered or partly delivered") }),
   handler: async (ctx, i) => {
     // Delivered is not an orders.status; it is a shipped order whose stop closed delivered or partial (#1483).
-    let q = ctx.db.from("orders").select(i.status === "delivered" ? "*, customers(name), shipments!inner(deliveries!inner(outcome))" : "*, customers(name), shipments(deliveries(outcome))", { count: i.page === undefined ? undefined : "exact" })
+    let q = ctx.db.from("orders").select(i.status === "delivered" ? `*, ${ORDER_PARTY}, shipments!inner(deliveries!inner(outcome))` : `*, ${ORDER_PARTY}, shipments(deliveries(outcome))`, { count: i.page === undefined ? undefined : "exact" })
       .eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.status === "delivered") q = q.eq("status", "shipped").in("shipments.deliveries.outcome", ["delivered", "partial"]);
     else if (i.status) q = q.eq("status", i.status);
@@ -391,7 +394,7 @@ defineQuery({
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [order, lines, events, shipment, deposits] = await Promise.all([
-      unwrap(ctx.db.from("orders").select("*, customers(name), sale_channels(name), ship_tos(label, country, city, state)")
+      unwrap(ctx.db.from("orders").select(`*, ${ORDER_PARTY}, sale_channels(name), ship_tos(label, country, city, state)`)
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
       completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit), format_volume:format_volumes(bbl_per_unit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
@@ -495,7 +498,7 @@ defineQuery({
   // confirmed/picked order. id breaks ship-date ties so pages never overlap.
   handler: (ctx, i) => completeRows("Pick sheet", start => {
     let q = ctx.db.from("orders")
-      .select("*, customers(name), order_lines(*, skus(name, brands(name, alias), formats(name)))", { count: "exact" })
+      .select(`*, ${ORDER_PARTY}, order_lines(*, skus(name, brands(name, alias), formats(name)))`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("status", ["confirmed", "picked"]);
     if (i.date) q = q.eq("requested_ship_date", i.date);
     return q.order("requested_ship_date", { ascending: true }).order("id").range(start, start + PAGE_SIZE - 1);
@@ -615,25 +618,36 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
+  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [brewery, pars] = await Promise.all([
+    const [brewery, pars, openLines] = await Promise.all([
       unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
       completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
         .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
         .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Open taproom orders", start => ctx.db.from("order_lines")
+        .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+        .eq("orders.kind", "taproom_transfer").eq("orders.to_location_id", i.locationId).in("orders.status", ["submitted", "confirmed", "picked"])
+        .order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
+    // A counted line brings its count, less any beer to put back after it was lowered. Raising a line clears its count.
+    const onOrderTicks = new Map<string, number>();
+    for (const line of openLines) {
+      const qty = Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered);
+      onOrderTicks.set(line.sku_id, (onOrderTicks.get(line.sku_id) ?? 0) + toTicks(qty));
+    }
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand)));
+      const onOrder = onOrderTicks.get(p.sku_id) ?? 0;
+      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand) - onOrder));
       const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: fractional ? gap : Math.ceil(gap) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap) };
     });
   },
 });

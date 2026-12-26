@@ -89,6 +89,16 @@ A late record adds a lot and stock. It does not replace prior outputs, and it pr
 occupants, closed batches, original losses, other loss allocations and filed periods. An offset
 against a loss carries that loss's reporting date. Finished stock uses the packaging day.
 
+**Cancelling a run started by mistake (Admin, Brewer or Warehouse).** Call `cancel_packaging_run` with the `runId` of an open run. Use it instead of closing the run at zero: a close always writes a lot, and an empty lot still shows in lot lists, search and ingredient recall. Find the run with `list_packaging_runs`, which lists unfinished runs.
+
+The run must have nothing recorded on it. Recorded work is a count, barrels drawn, material use, a tank adjustment, a lot, or an output with an actual quantity. A tank that is awaiting counts also blocks the cancel. Each refusal is `400 bad_request` with the reason as `error.message`, and nothing is written. A run that is already cancelled is refused the same way.
+
+On success the response `data` is the run with its cancellation time set. Its start time is unchanged, so a run started by mistake still shows that it was started. It leaves `list_packaging_runs` and is listed by `list_packaging_history`. The cancel writes no stock and moves no beer.
+
+`reschedule_packaging_run` refuses a started run with the same `400 bad_request`, so a started run can only be closed or cancelled.
+
+A retry with the same `requestId` and `runId` returns the original result and writes nothing again. Reusing the `requestId` with a different `runId` is `409 conflict`. A role outside Admin, Brewer or Warehouse gets `403 permission_denied`.
+
 {/* ops:packaging */}
 
 ## cancel_packaging_run [#cancel_packaging_run]

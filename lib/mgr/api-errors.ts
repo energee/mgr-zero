@@ -1,8 +1,7 @@
 // lib/mgr/api-errors.ts — every failure POST /api/command can return, with the
-// caller's remedy. The codes themselves are raised in app/api/command/route.ts
-// and lib/commands/registry.ts; tests/api-docs.test.ts greps those files and
-// fails when one is raised that this list does not explain, so the errors page
-// cannot fall behind the code that produces it.
+// caller's remedy. tests/api-docs.test.ts reads the endpoint, the commands and
+// the provider modules they call, and fails when one names a code this list
+// does not explain.
 export type ApiError = { code: string; status: number; meaning: string; remedy: string };
 
 export const API_ERRORS: ApiError[] = [
@@ -18,6 +17,8 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Report it; the operation registration must be corrected before the server can start." },
   { code: "bad_request", status: 400, meaning: "A domain rule refused the write, such as shipping an order that was never picked, or a number was out of range for its field.",
     remedy: "Read the message: it is the rule, written for a person. Change the state or the input." },
+  { code: "validation_error", status: 400, meaning: "QuickBooks rejected the receipt Bill sent by `post_receipt_bill`. No Bill was created.",
+    remedy: "Correct the vendor or purchase account in Accounting, then send the command again with `newAttemptReason: \"corrected\"` and a new `requestId`." },
   { code: "duplicate_command", status: 400, meaning: "Two operations tried to register the same name. A server fault, not a caller one.",
     remedy: "Report it; no request will succeed until it is fixed." },
   { code: "unauthenticated", status: 401, meaning: "No usable session cookie or bearer token, or an agent token whose grant was revoked.",
@@ -42,6 +43,8 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Read the plan again with `get_packaging_close_plan` or `get_late_packaging_plan`, review the quantities and actuals, and save with the new `planRevision` or `reviewKey` and a new requestId." },
   { code: "context_changed", status: 409, meaning: "The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation, or the Switch user session ended or changed.",
     remedy: "Return to the original signed-in context to retry the unchanged action; otherwise review the current state before starting a new request." },
+  { code: "no_pending_invite", status: 409, meaning: "An invitation cannot be emailed again because the person has no open invitation. They may have signed in already.",
+    remedy: "Do not retry. Read the team or customer invitations again to see the person's current state." },
   { code: "invite_email_confirmed", status: 409, meaning: "An invitation cannot be emailed again because the person confirmed the address without signing in.",
     remedy: "Do not retry. Ask the person to reset their password from the sign-in page and sign in." },
   { code: "request_too_large", status: 413, meaning: "The JSON request body exceeded the 8 MiB transport limit.",
@@ -60,6 +63,8 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Wait for the number of seconds in the `Retry-After` response header, then retry. An unchanged write keeps its original `requestId`." },
   { code: "db_error", status: 500, meaning: "The database refused the write for a reason not mapped to a public code. Logged server-side.",
     remedy: "Retry once with the same `requestId`. If it persists, quote the `correlationId` from the response." },
+  { code: "query_failed", status: 500, meaning: "A numbered page of a history list was read, but its total count was unavailable.",
+    remedy: "Repeat the read. It changes nothing." },
   { code: "invite_failed", status: 502, meaning: "The invitation was interrupted before membership completion was confirmed.",
     remedy: "Retry the identical input with the same `requestId`; the saved Auth identity is reused." },
   { code: "square_order_invalid", status: 502, meaning: "Square returned malformed order data during sales sync. The failed page was not imported or recorded as covered; earlier completed pages remain saved.",
