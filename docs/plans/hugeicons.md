@@ -1,7 +1,8 @@
 # Hugeicons — where icons go, and where they never do
 
 Status: approved and shipped in #69 (merged 2026-09-03); this plan remains the placement authority.
-Skill: `.agents/skills/hugeicons` (grep `references/icon-list.md`; never guess a name).
+Find a name: `ls node_modules/@hugeicons/core-free-icons/dist/types | grep -i <word>`; each `<Name>.d.ts` is an
+importable `<Name>`. Never guess one. Free icons only: MGR has no Pro license.
 Dependency (ask-first per AGENTS.md): `@hugeicons/react` + `@hugeicons/core-free-icons`.
 
 ## The one rule

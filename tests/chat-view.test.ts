@@ -81,16 +81,16 @@ it("guards brewery quiet-hours submits for pristine, invalid, busy and changed d
   }
 });
 
-// #1509 owner decision: Brewery details owns Reading overdue after, because it
+// #1509 owner decision: Settings owns Reading overdue after, because it
 // drives Today as well as Slack. Chat shows the value and links there.
-it("shows reading cadence read-only on Chat, linked to Brewery details (#1509)", () => {
+it("shows reading cadence read-only on Chat, linked to Production defaults (#1509)", () => {
   const markup = renderToStaticMarkup(createElement(ChatSettingsView, { health: chatConnected, timezone: "America/New_York", readingDueHours: 24 }));
   expect(markup).not.toContain('aria-label="Reading overdue after (hours)"');
   expect(markup).not.toContain("Save reading cadence");
   expect(markup).toContain("Reading overdue after");
-  expect(markup).toContain("24 hours · set in Brewery details");
+  expect(markup).toContain("24 hours · set in Production defaults");
   const live = renderToStaticMarkup(createElement(ChatSettingsView, { health: chatConnected, timezone: "UTC", readingDueHours: 36, backHref: "/settings", fields: null, delivery: null }));
-  expect(live).toMatch(/<a[^>]*href="\/settings"[^>]*>[\s\S]*?Reading overdue after[\s\S]*?36 hours · set in Brewery details/);
+  expect(live).toMatch(/<a[^>]*href="\/settings\/production"[^>]*>[\s\S]*?Reading overdue after[\s\S]*?36 hours · set in Production defaults/);
 });
 
 it("preserves personal notification reasons before linking and gates taproom quiet hours", () => {

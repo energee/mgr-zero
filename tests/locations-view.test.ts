@@ -193,7 +193,7 @@ describe("Location detail", () => {
     expect(src).toMatch(/readOnly/);
     expect(src).not.toMatch(/from "@\/components\/mgr\/e"/);
     expect(src).toMatch(/backHref: "\/locations"/);
-    // The zone is the brewery's (Settings → Timezone), read from the membership (#1148).
+    // The zone is the brewery's (Settings → Brewery details), read from the membership (#1148).
     expect(src).toMatch(/timezone: brewery\.timeZone/);
   });
 

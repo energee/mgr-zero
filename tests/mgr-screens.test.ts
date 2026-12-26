@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buyerStatus } from "../lib/mgr/order-status";
 import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { recipeIbu } from "../lib/recipe-ibu";
@@ -103,7 +103,6 @@ import { toPortalInvoiceViewProps } from "../lib/mgr/portal-invoice-view";
 import { invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
 import { toFormatsViewProps } from "../lib/mgr/formats-view";
 import { toFormatViewProps } from "../lib/mgr/format-view";
-import { toMoreViewProps } from "../lib/mgr/more-view";
 import { toPortalMeViewProps } from "../lib/mgr/portal-me-view";
 import { toPlanningViewProps } from "../lib/mgr/planning-view";
 import { toTodayViewProps } from "../lib/mgr/today-view";
@@ -161,6 +160,9 @@ function markup(node: ReactNode): string {
 function plain(html: string): string {
   return html.replace(/<[^>]*>/g, " ");
 }
+
+// AppShell always has a path in the app; outside a router Next returns null.
+vi.mock("next/navigation", async (original) => ({ ...await original<typeof import("next/navigation")>(), usePathname: () => "/" }));
 
 describe("Product views and shared controls", () => {
   const recipeHtml = markup(createElement(RecipeView, { model: recipeHazyV4 }));
@@ -767,7 +769,7 @@ describe("Product views and shared controls", () => {
   });
 
   it("keeps setup in Settings, not standing-work navigation", () => {
-    const more = markup(createElement(MoreView, { model: toMoreViewProps(moreNavs) }));
+    const more = markup(createElement(MoreView, { rows: moreNavs }));
     for (const label of ["Vendors", "Formats", "Price group", "Settings"]) expect(more).toContain(label);
     for (const label of ["Sale channels", "Locations", "Chat"]) expect(more).not.toContain(label);
     const settings = markup(createElement(SettingsView, { model: settingsDemo }));

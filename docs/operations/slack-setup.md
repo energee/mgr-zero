@@ -77,7 +77,7 @@ settings:
    verify the URL. Reinstall if prompted.
 4. In **Settings → Chat settings**, an Admin connects **MGR channel bot**.
    The channel ID defaults from the environment; the saved choice wins. Enable
-   outside agents in **Settings → Agents**. Only agents authorized by an Admin
+   outside agents in **Settings → AI and agents**. Only agents authorized by an Admin
    can read these messages. Enable replies explicitly to allow thread replies
    and reactions. Disconnect stops access, not Slack's installation; uninstall
    in Slack and revoke its token to remove it entirely.
