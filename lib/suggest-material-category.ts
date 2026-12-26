@@ -1,17 +1,16 @@
 // lib/suggest-material-category.ts — asks a decision model (Jev) for a new material's kind from its name.
 // Server-only because the caller hands it a model built with the brewery's TypeSafe key. The question and the
-// confidence gate are pure, in `lib/mgr/material-category-suggestion.ts`, so the
-// experiment script can import them under Bun, which cannot resolve "server-only".
+// confidence gate are pure, in `lib/mgr/material-category-suggestion.ts`.
 import "server-only";
 import { APICallError, experimental_decide, type Experimental_DecisionModel } from "ai";
-import { confidentChoice, MATERIAL_CATEGORY_MIN_PROBABILITY, materialCategoryQuestion, resolveDecisionModel, SUGGESTION_MODEL } from "@/lib/mgr/material-category-suggestion";
+import { confidentChoice, MATERIAL_CATEGORY_MIN_PROBABILITY, MATERIAL_CATEGORY_QUESTION, resolveDecisionModel, SUGGESTION_MODEL } from "@/lib/mgr/material-category-suggestion";
 
 /** The suggested kind, or null when no kind reached the threshold. Errors (refusal, timeout, provider down) throw. */
 export async function suggestMaterialCategory(name: string, model: Experimental_DecisionModel) {
   const result = await experimental_decide({
     model,
     state: { materialName: name },
-    questions: { category: materialCategoryQuestion() },
+    questions: { category: MATERIAL_CATEGORY_QUESTION },
     maxRetries: 0,
     abortSignal: AbortSignal.timeout(3000),
   });
