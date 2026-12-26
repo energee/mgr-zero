@@ -63,6 +63,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const [reviewing, setReviewing] = useState(false);
   const inFlight = useRef(false);
   const retry = pending?.name === "close_packaging_run" && !busy;
+  // The beer in the packages counted so far, not the planned ones.
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: plannedPackageQty(quantities[row.sku_id]), bblPerUnit: row.bbl_per_unit ?? undefined })));
   // close_packaging_run records the draw to three decimals.
   const fields = { ...typed, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(Number(draw.toFixed(3)))) };

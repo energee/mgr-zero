@@ -121,13 +121,12 @@ export function countedRequirements(planned: PackagingRequirement[], counts: Rec
 /** The material rows after a count changes. A material in `edited` keeps its rows, every other one takes its `suggested`
  *  rows in the same place, and a newly planned one joins at the end. */
 export function followSuggestions(rows: PackagingActualDraft[], edited: string[], suggested: PackagingActualDraft[]) {
-  const placed = [...new Set(rows.map(row => row.materialId))];
+  const placed = rows.map(row => row.materialId);
   const fresh = suggested.filter(row => !edited.includes(row.materialId));
   return [
     ...rows.flatMap((row, index) => {
       if (edited.includes(row.materialId)) return [row];
-      const first = rows.findIndex(item => item.materialId === row.materialId) === index;
-      return first ? fresh.filter(item => item.materialId === row.materialId) : [];
+      return placed.indexOf(row.materialId) === index ? fresh.filter(item => item.materialId === row.materialId) : [];
     }),
     ...fresh.filter(row => !placed.includes(row.materialId)),
   ];
