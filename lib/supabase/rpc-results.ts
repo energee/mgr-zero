@@ -32,6 +32,7 @@ export type RpcResults = {
   list_slack_messages: { messageId: string; ts: string; thread_ts: string; user: string; text: string }[];
   reserve_slack_post: { id: string; channel: string; thread: string; ts: string };
   reserve_slack_outcome: { id: string; channel: string; thread: string; text: string } | null;
+  reserve_slack_run_notice: { id: string; channel: string; thread: string } | null;
   slack_routine_step: {
     messageId: string; thread: string; proposalId: string | null; featureIssue: number | null;
     indicator?: SlackIndicator;
