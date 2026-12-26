@@ -18,6 +18,9 @@ export const dollarsInput = (cents: number | null | undefined): string => {
   return (cents / 100).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: 4, maximumFractionDigits: PRICE_DECIMALS });
 };
 
+/** Cents to a display string that keeps a purchase price's fraction of a cent: "$1,450.00", and "$0.0825" for 8.25. */
+export const priceText = (cents: number) => Number.isInteger(cents) ? money(cents) : `$${dollarsInput(cents)}`;
+
 /** Shift the decimal point before parsing: multiplying a float can turn $1.005 into 100.499… cents. The result
  *  keeps `decimals - 2` places of a cent: whole cents by default, four for a price typed to PRICE_DECIMALS. */
 export const toCents = (dollars: string, decimals: Decimals = 2) =>

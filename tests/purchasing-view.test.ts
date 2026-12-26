@@ -27,7 +27,7 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, purchaseOrderRow, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty, poLineTitle, poLineTotal, poTotal, receiptLineBalance } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineTitle, poLineTotal, poTotal, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
@@ -131,8 +131,7 @@ describe("Purchase orders", () => {
     const line = { qty_ordered: 10, qty_received: 8, qty_open: 0, expected_lot_code: null, material: { purchase_uom: "lb" } };
     expect(poLineDetail(line)).toBe("ordered 10 lb · received 8 lb · still due 0 lb");
     expect(poLineDetail({ ...line, expected_lot_code: "L-1" })).toBe("ordered 10 lb · received 8 lb · still due 0 lb · PO lot L-1");
-    expect(poLineQty(10, line.material)).toBe("10 lb");
-    expect(poLineQty(10, null)).toBe("10");
+    expect(poLineDetail({ ...line, material: null }, true)).toBe("ordered 10");
   });
 
   it("an order says what each line costs and what it totals, as the New PO form did (#2466)", () => {

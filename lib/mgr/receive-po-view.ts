@@ -4,7 +4,7 @@ import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-in
 import { submitReason } from "./submit-reason";
 import { poLineCents, poLineErrors, poTotalCents } from "./new-po-view";
 import type { DraftEmail } from "./po-email";
-import { dollarsInput, money, per1000, PRICE_DECIMALS } from "./money";
+import { dollarsInput, money, per1000, PRICE_DECIMALS, priceText } from "./money";
 import { plural } from "./plural";
 import { labelLineName, type LabelBrand } from "./labels";
 
@@ -68,12 +68,12 @@ type PoLineAmounts = {
 };
 
 /** A PO line quantity with its purchase unit, when the material is known. */
-export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
+const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
 
 /** What a PO line's material costs: a label per 1,000, as the label vendor quotes it, any other per purchase unit. */
 function poUnitCost({ unit_cost_cents: cents, material }: PoLineAmounts): string | undefined {
   if (material?.label_for) return per1000(cents, material.purchase_uom_factor ?? 1);
-  return cents == null ? undefined : `$${dollarsInput(cents)}/${material?.purchase_uom ?? "unit"}`;
+  return cents == null ? undefined : `${priceText(cents)}/${material?.purchase_uom ?? "unit"}`;
 }
 
 /** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot and the unit
