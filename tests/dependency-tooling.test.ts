@@ -68,6 +68,15 @@ describe("approved tooling dependency patches (#1667)", () => {
 type DependabotGroup = { patterns: string[]; "update-types"?: string[] };
 type DependabotUpdate = { "package-ecosystem": string; directories?: string[]; groups?: Record<string, DependabotGroup> };
 
+describe("Next build type check", () => {
+  // Bun skips a patch whose version is not the installed one without an error,
+  // so a Next upgrade can quietly put builds back on the TypeScript 6 compiler.
+  it("resolves the native TypeScript 7 compiler", () => {
+    const { getTypeScriptPackageInfo } = createRequire(import.meta.url)("next/dist/lib/typescript/runTypeScriptCli.js");
+    expect(getTypeScriptPackageInfo(process.cwd()).version).toMatch(/^7\./);
+  });
+});
+
 describe("Dependabot grouping", () => {
   const config = parse(readFileSync(".github/dependabot.yml", "utf8")) as { updates: DependabotUpdate[] };
   const groupsFor = (ecosystem: string) =>

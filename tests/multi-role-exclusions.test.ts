@@ -19,6 +19,7 @@ import LocationsPage from "../app/(app)/locations/page";
 import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
+import { RefreshOnReturn } from "../components/mgr/refresh-on-return";
 import { SearchSheet } from "../components/mgr/search-palette";
 import type * as PageQuery from "../lib/mgr/page-query";
 
@@ -27,6 +28,9 @@ const pageState = vi.hoisted(() => ({
   calls: [] as string[],
   quickBooks: { connected: false, state: "disconnected", realmLabel: null as string | null },
   unsent: 0,
+  failing: [] as string[],
+  taps: [] as { sku_id: string; sku_name: string }[],
+  priorCount: null as { id: string; counted_on: string } | null,
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: pageState.roles, timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }),
@@ -40,18 +44,17 @@ vi.mock("@/lib/auth/request-context", () => ({
 }));
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
 vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined }));
-vi.mock("@/lib/mgr/page-query", async importOriginal => ({
-  ...(await importOriginal<typeof PageQuery>()),
-  runPageQuery: async (name: string) => {
+vi.mock("@/lib/mgr/page-query", async importOriginal => {
+  const runPageQuery = async (name: string) => {
     pageState.calls.push(name);
     switch (name) {
       case "get_today": return [];
       case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
-      case "list_open_taps": return [];
+      case "list_open_taps": return pageState.taps;
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
-      case "get_taproom_count_snapshot": return { revision: "revision" };
+      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
       case "get_taproom_draft_projection": return null;
       case "list_taproom_counts": return [];
@@ -67,12 +70,18 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
       case "list_agent_proposals": return [];
       case "get_qbo_connection": return pageState.quickBooks;
       case "list_invoices": return { rows: [], nextCursor: null, total: pageState.unsent };
+      case "get_first_run_state": return { hasLocation: true, hasBrand: true };
       default: throw new Error(`Unexpected page query: ${name}`);
     }
-  },
-}));
+  };
+  return {
+    ...(await importOriginal<typeof PageQuery>()),
+    runPageQuery,
+    optionalPageQuery: async (name: string) => pageState.failing.includes(name) ? undefined : runPageQuery(name),
+  };
+});
 
-beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], priorCount: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -99,19 +108,26 @@ describe("live page exclusion decisions", () => {
 
   const todayHtml = async (roles: StaffRole[]) => {
     pageState.roles = roles;
-    const { notice } = (await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0].props;
-    return notice ? renderToStaticMarkup(notice) : null;
+    return renderToStaticMarkup((await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0]);
   };
 
   it("counts the invoices waiting for QuickBooks on Today for Sales, and only while there are some", async () => {
     pageState.quickBooks = { connected: true, state: "connected", realmLabel: "Books" };
-    expect(await todayHtml(["sales"])).toBeNull();
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
     pageState.unsent = 3;
     const html = await todayHtml(["sales"]);
     expect(html).toContain("3 invoices not sent to QuickBooks");
     expect(html).toContain('href="/invoices?status=unsent"');
+    expect(html).toContain("No tasks due in your queue");
     pageState.quickBooks = { connected: false, state: "disconnected", realmLabel: null };
-    expect(await todayHtml(["sales"])).toBeNull();
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
+  });
+
+  it.each(["get_qbo_connection", "list_invoices"])("still shows Today when %s fails", async name => {
+    Object.assign(pageState, { failing: [name], unsent: 3, quickBooks: { connected: true, state: "connected", realmLabel: "Books" } });
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("No tasks due in your queue");
+    expect(html).not.toContain("not sent to QuickBooks");
   });
 
   it("says on Today that QuickBooks needs reconnecting, and links only an Admin to it", async () => {
@@ -119,9 +135,12 @@ describe("live page exclusion decisions", () => {
     pageState.unsent = 3;
     const sales = await todayHtml(["sales"]);
     expect(sales).toContain("QuickBooks needs reconnecting");
-    expect(sales).not.toContain("href=");
+    expect(sales).not.toContain('href="/settings/accounting"');
     expect(sales).not.toContain("not sent to QuickBooks");
-    expect(await todayHtml(["warehouse", "brewer"])).toBeNull();
+    const admin = await todayHtml(["admin"]);
+    expect(admin).toContain("Reconnect QuickBooks");
+    expect(admin).toContain('href="/settings/accounting"');
+    expect(await todayHtml(["warehouse", "brewer"])).not.toContain("QuickBooks");
   });
 
   it("passes quiet-hours permission through the live preferences adapter", async () => {
@@ -166,8 +185,18 @@ describe("live page exclusion decisions", () => {
     expect(pageState.calls).toContain("get_taproom_count");
     for (const draftRead of ["get_taproom_count_snapshot", "get_taproom_print_labels", "get_taproom_draft_projection"]) expect(pageState.calls).not.toContain(draftRead);
     pageState.calls = [];
-    await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    const worksheet = await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
     expect(pageState.calls).toContain("get_taproom_count_snapshot");
+    // Someone back from asking Warehouse about an over-count sees the corrected stock.
+    expect(includesElement(worksheet.props.draft, RefreshOnReturn)).toBe(true);
+  });
+
+  it("names our kegs on tap above today's worksheet, and not once today is counted", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    pageState.taps = [{ sku_id: "sku", sku_name: "Porter" }];
+    expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
+    pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
+    expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {

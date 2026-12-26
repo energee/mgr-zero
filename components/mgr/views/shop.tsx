@@ -102,14 +102,13 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   })}</div>;
   let body: ReactNode;
   if (section === "pre-order") body = model.preOrder ? <>
-    {E.polite("Order ahead from planned batches. Each ship date becomes its own order, which the brewery confirms.")}
+    {E.polite("Each ship date becomes its own order.")}
     {model.preOrder.note ? <p className="text-sm text-muted-foreground">{model.preOrder.note}</p> : null}
     {brands(model.preOrder.groups)}
     {model.preOrder.planned.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail)}</Fragment>)}
   </> : E.blank({ title: "Nothing open for pre-order yet" });
   else if (model.empty) body = E.blank(model.empty);
   else body = model.groups.length ? <>
-    {E.polite(model.summary.lines.length ? "Beer available from stock." : "Beer available from stock. Use + or type a quantity to start your order.")}
     {brands(model.groups)}
   </> : E.blank({ title: "Nothing available to ship now" });
   return <>
@@ -120,8 +119,8 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
           {body}
         </fieldset>
         {sharedCart && (section === "pre-order"
-          ? E.nav("Order now", "Your cart is shared. Stock beer and pre-orders keep the ship dates shown in your order summary.", "", undefined, "/portal")
-          : E.nav("Pre-order", "Browse planned beer by ship date. Your cart is shared with Order now.", "", undefined, "/portal/pre-order"))}
+          ? E.nav("Order now", "Beer in stock. Same cart.", "", undefined, "/portal")
+          : E.nav("Pre-order", "Planned beer by ship date. Same cart.", "", undefined, "/portal/pre-order"))}
       </div>
       {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>

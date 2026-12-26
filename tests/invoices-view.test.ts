@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { InvoicesView } from "../components/mgr/views/invoices";
 import { QboStaffInvoiceLinkView } from "../components/mgr/views/accounting";
 import { invoiceStatusOptions, toInvoiceListRow, type InvoiceListRecord } from "../lib/mgr/invoices-view";
@@ -259,7 +260,7 @@ it("#1135 shows the sync only while QuickBooks is connected, and writes the emai
     sync: createElement("span", null, "live sync"),
   }));
   expect(draw(true)).toContain("live sync");
-  expect(draw(true)).not.toContain("Payment status may be stale until QuickBooks is reconnected");
+  expect(draw(true)).not.toContain("Payment status may be stale");
   const admin = draw(false);
   expect(admin).not.toContain("live sync");
   expect(admin).toContain('href="/settings/accounting"');
@@ -355,13 +356,14 @@ describe("Record payment from the register (#1506)", () => {
     const row = toInvoiceListRow({ ...ledger, local_paid_cents: 0 }, ["sales"], false, "UTC");
     expect(row.payment).toBe("Unpaid");
     expect(row.accounting).toBe("Not synced to QuickBooks");
-    const html = renderToStaticMarkup(createElement(InvoicesView, {
+    const view = createElement(InvoicesView, {
       rows: [row], connection: { connected: false, configured: false, detail: "Not connected", canConnect: true },
-    }));
-    expect(html).toContain("Manual payments available in MGR");
+    });
+    const html = renderToStaticMarkup(view);
+    expect(helpTexts(view)["this page"]).toBe("A payment you record here stays in MGR. It is not sent to QuickBooks.");
     expect(html).not.toMatch(/>Connect</);
     expect(html).not.toContain("QuickBooks connection required");
-    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*Manual payment in MGR(?:(?!<\/td>)[\s\S])*<\/td>/);
+    expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*<\/td>/);
   });
 
   it("the live register mounts the invoice page's form for a viewer who may record payments", () => {
