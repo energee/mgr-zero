@@ -1,10 +1,7 @@
 # TODO — remaining v1 work
 
 Release index: [#311](https://github.com/energee/mgr-zero/issues/311) (hosted readiness; AI credits in #329).
-The v1 execution index #658 is closed: Waves 1–4 and 6 merged.
-Refreshed 2026-10-10 against main at `b180c6e7`. Waves 1–4 and 6 are done:
-every issue they listed is closed. What is done is in `.agents/PROGRESS.md`;
-what is in flight is the open PR list.
+What is done is in `.agents/PROGRESS.md`; what is in flight is the open PR list.
 
 Local sources for implementation and verification:
 
@@ -14,14 +11,15 @@ Local sources for implementation and verification:
 | Concept ownership | `.agents/ARCHITECTURE.md` |
 | Live routes and actions | `app/(app)/layout.tsx` and `lib/mgr/nav.ts` |
 | UI verification | `tests/live-navigation.test.ts` and `tests/workflow-permissions.test.ts` |
-| Local reference validation | `tests/todo-links.test.ts` |
 
-The user merges green PRs. Hosted changes, dependencies and unresolved product
-contradictions remain ask-first.
+Agents land green work PRs into `dev`. Only a human administrator merges a release
+into `main`. Hosted changes, dependencies and unresolved product contradictions
+remain ask-first.
 
-Each checklist item has an issue owner. A feature PR may name its exact,
-unique checklist text in a `TODO: <text>` line; the dreaming workflow removes
-completed items after merge, and items whose issue closed as completed. Screen mapping alone does not prove completion.
+Each checklist item has an issue owner. A feature PR may name its exact, unique
+checklist text in a `TODO: <text>` line; the dreaming workflow removes the item after
+merge, and any item whose issue closed as completed. Screen mapping alone does not
+prove completion.
 
 ## Release — integrations and user-owned hosted acceptance
 

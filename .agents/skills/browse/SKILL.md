@@ -14,35 +14,36 @@ bun install --frozen-lockfile
 bunx agent-browser install
 ```
 
-Never run its postinstall or `bun pm trust agent-browser`: the fallback
-downloads an unchecked binary. Bun verifies the locked tarball, which already
-holds the CLI. `install` only fetches Chrome for Testing (see README's CI
-provenance notes).
+`install` only fetches Chrome. Never run the package's postinstall or
+`bun pm trust agent-browser`: it can download an unchecked binary.
 
-Read its version-matched guide, then follow it:
+Read its version-matched guide, then follow it. Skip `--full`, which is too long
+to read. For a flag the guide does not cover, run
+`bunx agent-browser <command> --help`.
 
 ```bash
-bunx agent-browser skills get core --full
+bunx agent-browser skills get core
 ```
 
 Repo rules on top:
 
-1. **Always pass `--session`, with `/` turned into `-`** (a slash stops the
-   daemon): `S=$(git branch --show-current | tr / -)`, then
-   `bunx agent-browser --session "$S" …`. Without one, parallel worktrees share a
-   browser and log each other out.
-2. **Use the port `next dev` printed.** The main checkout gets 3000, a worktree
-   `3200 + cksum(<name>) % 800`, `bun run test:e2e` uses 3100, and on a clash
-   Next takes the next free port. The wrong port shows another worktree's code,
-   so your change looks unapplied. `lsof -a -p "$(lsof -ti tcp:3000 | head -1)"
-   -d cwd` shows whose checkout owns a port. Dev logins are in `README.md`.
-3. **Clean up:** `bunx agent-browser --session "$S" close`, and stop only your
-   own server: `lsof -ti tcp:<port> | xargs kill`. Never `pkill -f "next dev"`.
-4. **Prefer `snapshot` → `@ref` clicks** to guessed selectors, and
-   `get text <selector>` or `eval` to screenshots when you need a value.
-   `get text body` reads the page; the URL is `get url` (`url` alone is not a
-   command). A failure exits 1
-   with `✗ …` or a usage line on stderr; a blank page prints an empty line and
-   exits 0. Read the exit code and never add `2>/dev/null`: errors would look
-   like a blank page.
-5. Stay on Chrome; Lightpanda is unsupported (`tests-e2e/portal-smoke.ts`).
+1. **Type `--session <name>` in every command.** `<name>` is the branch with
+   each `/` or `.` turned into `-`. A shell variable is gone by the next Bash
+   call, and without a session parallel worktrees share a browser and log each
+   other out.
+2. **Start the app with `bun run dev` and use the port it prints.** Each
+   worktree has its own fixed port (`scripts/dev.sh`). Another port shows
+   another worktree's code, so your change looks unapplied. If the port is
+   taken, the server exits with `EADDRINUSE`; see whose it is, then start with
+   `PORT=<free port> bun run dev`:
+   `lsof -a -p "$(lsof -ti tcp:<port> -sTCP:LISTEN)" -d cwd`.
+   Dev logins are in `README.md`.
+3. **Clean up:** `bunx agent-browser --session <name> close`, then stop only
+   your own server: `lsof -ti tcp:<port> -sTCP:LISTEN | xargs kill`. Without
+   `-sTCP:LISTEN` that also kills the user's browsers connected to the port.
+   Never `pkill -f "next dev"`.
+4. **For a UI change, take screenshots at both sizes and look at them**, even
+   though the guide prefers snapshots: `set viewport 390 844`, then
+   `set viewport 1440 900`. Give no path, so the file stays outside the repo.
+5. **Read the exit code and never add `2>/dev/null`.** A failure exits 1 with
+   the reason on stderr. A blank page prints an empty line and exits 0.
