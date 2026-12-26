@@ -1,10 +1,9 @@
 // tests/chat-slack-renderer.test.ts — every provider-surface fixture renders
-// valid Block Kit within Slack limits; digests stay aggregate-only; gated
-// forms expose only an MGR URL; action values carry an opaque intent id;
-// resolved messages drop their actions.
+// valid Block Kit within Slack limits; action values carry an opaque intent
+// id; resolved messages drop their actions.
 import { describe, expect, it } from "vitest";
 import { CHAT_PREVIEW_FIXTURES } from "@/lib/chat/preview-fixtures";
-import { renderSlackDigest, renderSlackHome, renderSlackMessage } from "@/lib/chat/slack-renderer";
+import { renderSlackHome, renderSlackMessage } from "@/lib/chat/slack-renderer";
 import type { PortableNotification } from "@/lib/chat/contracts";
 
 type Block = { type: string; text?: { type: string; text: string }; elements?: Record<string, unknown>[]; [k: string]: unknown };
@@ -62,15 +61,6 @@ describe("Slack renderer", () => {
     expect(text).toMatch(/resolved/i);
   });
 
-  it("renders the digest with counts and safe labels only, never item detail", () => {
-    const fixture = CHAT_PREVIEW_FIXTURES.find((f) => f.id === "team-digest")!;
-    const { text, blocks } = renderSlackDigest({ title: fixture.title, fields: fixture.fields, mgrBaseUrl: MGR });
-    assertBlockKit(blocks as Block[]);
-    expect(text).toContain(fixture.title);
-    for (const f of fixture.fields) expect(JSON.stringify(blocks)).toContain(f.value);
-    expect(JSON.stringify(blocks)).not.toMatch(/ORD-|assigned to you|FV2/);
-  });
-
   it("renders App Home as the link screen when unlinked and as the personal queue when linked", () => {
     const link = renderSlackHome({ linked: false, linkUrl: `${MGR}/settings/chat/link?proof=abc`, mgrBaseUrl: MGR });
     expect(link.type).toBe("home");
@@ -86,19 +76,6 @@ describe("Slack renderer", () => {
     expect(JSON.stringify(home.blocks)).toContain(`${MGR}/`);
     const empty = renderSlackHome({ linked: true, items: [], mgrBaseUrl: MGR });
     expect(JSON.stringify(empty.blocks)).toMatch(/caught up/i);
-  });
-
-  it("keeps gated forms as MGR links only", () => {
-    for (const id of ["fermentation-gated", "order-confirm-gated"] as const) {
-      const fixture = CHAT_PREVIEW_FIXTURES.find((f) => f.id === id)!;
-      const { blocks } = renderSlackDigest({ title: fixture.title, fields: [{ label: fixture.gated!.label, value: fixture.gated!.reason }], mgrBaseUrl: MGR, openLabel: fixture.actions[0].label, openPath: "/" });
-      const buttons = (blocks as Block[]).filter((b) => b.type === "actions").flatMap((b) => b.elements!);
-      expect(buttons.length).toBe(1);
-      expect(buttons[0].action_id).toBe("open_mgr");
-      expect(buttons[0]).not.toHaveProperty("value");
-      expect(buttons[0].url).toMatch(new RegExp(`^${MGR}`));
-      expect(JSON.stringify(blocks)).not.toMatch(/"type":"input"|plain_text_input|number_input/);
-    }
   });
 });
 

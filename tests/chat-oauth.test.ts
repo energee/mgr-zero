@@ -15,7 +15,6 @@ import {
   beginSlackReauthorization,
   completeSlackInstall,
   disconnectSlackInstallation,
-  reconcileSlackInstall,
   type SlackOAuthPort,
 } from "@/lib/chat/oauth";
 
@@ -360,21 +359,6 @@ describe("Slack installation lifecycle", () => {
     expect(r.last_failure_code).toBeNull();
   });
 
-  it("reconciles a partial installation by deleting the orphaned credential", async () => {
-    const brewery = await makeBrewery();
-    const ctx = await makeStaffCtx(brewery.id);
-    const { port, teamId, stored } = fakePort();
-    const { authorizeUrl, installationId } = await beginSlackInstall(ctx, REDIRECT);
-    // Simulate a crash between token storage and MGR activation.
-    await (await port.handleOAuthCallback(callback(authorizeUrl), { redirectUri: REDIRECT })).persist();
-    await admin.from("chat_installations").update({ external_installation_id: teamId }).eq("id", installationId);
-    expect(stored.has(teamId)).toBe(true);
-    const outcome = await reconcileSlackInstall(admin, installationId, port);
-    expect(outcome).toEqual({ credentialDeleted: true });
-    expect(stored.has(teamId)).toBe(false);
-    expect((await row(installationId)).oauth_reconciled_at).not.toBeNull();
-  });
-
   it("disconnects by disabling first, invalidating links/destinations, then deleting the credential", async () => {
     const brewery = await makeBrewery();
     const ctx = await makeStaffCtx(brewery.id);
@@ -453,10 +437,7 @@ it("orders a delayed credential delete before a concurrent OAuth store and activ
   expect(first.stored.has(first.teamId)).toBe(true);
 });
 
-it.each([
-  ["disabled", "disconnect"], ["needs_reauthorization", "disconnect"],
-  ["disabled", "reconcile"], ["needs_reauthorization", "reconcile"],
-] as const)("preserves replacement workspace credentials in %s during old %s cleanup", async (state, cleanup) => {
+it.each(["disabled", "needs_reauthorization"] as const)("preserves replacement workspace credentials in %s when the old install disconnects", async (state) => {
   const breweryA = await makeBrewery(), ownerA = await makeStaffCtx(breweryA.id);
   const { port, teamId, stored } = fakePort();
   const first = await beginSlackInstall(ownerA, REDIRECT);
@@ -469,9 +450,7 @@ it.each([
   const changed = await admin.from("chat_installations").update({ state }).eq("id", replacement.installationId);
   expect(changed.error).toBeNull();
   const calls = vi.mocked(port.deleteInstallation).mock.calls.length;
-  const result = cleanup === "disconnect"
-    ? await disconnectSlackInstallation(ownerA, first.installationId, port)
-    : await reconcileSlackInstall(admin, first.installationId, port);
+  const result = await disconnectSlackInstallation(ownerA, first.installationId, port);
   expect(result).toEqual({ credentialDeleted: false });
   expect(port.deleteInstallation).toHaveBeenCalledTimes(calls);
   expect(stored.get(teamId)).toEqual({ botToken: "xoxb-replacement" });

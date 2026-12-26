@@ -52,7 +52,6 @@ export type RpcResults = {
   create_stock_transfer: { transfer_id: string };
   import_csv_row: { status: string };
   find_chat_oauth_intent: import("@/lib/chat/oauth").Intent | null;
-  get_chat_installation_lifecycle: { state: string; external_installation_id: string } | null;
   begin_chat_installation: { installation_id: string };
   begin_chat_reauthorization: { installation_id: string };
   activate_chat_installation: { installation_id: string; replayed: boolean };
