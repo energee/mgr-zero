@@ -183,7 +183,7 @@ export const vesselNew: VesselDetailViewModel = {
 };
 
 const packagingPlan = {
-  revision: "fixture-plan", planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 2832, onHand: 3100, onOrder: 0, short: 0 }],
+  revision: "fixture-plan", planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 2832, onHand: 3100, onOrder: 0, short: 0, bom: [{ skuId: "cases", qtyPerUnit: 24 }] }],
   materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }], lots: [],
   sources: [{ materialId: "cans", locationId: "warehouse", binId: "dry", lotId: null, qty: 3100 }],
 };

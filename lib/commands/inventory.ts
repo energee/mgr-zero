@@ -238,11 +238,12 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
     packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
+    brandId: z.string().uuid().optional().describe("Keep only SKUs of this brand"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -253,7 +254,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).order("id").limit(PAGE_SIZE);
       if (after) query = query.gt("id", after.id);
       let count = ctx.db.from("skus").select(i.packageType ? "id, formats!inner(package_type)" : "id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
-      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType]] as const) {
+      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType], ["brand_id", i.brandId]] as const) {
         if (value !== undefined) { query = query.eq(column, value); count = count.eq(column, value); }
       }
       const [result, counted] = await Promise.all([query, count]);

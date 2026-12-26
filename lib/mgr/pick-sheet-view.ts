@@ -4,7 +4,7 @@
 // its lines per SKU, grouped by format like Pick (brand-lines.ts).
 import type { EmptyState } from "./empty-state";
 import { formatDate } from "@/lib/date-format";
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
 import { plural } from "./plural";
 import { fromTicks, toTicks } from "./quantity-input";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
@@ -48,6 +48,7 @@ export type PickSheetSnapshot = {
     needs_restock?: boolean;
     kind?: string;
     customers: { name: string } | null;
+    to_location?: { name: string } | null;
     order_lines: {
       id: string;
       sku_id: string;
@@ -78,7 +79,7 @@ export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: reado
         const action = nextAction(o.status as OrderStatus, o.needs_restock ?? false, o.id, roles, o.kind === "taproom_transfer");
         return {
           key: o.id,
-          title: `${o.customers?.name ?? "Transfer"} · ${docNo("ORD", o.order_no, "Order")}`,
+          title: `${orderParty(o)} · ${docNo("ORD", o.order_no, "Order")}`,
           detail: `${o.status} · ${plural(o.order_lines.length, "line")}`,
           href: `/orders/${o.id}`,
           ...(action.verb === "Open" ? {} : { action }),

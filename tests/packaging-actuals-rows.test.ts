@@ -9,7 +9,7 @@ const bins = [
   { id: "cold", location_id: "wh", name: "Cold" },
   { id: "back", location_id: "tr", name: "Back room" },
 ];
-const can: PackagingRequirement = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0 };
+const can: PackagingRequirement = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0, bom: [] };
 const row = (materialId: string): PackagingActualDraft => ({ key: materialId, materialId, locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" });
 
 describe("Close packaging run material rows", () => {

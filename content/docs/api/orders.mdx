@@ -102,7 +102,7 @@ What to do after a failed or changed push:
 | `qbo_sync_status: "push_failed"` in the connected company | Fix the rejection and send `newAttemptReason: "corrected"` with a new request ID. |
 | Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. |
 
-`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets earlier invoices to never pushed, so they are listed again, including paid ones.
+`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets every earlier invoice and credit memo, except historical ones, to never pushed, so each is listed again unless it is written off or has an MGR payment.
 
 ### QuickBooks payment sync
 
@@ -180,7 +180,9 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    `"wholesale"`, `fromLocationId`, `customerId` and a `shipToId` belonging
    to that customer. Both customer and destination are required for wholesale.
    Send `lines` as a nonempty array of `{ skuId, qty }` objects with positive
-   quantities. Add `requestedShipDate` as `YYYY-MM-DD` if needed.
+   quantities. Quantities are whole units unless an Admin has allowed fractions;
+   see [Fractional quantities](#fractional-quantities). Add `requestedShipDate`
+   as `YYYY-MM-DD` if needed.
    Use the returned `order_id` as `orderId` in the following calls.
 2. **Read the line IDs.** `get_order` (Admin, Sales or Warehouse) with
    `orderId`. Keep each line's `id`. `record_pick` and `ship_order` name lines
@@ -222,6 +224,43 @@ allocations. A shipped order cannot be cancelled.
 If a write times out, returns `5xx`, or returns `error.outcomeUnknown: true`,
 retry as the original user with identical input and the same `requestId`. The
 [retry rules](/docs/api#idempotency) explain the other cases.
+
+### Fractional quantities [#fractional-quantities]
+
+Order quantities are whole units by default. A brewery can allow fractions, such
+as `2.5` cases, with the `set_fractional_order_quantities` operation. Kegs are
+always whole.
+
+To read the setting, call `get_brewery` (Admin, Sales, Warehouse or Brewer) and
+read `fractional_order_quantities`. To change it, call
+`set_fractional_order_quantities` (Admin only) with `enabled` set to `true` or
+`false`. It returns `{ "enabled": true }` or `{ "enabled": false }`.
+
+While the setting is on, cases and other packages take up to two decimal
+places. Kegs stay whole.
+
+While the setting is off, a fraction is refused with `bad_request`. The message
+names the SKU and says an Admin can allow fractions. A keg fraction is refused
+whether the setting is on or off, with a message that ends `enter whole kegs.`
+The check covers every write that sets an ordered or shipped quantity, and every
+pick, except [record_historical_order](#record_historical_order). That operation
+records its lines as already shipped, so it accepts a fraction, kegs included,
+whatever the setting is.
+
+After fractions are turned off, a line that already holds a fraction keeps that
+exact quantity. Saving a draft, adjusting, or picking at that same quantity
+still passes. A new fraction is refused. `reorder_refused_delivery` keeps exactly
+the quantity that was refused, fraction included.
+
+Errors for the setting: a caller without the Admin role gets
+`403 permission_denied`. An `enabled` value that is not a boolean gets
+`400 invalid_input`. To retry an uncertain change, send the same `requestId` and
+input. The original result replays. Sending the same value with a new
+`requestId` is a new write that sets the same value again.
+
+[replenishment_suggestions](/docs/api/taproom#replenishment_suggestions) rounds
+each suggested transfer up to whole units for kegs, and for every package while
+the setting is off.
 
 `get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format. It is left out when the format has no volume yet. Its `eventSkus` array names the SKUs that an earlier order change mentioned but that no line holds now, so history can show their names. Each entry has `id`, `name`, `brands` (`name` and `alias`) and `formats` (`name`).
 
@@ -547,7 +586,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Orders newest-first with each one's delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
+Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
 
 | Field | Type | Required |
 | --- | --- | --- |
