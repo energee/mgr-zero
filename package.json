@@ -57,7 +57,6 @@
     "react": "19.3.1",
     "react-day-picker": "^10.0.3",
     "react-dom": "19.3.1",
-    "shadcn": "^4.24.1",
     "sonner": "^2.0.8",
     "streamdown": "^2.8.3",
     "supabase": "^3.5.0",
@@ -76,9 +75,7 @@
   },
   "overrides": {
     "katex": "0.19.0",
-    "fast-uri": "3.1.9",
-    "follow-redirects": "1.16.2",
-    "systeminformation": "5.33.16"
+    "follow-redirects": "1.16.2"
   },
   "engines": {
     "node": "24.x"
