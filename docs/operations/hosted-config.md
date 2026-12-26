@@ -129,7 +129,7 @@ Change one hosted setting without touching the others: put only that property
 in a `supabase/config.toml` in an empty folder. Preview it with
 `supabase config diff --remote=<ref> --workdir <folder>`, then run
 `supabase config push` with the same flags. Properties the file does not name
-are left unchanged: the preview lists them as `remote_only`, and the push skips
+are left unchanged: the preview lists them as `remote-only`, and the push skips
 them.
 
 To test an address without sending email, open
