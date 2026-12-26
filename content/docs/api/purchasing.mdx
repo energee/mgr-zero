@@ -46,8 +46,12 @@ packaging; `projected` is the projected part. Both are in base units.
 
 A brew turn with ingredients pending keeps its recipe's mash, boil and
 whirlpool ingredients in `required`, at that turn's knockout barrels, until it
-is reconciled. It sets no `needed_by`, so a material required only by pending
-turns returns `null` there and in `buy_by`.
+is reconciled. A brewed batch that is not completed keeps its recipe's
+fermentation, dry-hop, packaging and other ingredients in `required`, less the
+additions recorded for that batch in those stages. Its barrels are its turns'
+current knockouts plus beer moved in from other batches, less beer moved out to
+them. Neither sets a `needed_by`, so an ingredient required only by brewed batches
+returns `null` there and in `buy_by`.
 
 `list_vendors_and_contracts` states contract quantities in each contract's `purchase_uom`, and names the
 material even when it is inactive. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
@@ -271,7 +275,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft
+Material gaps for Planning: required including projected order and batch packaging demand, the planned brew-day use of turns with ingredients pending, and what brewed open batches still have to add after whirlpool, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft
 
 | Field | Type | Required |
 | --- | --- | --- |

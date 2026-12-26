@@ -553,7 +553,7 @@ async function draftsByMaterial(ctx: Ctx, materialIds: string[]): Promise<Map<st
 // only a sent order is supply.
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand, the planned brew-day use of turns with ingredients pending, and what brewed open batches still have to add after whirlpool, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
