@@ -59,6 +59,7 @@ never copy it into a second place.
 | `lib/mgr/labels.ts`, `lib/mgr/tax-treatments.ts`, `lib/mgr/enums.ts` | Stored enum labels and option arrays, imported by forms and by zod validation alike (`tests/boundary.test.ts`). |
 | `lib/mgr/roles.ts` | Role-set predicates. Staff permissions and navigation are the union of the held roles. |
 | `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. Several files carry deliberate local changes, so after a re-add run `git diff components/ui` and put them back. Build every new part on Base UI, never Radix (owner, 2026-12-25). How to add one, and the move of the older Radix parts: `.agents/superpowers/plans/2026-09-11-base-ui-progressive-migration.md`. |
+| `app/shadcn.css` | The base styles `components/ui/` relies on, copied unchanged from the shadcn package; its header says which version and when to copy it again. |
 | `components/mgr/` | Product composites over `components/ui`: `app-shell.tsx` is the one staff and portal shell, `command-form.tsx` is every mutation form's surface (Sheet on phone, Dialog on desk), and `e.tsx` is the `E.*` vocabulary. |
 | `lib/mgr/nav.ts` | Navigation manifests, role filtering, active-tab resolution and browser-tab titles. |
 | `app/globals.css`, `app/layout.tsx` | Design tokens, fonts, coarse-pointer target sizes and the inline theme boot script. |
@@ -105,8 +106,11 @@ never copy it into a second place.
 
 ### Taproom counts and Square sales
 
-- A count names explicit buckets and is durable. Tap intervals freeze nominal size,
-  never write inventory, and keep guest beer separate from own SKUs.
+- A count names explicit buckets and is durable. It covers the bin marked
+  `bins.for_taproom`, or every bin at the location when none is marked.
+- Tap intervals freeze nominal size and keep guest beer separate from own SKUs.
+  Closing an own keg at Empty posts one taproom depletion
+  (`private.remove_kicked_keg`). Nothing else about an interval writes inventory.
 - Brand variance compares the sold depletion frozen by a count with immutable
   `pos_sale_expectations`. Destruction is reported separately.
 - The draft projection reads expected consumption from the latest durable count
@@ -158,7 +162,8 @@ If nothing fits, say what you checked before adding a control.
 | Document or record state | `E.status(label, tone)` | A coloured word |
 | Icon | `Icon` (`icon.tsx`), or a QuickBooks, Square or Slack mark from `brand-icons.tsx`; `docs/plans/hugeicons.md` says where icons go and how to find a name | The Hugeicons package component directly, or Lucide where that plan does not allow it |
 | Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
-| Caution or consequence | `E.note` (amber), `E.info` (blue); `E.help` beside the title for what a page is for | `E.info` for a routine fact |
+| What a page, section or field means | `E.help` beside a title or heading; the `help` option on `E.edit`, `E.pick`, `E.picks`, `E.searchPick` and `E.fld` | A standing paragraph |
+| Caution or consequence of an action | `E.note` (amber), `E.info` (blue), or the field's own `note` option; one visible sentence | `E.help`, which hides it |
 | Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
 
 ## Iron rules
@@ -320,7 +325,8 @@ a gap to close, not a convention to trust.
   `agentHidden`. No preview hook is required. Approval rechecks eligibility and runs
   the command on the reviewer's session. See `docs/plans/agent-access.md` (Q4).
 - **Inventory correction needs durable identity.** An exact reversal of a hand-entered
-  adjustment or removal links through unique same-tenant `compensates_id`; the trigger
+  adjustment or removal, or of a kicked keg, links through unique same-tenant
+  `compensates_id`; the trigger
   preserves the original bucket, classification and frozen BBL. `source_movement_id`
   is shipped-return provenance only. A taproom count persists its header and explicit
   bin/SKU/lot lines, including zero variance; it rejects stale revisions, incomplete

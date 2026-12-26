@@ -44,13 +44,13 @@ function Register({ rows, scoped }: { rows: OrdersListRowView[]; scoped: boolean
         sheet: row.href ? { param: ORDER_SHEET_PARAM, id: row.key } : undefined,
         cells: shown([
           row.orderNo,
-          row.customer ? <span key="customer" className="font-medium">{row.customer}</span> : muted("transfer"),
+          <span key="customer" className="font-medium">{row.customer}</span>,
           row.shipDate ?? muted("Not scheduled"),
           statusCell(row),
           row.action && <Fragment key="action">{E.act(row.action.verb, row.action.tone, row.action.href)}</Fragment>,
         ]),
         // Status sorts in lifecycle order (draft first); no ship date sorts last.
-        sort: shown([row.orderNo, row.customer ?? "transfer", row.shipDate, ORDER_STATUSES.indexOf(row.status)]),
+        sort: shown([row.orderNo, row.customer, row.shipDate, ORDER_STATUSES.indexOf(row.status)]),
       }))}
     />
   );

@@ -52,7 +52,7 @@ Correct it there only. The numbers assume these forms:
 
 ## Left to build
 
-`docs/plans/recipe-mash-ph.md` (not approved) needs the same `materials.salt`
+`docs/plans/recipe-mash-ph.md` (deferred until after v1) needs the same `materials.salt`
 column and would turn this feature on. Build the column once.
 
 1. Add `materials.salt text`, null allowed, with a check for the seven values.

@@ -23,6 +23,8 @@ export type NewOrderControls = {
   lineSku?: (index: number, value: string) => void;
   lineQty?: (index: number, value: string) => void;
   addLine?: () => void; removeLine?: (index: number) => void;
+  /** Save and submit: save the draft, submit it and open Review and confirm, in one press. */
+  saveAndSubmit?: () => void;
 };
 
 function OrderPick({ label, value, options, onChange, empty }: { label: string; value: string; options: OrderOption[]; onChange?: (value: string) => void; empty?: PickEmpty }) {
@@ -56,12 +58,12 @@ export function LineErrorMessages({ id, errors }: { id: string; errors: Pick<Lin
 
 /** A wholesale order the customer collects; it is never put on a route. Shared by New order, Edit draft and the Order page. */
 export function PickupSwitch({ on, onChange, disabled = false }: { on: boolean; onChange?: (value: boolean) => void; disabled?: boolean }) {
-  return <fieldset disabled={disabled}>{E.row("Pickup", "The customer collects it, so it is invoiced when shipped and never goes on a route", E.sw(on, "Pickup", onChange))}</fieldset>;
+  return <fieldset disabled={disabled}>{E.row("Pickup", "Invoiced when shipped, and never on a route", E.sw(on, "Pickup", onChange))}</fieldset>;
 }
 
 /** SKU request feedback is shared by the line list and its picker surface.
- *  `reason` (orderFormReadiness) withholds Save draft and is printed beside it;
- *  `disabled` withholds it without one, while SKU options load or a setup hint shows. */
+ *  `reason` (orderFormReadiness) withholds both saves and is printed beside them;
+ *  `disabled` withholds them without one, while SKU options load or a setup hint shows. */
 export function NewOrderView({ model, controls = {}, messages, feedback, skuFeedback, skuOptionsReady = true, skuEmptyMessage, footer, submitting = false, disabled = false, reason }: { model: NewOrderViewModel; controls?: NewOrderControls; messages?: ReactNode; feedback?: ReactNode; skuFeedback?: ReactNode; skuOptionsReady?: boolean; skuEmptyMessage?: string; footer?: ReactNode; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   const errorPrefix = useId();
   const [referencesOpen, setReferencesOpen] = useState(Boolean(model.po || model.note));
@@ -114,7 +116,6 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
             <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={{ text: "No customers yet.", label: "Add a customer", href: model.customersHref }} />,
             E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { onChange: controls.shipTo, disabled: !model.customer }),
           )}
-          {!model.customer && <p className="text-sm text-muted-foreground">Choose a customer to see their ship-to addresses and priced beer.</p>}
         </>}
       {E.group("Beer")}
       {skuFeedback}
@@ -147,11 +148,14 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
           {E.edit("Note", model.note ?? "", "text", undefined, { onChange: controls.note })}
         </div>
       </details>
-      {E.info("Order number is assigned when you save the draft.")}
     </div>
     {footer !== undefined ? <>{messages}{footer}</> : <div className="flex shrink-0 flex-col gap-2 border-t bg-background pt-3">
       {messages}
-      {E.pin(E.submit("Save draft", { submitting, disabled, reason }))}
+      {/* One reason line serves both verbs: they wait on the same fields. */}
+      {E.pin(<>
+        {E.submit("Save draft", { id: `${errorPrefix}-save`, submitting, disabled, reason, variant: "secondary" })}
+        {E.submit("Save and submit", { type: "button", onClick: controls.saveAndSubmit, submitting, disabled: disabled || Boolean(reason), "aria-describedby": reason ? `${errorPrefix}-save-reason` : undefined })}
+      </>)}
     </div>}
   </div>;
 }

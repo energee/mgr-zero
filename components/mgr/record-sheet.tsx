@@ -5,15 +5,15 @@
 // (components/mgr/order-sheet-link.tsx) closes it through the address.
 "use client";
 
-import { keepKeyboardDown } from "@/components/mgr/command-form";
+import { focusOnOpen } from "@/components/mgr/command-form";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 export function RecordSheet({ title, onClose, children }: { title: string; onClose?: () => void; children: React.ReactNode }) {
   return (
     <Sheet open onOpenChange={(open) => { if (!open) onClose?.(); }}>
       {/* aria-describedby: the record itself is the description, so the sheet names none.
-          keepKeyboardDown: on a phone the record's first field (a brand's Name) is not focused on open. */}
-      <SheetContent side="right" aria-describedby={undefined} onOpenAutoFocus={keepKeyboardDown} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
+          focusOnOpen: on a phone the record's first field (a brand's Name) is not focused on open. */}
+      <SheetContent side="right" aria-describedby={undefined} onOpenAutoFocus={focusOnOpen} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
         {/* The record draws its own visible heading; the sheet's title names the surface for a screen reader. */}
         <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle></SheetHeader>
         {/* pt-12 keeps the record's header actions clear of the sheet's Close button. */}
