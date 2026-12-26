@@ -55,6 +55,7 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
   const receiptBins = new Set(shownReceipt?.lines.map(line => line.bin_id)).size;
   return <WeeklyCountView model={{
     backHref: "/beer", boardHref: `/taproom/board?location=${location.id}`, varianceHref: `/taproom/variance?location=${location.id}`, worksheetHref: `/taproom?location=${location.id}`,
+    moveStockHref: canRun(ctx, "move_stock_bin") ? `/locations/${location.id}?moveStock=1` : undefined,
     locations: locations.map(item => ({ value: item.id, label: item.name, href: `/taproom?location=${item.id}` })), location: location.id, roles, lotLabels, timeZone: brewery.timeZone,
     // Named above the worksheet so staff kick the empty ones before counting. Once today is counted there is no worksheet.
     onTap: draft && draft[0].snapshot.prior_count?.counted_on !== draft[0].snapshot.counted_on ? kegsOnTap(draft[2]) : undefined,

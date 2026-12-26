@@ -39,8 +39,9 @@ const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => sku
   ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref }
   : { text: `${NO_KEG_SKUS} An admin or sales member adds keg SKUs in Catalog.` };
 
-/** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */
-export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, onEdit, closedFact, onReload }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onReload?: () => void }) {
+/** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442).
+ *  `taproomBin` names the bin a tapped keg of ours moves to (TapBoardNavigation). */
+export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin, timeZone, onEdit, closedFact, onReload }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; taproomBin?: string; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onReload?: () => void }) {
   const idPrefix = useId();
   const [internalSheet, setInternalSheet] = useState(controlledSheet);
   // Field errors wait until the user leaves the field.
@@ -72,6 +73,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
         {E.ttl("Going on")}
         {sheet.fields.identity !== "guest" && E.pick("Packaged keg SKU", sheet.fields.identity === "same" ? sheet.interval?.sku_id ?? "" : sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), onChange: (nextValue: string) => edit({ identity: "own", skuId: nextValue }), required: true })}
         {E.pick("Identity", String(sheet.fields.identity), [...(sheet.kind === "swap" ? [{ value: "same", label: "Same own SKU", disabled: !sheet.interval?.sku_id }] : []), { value: "own", label: "Own keg" }, { value: "guest", label: "Guest keg" }], { id: `${idPrefix}-identity`, onChange: (nextValue: string) => edit({ identity: nextValue as TapSheetFields["identity"] }) })}
+        {sheet.fields.identity !== "guest" && taproomBin && E.info(`If ${taproomBin} has no spare, one moves there from a bin that does.`)}
         {sheet.fields.identity === "guest" && <>
           {E.edit("Guest keg label", sheet.fields.guestLabel, "text", undefined, { id: `${idPrefix}-guest-label`, onChange: (nextValue: string) => edit({ guestLabel: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestLabel: true })), error: fieldError("guestLabel"), required: true, maxLength: 200 })}
           {E.edit("Guest nominal bbl", sheet.fields.guestNominalBbl, "number", undefined, { id: `${idPrefix}-guest-bbl`, onChange: (nextValue: string) => edit({ guestNominalBbl: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestNominalBbl: true })), error: fieldError("guestNominalBbl"), required: true, min: "0", step: "any" })}
@@ -89,8 +91,9 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
 }
 
 /** `skusHref` is where keg SKUs are made, for the empty keg SKU picker (kegSkuEmptyState).
- *  `locationsHref` is Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
-export type TapBoardNavigation = { backHref?: string; countHref?: string; varianceHref?: string; skusHref?: string | null; locationsHref?: string | null; locations: ScopeOption[]; location: string };
+ *  `locationsHref` is Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations).
+ *  `taproomBin` is the name of the location's taproom bin, when it has one. */
+export type TapBoardNavigation = { backHref?: string; countHref?: string; varianceHref?: string; moveStockHref?: string; skusHref?: string | null; locationsHref?: string | null; locations: ScopeOption[]; location: string; taproomBin?: string };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442). */
 export function TapBoardView({ state: controlledState, skus, timeZone, navigation, pollError, onOpen, onClose, onEdit, onSubmit, onReload }: {
@@ -107,10 +110,10 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
   const locked = sheet?.attempt.kind === "submitting" || sheet?.attempt.kind === "unknown";
   const actions = (tap: TapInterval) => <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>Swap</Button><Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>Kick</Button></div>;
   return <>
-    <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} locations={navigation.locations} location={navigation.location} />
+    <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} moveStockHref={navigation.moveStockHref} locations={navigation.locations} location={navigation.location} />
     <div className="flex items-center justify-between gap-2">{E.ttl("On tap")}<Button type="button" size="sm" disabled={navigation.locations.length === 0 || state.refreshing} onClick={() => open("tap", null)}>Tap keg</Button></div>
     <CommandForm open={Boolean(sheet)} onOpenChange={next => { if (!next && !locked) { if (onClose) onClose(); else setInternalState(current => ({ ...current, sheet: null })); } }} title={sheet?.kind === "kick" ? "Kick keg" : sheet?.kind === "swap" ? "Swap keg" : "Tap keg"}>
-      {sheet && <form onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
+      {sheet && <form onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
     </CommandForm>
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>

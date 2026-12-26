@@ -53,6 +53,13 @@ it("draws one page heading and separates taproom records, standing allocations, 
   }
 });
 
+it("says how many of a short beer's kegs are on tap", () => {
+  const { props, render } = view();
+  const [short] = props.model.shortfalls;
+  expect(render({ model: { ...props.model, shortfalls: [{ ...short, onTap: 1 }] } })).toContain("1 on tap");
+  expect(render()).not.toContain("on tap");
+});
+
 it("starts in natural SKU order while keeping each controlled quantity with its SKU", () => {
   const { props, render } = view();
   const out = render();

@@ -123,7 +123,7 @@ describe("inventory decisions", () => {
     expect(supplyWorkflow("get_on_hand", rows)).toMatchObject({ state: "stock_available", actions: [{ command: "get_atp" }] });
     const shortage = supplyWorkflow("get_atp", [{ qty: "20" }, { qty: "-2" }]);
     expect(shortage).toMatchObject({ state: "stock_shortfall", attention: ["allocations_exceed_stock"] });
-    expect(shortage?.recovery).toContain("net of open allocations");
+    expect(shortage?.recovery).toContain("net of open allocations and of our own kegs on tap");
     expect(supplyWorkflow("get_atp", [{ qty: 0 }])?.state).toBe("no_stock");
     expect(toFinishedGoodsViewProps({ skus: [{ id: "sku", name: "Case", on_hand: 5, atp: 0 }] }).rows[0].short).toBe(false);
     expect(toFinishedGoodsViewProps({ skus: [{ id: "sku", name: "Case", on_hand: 5, atp: -1 }] }).rows[0].short).toBe(true);

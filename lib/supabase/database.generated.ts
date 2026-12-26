@@ -4198,7 +4198,7 @@ isOneToOne: false
           Views: {
             "atp": {
                   Row: {
-                    "brewery_id": string | null,"qty": number | null,"sku_id": string | null
+                    "brewery_id": string | null,"on_tap": number | null,"qty": number | null,"sku_id": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5267,6 +5267,38 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
 
+                  ]
+                },"tapped_stock": {
+                  Row: {
+                    "brewery_id": string,"location_id": string,"qty": number | null,"sku_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "tap_intervals_brewery_id_fkey"
+      columns: ["brewery_id"]
+isOneToOne: false
+      referencedRelation: "breweries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tap_intervals_location_id_brewery_id_fkey"
+      columns: ["location_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["id","brewery_id"]
+    },{
+      foreignKeyName: "tap_intervals_sku_id_brewery_id_fkey"
+      columns: ["sku_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "sku_prices"
+      referencedColumns: ["sku_id","brewery_id"]
+    },{
+      foreignKeyName: "tap_intervals_sku_id_brewery_id_fkey"
+      columns: ["sku_id","brewery_id"]
+isOneToOne: false
+      referencedRelation: "skus"
+      referencedColumns: ["id","brewery_id"]
+    }
                   ]
                 },"taproom_replenishment": {
                   Row: {

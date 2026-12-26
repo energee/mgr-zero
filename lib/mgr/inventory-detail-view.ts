@@ -53,12 +53,13 @@ export function countsOn(m: Pick<InventoryMovement, "created_at" | "occurred_on"
 export function toInventoryDetailViewProps(input: {
   sku: { id: string; name: string; active: boolean };
   onHand: { location_id: string; qty: number; locations: { name: string } | null }[];
-  atp: { qty: number }[]; movements: InventoryMovement[]; backHref?: string;
+  atp: { qty: number; on_tap?: number }[]; movements: InventoryMovement[]; backHref?: string;
   /** breweries.timezone: movement times print in it (#442). */
   timeZone: string;
 }) {
   const onHand = fromTicks(input.onHand.reduce((total, row) => total + toTicks(Number(row.qty)), 0));
   const atp = input.atp[0] ? Number(input.atp[0].qty) : onHand;
-  return { ...input, onHandTotal: onHand, available: atp, allocated: fromTicks(toTicks(onHand) - toTicks(atp)) };
+  const onTap = Number(input.atp[0]?.on_tap ?? 0);
+  return { ...input, onHandTotal: onHand, available: atp, onTap, allocated: fromTicks(toTicks(onHand) - toTicks(atp) - toTicks(onTap)) };
 }
 export type InventoryDetailViewModel = ReturnType<typeof toInventoryDetailViewProps>;

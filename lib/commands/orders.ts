@@ -223,7 +223,7 @@ defineCommand({
 });
 
 defineQuery({
-  name: "get_shortfalls", description: "SKUs whose available-to-promise is negative, with on-hand and open reservations",
+  name: "get_shortfalls", description: "SKUs whose available-to-promise is negative, with on-hand, kegs on tap and open reservations",
   roles: [...readRoles],
   input: z.object({ skuId: z.string().uuid().optional() }),
   handler: async (ctx, i) => {
@@ -231,7 +231,7 @@ defineQuery({
     // precedes pagination; deterministic keys keep each page disjoint.
     const [atp, onHand, allocs] = await Promise.all([
       completeRows("Reservations", start => {
-        let q = ctx.db.from("atp").select("sku_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).lt("qty", 0);
+        let q = ctx.db.from("atp").select("sku_id, qty, on_tap", { count: "exact" }).eq("brewery_id", ctx.breweryId).lt("qty", 0);
         if (i.skuId) q = q.eq("sku_id", i.skuId);
         return q.order("sku_id").range(start, start + PAGE_SIZE - 1);
       }),
@@ -265,7 +265,7 @@ defineQuery({
     }
     return atp.map(r => ({
       skuId: r.sku_id, skuName: skuNames.get(r.sku_id) ?? r.sku_id, atp: Number(r.qty),
-      onHand: onHandBySku.get(r.sku_id) ?? 0, allocated: allocatedBySku.get(r.sku_id) ?? 0,
+      onHand: onHandBySku.get(r.sku_id) ?? 0, onTap: Number(r.on_tap), allocated: allocatedBySku.get(r.sku_id) ?? 0,
       reservations: (reservationsBySku.get(r.sku_id) ?? []).map(a => ({ id: a.id, source: a.source, ref: a.ref, qty: Number(a.qty), ...orderLines.get(a.ref) })),
     }));
   },

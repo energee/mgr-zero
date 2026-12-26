@@ -79,7 +79,7 @@ export function materialCountWorkflow(plan: MaterialCountPreview | null): Workfl
   };
 }
 
-/** Zero available stock is fully allocated, not an allocation shortfall. */
+/** Zero available stock is all reserved or on tap, not a shortfall. */
 export const inventoryAvailability = (qty: number) => qty < 0 ? "stock_shortfall" : qty > 0 ? "stock_available" : "no_stock";
 
 /** Physical stock and promiseable stock deliberately have different next reads. */
@@ -92,7 +92,7 @@ function inventoryStockWorkflow(rows: readonly { qty: number | string }[], promi
     state,
     ...(negative ? { attention: [promiseable ? "allocations_exceed_stock" : "negative_on_hand"] } : {}),
     actions: [{ command: promiseable ? "get_on_hand" : "get_atp", label: promiseable ? "Check physical stock" : "Check available to promise" }],
-    recovery: promiseable ? "Available to promise is net of open allocations. Check physical stock by location before fulfilling an order." : "Physical on-hand stock does not account for open allocations. Check available to promise before committing stock.",
+    recovery: promiseable ? "Available to promise is net of open allocations and of our own kegs on tap (on_tap). Check physical stock by location before fulfilling an order." : "Physical on-hand stock does not account for open allocations. Check available to promise before committing stock.",
   };
 }
 
@@ -189,9 +189,9 @@ function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "c
   };
 }
 
-const TAP_INTERVAL_RECOVERY = "Kicking or swapping off our own empty keg removes one keg from stock as a taproom sale; reverse a mistaken one with reverse_inventory_movement. Tapping a keg, and closing a partly full or guest keg, change no stock.";
+const TAP_INTERVAL_RECOVERY = "Kicking or swapping off our own empty keg removes one keg from stock as a taproom sale, if one is free; reverse a mistaken one with reverse_inventory_movement. Tapping our own keg can move one into the taproom bin; return it with move_stock_bin. Closing a partly full or guest keg changes no stock.";
 
-/** An open tap is an observation, never a stock movement or an estimate of guest yield; only closing it empty moves stock. */
+/** An open tap is an observation, never an estimate of guest yield. Stock moves only when our own keg goes on or comes off empty. */
 export function tapIntervalWorkflow(tap: Pick<TapInterval, "not_in_inventory" | "sku_id">): WorkflowDecision {
   return {
     state: tap.not_in_inventory ? "tap_stock_missing" : "tap_open",

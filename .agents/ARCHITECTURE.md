@@ -108,8 +108,13 @@ never copy it into a second place.
 - A count names explicit buckets and is durable. It covers the bin marked
   `bins.for_taproom`, or every bin at the location when none is marked.
 - Tap intervals freeze nominal size and keep guest beer separate from own SKUs.
-  Closing an own keg at Empty posts one taproom depletion
-  (`private.remove_kicked_keg`). Nothing else about an interval writes inventory.
+  Opening an own keg moves one into the taproom bin when that bin has no spare
+  (`private.stock_tapped_keg`). Closing one at Empty posts one taproom depletion
+  (`private.remove_kicked_keg`). Both take the keg `private.spare_keg` picks: one
+  that no tap, order or transfer holds. Nothing else about an interval writes
+  inventory.
+- `tapped_stock` counts our own kegs on tap. `atp` and `portal_availability` both
+  subtract it.
 - Brand variance compares the sold depletion frozen by a count with immutable
   `pos_sale_expectations`. Destruction is reported separately.
 - The draft projection reads expected consumption from the latest durable count

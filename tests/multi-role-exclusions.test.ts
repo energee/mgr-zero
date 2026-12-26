@@ -18,6 +18,7 @@ import BeerPage from "../app/(app)/beer/page";
 import LocationsPage from "../app/(app)/locations/page";
 import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
+import TapBoardPage from "../app/(app)/taproom/board/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
 import { SearchSheet } from "../components/mgr/search-palette";
 import type * as PageQuery from "../lib/mgr/page-query";
@@ -48,6 +49,8 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
       case "get_today": return [];
       case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
       case "list_open_taps": return pageState.taps;
+      case "list_tap_history": case "list_skus": return [];
+      case "list_bins": return [{ id: "dry", name: "Dry", for_taproom: false }, { id: "bin", name: "Cold", for_taproom: true }];
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
@@ -148,6 +151,20 @@ describe("live page exclusion decisions", () => {
     expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
     pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
     expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
+  });
+
+  it("offers Move stock on both taproom pages only to a role that may move it", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    for (const [role, href] of [["taproom", undefined], ["warehouse", "/locations/tap?moveStock=1"]] as const) {
+      pageState.roles = [role];
+      expect((await TaproomPage(params)).props.model.moveStockHref, role).toBe(href);
+      expect((await TapBoardPage(params)).props.navigation.moveStockHref, role).toBe(href);
+    }
+  });
+
+  it("tells the tap board the name of the location's taproom bin", async () => {
+    const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    expect(page.props.navigation.taproomBin).toBe("Cold");
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {
