@@ -2899,6 +2899,14 @@ Each change shows what it does, which agent proposed it and when, its details by
 - Some edits clear a filled detail the agent left out, such as a brand's style or hops. It is listed with its value struck through and **None** as the new value, so check for it before you approve.
 - If MGR cannot read a detail's current value, a note above the details names it. Check that detail before you approve.
 
+Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for only four changes: editing a draft order, adjusting an order's lines, editing a draft purchase order, and changing a packaging run's planned units. For any other change that shows a list, open the record and check that nothing is missing before you approve.
+
+- A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
+- A kept line shows its old quantity when that changes. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
+- When a purchase order has several lines of the same material, a changed or removed line may show another line's old quantity, cost, contract or lot. Check those lines on the order.
+- An expected date the agent left off a purchase order is listed as cleared.
+- If MGR cannot read the saved lines, a note says it could not compare the change. Open the order or run and check it before you approve.
+
 **Approve** runs the change as you, using your role. **Decline** means it never runs. You can decide on the list or on the change's own page. If an approved change cannot be saved, its own page opens and says why.
 
 If a value is nearly right, choose **Edit**, fix it in place, then choose **Approve my version**. The change runs with your values, and MGR keeps what the agent proposed beside them. You can edit text, numbers and dollar values. A blank field, or a value of the wrong kind such as a word in a number, is refused and the change keeps waiting. A value MGR refuses when it runs, such as a name already taken, ends the change like any other failed approval, and its page says it ran with your changes. To fix a linked record such as a price group, a list of lines, an empty value or a yes or no, decline the change and ask your agent again.

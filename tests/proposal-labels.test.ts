@@ -281,6 +281,167 @@ describe("labelProposal", () => {
   });
 });
 
+describe("a change that replaces every line of a record", () => {
+  const input = (id: string, qty: number) => ({ orderId: id, lines: [{ skuId, qty }] });
+  let twoLineOrderId: string, floorMaltId: string, vendorId: string;
+  const removed = (rows: Awaited<ReturnType<typeof labelProposal>>) =>
+    rows.filter(r => r.removed !== undefined).map(({ removed, before, value }) => ({ removed, before, value }));
+
+  beforeAll(async () => {
+    const other = await admin.from("skus").select("brand_id, format_id").eq("id", otherSkuId).single();
+    if (other.error) throw other.error;
+    await priceSku(adminCtx.breweryId, { saleChannelId: await channelId(adminCtx.breweryId, "Wholesale"), brandId: other.data.brand_id, formatId: other.data.format_id, cents: 11000 });
+    twoLineOrderId = ((await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: locationId, lines: [{ skuId, qty: 12 }, { skuId: otherSkuId, qty: 10 }],
+    }, adminCtx)) as { order_id: string }).order_id;
+    floorMaltId = await seedMaterial(adminCtx.breweryId, { name: "Floor malt", category: "malt" });
+    vendorId = (await ins("vendors", { brewery_id: adminCtx.breweryId, name: "Line vendor" })).id;
+  });
+
+  it.each(["update_draft_order", "adjust_order_lines"])("%s lists a line it removes, and what a changed quantity was", async command => {
+    const rows = await labelProposal(adminCtx, command, input(twoLineOrderId.toUpperCase(), 8));
+    expect(rows.find(r => r.field === "lines[0].qty")).toMatchObject({ value: 8, before: 12 });
+    expect(removed(rows)).toEqual([{ removed: "Pale Ale · keg 0.5 bbl", before: 10, value: null }]);
+    expect(rows.find(r => r.field === "orderId")).toMatchObject({ record: "read" });
+  });
+
+  it("removes nothing when every line is kept, and gives an added line no before", async () => {
+    const rows = await labelProposal(adminCtx, "update_draft_order", { orderId, lines: [{ skuId: otherSkuId, qty: 3 }, { skuId: skuId.toUpperCase(), qty: 1 }] });
+    expect(removed(rows)).toEqual([]);
+    expect(rows.find(r => r.field === "lines[0].qty")).not.toHaveProperty("before");
+    expect(rows.find(r => r.field === "lines[1].qty")).toMatchObject({ value: 1, before: 1 });
+  });
+
+  it.each([true, false])("keeps adjust_order_lines' expectedLines off the card (pending: %s)", async before => {
+    const rows = await labelProposal(adminCtx, "adjust_order_lines", { ...input(orderId, 1), expectedLines: { [orderLineId]: 1 }, reason: "Fewer" }, { before });
+    expect(rows.map(r => r.field)).not.toContain("expectedLines");
+  });
+
+  it("shows a purchase order's removed lines, old quantities and costs, and the expected date it clears", async () => {
+    const yeastId = await seedMaterial(adminCtx.breweryId, { name: "House yeast", category: "yeast" });
+    const po = await runCommand("create_purchase_order", { vendorId, expectedOn: "2027-02-01", lines: [
+      { materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450 }, { materialId: floorMaltId, qtyOrdered: 20, unitCostCents: 8.25 }, { materialId: yeastId, qtyOrdered: 2, unitCostCents: 900 },
+    ] }, adminCtx) as { id: string };
+    const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [
+      { materialId: floorMaltId, qtyOrdered: 20, unitCostCents: 9 }, { materialId: yeastId, qtyOrdered: 3 },
+    ] });
+    // Two lines hold the same malt: the proposed 20 is the current 20, so the 10 is the one that goes.
+    expect(rows.find(r => r.field === "lines[0].qtyOrdered")).toMatchObject({ value: 20, before: 20 });
+    expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: 9, before: 8.25 });
+    expect(removed(rows)).toEqual([{ removed: "Floor malt", before: 10, value: null }]);
+    // Leaving a cost out drops it, as leaving the date out does.
+    expect(rows.find(r => r.field === "lines[1].unitCostCents")).toMatchObject({ value: null, before: 900, unit: "cents" });
+    expect(rows.find(r => r.field === "expectedOn")).toMatchObject({ value: null, before: "2027-02-01" });
+  });
+
+  it("says a contract sets the cost a contracted line leaves out", async () => {
+    const contract = await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400 }, adminCtx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450 }] }, adminCtx) as { id: string };
+    const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: contract.id }] });
+    expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price, if it has one", before: 450 });
+  });
+
+  it("says a contract sets the cost of a line that had none", async () => {
+    const contract = await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400 }, adminCtx) as { id: string };
+    const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10 }] }, adminCtx) as { id: string };
+    const label = (line: object) => labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, ...line }] });
+    expect((await label({ contractId: contract.id })).find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price, if it has one", before: null });
+    // With no contract either, nothing sets a cost, so there is nothing to say.
+    expect((await label({})).find(r => r.field === "lines[0].unitCostCents")).toBeUndefined();
+  });
+
+  describe("a purchase order line's contract and expected lot", () => {
+    let numbered: string, unnumbered: string, otherUnnumbered: string, linePoId: string;
+    const contract = async (extra: object) => ((await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400, ...extra }, adminCtx)) as { id: string }).id;
+    const label = async (line: object) => labelProposal(adminCtx, "update_purchase_order", { poId: linePoId, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, ...line }] });
+    const compared = (rows: Awaited<ReturnType<typeof labelProposal>>, field: string) => {
+      const row = rows.find(r => r.field === field);
+      return row && { value: row.value, before: row.before };
+    };
+
+    beforeAll(async () => {
+      numbered = await contract({ contractNo: "C-9" });
+      unnumbered = await contract({});
+      otherUnnumbered = await contract({});
+      linePoId = ((await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" }] }, adminCtx)) as { id: string }).id;
+    });
+
+    it("shows an omitted contract, lot and cost as cleared, and no contract price for a line that loses its contract", async () => {
+      const rows = await label({});
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: null, before: "C-9 · Floor malt from Line vendor" });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: null, before: "LOT-A" });
+      expect(compared(rows, "lines[0].unitCostCents")).toEqual({ value: null, before: 450 });
+    });
+
+    it("names both contracts and lots when they change", async () => {
+      const rows = await label({ unitCostCents: 450, contractId: unnumbered, expectedLotCode: "LOT-B" });
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: "Contract · Floor malt from Line vendor", before: "C-9 · Floor malt from Line vendor" });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: "LOT-B", before: "LOT-A" });
+    });
+
+    it("tells a different contract of the same name from an unchanged one", async () => {
+      const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: unnumbered }] }, adminCtx) as { id: string };
+      const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: otherUnnumbered }] });
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: "Contract · Floor malt from Line vendor", before: "Contract · Floor malt from Line vendor (a different record)" });
+    });
+
+    it("reads an unchanged line as unchanged", async () => {
+      const rows = await label({ unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" });
+      for (const name of ["qtyOrdered", "unitCostCents", "contractId", "expectedLotCode"]) {
+        const row = compared(rows, `lines[0].${name}`)!;
+        expect(row.before, name).toBe(row.value);
+      }
+      expect(removed(rows)).toEqual([]);
+    });
+
+    it("pairs lines that match exactly before any other line of the same material and quantity", async () => {
+      const first = { materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" };
+      const second = { ...first, expectedLotCode: "LOT-B" };
+      const po = await runCommand("create_purchase_order", { vendorId, lines: [first, second] }, adminCtx) as { id: string };
+      const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ ...first, expectedLotCode: "LOT-C" }, first] });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: "LOT-C", before: "LOT-B" });
+      expect(compared(rows, "lines[1].expectedLotCode")).toEqual({ value: "LOT-A", before: "LOT-A" });
+    });
+  });
+
+  it("lists a packaging run's removed outputs, but only when the change replaces them", async () => {
+    const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-05", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
+    const emptied = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [] });
+    expect(removed(emptied)).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 24, value: null }]);
+    expect(emptied.map(r => r.field)).toEqual(["runId", "removed[0]"]);
+    expect(removed(await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, startedAt: "2027-01-05T10:00:00Z" }))).toEqual([]);
+    const changed = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [{ skuId, qtyPlanned: 30 }] });
+    expect(changed.find(r => r.field === "outputs[0].qtyPlanned")).toMatchObject({ value: 30, before: 24 });
+  });
+
+  it("compares nothing once the change is decided", async () => {
+    const rows = await labelProposal(adminCtx, "update_draft_order", input(twoLineOrderId, 8), { before: false });
+    expect(rows.some(r => "before" in r || r.removed !== undefined || r.record !== undefined)).toBe(false);
+  });
+
+  it("says the record is unread when it is not found or its read fails, instead of showing no removals", async () => {
+    const missing = await labelProposal(adminCtx, "update_draft_order", input(crypto.randomUUID(), 8));
+    expect(missing.find(r => r.field === "orderId")).toMatchObject({ record: "unread", warning: true });
+    const fetch = globalThis.fetch;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockImplementation((...args) => String(args[0]).includes("order_lines")
+      ? Promise.resolve(new Response(JSON.stringify({ code: "42501", message: "Lines unavailable" }), { status: 403, headers: { "Content-Type": "application/json" } }))
+      : fetch(...args));
+    const failed = await labelProposal(adminCtx, "update_draft_order", input(twoLineOrderId, 8));
+    expect(failed.find(r => r.field === "orderId")).toMatchObject({ record: "unread", value: expect.stringContaining("Ridgeline Tap Room") });
+  });
+
+  it("reads two orders' lines in one query and keeps them apart", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const [one, two] = await labelProposals(adminCtx, [
+      { command: "update_draft_order", input: input(orderId, 2) }, { command: "adjust_order_lines", input: input(twoLineOrderId, 2) },
+    ]);
+    expect(one.find(r => r.field === "lines[0].qty")).toMatchObject({ before: 1 });
+    expect(two.find(r => r.field === "lines[0].qty")).toMatchObject({ before: 12 });
+    expect(fetchSpy.mock.calls.filter(([url]) => /\/rest\/v1\/order(s|_lines)\b/.test(String(url)))).toHaveLength(1);
+  });
+});
+
 describe("every command id field", () => {
   // Each read must be valid against the schema. A bad select would otherwise
   // pass unnoticed, because labelProposal turns a failed read into a warning.
