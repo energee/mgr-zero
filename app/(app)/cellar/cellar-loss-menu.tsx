@@ -73,7 +73,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
       }}>
         <fieldset className="flex flex-col gap-3" disabled={form.submitting}>
           {E.fld(source.vessel_name ?? "Source tank", occupancyIdentity(source))}
-          <p>This empties only this tank. The batch stays open and beer in other tanks is unchanged. Do not count packaged beer as loss. This cannot be undone.</p>
+          <p>This cannot be undone. Do not count packaged beer as loss.</p>
           {E.edit("Lost on", lostOn, "date", undefined, { max: today, required: true, onChange: day => { setLostOn(day); setConfirmed(false); } })}
           <label className="flex items-center justify-between gap-3">
             {source.vessel_name} is empty. All {source.bbl} bbl were lost.

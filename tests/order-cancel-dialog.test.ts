@@ -20,7 +20,8 @@ import { ConfirmOrderForm } from "@/app/(app)/orders/[id]/confirm/confirm-button
 import { orderSubmittedRidgeline } from "./fixtures/orders";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { CancelOrderDialog } from "@/app/(app)/orders/[id]/cancel-order-dialog";
-import { CancelOrderAction, OrderActionScope } from "@/app/(app)/orders/[id]/lifecycle-buttons";
+import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "@/app/(app)/orders/[id]/lifecycle-buttons";
+import { E } from "@/components/mgr/e";
 
 beforeEach(() => { action.busy = false; action.error = null; action.setError.mockClear(); action.run.mockReset(); });
 
@@ -38,6 +39,15 @@ it.each(["draft", "submitted", "confirmed", "picked", "shipped", "cancelled"] as
   expect(render(false)).not.toContain("Cancel order");
   if (status === "shipped" || status === "cancelled") expect(render(true)).not.toContain("Cancel order");
   else expect(render(true)).toContain("Cancel order");
+});
+
+it("holds Submit only for its own order's unanswered submit, not another order's", () => {
+  const button = vi.spyOn(E, "btn");
+  renderToStaticMarkup(createElement(OrderActionScope, null, createElement(LifecycleButtons, { orderId: "order", status: "draft", canSell: true, canFulfill: false })));
+  const submit = button.mock.calls.find(([label]) => label === "Submit")![3]!;
+  button.mockRestore();
+  submit();
+  expect(action.run).toHaveBeenCalledExactlyOnceWith("submit_order", { orderId: "order" }, expect.any(Function), { target: "order" });
 });
 
 it("renders the cancel error inside the dialog, not only behind it", () => {

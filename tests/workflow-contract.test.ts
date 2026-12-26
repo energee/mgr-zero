@@ -189,6 +189,11 @@ describe("production-readiness workflow contract", () => {
     expect(landPr.split("\n").filter((line) => line.includes("git commit") && line.includes("tsc"))).toEqual([]);
   });
 
+  it("land-pr runs changed component tests, and those naming a changed function, too", () => {
+    const landPr = readFileSync(resolve(__dirname, "..", "scripts", "land-pr.sh"), "utf8");
+    expect(landPr.match(/-- 'tests\/\*\.test\.ts' 'tests\/\*\.test\.tsx'\)/g)).toHaveLength(2);
+  });
+
   // supabase db push refuses a migration older than hosted's newest (vercel-build.sh).
   it("rejects a pull request, or a push to main, that adds a migration older than the base's newest", () => {
     // Runs on push too: two green PRs can merge out of order without re-running CI.
@@ -217,6 +222,9 @@ describe("production-readiness workflow contract", () => {
   // the other worktrees share.
   it("keeps the tracked pre-push gate to the checks worth a local minute", () => {
     expect(hook).toContain("scripts/pre-push.sh");
+    // Work branches start from dev. Compared with main, every branch carries
+    // dev's unreleased code and a docs-only push never skips the gate.
+    expect(prePush).toContain("git diff --name-only origin/dev...HEAD");
     for (const command of ["bun run lint", "bunx tsc --noEmit"]) {
       expect(prePush).toContain(command);
     }

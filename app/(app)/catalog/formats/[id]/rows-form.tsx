@@ -25,6 +25,7 @@ export function FormatRowsForm({ formatId, kind, initial, options }: {
   });
   return <form className="flex flex-col gap-4" onSubmit={(event) => { if (!valid) { event.preventDefault(); return; } void form.submit(event); }}>
       <FormatRowsView kind={kind} rows={rows} options={options} valid={valid} onChange={setRows} confirmClear={confirmClear} onConfirmClear={setConfirmClear} disabled={form.submitting} addHref={bom ? "/materials" : "/catalog"} />
+      {E.polite("Save format does not save these.")}
       <CommandFormMessage error={form.error} />
       <CommandFormFooter>{E.btn(form.submitting ? "Saving…" : bom ? "Save materials" : "Save contents", form.submitting || !valid ? "g disabled" : "g")}</CommandFormFooter>
     </form>;
