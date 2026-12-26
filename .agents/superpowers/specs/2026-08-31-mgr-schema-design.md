@@ -545,10 +545,10 @@ percentage left in a keg.
 
 ### 16.14 POS reconciliation (decided 2026-09-02)
 
-**An unmapped item is a measurement error, not an inventory error.** POS posts nothing (§16.15), so the
-count already caught the beer leaving. Fifteen unmapped pints make the variance report show fifteen
-pints of loss that never happened. A mapping gap and theft look identical. An item matters only if it
-draws from a keg: a pretzel cannot affect variance.
+**An unmapped item is a measurement error, not an inventory error.** POS posts nothing (§16.15), so a
+kick or the count already caught the beer leaving. If the count caught it, fifteen unmapped pints make
+the variance report show fifteen pints of loss that never happened. A mapping gap and theft look
+identical. An item matters only if it draws from a keg: a pretzel cannot affect variance.
 
 - **A mapped line counts even if another line on the sale is unmapped.**
 - **Nothing is ignored by where it came from.** A beer typed straight into Square by a bartender would

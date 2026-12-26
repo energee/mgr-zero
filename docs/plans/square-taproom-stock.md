@@ -102,7 +102,7 @@ taproom. It names no bin, and all its stock counts as taproom stock.
 
 - The keg comes from the taproom bin, oldest lot first. If that bin has none, it
   comes from another bin at the location, because someone forgot to log the
-  move. It never takes a keg picked for an order or transfer.
+  move. It never takes a keg picked for an open order or transfer.
 - If there is no such keg, the kick still closes the tap. It removes nothing and
   says so.
 - A guest keg never changes stock.
@@ -165,7 +165,7 @@ bin, move every keg already on tap into it.
 
 If the taproom bin holds no spare keg of that beer, tapping moves one from
 another bin at the same location, oldest lot first. It never takes a keg picked
-for an order or transfer. If there is none, the tap says "not in taproom stock",
+for an open order or transfer. If there is none, the tap says "not in taproom stock",
 as today.
 
 **A keg on tap is not available to wholesale.** Available becomes stock, minus
@@ -309,6 +309,9 @@ These read records from the earlier phases. They add no stock writes.
 - A keg tapped before MGR had any of that beer in stock still takes one out when
   it kicks, if some was recorded since. That is right when the stock was only
   entered late. If that keg was never going to be in stock, reverse the kick.
+- A picked keg is free again once its order is cancelled or shipped without it,
+  or its line is removed, even before Put back. Nothing needs it any more, and it
+  may be the very keg that was tapped.
 
 ## Not included
 

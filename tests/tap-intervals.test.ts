@@ -416,6 +416,11 @@ it("a kick never takes a keg picked for a transfer or an order", async () => {
   await stock(f, 1, { bin: warehouse });
   await kick(f, (await open(f))!.id);
   expect(await removals(f)).toEqual([{ qty: -1, bin_id: warehouse, lot_id: null }]);
+
+  // A cancelled order needs its keg no more, even before anyone puts it back.
+  await runCommand("cancel_order", { orderId, reason: "Bar closed" }, staff);
+  expect((await admin.from("orders").select("needs_restock").eq("id", orderId).single()).data).toEqual({ needs_restock: true });
+  expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: expect.any(String) });
 });
 
 it("two kegs of one beer kicked at once never remove the same stock twice", async () => {

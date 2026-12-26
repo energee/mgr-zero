@@ -263,7 +263,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
+Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
 
 | Field | Type | Required |
 | --- | --- | --- |

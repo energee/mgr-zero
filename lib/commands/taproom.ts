@@ -262,7 +262,7 @@ defineCommand({
     p_label: i.keg.label ?? null, p_nominal_bbl: i.keg.nominalBbl ?? null, p_tap_number: i.tapNumber ?? null, p_opening_fill: i.openingFill, p_request_id: e.requestId })),
 });
 defineCommand({
-  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp",
+  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp",
   compensation: "Reverse the stock with reverse_inventory_movement on movement_id, and open a new interval with tap_keg.",
   input: z.object({ openIntervalId: z.string().uuid(), closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("kick_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason, p_request_id: e.requestId })),

@@ -6,7 +6,7 @@ import { E } from "@/components/mgr/e";
 import { binReason, type BinViewModel } from "@/lib/mgr/bin-view";
 import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 
-/** What delete_bin refuses (last changed in supabase/migrations/20261225230000_taproom_bin_and_kicks.sql):
+/** What delete_bin refuses (last changed in supabase/migrations/20261224096190_taproom_bin_and_kicks.sql):
  *  the last bin, a bin with any recorded movement, a bin a POS menu uses, and the location's taproom bin. */
 const REMOVE_RULE = "A location keeps at least one bin. A bin that has ever recorded stock cannot be removed; rename it instead. A bin a POS menu uses cannot be removed until the menu uses another bin. The taproom bin cannot be removed until the location uses another.";
 

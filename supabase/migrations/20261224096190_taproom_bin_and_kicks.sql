@@ -54,7 +54,8 @@ begin
   ), orders as ( -- An order's pick names no bin, so it is held against the whole location. A
     -- confirmed order can hold picked lines too: a half-done pick, or a line added after it.
     -- Raising a picked line clears its count, but those kegs stay pulled: the order's last
-    -- change keeps how many (private.adjust_order_lines_impl).
+    -- change keeps how many (private.adjust_order_lines_impl). Once the order is cancelled or
+    -- shipped, or the line is gone, nothing needs its kegs: they are free, even before Put back.
     select sum(coalesce(l.qty_picked, (pulled.picks->>l.id::text)::numeric)) qty
     from public.orders o join public.order_lines l on l.order_id = o.id and l.brewery_id = o.brewery_id
     left join lateral (
