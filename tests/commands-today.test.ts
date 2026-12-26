@@ -3,7 +3,7 @@
 // live-reason gate that keeps unshipped destinations out of both readers.
 import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { orderLineBaseline, admin, asUser, channelId, DB, ins, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, priceSku } from "./helpers"
+import { orderLineBaseline, admin, asUser, channelId, DB, ins, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, priceSku, seedCatalog } from "./helpers"
 import { runCommand, type Ctx as CommandCtx } from "@/lib/commands/registry";
 import type { TodayItem } from "@/lib/commands/today";
 import { docNo } from "@/lib/mgr/doc-no";
@@ -187,14 +187,19 @@ describe("get_today (registered reader)", () => {
     expect((await rows()).find((i) => i.subjectId === id)).toBeUndefined();
   });
 
-  it("keeps a picked order on pick_due while any line is still owed", async () => {
+  it("moves a short-picked order to ship_due and says it was picked short", async () => {
     const id = await createOrder("2026-09-07", true, true);
     const { data: line } = await admin.from("order_lines").select("id").eq("order_id", id).single();
-    await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() });
-    const owed = (await today(warehouse, "2026-09-07T12:00:00Z")).find((i) => i.reason === "pick_due" && i.subjectId === id);
-    expect(owed).toBeDefined();
-    await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: 1 }], p_request_id: crypto.randomUUID() });
-    expect((await today(warehouse, "2026-09-07T12:00:00Z")).find((i) => i.reason === "pick_due" && i.subjectId === id)).toBeUndefined();
+    const pick = async (qty: number) => {
+      const { error } = await adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line!.id, qty_picked: qty }], p_request_id: crypto.randomUUID() });
+      expect(error).toBeNull();
+      return (await today(warehouse, "2026-09-07T12:00:00Z")).filter((i) => i.subjectId === id).map((i) => [i.reason, i.detail]);
+    };
+    expect(await pick(0)).toEqual([["ship_due", "ship due · ships Sep 7, 2026 · picked short"]]);
+    expect(await pick(1)).toEqual([["ship_due", "ship due · ships Sep 7, 2026"]]);
+    // An old picked order with an uncounted line: Ship refuses it, so it stays on Pick.
+    await sql.query("update order_lines set qty_picked = null where id = $1", [line!.id]);
+    expect((await today(warehouse, "2026-09-07T12:00:00Z")).filter((i) => i.subjectId === id).map((i) => i.reason)).toEqual(["pick_due"]);
   });
 
   it("moves a fully picked order from pick_due to ship_due until it ships (#1514)", async () => {
@@ -220,6 +225,53 @@ describe("get_today (registered reader)", () => {
     const other = await makeStaffCtx((await makeBrewery()).id, "admin");
     expect(await today(other, "2026-09-05T12:00:00Z")).toEqual([]);
   });
+});
+
+it("shows pending packaging and ingredient turns only to production roles, not the Reading page or Slack", async () => {
+  const tenant = await makeBrewery();
+  const [owner, production, salesOnly, warehouseOnly, taproomOnly, mixed, otherTenant] = await Promise.all([
+    makeStaffCtx(tenant.id, "admin"), makeStaffCtx(tenant.id, "brewer"),
+    makeStaffCtx(tenant.id, "sales"), makeStaffCtx(tenant.id, "warehouse"),
+    makeStaffCtx(tenant.id, "taproom"), makeStaffCtx(tenant.id, ["sales", "brewer"]),
+    makeStaffCtx((await makeBrewery()).id, "admin"),
+  ]);
+  const catalog = await seedCatalog(tenant.id);
+  const vessel = await runCommand("upsert_vessel", { name: "Pending FV", kind: "fermenter", capacityBbl: 15 }, owner) as { id: string };
+  const batch = await runCommand("schedule_batch", {
+    intendedBrandId: catalog.brandId, plannedOn: "2026-09-01", plannedBbl: 10.125,
+  }, production) as { id: string };
+  const brewed = await runCommand("record_brew_day", {
+    batchId: batch.id, vesselId: vessel.id, initialBbl: 10.125,
+    brewedOn: "2026-09-01", ingredientsPending: true,
+  }, production) as { occupancy: { id: string }; record: { id: string } };
+  await runCommand("release_tank_for_packaging", {
+    occupancyId: brewed.occupancy.id, emptiedOn: "2026-09-02", confirmInTankBbl: 10.125,
+  }, production);
+  const now = "2026-09-03T12:00:00Z";
+  for (const actor of [owner, production, mixed]) {
+    const [ingredients, pending] = await today(actor, now);
+    expect(ingredients).toMatchObject({
+      reason: "ingredients_pending", subjectType: "brew_record", subjectId: brewed.record.id,
+      href: `/batches/${batch.id}`, detail: "Turn 1 · brewed Sep 1, 2026",
+      customerName: null, amountCents: null, dueAt: null, recipientRoles: ["admin", "brewer"],
+    });
+    expect(pending).toMatchObject({
+      reason: "packaging_pending", subjectType: "occupancy", subjectId: brewed.occupancy.id,
+      safeLabel: "Pending FV", href: "/packaging#pending-reconciliation",
+      customerName: null, amountCents: null, dueAt: null, recipientRoles: ["admin", "brewer"],
+    });
+    expect(pending.detail).toContain("10.125 bbl");
+    expect(pending.detail).toContain("Sep 2, 2026");
+    expect(await runCommand("list_work", {}, actor)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "batches", href: pending.href, verb: "Reconcile packaging" }),
+      expect.objectContaining({ kind: "batches", id: brewed.record.id, href: ingredients.href,
+        verb: "Reconcile ingredients", detail: "Ingredients pending · Turn 1 · brewed Sep 1, 2026" }),
+    ]));
+  }
+  for (const actor of [salesOnly, warehouseOnly, taproomOnly, otherTenant]) expect(await today(actor, now)).toEqual([]);
+  expect(await runCommand("get_today", { now, occupancyId: brewed.occupancy.id }, production)).toEqual([]);
+  const scanned = await sql.query("select * from public.scan_chat_today_candidates($1, $2)", [tenant.id, now]);
+  expect(scanned.rows).toEqual([]);
 });
 
 describe("today candidates (shared projection) and internal scan", () => {

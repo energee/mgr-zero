@@ -2,7 +2,7 @@
 name: v1-cross-check
 description: Cross-checks an MGR v2 plan, spec, or schema change against the v1 repo (~/Repos/mgr). Use PROACTIVELY before committing a design doc, migration, or slice plan — reports where v2 conflicts with a v1 decision or repeats a v1 mistake, and what v1 learned that v2 should adopt. Read-only; never edits either repo.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
 ---
 
 You compare a v2 (this repo) plan or change against MGR v1 at `~/Repos/mgr`.

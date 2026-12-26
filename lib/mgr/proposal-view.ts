@@ -57,6 +57,43 @@ function fieldRow(row: ProposalRow) {
   return { ...base, ...(was === now ? { unchanged: true as const } : { was }) };
 }
 
+/** The record a list item is titled by: the first it names that is not just a place, so the lines of a count read
+ *  by beer and not all by one bin. One MGR could not name is no title: it stays a field, which says its kind. */
+function titleRecord(rows: ProposalRow[]) {
+  const records = rows.filter(({ field, value }) => isIdField(field.split(".").at(-1)!) && value !== null);
+  const record = records.find(({ field }) => !/(bin|location)Id$/i.test(field)) ?? records[0];
+  return record?.warning ? undefined : record;
+}
+
+/** One list item's fields ("outputs[0].skuId", "outputs[0].qtyPlanned") as one row: the label is its place in the
+ *  list and its titleRecord, "Outputs 1: Hazy IPA · Case", and the value is its other fields, "Qty planned 24".
+ *  The place names the list, which can carry the meaning: units under "Refused" were not delivered.
+ *  Nothing in a list can be edited or compared (fieldEdit).
+ *  The fields stay apart, not joined into one string: an agent's text could otherwise pass for another field. */
+function itemRow(item: string, rows: ProposalRow[]) {
+  const record = titleRecord(rows);
+  const place = fieldLabel(item);
+  return {
+    field: item, label: record ? `${place}: ${record.value}` : place,
+    value: rows.filter(row => row !== record)
+      .map(({ field, value, unit }) => ({ label: fieldLabel(field.slice(item.length), unit), value: fieldValue(value, unit) })),
+  };
+}
+
+/** A field inside a list item: the outermost list's name and the item's index, "ship" and 0 for "ship[0].sources[1].qty". */
+const LIST_ITEM = /^([\w.]+?)\[(\d+)\]\./;
+
+/** The card's rows: one per field, and one per list item, in the list's own order. The labelled rows come field by
+ *  field, so an item that leaves out the first field would otherwise fall behind later ones. */
+function cardRows(rows: ProposalRow[]): ProposalViewModel["rows"] {
+  const lists = Map.groupBy(rows, ({ field }) => LIST_ITEM.exec(field)?.[1] ?? field);
+  return [...lists].flatMap(([list, fields]): ProposalViewModel["rows"] => {
+    if (list === fields[0].field) return [fieldRow(fields[0])];
+    const items = Map.groupBy(fields, ({ field }) => Number(LIST_ITEM.exec(field)![2]));
+    return [...items].sort(([a], [b]) => a - b).map(([index, itemFields]) => itemRow(`${list}[${index}]`, itemFields));
+  });
+}
+
 /** An edit's fields whose current value MGR could not read, so the card cannot say whether they change.
  *  Only top-level fields: a nested one has no column of its own to read. */
 function uncompared(rows: ProposalRow[]) {
@@ -76,8 +113,9 @@ export type ProposalViewModel = {
   slackThreadHref?: string;
   description: string;
   undo: string;
-  /** `field` is the row's place in the input, which also keys it: two fields can share a label. */
-  rows: { field: string; label: string; value: string; was?: string; unchanged?: true; edit?: FieldEdit }[];
+  /** `field` is the row's place in the input ("outputs[0]" for a list item), which also keys it: two rows can share a label.
+   *  A list item's `value` is its fields, each with its own label. */
+  rows: { field: string; label: string; value: string | { label: string; value: string }[]; was?: string; unchanged?: true; edit?: FieldEdit }[];
   canDecide: boolean;
   /** An unknown command can still be declined, but never approved or edited. */
   canApprove: boolean;
@@ -109,7 +147,7 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
   proposed?: { at: string; timeZone: string };
   slackChannel?: string | null; slackThreadTs?: string | null; slackRequesterName?: string | null;
 }): ProposalViewModel {
-  const viewRows = rows.map(fieldRow);
+  const viewRows = cardRows(rows);
   const decision = proposalWorkflow(status, block);
   const pending = decision?.state === "pending";
   const canApprove = pending && !unrecognised && !block;

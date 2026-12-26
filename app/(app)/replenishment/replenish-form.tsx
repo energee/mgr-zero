@@ -51,11 +51,10 @@ export function ReplenishForm({ model, skus, workHrefs }: {
     </> : null}
     releaseAction={allocation => model.canEdit ? <ReleaseAllocationForm allocationId={allocation.id} sku={allocation.sku} qty={allocation.qty} /> : null}
     feedback={<CommandFormMessage error={form.error} />}
-    submitAction={model.canEdit ? E.submit("Create replenishment order", {
+    submitAction={model.canEdit ? E.pin(E.submit("Create replenishment order", {
       submitting: form.submitting,
       reason: replenishReason(fromLocationId, lines),
       busy: "Creating…",
-      className: "w-fit",
-    }) : null}
+    })) : null}
   />;
 }

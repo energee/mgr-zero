@@ -3,7 +3,7 @@
 // one order: state and next action, order details and the before-tax price
 // summary, lines with ATP, keg charges, the event history (each entry names
 // who made it: staff by saved name or email, a portal buyer by email), and the restock
-// flag, and (Admin and Sales, shipped only) Cost and margin from
+// flag, and (Admin and Sales, shipped wholesale only) Cost and margin from
 // get_order_cogs. The drawing is OrderView (shared with the inventory);
 // lifecycle-buttons.tsx holds the status-gated verbs: LifecycleButtons in the
 // header (Submit, Ship or Complete transfer, Record pick; Put
@@ -40,8 +40,8 @@ export async function OrderDetail({ id }: { id: string }) {
   const editable = canSell && orderAllows("adjust_order_lines", order.status);
   const [locations, cogs, team, buyers, skuRows, emailStatuses]: [{ id: string; name: string }[], OrderCogs | undefined, TeamMember[], PortalUser[], SkuRow[], OrderSnapshot["emailStatuses"]] = await Promise.all([
     runCommand("list_locations", {}, ctx) as Promise<{ id: string; name: string }[]>,
-    // Cost and margin are for Admin and Sales (#810); only a shipped order has any.
-    order.status === "shipped" && canRun(ctx, "get_order_cogs") ? runCommand("get_order_cogs", { orderId: id }, ctx) as Promise<OrderCogs> : Promise.resolve(undefined),
+    // Cost and margin are for Admin and Sales (#810); a taproom transfer is not a sale.
+    order.kind === "wholesale" && order.status === "shipped" && canRun(ctx, "get_order_cogs") ? runCommand("get_order_cogs", { orderId: id }, ctx) as Promise<OrderCogs> : Promise.resolve(undefined),
     // History names its actors. Portal buyers are named only for roles that may list them (Admin, Sales).
     runCommand("list_team_members", {}, ctx) as Promise<TeamMember[]>,
     order.customer_id && canRun(ctx, "list_customer_users") ? runCommand("list_customer_users", { customerId: order.customer_id }, ctx) as Promise<PortalUser[]> : Promise.resolve([]),

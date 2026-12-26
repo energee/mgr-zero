@@ -34,7 +34,7 @@ export function ReportingBasisView({ basis, history, timeZone, busy = false, err
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   return <section className="rounded-xl border bg-card p-5 sm:p-6" aria-labelledby={`${id}-heading`}>
-    <h2 id={`${id}-heading`} className="font-heading text-xl font-semibold">Correct reporting basis</h2>
+    <h3 id={`${id}-heading`} className="font-semibold">Correct reporting basis</h3>
     <p className="my-3 text-sm text-muted-foreground">Admin only · after filing. Original filed snapshots remain unchanged. Every filed period affected by this change will need an amended report filed outside MGR.</p>
     {E.fld("Current books opened on", basis ? formatDate(basis) : "Not set · all history counts")}
     <form className="my-4" onSubmit={event => {
@@ -43,15 +43,15 @@ export function ReportingBasisView({ basis, history, timeZone, busy = false, err
     }}>
       <FieldGroup>
         {E.edit("Corrected books opened on", date, "date", undefined, { id: `${id}-date`, onChange: setDate, disabled: busy || locked })}
-        <Button type="button" variant="outline" disabled={busy || locked || !date} onClick={() => setDate("")}>Clear date · count all history</Button>
+        {E.btn("Clear date · count all history", busy || locked || !date ? "g disabled" : "g", undefined, () => setDate(""))}
         {E.edit("Correction reason", reason, "text", undefined, { id: `${id}-reason`, onChange: setReason, required: true, disabled: busy || locked })}
         {E.row("I understand affected filed periods need amendment outside MGR", "", E.sw(confirmed, "Confirm amendment responsibility", setConfirmed, busy || locked))}
         {error && <CommandFormMessage error={error} />}
-        {locked ? <Button type="button" disabled={busy || !onRetry} onClick={onRetry}>{busy ? "Saving…" : "Retry unchanged correction"}</Button>
-          : E.submit("Record correction and flag amendments", { reason: reportingBasisReason(basis, date, reason, confirmed), submitting: busy, className: "h-auto whitespace-normal py-2" })}
+        {E.pin(locked ? <Button type="button" disabled={busy || !onRetry} onClick={onRetry}>{busy ? "Saving…" : "Retry unchanged correction"}</Button>
+          : E.submit("Record correction and flag amendments", { reason: reportingBasisReason(basis, date, reason, confirmed), submitting: busy, className: "h-auto whitespace-normal py-2" }))}
       </FieldGroup>
     </form>
-    {E.ttl("Reporting basis history")}
+    <h4 className="text-sm font-medium">Reporting basis history</h4>
     {history.length ? history.map(row => <div key={row.id} className="mt-3 rounded-lg border p-3 text-sm">
       <p className="font-medium">{row.old_basis ? formatDate(row.old_basis) : "Not set"} to {row.new_basis ? formatDate(row.new_basis) : "Not set"}</p>
       <p>{row.reason}</p>

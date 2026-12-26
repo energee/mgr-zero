@@ -51,6 +51,7 @@ describe("chat preview fixtures", () => {
     const reasons = preferences.fields.map(({ label }) => label).filter((label) => label !== "Sample quiet hours");
     expect(reasons.length).toBeGreaterThan(0);
     const slackDialog = JSON.stringify(renderSlackPreferences("intent-1"));
+    expect(slackDialog).not.toContain("operations_digest");
     for (const label of reasons) {
       expect(Object.values(NOTIFICATION_REASON_LABEL)).toContain(label);
       expect(slackDialog).toContain(`"text":"${label}"`);

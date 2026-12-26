@@ -37,8 +37,10 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
 export type RunClosedViewModel = {
   backHref?: string;
   backTo?: string;
+  /** "RUN-0031 · Hazy IPA". */
   title: string;
-  brand: string;
+  /** The badge beside the title. */
+  state: string;
   /** The tank it drew from, or "No source yet". */
   source: string;
   plannedOn: string;

@@ -9,11 +9,14 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
+import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
-import { isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
+import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
-const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1);
+const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line, to two decimal places") })).min(1)
+  // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
+  .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
 const readRoles = ["admin", "sales", "warehouse"] as const;
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -103,8 +106,7 @@ defineCommand({
     expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
-    // A uuid in two letter cases is one SKU, as the RPC compares them.
-    lines: lines.refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line"),
+    lines,
   }).refine(i => i.reasonCode !== undefined || (i.reason ?? "").length > 0, { path: ["reason"], message: "Give a reason or a reason code" }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("adjust_order_lines", {
     p_order: i.orderId, p_lines: toLines(i.lines), p_reason: i.reason ?? null, p_request_id: execution.requestId, p_reason_code: i.reasonCode,
@@ -181,7 +183,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short",
+  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day",
   compensation: "Cannot be undone; use return_shipment for sold beer, or create_stock_transfer to bring back a taproom transfer.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({
@@ -190,10 +192,11 @@ defineCommand({
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
       shortReason: z.string().trim().min(1).optional(),
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
+    shippedOn: isoDate.optional().describe("The brewery-local day the beer left; left out means today. Wholesale orders only for an earlier day: not in the future, not before the books opened, after the end of every filed report period, and with the beer on hand that day and every day since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("ship_order", {
     p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
-    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_request_id: execution.requestId,
+    p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_shipped_on: i.shippedOn, p_request_id: execution.requestId,
   })),
 });
 
@@ -239,7 +242,7 @@ defineQuery({
     const skuNames = new Map(skus.map(sku => [sku.id, sku.name]));
     const orderLines = new Map<string, { orderId: string; orderNo: number }>();
     for (const line of lines) if (line.orders) orderLines.set(line.id, { orderId: line.order_id, orderNo: line.orders.order_no });
-    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, (m.get(r.sku_id) ?? 0) + Number(r.qty)), new Map<string, number>());
+    const sum = (rows: { sku_id: string; qty: number }[]) => rows.reduce((m, r) => m.set(r.sku_id, fromTicks(toTicks(m.get(r.sku_id) ?? 0) + toTicks(Number(r.qty)))), new Map<string, number>());
     const onHandBySku = sum(onHand), allocatedBySku = sum(allocs);
     const reservationsBySku = new Map<string, typeof allocs>();
     for (const allocation of allocs) {
@@ -307,7 +310,7 @@ defineCommand({
   roles: ["admin"],
   input: z.object({
     customerId: z.string().uuid(), shipToId: z.string().uuid(), pickedUpOn: isoDate, note: z.string().optional(),
-    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: z.number().int().min(0) })).min(1),
+    lines: z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU picked up"), unitPriceCents: cents })).min(1),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_historical_order", {
     p_brewery: ctx.breweryId, p_customer: i.customerId, p_ship_to: i.shipToId, p_picked_up_on: i.pickedUpOn,
@@ -333,7 +336,14 @@ defineQuery({
   },
 });
 
-export type OrderCogs = { cost_cents: number; revenue_cents: number; uncosted_qty: number; margin_pct: number | null };
+export type OrderCogs = {
+  cost_cents: number;
+  revenue_cents: number;
+  uncosted_qty: number;
+  margin_pct: number | null;
+  /** True when the order has sale-removal ledger rows, even if every unit was returned. */
+  has_sale_movements: boolean;
+};
 
 defineQuery({
   name: "get_order_cogs", description: "What the shipped beer on one order cost (frozen packaging-close cost of its lots, returns netted out), its revenue at the order-line prices, and the margin percent; margin is null while any shipped unit has no cost",
@@ -356,7 +366,8 @@ defineQuery({
     const uncosted_qty = rows.reduce((n, r) => n + Number(r.uncosted_qty), 0);
     // A partial cost must never read as a full one, so any uncosted unit withholds the margin.
     const margin_pct = uncosted_qty > 0 || revenue_cents <= 0 ? null : Math.round((revenue_cents - cost_cents) / revenue_cents * 1000) / 10;
-    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct };
+    // The view retains each sale's SKU row after a full return; no rows means no sale stock was recorded.
+    return { cost_cents: Math.round(cost_cents), revenue_cents, uncosted_qty: Math.round(uncosted_qty * 100) / 100, margin_pct, has_sale_movements: costs.length > 0 };
   },
 });
 
@@ -443,7 +454,7 @@ defineCommand({
   compensation: "Reverse with void_invoice_payment.",
   roles: [...salesRoles],
   input: z.object({
-    invoiceId: z.string().uuid(), amountCents: z.number().int().positive(), receivedOn: isoDate,
+    invoiceId: z.string().uuid(), amountCents: z.number().int().positive().max(PG_INT_MAX), receivedOn: isoDate,
     method: z.enum(PAYMENT_METHODS), reference: z.string().trim().max(200).optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_invoice_payment", {
@@ -537,8 +548,18 @@ defineQuery({
   },
 });
 
+/** Whether a sale these credited lines belong to has an unvoided payment recorded
+ *  in MGR. start_qbo_push refuses a new push of its credit memo. */
+async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
+  const lines = await inChunks(creditedLineIds, async batch => (await unwrap(ctx.db.from("invoice_lines")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []);
+  const paidSales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []);
+  return paidSales.length > 0;
+}
+
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -556,8 +577,9 @@ defineQuery({
       unwrap(ctx.db.from("invoice_totals").select("local_credit_cents").eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
     ]);
     if (!invoice) throw new Error("Invoice not found");
-    const [staffLinks, lastPayment] = await Promise.all([
+    const [staffLinks, salePaid, lastPayment] = await Promise.all([
       invoiceStaffLinks(ctx, [invoice]),
+      creditedSalePaid(ctx, invLines.flatMap(line => line.credited_invoice_line_id ?? [])),
       // Record payment starts on the method this customer last paid with, on any invoice;
       // a voided payment was a mistake and never sets it (#1506).
       unwrap(ctx.db.from("invoice_payments").select("method, invoices!inner(customer_id), invoice_payment_voids(id)")
@@ -568,7 +590,7 @@ defineQuery({
     const push = pushes.get(invoice.id);
     return { invoice, lines: invLines, payments,
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
-      localCreditCents: totals!.local_credit_cents!,
+      localCreditCents: totals!.local_credit_cents!, creditedSalePaid: salePaid,
       hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };
@@ -589,7 +611,7 @@ defineQuery({
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, p.par_qty - onHand) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand))) };
     });
   },
 });

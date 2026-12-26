@@ -32,7 +32,7 @@ export function FormatForm({ format, materials, contents, deleteAction, canCompo
     onSuccess: data => { if (!format) router.push(`/catalog/formats/${(data as { id: string }).id}`); },
   });
   const controls = formatControls(model, patch);
-  return <CommandForm open={form.open} onOpenChange={next => { if (!form.submitting) form.setOpen(next); }} title={format ? "Edit format" : "New format"} trigger={<Button variant="outline">{format ? "Edit format" : "New format"}</Button>}
+  return <CommandForm open={form.open} onOpenChange={next => { if (!form.submitting) form.setOpen(next); }} title={format ? "Edit format" : "New format"} trigger={<Button variant="outline" size="sm">{format ? "Edit format" : "New format"}</Button>}
     // Pinned under the scrolling body, so Save and Delete stay in reach of a long form.
     footer={<FormatFooter deleteAction={deleteAction} save={E.submit(format ? "Save format" : "Create format", { form: formId, submitting: form.submitting, disabled: !valid, reason: taken ? submitReason(["a name no other format uses"]) : null })} />}>
     <FormatView formId={formId} model={model} controls={controls} editing={Boolean(format)} canSetPalletFit={canSetPalletFit && !creatingComposed} canCompose={!format || canCompose} materials={materials} contents={contents}

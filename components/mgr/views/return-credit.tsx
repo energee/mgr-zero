@@ -2,7 +2,6 @@
 
 import { E } from "@/components/mgr/e";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { OrderQuantity } from "./new-order";
 import { returnQuantityError, type ReturnCreditViewModel } from "@/lib/mgr/return-credit-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -49,13 +48,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
           onChange={onQuantity && (next => onQuantity(line.key, next))} />)}</div>;
     })}
     {!model.returningBeer && model.lines.some(line => line.step === "1" && line.maxReturning > 0) && E.row("Check in empty kegs with this refund", "Leave off if the empty kegs were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
-    {model.returningBeer && <>
-      <ToggleGroup type="single" aria-label="Reason" size="sm" className="flex-wrap justify-start"
-        value={onReason ? String(selectedReason) : undefined} defaultValue={onReason ? undefined : String(selectedReason)}
-        onValueChange={value => { if (value !== "") onReason?.(Number(value)); }}>
-        {model.reasons.map((label, index) => <ToggleGroupItem key={label} value={String(index)}>{label}</ToggleGroupItem>)}
-      </ToggleGroup>
-    </>}
+    {model.returningBeer && E.chips(model.reasons, selectedReason, onReason && { onChange: onReason, label: "Reason" })}
     {(model.returningBeer || returnEmptyKegs) && <>
       {E.pick("Return to", model.returnToId, model.returnToOptions.map(option => ({ value: option.id, label: option.label })), { onChange: onReturnTo, placeholder: "Select location", required: true })}
       {bins !== undefined && E.pick("Return to bin", binId, [{ value: "", label: "Choose bin" }, ...(bins.map(bin => ({ value: bin.id, label: bin.name })))], { onChange: onBin, required: true })}
@@ -66,6 +59,6 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
     {sources}
     {messages}
     {E.sp()}
-    {footer !== undefined ? footer : <IrreversibleSubmit label="Return shipment" className="w-full md:w-fit md:self-end" submitting={submitting} reason={blockedReason} />}
+    {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Return shipment" submitting={submitting} reason={blockedReason} />)}
   </>;
 }

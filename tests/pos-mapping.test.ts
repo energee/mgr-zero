@@ -111,6 +111,10 @@ describe("Square explicit mapping", () => {
     const detail = await runCommand("get_pos_sale", { saleId: listing.sales[0].id }, warehouseCtx) as { sale: { id: string }; revisions: { id: string }[] };
     expect(detail.sale.id).toBe(listing.sales[0].id);
     expect(detail.revisions).toHaveLength(2);
+    expect(detail.revisions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ mappingLabel: "Pour · Pint" }),
+      expect.objectContaining({ mappingLabel: "Pour · Half pint" }),
+    ]));
     await expect(runCommand("list_pos_sales", {}, await makeStaffCtx(brewery.id, "sales"))).rejects.toMatchObject({ status: 403 });
   });
 
@@ -143,7 +147,7 @@ describe("Square explicit mapping", () => {
     const connectionId = await connected(brewery.id);
     const old = await seedLocation(brewery.id, { name: "Mistaken taproom" });
     const corrected = await seedLocation(brewery.id, { name: "Correct taproom" });
-    const catalog = await seedCatalog(brewery.id);
+    const catalog = await seedCatalog(brewery.id, { sku: "Hazy case" });
     expect((await admin.from("pos_catalog_variations").insert({ brewery_id: brewery.id, connection_id: connectionId, external_item_id: "I", external_variation_id: "V", external_item_name: "Test beer", external_variation_name: "Each", source_version: 1 })).error).toBeNull();
     expect((await admin.from("pos_locations").insert({ brewery_id: brewery.id, connection_id: connectionId, external_location_id: "L1" })).error).toBeNull();
     await runCommand("set_pos_location_mapping", { posLocationId: "L1", mgrLocationId: old.id }, ctx);
@@ -160,7 +164,12 @@ describe("Square explicit mapping", () => {
     await runCommand("set_pos_item_mapping", { externalItemId: "I", externalVariationId: "V", skuId: catalog.skuId, disposition: "mapped" }, ctx);
     expect((await admin.from("pos_sale_expectations").select("location_id").eq("brewery_id", brewery.id)).data)
       .toEqual(expect.arrayContaining([{ location_id: old.id }, { location_id: corrected.id }]));
-    const listing = await runCommand("list_pos_sales", {}, warehouse) as { sales: { externalOrderId: string; locationName: string }[] };
+    const listing = await runCommand("list_pos_sales", {}, warehouse) as { sales: { id: string; externalOrderId: string; locationName: string }[] };
+    expect(listing.sales[0]).toMatchObject({ mappingLabel: "SKU · Hazy case" });
+    expect(await runCommand("get_pos_sale", { saleId: listing.sales[0].id }, warehouse)).toMatchObject({
+      sale: { mappingLabel: "SKU · Hazy case" },
+      revisions: [{ mappingLabel: "SKU · Hazy case" }],
+    });
     expect(listing.sales).toEqual(expect.arrayContaining([
       expect.objectContaining({ externalOrderId: "LATE-OLD", locationName: "Mistaken taproom" }),
       expect.objectContaining({ externalOrderId: "NEW", locationName: "Correct taproom" }),

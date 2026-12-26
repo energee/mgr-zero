@@ -33,7 +33,7 @@ export const metadata = { title: navTitle("/inventory") };
 type Sku = { id: string; name: string; active: boolean; formats: { name: string } | null; format_volume: { bbl_per_unit: number | null } | null; brands: { name: string; alias: string | null } | null };
 type Location = { id: string; name: string; uses: string[] };
 type Bin = { id: string; location_id: string; name: string };
-type SaleChannel = { id: string; name: string; tax_treatment: string };
+type SaleChannel = { id: string; name: string; tax_treatment: string; system_code: string | null };
 type BinOnHandRow = { sku_id: string; location_id: string; bin_id: string; qty: string };
 type AtpRow = { sku_id: string; qty: string };
 type Movement = { compensates_id: string | null; bin_id: string; bbl: string; dest_state: string | null; sale_channel_id: string | null; ref: string | null; ref_kind: string | null; ref_label: string | null; lots: { code: string } | null; id: string; created_at: string; type: string; qty: string; sku_id: string; location_id: string; note: string | null };
@@ -62,6 +62,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const canMove = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
   const skusHref = canRun(ctx, "create_sku") ? "/catalog" : null;
   const requestedQty = Number(params.qty);
+  const requestedState = movementInput.shape.destState.safeParse(String(params.destState ?? "").toUpperCase()).data;
   const handoffId = isUuid(params.movementHandoff) ? params.movementHandoff : undefined;
   const initial: Partial<MovementInput> | undefined = recordMovement === "1" ? {
     ...(skus.some((sku) => sku.id === params.skuId) ? { skuId: params.skuId } : {}),
@@ -71,7 +72,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     ...(Number.isFinite(requestedQty) && requestedQty !== 0 ? { qty: requestedQty } : {}),
     ...(movementKinds.has(params.type as MovementKind) ? { type: params.type as MovementKind } : {}),
     ...(channels.some((channel) => channel.id === params.saleChannelId) ? { saleChannelId: params.saleChannelId } : {}),
-    ...(/^[A-Za-z]{2}$/.test(params.destState ?? "") ? { destState: params.destState!.toUpperCase() } : {}),
+    ...(requestedState ? { destState: requestedState } : {}),
     ...(params.note?.trim() ? { note: params.note.slice(0, 500) } : {}),
   } : undefined;
   const initialLot = initial?.lotId && canMove

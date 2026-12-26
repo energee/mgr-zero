@@ -47,13 +47,16 @@ export function qboMappingVersion(currentId?: string | null) {
 
 /** paidStatusShown means detail already conveys full paid status; callers need not repeat it.
  * localPaidCents is the unvoided sum of payments recorded in MGR; above zero,
- * start_qbo_push refuses the invoice, so no push action is offered (#1045). */
+ * start_qbo_push refuses the invoice, so no push action is offered (#1045).
+ * creditedSalePaid means the sale a credit memo credits has such a payment;
+ * start_qbo_push then refuses a new push of the memo. */
 export function qboInvoicePresentation(input: {
   kind: "invoice" | "credit_memo";
   roles: readonly StaffRole[];
   connected: boolean;
   syncStatus: "pending" | "pushed" | "push_failed" | "not_synced";
   localPaidCents: number;
+  creditedSalePaid?: boolean;
   hasPendingPush?: boolean;
   syncError?: string | null;
   remoteState?: "live" | "voided" | "deleted";
@@ -79,6 +82,9 @@ export function qboInvoicePresentation(input: {
   if (input.hasPendingPush) return input.connected
     ? { detail: "push result unknown · retry uses the same request", actions: ["retry"] }
     : { detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] };
+  if (input.creditedSalePaid && (input.syncStatus !== "pushed" || input.remoteState === "deleted")) {
+    return { detail: "Payments recorded in MGR for the credited sale · not sent to QuickBooks", actions: [] };
+  }
   if (input.remoteState === "deleted") {
     const actions: QboInvoiceAction[] = [];
     if (input.connected) {
@@ -93,7 +99,12 @@ export function qboInvoicePresentation(input: {
   if (input.remoteState === "voided") return { detail: "voided in QuickBooks · not paid", actions: canWriteOff ? ["write_off"] : [] };
   if (input.accountantDrift) return { detail: "edited in QuickBooks · review there", actions: [] };
   if (input.syncStatus === "pushed") {
+    if (input.kind === "credit_memo" || input.balanceCents == null) return { detail: "pushed to QuickBooks", actions: [] };
     const cash = input.cashCollectedCents ?? 0;
+    if (input.balanceCents < 0) {
+      const credit = `credit balance in QuickBooks · ${money(-input.balanceCents)}`;
+      return { detail: cash > 0 ? `${credit} · ${money(cash)} cash received` : credit, actions: [] };
+    }
     if (input.balanceCents === 0) {
       if (cash > 0 && typeof input.totalCents === "number" && cash >= input.totalCents) {
         return { detail: "paid in QuickBooks", actions: [], paidStatusShown: true };
@@ -102,13 +113,12 @@ export function qboInvoicePresentation(input: {
         ? `settled in QuickBooks · ${money(cash)} cash received`
         : "settled in QuickBooks · no cash payment recorded", actions: [] };
     }
-    if (typeof input.balanceCents === "number" && typeof input.totalCents === "number" && input.balanceCents < input.totalCents) {
+    if (typeof input.totalCents === "number" && input.balanceCents < input.totalCents) {
       return { detail: cash > 0
         ? `partially paid in QuickBooks · ${money(cash)} cash received · ${money(input.balanceCents)} due`
         : `${money(input.balanceCents)} due in QuickBooks · no cash payment recorded`, actions: [] };
     }
-    if (typeof input.balanceCents === "number") return { detail: `${input.balanceCents > 0 ? "balance due" : "current"} in QuickBooks`, actions: [] };
-    return { detail: "pushed to QuickBooks", actions: [] };
+    return { detail: "balance due in QuickBooks", actions: [] };
   }
   if (!input.connected) {
     if (input.syncStatus === "push_failed") return { detail: `push failed${input.syncError ? ` · ${input.syncError}` : ""} · reconnect QuickBooks to continue`, actions: [] };

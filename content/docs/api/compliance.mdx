@@ -8,6 +8,12 @@ comes from the ship-to on the order, brand approvals and state registrations say
 where a beer may be sold, and loss is attributed to a cause rather than left as
 an unexplained gap between what was brewed and what was sold.
 
+Check `pending_turns` before relying on a recall trace. `trace_lot` lists turns
+with unconfirmed ingredient use in the finished lot's member batches, including
+blends. `trace_material_lot` lists all such turns at the brewery. A pending turn
+does not establish that a particular supplier lot was used. Reconcile those
+turns and repeat the trace before excluding recipients.
+
 Reports are generated from that history and then filed; generating one never
 changes the underlying records. Filing refuses not only an exact repeat of a
 period already on file but any period whose dates overlap one, in the same
@@ -113,7 +119,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); nothing is stored; refused for a period that starts before the books opened
+Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, Packaged on for a packaging close): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -182,7 +188,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-List generic cellar losses (batch completion and cellar transfer losses) posted in a period with exact original, allocated, and remaining BBL
+List generic cellar losses (batch completion, cellar transfer and remaining-tank losses) posted in a period with exact original, recovered through packaging, allocated, and remaining BBL
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -267,7 +273,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Allocate part of a generic cellar loss (batch completion or cellar transfer) to samples, direct cellar Taproom removals, or destruction while preserving the original and exact total; Sample requires a destination state
+Allocate part of a generic cellar loss (batch completion, cellar transfer or remaining-tank loss) to samples, direct cellar Taproom removals, or destruction while preserving the original and exact total; Sample requires a destination state
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -304,7 +310,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, every ledger movement that names the lot, and units still on hand; membership is not a proportional share
+One finished-goods lot: its packaging run, member batches and recorded transfers before packaging, unreconciled ingredient turns in those batches, every ledger movement that names the lot, and units still on hand; membership is not a proportional share
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -321,7 +327,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage
+One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
 
 | Field | Type | Required |
 | --- | --- | --- |

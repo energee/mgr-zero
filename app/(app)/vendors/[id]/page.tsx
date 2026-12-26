@@ -6,6 +6,7 @@
 // The browser tab is named after the vendor.
 import { VendorDetailView } from "@/components/mgr/views/vendor-detail";
 import { canRun } from "@/lib/commands/registry";
+import { breweryDate } from "@/lib/date-format";
 import { runPageQuery } from "@/lib/mgr/page-query";
 import { toVendorDetailViewProps, type VendorMaterial, type VendorPo } from "@/lib/mgr/vendor-detail-view";
 import "@/lib/commands/all";
@@ -20,14 +21,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function VendorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { ctx, vendor } = await getVendorPageData(id);
+  const { brewery, ctx, vendor } = await getVendorPageData(id);
   const [purchaseOrders, materials] = (await Promise.all([
     canRun(ctx, "list_purchase_orders") ? runPageQuery("list_purchase_orders", { vendorId: id }, ctx) : null,
     runPageQuery("list_materials", { defaultVendorId: id, includeInactive: true }, ctx),
   ])) as [VendorPo[] | null, VendorMaterial[]];
   return (
     <VendorDetailView
-      model={toVendorDetailViewProps({ backHref: "/vendors", vendor: { ...vendor, key: vendor.id }, purchaseOrders, materials })}
+      model={toVendorDetailViewProps({ backHref: "/vendors", vendor: { ...vendor, key: vendor.id }, purchaseOrders, today: breweryDate(brewery.timeZone), materials })}
       editAction={<VendorForm vendor={vendor} />}
       linkRows
     />

@@ -556,6 +556,41 @@ describe("MGR bot", () => {
     expect(await claimSlackRun(breweryId)).toBeNull();
   });
 
+  it("accepts surrounding whitespace on the authorized direct client ID", async () => {
+    const { agent, age, breweryId, pending } = await setup(true);
+    interceptProviders([{ name: "mark_slack_message_handled", input: {} }]);
+    vi.stubEnv("SLACK_AGENT_CLIENT_ID", `  ${agent.clientId}\n`);
+    await deliver();
+    age();
+    await processSlackThread(root);
+    expect(await pending()).toEqual([]);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["completed"]);
+
+  });
+
+  it("rejects a different client even with a cached access token", async () => {
+    const { age, breweryId, pending } = await setup(true);
+    vi.stubEnv("SLACK_AGENT_CLIENT_ID", ` ${crypto.randomUUID()} `);
+    const failure = vi.spyOn(console, "error").mockImplementation(() => {});
+    await deliver();
+    age();
+    await processSlackThread(root);
+    expect(await pending()).toHaveLength(1);
+    expect(failure).toHaveBeenCalledWith("slack_agent_failed", expect.objectContaining({ code: "slack_agent_failed" }));
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual(["failed"]);
+  });
+
+  it.each(["SLACK_AGENT_CLIENT_ID", "SLACK_AGENT_REFRESH_TOKEN", "ANTHROPIC_API_KEY"])("does not claim queued work when %s is blank", async name => {
+    const { breweryId, age, pending } = await setup(true);
+    await deliver();
+    age();
+    vi.stubEnv(name, "  \n");
+    await processSlackThread(root);
+    expect(mgrBotConfig(breweryId)?.agentConfigured).toBe(false);
+    expect(await pending()).toHaveLength(1);
+    expect(sql(`select status from private.slack_agent_runs where brewery_id='${breweryId}'`)).toEqual([]);
+  });
+
   it("leaves the last command slot for the agent, not the working indicator", async () => {
     const { ctx, age, pending } = await setup(true);
     await ctx.db.rpc("consume_command_admission").throwOnError();
@@ -692,6 +727,25 @@ describe("MGR bot", () => {
       expect(posts).toEqual([]);
       expect(await pending()).toHaveLength(1);
     }
+  });
+
+  it("leaves no proposal behind when the direct worker cannot reply", async () => {
+    const { breweryId, settings, age, pending } = await setup(true);
+    await settings(true, channel, false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const posts = interceptProviders([
+      { name: "propose_command", input: { name: "create_location", input: { name: "West", uses: ["warehouse"] } } },
+      { name: "reply_in_slack_thread", input: { purpose: "proposal", text: "adding West as a warehouse." } },
+      { name: "mark_slack_message_handled", input: {} },
+    ]);
+    await deliver(); age();
+    await processSlackThread(root);
+    const [run] = sql(`select row_to_json(r) from private.slack_agent_runs r where brewery_id='${breweryId}'`).map(s => JSON.parse(s));
+    expect(run.status).toBe("failed");
+    expect(run.events).toContainEqual(expect.objectContaining({ error: "conflict" }));
+    expect(sql(`select count(*) from public.agent_proposals where brewery_id='${breweryId}'`)).toEqual(["0"]);
+    expect(posts).toEqual([]);
+    expect(await pending()).toHaveLength(1);
   });
 
   it.each([".", "!", "?", "…"])("runs one agent for the burst and posts a pending proposal with clean punctuation: %s", async ending => {

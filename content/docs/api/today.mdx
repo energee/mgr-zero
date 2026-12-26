@@ -9,6 +9,11 @@ overdue, filtered by their roles. `get_today` takes an optional offset-aware ISO
 Pass `occupancyId` to check just that tank occupancy. The result is empty if
 no reading is overdue or the caller cannot see it.
 
+For Admin and Brewer, each outstanding brew turn emits `ingredients_pending`
+with `subjectType: brew_record`, the revision ID as `subjectId` and a batch
+`href`. These reminders stay on Today and Work until the turn is reconciled,
+including after batch completion. They are not sent to chat.
+
 Confirmed orders without a requested ship date emit `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
 dated work. Work and chat read this same projection. An order item carries
@@ -22,6 +27,7 @@ units are physically returned and credited. Work places it under Orders.
 On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
 Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
 Purchase order rows also expose `poNumber` and `supplierName` separately from the display label.
+A route's own row carries `routeState`: `planned`, `in_progress` or `ready_to_return`. A `delivery_next` row does not.
 
 The MGR channel bot is separate from Slack notifications. Admins can set
 `connected: true` with a public or private channel ID and the two independent
@@ -29,13 +35,18 @@ switches `repliesEnabled` and `agentEnabled` (both default off). To disconnect,
 send `connected: false` and an empty `channel` with both switches off.
 The channel bot does not receive approvals.
 
-Notification `reason` is `submitted_order`, `pick_due`, `restock_due`,
-`delivery_next`, `fermentation_reading_overdue`, `invoice_question`, or
-`operations_digest`. A preference enables or mutes one reason for the calling
-member. Personal quiet hours use `HH:MM` start and end
-with an optional timezone. Brewery quiet hours use `HH:MM` start and end in
-brewery time, with no timezone field; an admin sets them, and they apply on top
-of the personal ones.
+For personal preferences and destinations, `reason` is `submitted_order`,
+`pick_due`, `restock_due`, `delivery_next`, `fermentation_reading_overdue`,
+or `invoice_question`. A preference enables or mutes one reason for the
+calling member. `operations_digest` goes only to the private operations
+channel. To set that channel as an admin, pass `installationId` and
+`externalDestinationId` without a reason.
+
+Personal quiet hours use `HH:MM` start and end with an optional
+timezone. Without a timezone, a personal window uses brewery time. An admin
+sets brewery quiet hours in brewery time. Set both personal times to `null`
+to follow the brewery window and its timezone instead, even if the request
+includes a personal timezone.
 
 `search_entities` takes at most one `kinds` entry per searchable kind: a longer
 array is rejected before any search reads, and repeats count toward that limit.
@@ -68,7 +79,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Begin explicit administrator consent to install Slack with the three required scopes
+Begin administrator consent to install Slack with the required permissions
 
 Takes no input.
 
@@ -297,7 +308,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, buyer questions about invoices)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -418,7 +429,7 @@ Provide reason + personalDestinationId to choose your verified personal destinat
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `reason` | submitted_order or pick_due or restock_due or delivery_next or fermentation_reading_overdue or invoice_question or operations_digest | no |
+| `reason` | submitted_order or pick_due or restock_due or delivery_next or fermentation_reading_overdue or invoice_question | no |
 | `personalDestinationId` | uuid | no |
 | `installationId` | uuid | no |
 | `externalDestinationId` | string | no |
@@ -438,7 +449,7 @@ Mute/unmute one notification reason for yourself and optionally override your qu
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `reason` | submitted_order or pick_due or restock_due or delivery_next or fermentation_reading_overdue or invoice_question or operations_digest | yes |
+| `reason` | submitted_order or pick_due or restock_due or delivery_next or fermentation_reading_overdue or invoice_question | yes |
 | `enabled` | boolean | yes |
 | `quietHours` | object or null | no |
 

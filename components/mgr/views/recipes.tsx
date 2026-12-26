@@ -5,7 +5,9 @@
 // Water profiles row follows the list under its own Water heading. Live
 // passes the back, create and Water profiles hrefs in the model, and linkRows
 // so each name links its recipe.
+import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import type { RecipesViewModel } from "@/lib/mgr/recipes-view";
@@ -20,7 +22,7 @@ export function RecipesView({ model, controls, linkRows }: {
 }) {
   return (
     <>
-      {E.back("More", "Recipes", E.btn("New recipe", "p", model.createHref), model.backHref)}
+      {E.back("More", "Recipes", <Button size="sm" className="w-full md:w-fit" asChild><Link href={model.createHref ?? "#"}>New recipe</Link></Button>, model.backHref)}
       {controls}
       {model.empty
         ? E.blank(model.empty)

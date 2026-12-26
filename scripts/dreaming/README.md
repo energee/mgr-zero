@@ -51,7 +51,7 @@ Live runs split the selected paths into groups of at most five. Each group gets 
 
 Each live pass must read every assigned file in full. It cites individual `path:line` references, including supporting files. The runner resolves them only from successful reads in that pass and verifies each exact line against Git. Blank, unread or untracked lines fail. Receipts prove that source was returned, not understood.
 
-If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
+If a citation was unread or outside a returned chunk, the next automatic retry gets a private `plan.readAgain` checklist of missed tracked locations. Investigation and verification have separate lists. If a confirmed or refuted verdict omits an affected file from its direct evidence, only the next verifier gets a location to recheck in that file. Refutation citations alone do not count. A location is a lead, not proof: the retry must read it again before citing it. No quotes, verdicts or prior read receipts carry over.
 
 `READ_INCOMPLETE` lists assigned files without full coverage. `READ_INPUT` and `READ_TRANSCRIPT` mean the runner could not process the input or message envelope. Citation errors distinguish malformed (`CITE_FORMAT`), excluded (`CITE_EXCLUDED`), unread (`CITE_UNREAD`), outside the returned chunk (`CITE_OUTSIDE_READ`), past EOF (`CITE_PAST_EOF`) and blank (`CITE_BLANK`) references. These codes never print the cited text or supporting path.
 
@@ -65,7 +65,9 @@ Duplicate findings with a unique structural match use the source structure and c
 
 Without a structural match, put the two repeated sites first, followed by supporting context. The two sites must cover the affected paths and both must appear in independent verification evidence. Matching requires the same affected files, exact locations and source text in either order. Competing claims about the same pair keep their full evidence identities. No fuzzy text matching is used.
 
-Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+Blind agreement measures discovery. Different duplicate rules for the same verified pair count as one discovery and one conflict. A rule, severity or verdict disagreement on a shared finding caps confidence at C2 and blocks filing. A subsequent consensus starts a new streak.
+
+When two reports have different finding IDs, the audit also checks their first two source citations in order. Both verifiers must directly check both locations on the pinned revision. The first must be in an affected file. Exactly two public reports may have this checked pair across the audit. A third blocks matching even if refuted. Both reports must be confirmed and come from opposite reviewers in the same batch. These evidence-only matches count once for blind agreement. Rule or severity differences count as conflicts. The reports keep separate histories, confidence and issue decisions and earn no filing credit.
 
 When upgrading from rule-specific copy IDs, existing issue links and decisions carry over. Those pairs start a fresh confirmation streak because the old comparison history did not record the rule separately. A new consensus earns 1/3, not automatic filing.
 

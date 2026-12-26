@@ -39,15 +39,21 @@ describe("Settings save readiness (#1316)", () => {
   it("names missing details and the actual numeric ranges", () => {
     expect(brewerySettingsReason({ ...initial, name: "   " }, initial)).toContain("a brewery name");
     expect(brewerySettingsReason({ ...initial, timezone: "" }, initial)).toContain("a timezone");
-    for (const hours of ["", "0", "169", "1.5"]) {
+    for (const hours of ["", "0", "169", "1.5", "2e1"]) {
       expect(brewerySettingsReason({ ...initial, hours }, initial)).toContain("reading overdue hours from 1 to 168 (whole numbers)");
     }
-    for (const daysToPackage of ["", "0", "121", "500", "1.5"]) {
+    for (const daysToPackage of ["", "0", "121", "500", "1.5", "2e1", "invalid"]) {
       expect(brewerySettingsReason({ ...initial, daysToPackage }, initial)).toContain("days to package from 1 to 120 (whole numbers)");
     }
     for (const daysToPackage of ["1", "120"]) {
       expect(brewerySettingsReason({ ...initial, daysToPackage }, initial)).toBeNull();
     }
+  });
+
+  it("withholds Save brewery for a break quantity in exponent notation", () => {
+    const labels = { ...initial, labelPrice: "82.50", breakPrice: "75.00" };
+    expect(brewerySettingsReason({ ...labels, breakQty: "1000" }, initial)).toBeNull();
+    expect(brewerySettingsReason({ ...labels, breakQty: "1e3" }, initial)).toBe("Still needed: a break quantity of 1 or more (whole numbers).");
   });
 
   it("withholds Save brewery for a phone the server refuses (#1500)", () => {
@@ -110,6 +116,17 @@ describe("Settings save readiness (#1316)", () => {
     }
     expect(html.indexOf("</nav>")).toBeLessThan(html.indexOf("<form"));
     expect(directory).toContain("Personal preferences are under Me.");
+  });
+
+  it("nests each form's heading under its Settings section", () => {
+    const html = renderToStaticMarkup(createElement(SettingsView, { model: { ...settingsDemo, hasFiledReports: true } }));
+    const headings = [...html.matchAll(/<h([1-6])[^>]*>([^<]+)</g)].map(([, level, text]) => `${level} ${text}`);
+    expect(headings).toEqual([
+      "1 Settings", "2 People and setup", "2 Brewery", "2 Connections",
+      "2 Details and production", "3 Brewery details", "3 Gravity unit", "3 Correct reporting basis", "4 Reporting basis history",
+      "2 Sales and fulfillment", "3 Releases", "4 Customer limits", "3 Pallets", "4 Keg layers", "3 Wholesale fulfillment",
+      "2 AI and agents", "3 Ask MGR", "3 Agents", "3 Material suggestions", "2 Tenancy",
+    ]);
   });
 
   it("uses native section anchors and returns focus to each directory entry", () => {
@@ -176,14 +193,10 @@ describe("packaging operating defaults", () => {
   });
 
 
-  it("requires whole days from 1 through 120", () => {
-    const values = toBrewerySettingsValues(brewery);
-    expect(breweryOperatingDefaultsCommand({ ...values, daysToPackage: "120" })).toEqual({
-      name: "set_brewery_operating_defaults", input: { readingDueHours: 24, daysToPackage: 120 }, valid: true,
+  it("sends the typed hours and days as numbers", () => {
+    expect(breweryOperatingDefaultsCommand({ ...toBrewerySettingsValues(brewery), daysToPackage: "120" })).toEqual({
+      name: "set_brewery_operating_defaults", input: { readingDueHours: 24, daysToPackage: 120 },
     });
-    for (const daysToPackage of ["", "0", "121", "1.5", "invalid"]) {
-      expect(breweryOperatingDefaultsCommand({ ...values, daysToPackage }).valid).toBe(false);
-    }
   });
 
   it("prevents the shared form's invalid defaults from reaching onSave", () => {

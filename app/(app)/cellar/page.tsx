@@ -19,7 +19,7 @@ import { canRun } from "@/lib/commands/registry";
 import { breweryDate } from "@/lib/date-format";
 import "@/lib/commands/all";
 import { CellarTransferForm } from "./cellar-transfer-form";
-import { plannedBatchChoices, type CellarTransferViewModel } from "@/lib/mgr/cellar-transfer-view";
+import { plannedBatchChoices, type CellarTransferViewModel, type TransferOccupancy } from "@/lib/mgr/cellar-transfer-view";
 import { CellarAdditionForm } from "./cellar-addition-form";
 import type { AdditionLot, AdditionMaterial } from "@/lib/mgr/cellar-addition-view";
 import { BatchCompletionForm } from "./batch-completion-form";
@@ -29,10 +29,7 @@ import { batchLabel } from "@/lib/mgr/doc-no";
 
 export const metadata = { title: navTitle("/cellar") };
 
-type Occupancy = {
-  occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_id: string; batch_no: number | null;
-  brand_name: string | null; started_at: string; bbl: number;
-};
+type Occupancy = TransferOccupancy & { batch_id: string; started_at: string };
 type Vessel = OrderedVessel & { capacity_bbl: number };
 type Batch = {
   id: string; batch_no: number | null; brand_name: string | null;

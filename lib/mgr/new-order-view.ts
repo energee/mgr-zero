@@ -2,7 +2,7 @@
 import { isPastDay } from "@/lib/date-format";
 
 export type OrderOption = string | { id: string; label: string };
-export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; atp?: number; warning: boolean; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
+export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
 
 export type NewOrderViewModel = {
   customers: OrderOption[];
@@ -28,32 +28,6 @@ export type NewOrderViewModel = {
   customersHref?: string;
   catalogHref?: string;
 };
-
-export type NewOrderSnapshot = {
-  customers: string[];
-  customer: string;
-  shipTos: string[];
-  shipTo: string;
-  sources: string[];
-  source: string;
-  requestedShip: string;
-  po: string;
-  lines: { name: string; qty: number; atp: number }[];
-};
-
-export function toNewOrderViewProps(s: NewOrderSnapshot): NewOrderViewModel {
-  return {
-    customers: s.customers,
-    customer: s.customer,
-    shipTos: s.shipTos,
-    shipTo: s.shipTo,
-    sources: s.sources,
-    source: s.source,
-    requestedShip: s.requestedShip,
-    po: s.po,
-    lines: s.lines.map((l) => ({ ...l, warning: l.atp < 0 })),
-  };
-}
 
 /** A past Requested ship date still saves; the sheet says so rather than saving it silently (#1489). */
 export function pastShipDateWarning(date: string, today?: string): string | undefined {

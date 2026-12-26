@@ -14,10 +14,11 @@ export type RefusedReturnModel = {
 };
 export type RefusedReturnEntry = { qty: number; binId: string; damaged: boolean };
 
-export function RefusedReturnStatusView({ invoiceNow = false, returnHref }: { invoiceNow?: boolean; returnHref?: string | null }) {
+/** Check in when there is nothing to enter: all of it is checked in already, or the shipment was invoiced at ship. */
+export function RefusedReturnStatusView({ invoiceNow = false, returnHref, backHref }: { invoiceNow?: boolean; returnHref?: string | null; backHref?: string }) {
   return <>
+    {E.back("Confirm delivery", "Check in refused beer", undefined, backHref)}
     {invoiceNow ? <>
-      {E.hd("Refused beer to check in")}
       {E.note("This shipment was invoiced at ship. Admin or Sales records Return and credit when the beer physically returns.")}
       {returnHref !== null && E.btn("Return and credit", "p", returnHref)}
     </> : E.status("No refused beer awaiting check-in", "ok")}
@@ -100,8 +101,7 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
     </Fragment>)}
     {error && E.status(error, "w")}
     {invalid && E.status(invalid, "w")}
-    {/* Full width on a phone and right-aligned on the desk, as E.btn draws a lone verb. */}
-    <IrreversibleSubmit label="Check in refused beer" type="button" reason={reason} submitting={busy} disabled={disabled || Boolean(invalid)} onClick={submit} className="w-full md:w-fit md:self-end" />
+    {E.pin(<IrreversibleSubmit label="Check in refused beer" type="button" reason={reason} submitting={busy} disabled={disabled || Boolean(invalid)} onClick={submit} />)}
     </fieldset>
   </>;
 }

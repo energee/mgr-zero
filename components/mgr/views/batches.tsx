@@ -63,8 +63,8 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
   const brewed = rows.some(row => row.readings || row.abv !== undefined);
   const ordering = rows.some(row => row.release);
   const vesselHead = rows.some(row => row.readings) ? "Vessel and latest reading" : rows.some(row => row.vessel) ? "Vessel" : null;
-  /** A completed batch's final figure, or one figure of a batch's tanks, in tank order; a tank without it is left out. */
-  const figure = (row: BatchesRowView, key: "abv" | "attenuation") => row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ") ?? "";
+  /** A completed batch's final figure, or one figure of a batch's tanks, in tank order; a tank without it is left out. Null when there is none, so a phone card leaves its label out. */
+  const figure = (row: BatchesRowView, key: "abv" | "attenuation") => (row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ")) || null;
   return <RecordTable
     headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
     align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : []), ...(ordering ? ["l" as const] : [])]}
@@ -90,7 +90,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
         row[date] ?? null,
         row.plannedBbl,
         // Percents sort as numbers; a batch with no figure yet sorts last.
-        ...(brewed ? [parseFloat(figure(row, "abv")) || null, parseFloat(figure(row, "attenuation")) || null] : []),
+        ...(brewed ? [parseFloat(figure(row, "abv") ?? "") || null, parseFloat(figure(row, "attenuation") ?? "") || null] : []),
         ...(vesselHead ? [row.readings ? row.readings.map(occupancy => occupancy.vessel).join(", ") || null : row.vessel] : []),
         ...(ordering ? [orderingSort(row.release)] : []),
       ],

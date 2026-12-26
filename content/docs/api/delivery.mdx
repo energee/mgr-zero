@@ -10,7 +10,9 @@ fully refused), and `return_route` refuses until every stop on the route has
 an outcome. Refused beer stays outstanding after the route has returned. On an
 on-delivery invoice, `check_in_refused_return` checks it back in. On an invoice
 issued at shipment, `return_shipment` with `refusedDeliveryId` credits it.
-`list_refused_returns` lists what is still outstanding.
+`list_refused_returns` lists what is still outstanding. Each `list_routes` stop
+includes its `outstanding_qty` and `invoice_timing` (`now` or `on_delivery`;
+`null` for a stock transfer). Outstanding quantities include both invoice timings.
 
 Refusal counts for non-keg beer accept up to two decimal places, no more than
 the shipped quantity. Kegs must be refused in whole units. Check-in allocations

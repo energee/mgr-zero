@@ -9,6 +9,7 @@
 // A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
+import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { FIELD_VOCABULARY, fieldMeaning, isIdField } from "@/lib/mgr/field-vocabulary";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
@@ -28,7 +29,7 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
   },
   lotId: {
     record_movement: ["lot"], ship_order: ["lot"], record_repack: ["lot"], record_taproom_count: ["lot"],
-    close_packaging_run: ["material_lot"], correct_packaging_material_record: ["material_lot"], record_batch_addition: ["material_lot"],
+    close_packaging_run: ["material_lot"], record_late_packaging: ["material_lot"], correct_packaging_material_record: ["material_lot"], record_batch_addition: ["material_lot"],
     record_brew_day: ["material_lot"], save_batch_pulls: ["material_lot"], correct_brew_record: ["material_lot"],
     receive_stock_transfer: ["lot", "material_lot"],
   },
@@ -68,7 +69,12 @@ const FUNCTION_READS: Record<string, (ctx: Ctx, input: unknown) => Promise<[id: 
   },
 };
 
-const LABELS: Record<string, RecordLabel> = RECORD_LABELS;
+/** A card names a SKU as an order line does, from its brand and format: a SKU saved as "Hazy #7 · Case" keeps
+ * that name after its brand is renamed. Search uses the RECORD_LABELS entry, which is the saved name. */
+const LABELS: Record<string, RecordLabel> = {
+  ...RECORD_LABELS,
+  sku: { table: "skus", select: "id, name, brands(name), formats(name)", label: row => lineLabel(row as BrandedSku).name },
+};
 
 /** Every kind of record this module can name. */
 export const LABEL_KINDS = [...Object.keys(LABELS), ...Object.keys(FUNCTION_READS)];

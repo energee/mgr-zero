@@ -100,7 +100,7 @@ export function PackagingMaterialCorrection({ plan, rows, locations, bins, reaso
     {E.edit("Correction reason", reason, "text", undefined, { required: true, disabled, onChange: onReason })}
     <PackagingMaterialActuals plan={plan} rows={rows} locations={locations} bins={bins} disabled={disabled} restoring onChange={onChange} onAdd={onAdd} onRemove={onRemove} />
     {messages}
-    {retry ? <Button type="button" onClick={onSubmit}>Retry unchanged correction</Button>
-      : E.submit("Correct material actuals", { type: "button", reason: needs, disabled, onClick: onSubmit })}
+    {E.pin(retry ? <Button type="button" onClick={onSubmit}>Retry unchanged correction</Button>
+      : E.submit("Correct material actuals", { type: "button", reason: needs, disabled, onClick: onSubmit }))}
   </section>;
 }

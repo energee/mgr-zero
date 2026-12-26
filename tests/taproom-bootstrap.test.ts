@@ -27,10 +27,12 @@ it("allows own gravity and reason preferences with replay, never quiet-hour writ
   const first = await runCommand("set_my_gravity_unit", { unit: "sg" }, ctx, execution);
   expect(await runCommand("set_my_gravity_unit", { unit: "sg" }, ctx, execution)).toEqual(first);
   expect(await runCommand("get_gravity_unit", {}, ctx)).toMatchObject({ effective: "sg" });
-  await runCommand("set_notification_preference", { reason: "operations_digest", enabled: false }, ctx);
-  expect((await admin.from("notification_preferences").select("enabled").eq("brewery_id", ctx.breweryId).eq("user_id", ctx.userId).eq("reason", "operations_digest").single()).data?.enabled).toBe(false);
+  await runCommand("set_notification_preference", { reason: "pick_due", enabled: false }, ctx);
+  expect(await runCommand("get_notification_preferences", {}, ctx)).toMatchObject({
+    preferences: expect.arrayContaining([expect.objectContaining({ reason: "pick_due", enabled: false })]),
+  });
   await expect(runCommand("set_personal_quiet_hours", { start: "22:00", end: "08:00" }, ctx)).rejects.toMatchObject({ status: 403 });
-  await expect(runCommand("set_notification_preference", { reason: "operations_digest", enabled: true, quietHours: { start: "22:00", end: "08:00" } }, ctx)).rejects.toMatchObject({ status: 403 });
+  await expect(runCommand("set_notification_preference", { reason: "pick_due", enabled: true, quietHours: { start: "22:00", end: "08:00" } }, ctx)).rejects.toMatchObject({ status: 403 });
   const forbidden = await ctx.db.rpc("set_personal_quiet_hours", { p_brewery: ctx.breweryId, p_start: "22:00", p_end: "08:00", p_timezone: "UTC", p_request_id: crypto.randomUUID() });
   expect(forbidden.error?.code).toBe("42501");
 });
@@ -41,13 +43,14 @@ it("selects only verified active own personal destinations and keeps other prefe
   const destination = (await ins("notification_destinations", { brewery_id: ctx.breweryId, installation_id: installation, kind: "personal", external_destination_id: "D-SELF", user_id: ctx.userId, privacy_class: "direct", validated_at: new Date().toISOString() })).id;
   const shared = (await ins("notification_destinations", { brewery_id: ctx.breweryId, installation_id: installation, kind: "private_channel", external_destination_id: "C-SHARED", privacy_class: "private_internal", validated_at: new Date().toISOString() })).id;
   const requestId = crypto.randomUUID();
-  const input = { reason: "operations_digest", personalDestinationId: destination };
+  const input = { reason: "restock_due", personalDestinationId: destination };
+  await runCommand("set_notification_preference", { reason: input.reason, enabled: false }, ctx);
   const first = await runCommand("set_notification_destination", input, ctx, { requestId, correlationId: requestId });
   expect(await runCommand("set_notification_destination", input, ctx, { requestId, correlationId: requestId })).toEqual(first);
   await expect(runCommand("set_notification_destination", { ...input, reason: "submitted_order" }, ctx, { requestId, correlationId: requestId })).rejects.toMatchObject({ status: 409, code: "conflict" });
-  expect(sql(`select command_name || ':' || (payload_hash = extensions.digest(jsonb_build_object('reason','operations_digest','personal_destination','${destination}'::uuid)::text,'sha256'))::text
+  expect(sql(`select command_name || ':' || (payload_hash = extensions.digest(jsonb_build_object('reason','${input.reason}','personal_destination','${destination}'::uuid)::text,'sha256'))::text
     from private.command_requests where actor_id='${ctx.userId}' and request_id='${requestId}'`)).toEqual(["set_notification_destination:true"]);
-  const pref = await admin.from("notification_preferences").select("enabled,personal_destination_id").eq("brewery_id", ctx.breweryId).eq("user_id", ctx.userId).eq("reason", "operations_digest").single();
+  const pref = await admin.from("notification_preferences").select("enabled,personal_destination_id").eq("brewery_id", ctx.breweryId).eq("user_id", ctx.userId).eq("reason", input.reason).single();
   expect(pref.data).toEqual({ enabled: false, personal_destination_id: destination });
   await expect(runCommand("set_notification_destination", { ...input, personalDestinationId: shared }, ctx)).rejects.toMatchObject({ status: 403 });
   const fetch = vi.spyOn(globalThis, "fetch");
@@ -62,8 +65,8 @@ it("selects only verified active own personal destinations and keeps other prefe
   const foreign = await makeBrewery();
   for (const [name, args] of [
     ["set_my_gravity_unit", { p_brewery: foreign.id, p_unit: "sg", p_request_id: crypto.randomUUID() }],
-    ["set_notification_preference", { p_brewery: foreign.id, p_reason: "operations_digest", p_enabled: false, p_quiet_start: null, p_quiet_end: null, p_quiet_tz: null, p_set_quiet: false, p_request_id: crypto.randomUUID() }],
-    ["set_personal_notification_destination", { p_brewery: foreign.id, p_reason: "operations_digest", p_personal_destination: destination, p_request_id: crypto.randomUUID() }],
+    ["set_notification_preference", { p_brewery: foreign.id, p_reason: input.reason, p_enabled: false, p_quiet_start: null, p_quiet_end: null, p_quiet_tz: null, p_set_quiet: false, p_request_id: crypto.randomUUID() }],
+    ["set_personal_notification_destination", { p_brewery: foreign.id, p_reason: input.reason, p_personal_destination: destination, p_request_id: crypto.randomUUID() }],
   ] as const) expect((await ctx.db.rpc(name, args)).error?.code, name).toBe("42501");
   await admin.from("notification_destinations").update({ validated_at: null }).eq("id", destination);
   await expect(runCommand("set_notification_destination", input, ctx)).rejects.toMatchObject({ status: 403 });
@@ -123,6 +126,28 @@ it("honors a selected destination on new fanout while null keeps legacy routing"
   sql(`select public.chat_fanout_deliveries('${b.id}',now(),'${second}')`);
   expect((await admin.from("notification_deliveries").select("destination_id").eq("occurrence_id", second)).data).toEqual([{ destination_id: destinations[0] }]);
 });
+
+it("rejects personal digest settings even with a verified destination and a direct RPC", async () => {
+  const b = await makeBrewery();
+  const staff = await makeStaffCtx(b.id, "admin");
+  const installation = await ins("chat_installations", { brewery_id: b.id, provider: "slack", external_installation_id: crypto.randomUUID(), display_label: "Digest", state: "active", installer_user_id: staff.userId, token_store_key: crypto.randomUUID() });
+  await ins("chat_user_links", { brewery_id: b.id, installation_id: installation.id, provider: "slack", external_user_id: "U-DIGEST", user_id: staff.userId, state: "active" });
+  const destination = await ins("notification_destinations", { brewery_id: b.id, installation_id: installation.id, kind: "personal", external_destination_id: "D-DIGEST", user_id: staff.userId, privacy_class: "direct", validated_at: new Date().toISOString() });
+  const reason = "operations_digest";
+  await expect(runCommand("set_notification_preference", { reason, enabled: false }, staff)).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(runCommand("set_notification_destination", { reason, personalDestinationId: destination.id }, staff)).rejects.toMatchObject({ code: "invalid_input" });
+  const preference = await staff.db.rpc("set_notification_preference", {
+    p_brewery: b.id, p_request_id: crypto.randomUUID(), p_reason: reason, p_enabled: false,
+    p_set_quiet: false, p_quiet_start: null, p_quiet_end: null, p_quiet_tz: null,
+  });
+  expect(preference.error?.code).toBe("22023");
+  const chosen = await staff.db.rpc("set_personal_notification_destination", {
+    p_brewery: b.id, p_request_id: crypto.randomUUID(), p_reason: reason, p_personal_destination: destination.id,
+  });
+  expect(chosen.error?.code).toBe("22023");
+  expect((await admin.from("notification_preferences").select("id").eq("brewery_id", b.id)).data).toEqual([]);
+});
+
 it("rejects quiet-hour changes through a verified Slack callback as well as the HTTP command", async () => {
   const b = await makeBrewery(); const staff = await makeStaffCtx(b.id, "sales");
   const installation = (await ins("chat_installations", { brewery_id: b.id, provider: "slack", external_installation_id: crypto.randomUUID(), display_label: "Callback fixture", state: "active", installer_user_id: staff.userId, token_store_key: crypto.randomUUID() })).id;
@@ -133,7 +158,7 @@ it("rejects quiet-hour changes through a verified Slack callback as well as the 
   const hidden = await admin.rpc("issue_chat_action_intent", { p_installation: installation, p_external_user_id: "U-CALLBACK", p_action: "mgr_preferences" });
   expect(hidden.error).toBeNull(); expect(hidden.data).toBeNull();
   const receipt = await ins("chat_callback_receipts", { brewery_id: b.id, installation_id: installation, provider: "slack", callback_id: crypto.randomUUID(), callback_kind: "mgr_save_preferences", external_user_id: "U-CALLBACK", disposition: "pending", payload_hash: "fixture", received_at: new Date().toISOString() });
-  const result = await admin.rpc("consume_chat_action_intent", { p_receipt: receipt.id, p_intent: intent.data, p_action: "mgr_save_preferences", p_input: { reason: "operations_digest", enabled: true, start: "22:00", end: "08:00", timezone: "UTC" } });
+  const result = await admin.rpc("consume_chat_action_intent", { p_receipt: receipt.id, p_intent: intent.data, p_action: "mgr_save_preferences", p_input: { reason: "pick_due", enabled: true, start: "22:00", end: "08:00", timezone: "UTC" } });
   expect(result.error).toBeNull();
   expect(result.data).toEqual({ disposition: "ignored", code: "invalid_action" });
   expect((await admin.from("notification_preferences").select("id").eq("brewery_id", b.id)).data).toEqual([]);
@@ -148,10 +173,10 @@ it("allows quiet-hour callback consent for Taproom + Brewer and rechecks the uni
   expect(intent.error).toBeNull();
   expect(intent.data).toMatch(/^[0-9a-f-]{36}$/);
   const receipt = await ins("chat_callback_receipts", { brewery_id: b.id, installation_id: installation, provider: "slack", callback_id: crypto.randomUUID(), callback_kind: "mgr_save_preferences", external_user_id: "U-MIXED-CALLBACK", disposition: "pending", payload_hash: "fixture", received_at: new Date().toISOString() });
-  const saved = await admin.rpc("consume_chat_action_intent", { p_receipt: receipt.id, p_intent: intent.data, p_action: "mgr_save_preferences", p_input: { reason: "operations_digest", enabled: true, start: "22:00", end: "08:00", timezone: "UTC" } });
+  const saved = await admin.rpc("consume_chat_action_intent", { p_receipt: receipt.id, p_intent: intent.data, p_action: "mgr_save_preferences", p_input: { reason: "pick_due", enabled: true, start: "22:00", end: "08:00", timezone: "UTC" } });
   expect(saved.error).toBeNull();
   expect(saved.data).toEqual({ disposition: "processed" });
-  const preference = await admin.from("notification_preferences").select("quiet_hours_start,quiet_hours_end").eq("brewery_id", b.id).eq("user_id", staff.userId).eq("reason", "operations_digest").single();
+  const preference = await admin.from("notification_preferences").select("quiet_hours_start,quiet_hours_end").eq("brewery_id", b.id).eq("user_id", staff.userId).eq("reason", "pick_due").single();
   expect(preference.error).toBeNull();
   expect(preference.data).toEqual({ quiet_hours_start: "22:00:00", quiet_hours_end: "08:00:00" });
 });

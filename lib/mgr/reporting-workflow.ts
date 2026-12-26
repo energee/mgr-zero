@@ -65,10 +65,17 @@ export function reportingBooksState(booksOpenedOn: string | null, today: string)
   return booksOpenedOn > today ? "books_scheduled" : "books_open";
 }
 
-export const FULLY_ALLOCATED_LOSS = "All of this loss has already been reattributed. Existing allocations stay in history.";
-
 export function lossFullyAllocated(loss: Pick<LossReview, "remaining_bbl">): boolean {
   return Number(loss.remaining_bbl) === 0;
+}
+
+/** Why a loss has nothing left to reattribute: later packaging, earlier reattribution, or both. */
+export function fullyAllocatedReason(loss: Pick<LossReview, "remaining_bbl" | "recovered_bbl" | "allocations">): string | undefined {
+  if (!lossFullyAllocated(loss)) return undefined;
+  const packagedLater = Number(loss.recovered_bbl) > 0;
+  if (!packagedLater) return "All of this loss has already been reattributed. Existing allocations stay in history.";
+  if (!loss.allocations.length) return "All of this loss was packaged later. Nothing is left to reattribute.";
+  return "All of this loss was packaged later or reattributed. Existing allocations stay in history.";
 }
 
 /** Without the brewery's day, an expiry date is recorded but not evaluated. */
@@ -100,7 +107,7 @@ export function reportingWorkflow(name: string, data: unknown): WorkflowDecision
       const losses = data as LossReview[];
       if (losses.length === 0) return { state: "no_cellar_losses" };
       const remaining = losses.some(loss => !lossFullyAllocated(loss));
-      if (!remaining) return { state: "losses_fully_allocated", recovery: "All recorded losses in this period have been reattributed. Existing allocations stay in history." };
+      if (!remaining) return { state: "losses_fully_allocated", recovery: "No recorded loss in this period has volume left to reattribute. Existing allocations stay in history." };
       return {
         state: "loss_review_available", attention: ["unattributed_cellar_loss"],
         actions: [{ command: "reattribute_loss", label: "Review and reattribute a loss" }],

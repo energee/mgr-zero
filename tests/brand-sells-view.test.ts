@@ -36,7 +36,6 @@ describe("toBrandSellsModel", () => {
       ["Half", false, undefined],
       ["Sixtel (one-way)", false, "s-six"],
     ]);
-    expect(packages[0]!.upc).toBe("012345678905");
   });
 
   it("gives a format inside another format no switch, unless the beer already has a SKU in it", () => {
@@ -81,11 +80,11 @@ describe("sellsAsCommand", () => {
   });
 
   it("turns an inactive SKU back on", () => {
-    expect(sellsAsCommand(sixtelRow, true, "b1")).toEqual({ name: "update_sku", input: { skuId: "s-six", active: true, upc: "" } });
+    expect(sellsAsCommand(sixtelRow, true, "b1")).toEqual({ name: "update_sku", input: { skuId: "s-six", active: true } });
   });
 
-  it("turns a SKU off and keeps its UPC", () => {
-    expect(sellsAsCommand(caseRow, false, "b1")).toEqual({ name: "update_sku", input: { skuId: "s-case", active: false, upc: "012345678905" } });
+  it("turns a SKU off without resubmitting a stale UPC", () => {
+    expect(sellsAsCommand(caseRow, false, "b1")).toEqual({ name: "update_sku", input: { skuId: "s-case", active: false } });
   });
 });
 

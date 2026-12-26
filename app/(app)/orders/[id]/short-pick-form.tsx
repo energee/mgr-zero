@@ -23,7 +23,7 @@ export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapsh
   const { busy, error, setError, run } = useCommandAction();
   const model = toShortPickViewProps({ ...snapshot, line: { ...snapshot.line, qty_picked: Number(qty) } });
   const needs = shortPickNeeds(model.ordered, qty, reason);
-  return <CommandForm open onOpenChange={open => { if (!open) onClose(); }} title={model.title}>
+  return <CommandForm open onOpenChange={open => { if (!open && !busy) onClose(); }} title={model.title}>
     <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
       if (needs || busy || committed.current) return;

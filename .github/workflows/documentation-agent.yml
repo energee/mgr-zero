@@ -371,7 +371,8 @@ jobs:
           allowed=$(printf '%s\n' content/docs/index.mdx content/docs/staff-guide.mdx content/docs/portal-guide.mdx README.md
             grep -E '^docs/.+\.md$' "$RUNNER_TEMP/new-docs.txt" 2>/dev/null || true)
           rm -f .docs-agent-pr.diff .docs-agent-pr.json .docs-agent-new-docs.txt .docs-agent-routes.json docs-backlog.json
-          git add -A
+          git show HEAD:scripts/validate-docs.sh > "$RUNNER_TEMP/validate-docs.sh"
+          bash "$RUNNER_TEMP/validate-docs.sh" guides stage
           changed=$(git diff --cached --name-only --no-renames "${BASELINE:-HEAD}")
           unexpected=$(printf '%s\n' "$changed" | grep -vxF "$allowed" || true)
           if [ -n "$unexpected" ]; then
@@ -379,7 +380,6 @@ jobs:
             echo "$changed"
             exit 1
           fi
-          cp scripts/validate-docs.sh "$RUNNER_TEMP/validate-docs.sh"
           bash "$RUNNER_TEMP/validate-docs.sh" guides 0
           if [ -n "$changed" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -675,7 +675,7 @@ jobs:
       # token's pushes do trigger it. Same App as dreaming.yml.
       - name: Mint MGR GitHub App token
         id: mgr-app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ vars.MGR_APP_ID }}
           private-key: ${{ secrets.MGR_APP_PRIVATE_KEY }}

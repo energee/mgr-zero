@@ -7,11 +7,11 @@
 // Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the
 // brands, open tanks and SKUs read here;
 // Repack is repack-form.tsx → record_repack, a shape change unrelated to any
-// one run — admin/warehouse only (record_repack's own roles), so it is hidden
-// from a brewer rather than offered and refused.
+// one run. Only load its inputs for members who can use the form.
 // Repack's parents come from list_repack_parents: each composed SKU with the
 // child it breaks into, so the sheet derives the outbound leg. With none, its
 // Break note links Catalog only for a user who may set a format's contents.
+// LatePackaging lists released tanks still awaiting their package counts.
 // Labels lists each canning date's labels from list_label_needs, read only for a
 // member who may run it; Create label order is label-order-button.tsx →
 // draft_label_order, on a row only for a member who may run that (toLabelRows).
@@ -27,6 +27,7 @@ import type { ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
 import { ScheduleRunForm } from "./schedule-run-form";
 import { RepackForm, type RepackParent } from "./repack-form";
 import { LabelOrderButton } from "./label-order-button";
+import { LatePackaging } from "./late-packaging";
 import type { LabelNeedRow } from "@/lib/commands/purchasing";
 import { canOpen, navTitle } from "@/lib/mgr/nav";
 import { breweryDate } from "@/lib/date-format";
@@ -47,12 +48,11 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const limit = pageSize(rawLimit);
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const canRepack = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
+  const canRepack = canRun(ctx, "record_repack") && canRun(ctx, "list_repack_parents");
   const [runs, recent, brands, tanks, skus, locations, bins, parents, labelNeeds] = (await Promise.all([
     runCommand("list_packaging_runs", {}, ctx), runCommand("list_packaging_history", { page: currentPage, limit }, ctx),
     runCommand("list_brands", {}, ctx), runCommand("get_packaging_tanks", {}, ctx),
     runCommand("list_skus", {}, ctx),
-    // Only the repack form needs these; a brewer never sees it.
     canRepack ? runCommand("list_locations", {}, ctx) : [], canRepack ? runCommand("list_bins", {}, ctx) : [],
     canRepack ? runCommand("list_repack_parents", {}, ctx) : [],
     canRun(ctx, "list_label_needs") ? runCommand("list_label_needs", {}, ctx) : [],
@@ -60,6 +60,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const { occupancies, ready } = tanks;
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
+    pending={<LatePackaging ctx={ctx} brands={brands} skus={skus} locations={canRepack ? locations : undefined} bins={canRepack ? bins : undefined} />}
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`, undefined, { needs: labelNeeds, canOrder: canRun(ctx, "draft_label_order") })} pagination={page.pagination}
     labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} title={row.title} late={row.late} />}
     ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}

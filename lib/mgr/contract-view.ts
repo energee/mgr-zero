@@ -18,6 +18,17 @@ export type ContractViewModel = {
   contractNo: string;
 };
 
+export function contractMaterialOptions(
+  contract: { material_id: string; material_name: string | null } | undefined,
+  active: readonly { id: string; name: string }[],
+): ContractViewModel["materialOptions"] {
+  const options = active.map(({ id, name }) => ({ id, label: name }));
+  if (contract?.material_name && !active.some(m => m.id === contract.material_id)) {
+    options.push({ id: contract.material_id, label: `${contract.material_name} · inactive` });
+  }
+  return options;
+}
+
 /** Keep an existing contract's vendor; a new contract can choose the sole available vendor. */
 export function initialContractVendor(contract: { vendor_id: string } | undefined, vendors: readonly { id: string }[]): string {
   if (contract) return contract.vendor_id;
@@ -31,7 +42,7 @@ export function initialContractVendor(contract: { vendor_id: string } | undefine
  * base unit (#465). A new contract (undefined) shows blanks.
  */
 export function contractBalanceFields(
-  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string } | undefined,
+  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string | null } | undefined,
 ): Pick<ContractViewModel, "received" | "onOrder" | "available"> {
   const unit = contract?.purchase_uom ? ` ${contract.purchase_uom}` : "";
   return {
@@ -59,7 +70,7 @@ export function contractSubmitReason(fields: Pick<ContractViewModel, "vendorId" 
   if (contractDateError(fields.starts, fields.ends)) missing.push("an end date on or after the start date");
   if (!fields.quantity.trim()) missing.push("a quantity");
   else if (numberNotationError(fields.quantity)) missing.push("a decimal quantity");
-  else if (errors.qty) missing.push(Number(fields.quantity) > 0 ? "a quantity no greater than 9,999,999,999.9999" : "a quantity above zero");
+  else if (errors.qty) missing.push(Number(fields.quantity) > 0 ? "a quantity from 0.0001 to 9,999,999,999.9999" : "a quantity above zero");
   if (numberNotationError(fields.unitCost)) missing.push("a decimal unit cost");
   else if (errors.cost) missing.push("a unit cost from $0 to $21,474,836.47");
   return submitReason(missing);

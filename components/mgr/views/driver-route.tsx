@@ -1,33 +1,26 @@
-// components/mgr/views/driver-route.tsx — Driver route (departed run). Live
-// supplies stop-action hrefs and ReturnRoute.
+// Active and returned routes use the same rows for stops with outcomes.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { DriverRouteViewModel } from "@/lib/mgr/driver-route-view";
+import { CompletedStop } from "./return-route";
 
 export function DriverRouteView({
   model,
   action,
-  linkRows,
 }: {
   model: DriverRouteViewModel;
   action?: ReactNode;
-  linkRows?: boolean;
 }) {
   return (
     <>
       {E.back("Deliveries", model.title, undefined, model.backHref)}
       {E.fld("Driver · vehicle", model.driverVehicle)}
       {E.fld("Departed", model.departed)}
-      {model.stops.map((row) => (
-        <Fragment key={row.key}>
-          {E.row(
-            row.title,
-            row.detail,
-            row.verb ? E.act(row.verb, "info", linkRows ? row.href : undefined) : (row.trailing ?? (row.ok ? "Done" : "")),
-            row.warning ? "w" : row.ok ? "ok" : "",
-          )}
-        </Fragment>
-      ))}
+      {model.stops.map(row => {
+        if (!("next" in row)) return <CompletedStop key={row.key} stop={row} />;
+        const deliver = row.deliverHref ? E.act("Deliver", "info", row.deliverHref) : null;
+        return <Fragment key={row.key}>{E.row(row.title, row.next ? "Next" : "Later", deliver, row.next ? "w" : "")}</Fragment>;
+      })}
       {E.sp()}
       {action !== undefined ? action : E.btn("Return route")}
     </>

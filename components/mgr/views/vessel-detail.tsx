@@ -3,7 +3,7 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldGroup } from "@/components/ui/field";
 import { vesselCapacityError, type VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
-import { ConfirmDeleteControl } from "./confirm-delete";
+import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 import { VESSEL_CAPACITY_MIN, VESSEL_CAPACITY_MAX } from "@/lib/vessel-capacity";
 
 /** Confirm, then delete one vessel (delete_vessel); one with batch history is retired instead. */
@@ -21,7 +21,7 @@ function Facts({ fold, children }: { fold: boolean; children: ReactNode }) {
 }
 
 /** `editable` is false for a brewer: the vessel facts read as text, with no Save or Delete (vessels are admin-managed).
- *  A model with no `readings` is New vessel: nothing has happened in it yet, so only the facts are drawn.
+ *  A model with no `readings` is Add vessel: nothing has happened in it yet, so only the facts are drawn.
  *  A saved vessel leads with its beer and readings, so an admin's facts form is folded under Vessel facts.
  *  `reason` (vesselReason) says what Save vessel still needs. The latest observation and Today-owned due state
  *  lead into Add reading; cellar work follows the reading history. */
@@ -62,15 +62,8 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
         })}
       </FieldGroup>
       {messages}
-      {footer !== undefined ? footer : E.submit("Save vessel", { submitting, reason })}
-      {/* Apart from Save, under its own rule, as on Contract and License (#1481). */}
-      {remove && <section aria-label="Delete vessel" className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-        <div>
-          <h2 className="text-sm font-medium">Delete vessel</h2>
-          <p className="mt-1 text-sm text-muted-foreground">A vessel that has held beer is retired instead, and its batch history stays.</p>
-        </div>
-        <div className="shrink-0 self-start">{remove}</div>
-      </section>}
+      {footer !== undefined ? footer : E.pin(E.submit("Save vessel", { submitting, reason }))}
+      {remove && <DeleteSection title="Delete vessel" rule="A vessel that has held beer is retired instead, and its batch history stays.">{remove}</DeleteSection>}
     </Facts> : <>
       {E.group("Vessel facts")}
       {E.fld("Name", model.name)}

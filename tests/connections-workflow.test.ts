@@ -166,10 +166,11 @@ describe("Square mapping and website publishing", () => {
     expect(posMenuItemWorkflow({ available: true, priceCents: 0, websitePublished: false }).state).toBe("ready");
     const item = { brand: "Hazy", format: "Pint", sources: "Keg", serving: "16 oz", price: "No price", priceCents: null, override: "", websitePublished: false, available: true };
     const html = renderToStaticMarkup(createElement(PosItemView, { item, onWebsite: async () => true }));
-    expect(html).toMatch(/type="checkbox"[^>]*disabled=""/);
+    expect(html).toMatch(/role="switch"[^>]*disabled=""[^>]*aria-label="Publish on website"/);
     expect(html).toContain("save a price override before publishing");
     const removal = renderToStaticMarkup(createElement(PosItemView, { item: { ...item, available: false, websitePublished: true }, onWebsite: async () => true }));
-    expect(removal).not.toMatch(/type="checkbox"[^>]*disabled=""/);
+    expect(removal).toMatch(/role="switch" aria-checked="true"[^>]*aria-label="Publish on website"/);
+    expect(removal).not.toMatch(/role="switch"[^>]*disabled=""/);
   });
 
   it("reports price and stock attention across the entire configured menu", () => {

@@ -9,7 +9,7 @@ Find and report every verifiable defect this change introduces.
 
 ## Scope
 
-- Resolve the target: a PR number, a commit range, or the working tree. With no target, review the current branch's PR, else the branch against `origin/main`.
+- Resolve the target: a PR number, a commit range, or the working tree. With no target, review the current branch's PR, else the branch against `origin/dev`.
 - Reviewing is read-only. Do not edit files, commit, push, or rerun workflows.
 - Anchor to one head SHA. If the head moves before you post, re-read the diff and recheck every finding.
 
@@ -37,7 +37,7 @@ Find and report every verifiable defect this change introduces.
 
 **Migrations**
 11. A committed migration edited, renamed, or deleted. Verify: `git diff --name-status` against the base for `supabase/migrations/`.
-12. A new migration that sorts before main's newest, or `supabase/migrations.lock.json` not regenerated. Verify: compare timestamps; check the lock lists the new file.
+12. A new migration that does not sort after the PR base's newest, or `supabase/migrations.lock.json` not regenerated. Verify: compare timestamps; check the lock lists the new file.
 13. A redefined function that drops later work. Verify: diff the new body against the latest earlier definition, not the first one.
 
 **Concurrency and state**

@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { ConfirmDeliveryView, DeliveryReadoutView } from "../components/mgr/views/confirm-delivery";
 import { RefusedReturnFormView } from "../components/mgr/views/refused-return";
 import { DriverRouteView } from "../components/mgr/views/driver-route";
-import { ReturnRouteView } from "../components/mgr/views/return-route";
 import { RouteView } from "../components/mgr/views/route";
 import { RoutesView } from "../components/mgr/views/routes";
 import {
@@ -77,12 +76,10 @@ describe("Routes", () => {
   });
 
   it("capitalizes the stop and document states (#1486)", () => {
-    expect(src("app/(app)/routes/page.tsx")).toContain('"Shipped · no route"');
-    expect(src("app/(app)/routes/route-form.tsx")).toContain('"Shipped · no route"');
-    expect(src("app/(app)/routes/[id]/page.tsx")).toContain('trailing: "Done"');
-    const stop = { key: "s", title: "Stop 1", detail: "Delivered 2:00 PM" };
-    expect(htmlOf(createElement(ReturnRouteView, { model: { ...returnRouteA, stops: [stop] } }))).toMatch(/>Done</);
-    expect(htmlOf(createElement(DriverRouteView, { model: { ...driverRouteA, stops: [{ ...stop, ok: true }] } }))).toMatch(/>Done</);
+    // A picked transfer has not shipped, so a waiting document says only that it has no route.
+    expect(src("app/(app)/routes/page.tsx")).toContain('"No route yet"');
+    expect(src("app/(app)/routes/route-form.tsx")).toContain('"On this route" : "No route yet"');
+    expect(htmlOf(createElement(DriverRouteView, { model: returnRouteA }))).toMatch(/>Done</);
   });
 
   // #1124: a driver reads as their roster email, never an id fragment or a made-up name.
@@ -111,6 +108,19 @@ describe("Routes", () => {
     expect(html).toMatch(/>Resume</);
     // "Open" is the Status pick's value; the route row itself has no Open verb.
     expect(html).not.toMatch(/<(?:a|button)\b[^>]*>Open<\/(?:a|button)>/);
+  });
+
+  it("marks a late route Overdue before its detail, with or without a next action", () => {
+    const model = toRoutesViewProps({ title: "Routes", rows: [
+      { key: "r", title: "Late plan", detail: "2 stops", overdue: true, href: "/routes/r" },
+      { key: "a", title: "Late run", detail: "Departed", overdue: true, verb: "Resume", tone: "info", href: "/routes/a" },
+      { key: "n", title: "On time", detail: "1 stop", href: "/routes/n" },
+    ] });
+    const text = htmlOf(createElement(RoutesView, { model, createAction: null })).replace(/<[^>]+>/g, "|").replace(/[|\s]+/g, " ");
+    expect(text).toMatch(/Late plan Overdue 2 stops/);
+    expect(text).toMatch(/Late run Overdue Departed/);
+    expect(text.match(/Overdue/g)).toHaveLength(2);
+    expect(src("app/(app)/routes/page.tsx")).toContain("routeOverdue(routePhase(route), route.delivery_date, today)");
   });
 
   it("headed Deliveries, the sidebar's name, in the inventory and the live page (#1104)", () => {
@@ -211,7 +221,7 @@ describe("Route", () => {
     for (const node of [
       createElement(RouteView, { model: { ...routeAPlan, backHref: "/routes" } }),
       createElement(DriverRouteView, { model: { ...driverRouteA, backHref: "/routes" } }),
-      createElement(ReturnRouteView, { model: { ...returnRouteA, backHref: "/routes" } }),
+      createElement(DriverRouteView, { model: { ...returnRouteA, backHref: "/routes" } }),
     ]) expect(htmlOf(node)).toMatch(/<a\b[^>]*href="\/routes"[^>]*>.*?Deliveries<\/a>/);
     for (const file of ["app/(app)/routes/[id]/page.tsx", "app/(app)/routes/route-form.tsx"]) {
       expect(src(file)).not.toContain('backTo: "Routes"');
@@ -237,27 +247,12 @@ describe("Route", () => {
   });
 });
 
-describe("Return route", () => {
-
-  it("the live route page mounts ReturnRouteView once every stop has an outcome", () => {
-    const page = src("app/(app)/routes/[id]/page.tsx");
-    expect(page).toMatch(/<ReturnRouteView\b/);
-    expect(page).toMatch(/<ReturnRoute\b/);
-  });
-});
-
 describe("Driver route", () => {
-
-  it("links stop actions to their delivery", () => {
-    const model = { ...driverRouteA, stops: [{ ...driverRouteA.stops[0], href: "/work/deliveries/stop-1" }] };
-    const live = htmlOf(createElement(DriverRouteView, { model, linkRows: true }));
-    expect(live).toMatch(/<a\b[^>]*href="\/work\/deliveries\/stop-1"/);
-    expect(live.match(/<button\b/g)).toHaveLength(1);
-  });
-
-  it("the live route page mounts DriverRouteView for an open departed run", () => {
-    const page = src("app/(app)/routes/[id]/page.tsx");
-    expect(page).toMatch(/<DriverRouteView\b/);
+  it("links only the next open stop to its delivery", () => {
+    const live = htmlOf(createElement(DriverRouteView, { model: driverRouteA }));
+    expect(live).toContain('href="/work/deliveries/s1"');
+    expect(live.match(/>Deliver</g)).toHaveLength(1);
+    expect(live).toContain(">Later<");
   });
 });
 

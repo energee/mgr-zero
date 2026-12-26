@@ -1,12 +1,13 @@
 // lib/mgr/material-lot-trace-view.ts — pure material recall display model.
 import { formatDate } from "@/lib/date-format";
 import { batNo, runNo } from "./doc-no";
-import { toRecipientViews, type LotTraceRecipientView, type LotTraceSnapshot } from "./lot-trace-view";
+import { toPendingBrewTurnRows, toRecipientViews, type LotTraceRecipientView, type LotTraceRowView, type LotTraceSnapshot, type PendingBrewTurn } from "./lot-trace-view";
 import { sentenceCase } from "./labels";
 
 export type MaterialLotTraceSnapshot = {
   lot: { id: string; code: string; material: string; unit: string; vendor: string | null; received_on: string | null; best_by: string | null };
   on_hand: number;
+  pending_turns: PendingBrewTurn[];
   used: { id: string; qty: number; at: string; stage: string; batch_id: string | null; run_id: string | null }[];
   batches: { id: string; batch_no: number; brewed_on: string | null; closed_at: string | null; in_vessel?: string | null }[];
   runs: { id: string; run_no: number; closed_at: string | null }[];
@@ -17,6 +18,7 @@ export type MaterialLotTraceSnapshot = {
 };
 export type MaterialLotTraceViewModel = {
   title: string; detail: string; balance: string; backHref?: string;
+  pendingTurns: LotTraceRowView[];
   uses: { id: string; title: string; detail: string }[];
   lots: { id: string; title: string; detail: string; href?: string }[];
   recipients: LotTraceRecipientView[]; note: string;
@@ -28,6 +30,7 @@ export function toMaterialLotTraceViewProps(snapshot: MaterialLotTraceSnapshot, 
   const runs = new Map(snapshot.runs.map(run => [run.id, run]));
   return {
     title: snapshot.lot.code, backHref,
+    pendingTurns: toPendingBrewTurnRows(snapshot.pending_turns),
     detail: [snapshot.lot.material, snapshot.lot.vendor, snapshot.lot.received_on && `received ${formatDate(snapshot.lot.received_on)}`].filter(Boolean).join(" · "),
     balance: `${Number(snapshot.on_hand)} ${snapshot.lot.unit} recorded on hand`,
     uses: snapshot.used.map(use => ({

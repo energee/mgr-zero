@@ -50,7 +50,10 @@ describe("history lists page past 1000 rows (#759)", () => {
   });
 
   it("reads packaging tanks once and retains readiness and unfinished sources past 1000 rows", async () => {
-    const occupied = many(n => ({ occupancy_id: id(n), vessel_id: id(n), batch_id: id(n), started_at: day(0), ended_at: null, bbl: 0.1 }));
+    const occupied = many(n => ({
+      occupancy_id: id(n), vessel_id: id(n), batch_id: id(n), started_at: day(0), ended_at: null, bbl: 0.1,
+      outgoing: n === 1000 ? [{ id: id(1) }] : [],
+    }));
     const vessels = many(n => ({ id: id(n), name: `Tank ${n}`, kind: n === 1000 ? "fermenter" : "brite" }));
     const batches = many(n => ({ id: id(n), batch_no: n, intended_brand_id: null }));
     const runs = many(n => ({ id: id(n), occupancy_id: n === 1000 ? id(998) : id(0), closed_at: null, cancelled_at: null }));
@@ -58,7 +61,8 @@ describe("history lists page past 1000 rows (#759)", () => {
     const ctx = { db: cappedDb({ occupancy_volumes: occupied, vessels, batches, packaging_runs: runs }, { reads }), breweryId, userId: "staff", roles: ["warehouse"] } as Ctx;
     const tanks = await runCommand("get_packaging_tanks", {}, ctx) as { occupancies: Row[]; ready: Row[]; planned: Row[] };
     expect(tanks.occupancies).toHaveLength(1001);
-    expect(tanks.occupancies[1000]).toMatchObject({ vessel_name: "Tank 1000", batch_no: 1000 });
+    expect(tanks.occupancies[1000]).toMatchObject({ vessel_name: "Tank 1000", batch_no: 1000, has_transfer_out: true });
+    expect(tanks.occupancies.filter(row => row.has_transfer_out)).toHaveLength(1);
     expect(tanks.planned).toHaveLength(1001);
     expect(tanks.ready.map(row => row.occupancy_id)).toEqual(Array.from({ length: 999 }, (_, n) => id(n + 1)).filter(value => value !== id(998)));
     expect(reads.filter(read => read.table === "occupancy_volumes")).toHaveLength(3);

@@ -4,7 +4,9 @@
 // its withheld reason, and how a release row reads.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: false, setOpen() {}, submitting: false, error: null, submit() {} }) }));
+import { EditReleaseForm } from "../app/(app)/catalog/release-form";
 import { ReleaseView } from "../components/mgr/views/release";
 import { batchReleaseForms, releaseCommand, releaseDetail, skuReleaseForms, updateReleaseCommand, type ReleaseBatchRow, type ReleaseRow } from "../lib/mgr/release-view";
 
@@ -17,6 +19,12 @@ const release: ReleaseRow = {
   id: "r1", batch_id: "b1", batch_no: 12, sku_id: "s-keg", sku_name: "Stout · ⅙ bbl keg", qty: 40, ships_from: "2026-12-04",
   orders_close_on: "2026-11-27", withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 20, preordered: 8, remaining: 12,
 };
+
+it("names a release's Edit with its batch, so two releases of one SKU read apart", () => {
+  const html = (row: ReleaseRow) => renderToStaticMarkup(createElement(EditReleaseForm, { release: row }));
+  expect(html(release)).toContain('aria-label="Edit Release · Batch 12 · Stout · ⅙ bbl keg"');
+  expect(html({ ...release, batch_id: null, batch_no: null })).toContain('aria-label="Edit Release · Packaged stock · Stout · ⅙ bbl keg"');
+});
 
 describe("release form view-model", () => {
   it("prefills one form per planned batch with its pool, every package and the batch's ready date", () => {

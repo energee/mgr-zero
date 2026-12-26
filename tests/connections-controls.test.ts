@@ -67,7 +67,7 @@ describe("Square reconciliation", () => {
     const menu = capture(() => PosMenuControl({ model, bins: [], channels: [], targets: [] }));
     await menu.props.onPublish();
     const locations = capture(() => SquareLocationsControl({ rows: [], locations: [], posHref: "/more/pos" }));
-    await locations.props.onRetire({ externalLocationId: "square-location", name: "Taproom", mgrLocationId: "location" });
+    await locations.props.children.props.onRetire({ externalLocationId: "square-location", name: "Taproom", mgrLocationId: "location" });
     const [publish, retire] = action.run.mock.calls.map(call => [call[0], call[3]?.target]);
     expect(publish[0]).toBe("publish_pos_menu");
     expect(retire[0]).toBe("retire_pos_location_mapping");
@@ -82,7 +82,7 @@ describe("Square reconciliation", () => {
     };
     action.blocked = true;
     const item = { brand: "Hazy", format: "Pint", sources: "Keg", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
-    const view = capture(() => PosItemControl({ posLocationId: "square-location", brandId: "brand", formatId: "pint", item }));
+    const view = capture(() => PosItemControl({ posLocationId: "square-location", brandId: "brand", formatId: "pint", item, backHref: "/menu" })).props.children;
     expect(view.type).toBe(PosItemView);
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save and publish/);

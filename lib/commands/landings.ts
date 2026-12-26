@@ -11,8 +11,8 @@ import { formatDate } from "@/lib/date-format";
 import { poNo } from "@/lib/mgr/doc-no";
 import { plural } from "@/lib/mgr/plural";
 import { purchaseOrderNext } from "@/lib/mgr/purchase-orders-view";
-import { todayAction } from "@/lib/mgr/today-view";
-import { driverBlock, routeSummaryState } from "@/lib/mgr/fulfillment-workflow";
+import { TODAY_STATE, todayAction } from "@/lib/mgr/today-view";
+import { driverBlock, routeSummaryState, type RouteState } from "@/lib/mgr/fulfillment-workflow";
 import { onlyRoles } from "@/lib/mgr/roles";
 import type { StaffRole } from "./registry";
 
@@ -23,11 +23,12 @@ type OpenRoute = {
   driver_user_id: string | null; deliveries: { count: number }[]; remaining: { count: number }[];
 };
 /** `orderId` is set when the row's subject is an order (not an invoice question or a refused delivery), so Work can open it in the order sheet.
- *  `customerName` is the customer a Today row is for, when it has one. */
-export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
+ *  `customerName` is the customer a Today row is for, when it has one.
+ *  `routeState` is set on a route's own row, so Work can tell a late delivery from a truck still to return. */
+export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; routeState?: RouteState; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
 const KIND: Record<TodayItem["reason"], WorkKind> = {
-  submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", invoice_question: "orders",
+  submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", packaging_pending: "batches", ingredients_pending: "batches", invoice_question: "orders",
 };
 /** Each role's default Work chips; explicit chip choices are remembered on the client. */
 const DEFAULT_WORK_KINDS: Record<StaffRole, readonly WorkKind[]> = {
@@ -114,7 +115,14 @@ defineQuery({
     ]);
     const canPlan = canRun(ctx, "save_route");
     const rows: WorkRow[] = [
-      ...today.map((t) => ({ kind: KIND[t.reason], id: t.subjectId, ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}), ...(t.customerName ? { customerName: t.customerName } : {}), label: t.safeLabel, detail: t.detail, href: t.href, ...todayAction(t), dueAt: t.dueAt })),
+      ...today.map((t) => ({
+        kind: KIND[t.reason], id: t.subjectId,
+        ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}),
+        ...(t.customerName ? { customerName: t.customerName } : {}),
+        label: t.safeLabel,
+        detail: t.reason === "ingredients_pending" ? `${TODAY_STATE[t.reason]} · ${t.detail}` : t.detail,
+        href: t.href, ...todayAction(t), dueAt: t.dueAt,
+      })),
       ...pos.map((p) => {
         const poNumber = poNo(p.po_no);
         const supplierName = p.vendor_name ?? "vendor";
@@ -127,18 +135,16 @@ defineQuery({
       }),
       ...routes.map((r): WorkRow => {
         const count = r.deliveries[0]?.count ?? 0;
+        const state = routeSummaryState(r, r.remaining[0].count > 0);
         let verb = "View route";
         if (canPlan) {
           if (!r.departed_at && !r.driver_user_id) verb = "Assign";
           else if (!r.departed_at && !count) verb = "Add stops";
-          else if (!driverBlock(r.driver_user_id, ctx)) {
-            const state = routeSummaryState(r, r.remaining[0].count > 0);
-            verb = state === "planned" ? "Depart" : state === "in_progress" ? "Resume" : "Return";
-          }
+          else if (!driverBlock(r.driver_user_id, ctx)) verb = state === "planned" ? "Depart" : state === "in_progress" ? "Resume" : "Return";
         }
         return {
           kind: "routes", id: r.id, label: r.name ?? "Route", detail: `${plural(count, "stop")} · ${formatDate(r.delivery_date)}`,
-          href: `/routes/${r.id}`, verb, tone: "info", dueAt: r.delivery_date,
+          href: `/routes/${r.id}`, verb, tone: "info", dueAt: r.delivery_date, routeState: state,
         };
       }),
     ];

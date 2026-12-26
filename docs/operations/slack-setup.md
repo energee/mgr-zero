@@ -284,6 +284,8 @@ cancelled and historical.
 2. Move `SLACK_AGENT_CLIENT_ID` and `SLACK_AGENT_REFRESH_TOKEN` from the
    owner-only `.env.slack-agent.local` into server secrets. Never commit that
    file. Add `ANTHROPIC_API_KEY`, `APP_URL` and a random `SLACK_AGENT_JOB_SECRET`.
+   The direct worker ignores surrounding whitespace in the client ID, refresh
+   token and API key. A blank value leaves messages queued until you configure it.
    Set the same job secret in GitHub Actions for hourly recovery. The worker
    refreshes its OAuth grant under a database lease. Revoke it in **Me → Agents**
    before replacing it; authorize a fresh grant, not a reused refresh token.

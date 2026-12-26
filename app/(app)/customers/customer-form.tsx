@@ -1,6 +1,5 @@
 // app/(app)/customers/customer-form.tsx — CommandForm (bottom sheet on phone, dialog on desk) for the upsert_customer
-// command. Doubles as create (no `customer` prop) and edit (`customer` prop
-// pre-fills fields and the command input carries `id`, per plan decision 8).
+// command. Create only: a saved customer is edited in place on its own page (customer-detail-form.tsx).
 // Sale channel is required — it decides the customer's prices.
 "use client";
 
@@ -48,68 +47,45 @@ export const upsertCustomerInput = (values: CustomerEditValues, id?: string) => 
 const defaultChannel = (channels: { id: string; name: string }[]) =>
   channels.find((c) => c.name === "Wholesale")?.id ?? channels[0]?.id ?? "";
 
-export type CustomerEditData = {
-  id: string;
-  name: string;
-  alias: string | null;
-  type: CustomerType;
-  country: string;
-  state: string | null;
-  saleChannelId: string;
-  licenseNumber: string | null;
-  paymentTerms: string;
-  taxTreatment: TaxTreatment | null;
-};
-
-export function CustomerForm({
-  channels,
-  customer,
-}: {
-  channels: { id: string; name: string }[];
-  customer?: CustomerEditData;
-}) {
-  const initialChannel = customer?.saleChannelId ?? defaultChannel(channels);
-  const isEdit = !!customer;
-  const [name, setName] = useState(customer?.name ?? "");
-  const [alias, setAlias] = useState(customer?.alias ?? "");
-  const [type, setType] = useState<CustomerType>(customer?.type ?? "retailer");
-  const [country, setCountry] = useState(customer?.country ?? "US");
-  const [state, setState] = useState(customer?.state ?? "");
-  const [saleChannelId, setSaleChannelId] = useState(initialChannel);
-  const [licenseNumber, setLicenseNumber] = useState(customer?.licenseNumber ?? "");
-  const [paymentTerms, setPaymentTerms] = useState(customer?.paymentTerms ?? "net30");
-  const [taxTreatment, setTaxTreatment] = useState<TaxTreatment | "">(customer?.taxTreatment ?? "");
+export function CustomerForm({ channels }: { channels: { id: string; name: string }[] }) {
+  const [name, setName] = useState("");
+  const [alias, setAlias] = useState("");
+  const [type, setType] = useState<CustomerType>("retailer");
+  const [country, setCountry] = useState("US");
+  const [state, setState] = useState("");
+  const [saleChannelId, setSaleChannelId] = useState(defaultChannel(channels));
+  const [licenseNumber, setLicenseNumber] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("net30");
+  const [taxTreatment, setTaxTreatment] = useState<TaxTreatment | "">("");
   const touched = useTouchedLines(false);
   const nameError = customerNameError(name);
-  const similar = useSimilarNames("customer", customer);
+  const similar = useSimilarNames("customer");
   const router = useRouter();
   const form = useCommandForm("upsert_customer", {
     validationFields: ["name", "alias", "country", "state", "saleChannelId", "licenseNumber"],
-    build: () => upsertCustomerInput({ name, alias, type, country, state, saleChannelId, licenseNumber, paymentTerms, taxTreatment }, customer?.id),
+    build: () => upsertCustomerInput({ name, alias, type, country, state, saleChannelId, licenseNumber, paymentTerms, taxTreatment }),
     reset: () => {
-      setName(customer?.name ?? "");
-      setAlias(customer?.alias ?? "");
-      setType(customer?.type ?? "retailer");
-      setCountry(customer?.country ?? "US");
-      setState(customer?.state ?? "");
-      setSaleChannelId(initialChannel);
-      setLicenseNumber(customer?.licenseNumber ?? "");
-      setPaymentTerms(customer?.paymentTerms ?? "net30");
-      setTaxTreatment(customer?.taxTreatment ?? "");
+      setName("");
+      setAlias("");
+      setType("retailer");
+      setCountry("US");
+      setState("");
+      setSaleChannelId(defaultChannel(channels));
+      setLicenseNumber("");
+      setPaymentTerms("net30");
+      setTaxTreatment("");
     },
     // A searched list leaves out a new customer whose name misses the search, and ship-tos are added on the
     // customer itself, so the message opens it over the list as a row link does. The search is read at the
     // click, so one changed while the message is up is kept.
-    onSuccess: isEdit ? undefined : data => toast.success("Customer created", {
+    onSuccess: data => toast.success("Customer created", {
       action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, (data as { id: string }).id), { scroll: false }) },
     }),
   });
 
   const stateReason = customerStateReason({ country, state });
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title={isEdit ? "Edit customer" : "New customer"} trigger={<Button variant={isEdit ? "outline" : "default"} size={isEdit ? "sm" : "default"}>
-          {isEdit ? "Edit" : "New customer"}
-        </Button>}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title="New customer" trigger={<Button size="sm">New customer</Button>}>
         <form noValidate onSubmit={event => {
           touched.touch(0);
           if (nameError || stateReason) {
@@ -119,7 +95,7 @@ export function CustomerForm({
           }
           void form.submit(event);
         }} className="flex flex-col gap-4">
-          <CustomerAccountFields values={{ name, alias, type, country, state }} nameLabel="Name" controls={{
+          <CustomerAccountFields values={{ name, alias, type, country, state }} controls={{
             name: { id: "customer-name", onChange: setName, onBlur: () => { touched.touch(0); similar.check(name); }, error: (touched.shown(0) ? nameError : undefined) ?? form.fieldErrors.name, note: similar.note },
             alias: { id: "customer-alias", onChange: setAlias, error: form.fieldErrors.alias },
             type: { id: "customer-type", onChange: value => setType(value as CustomerType) },
@@ -130,13 +106,13 @@ export function CustomerForm({
           <CustomerLicenseField value={licenseNumber} controls={{ id: "customer-license", onChange: setLicenseNumber, error: form.fieldErrors.licenseNumber }} />
           <CustomerPaymentTermsField value={paymentTerms} controls={{ id: "customer-terms", onChange: setPaymentTerms, displayValue: paymentTermLabel(paymentTerms) }} />
           <CustomerTaxTreatmentField value={taxTreatment} controls={{ id: "customer-tax", onChange: value => setTaxTreatment(value as TaxTreatment | "") }} />
-          {/* upsert_customer takes no ship-to; ship-tos are upsert_ship_to on Customer detail. Create only: edit already has that page. */}
-          {!isEdit && E.info("Add ship-to addresses on the customer’s page after you create the customer.")}
+          {/* upsert_customer takes no ship-to; ship-tos are upsert_ship_to on Customer detail. */}
+          {E.info("Add ship-to addresses on the customer’s page after you create the customer.")}
           <CommandFormMessage error={form.error} />
           <CommandFormFooter>
-            {E.submit(isEdit ? "Save" : "Create", {
+            {E.submit("Create customer", {
               submitting: form.submitting,
-              busy: isEdit ? "Saving…" : "Creating…",
+              busy: "Creating…",
               reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : [])]),
             })}
           </CommandFormFooter>

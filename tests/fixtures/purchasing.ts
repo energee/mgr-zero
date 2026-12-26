@@ -172,6 +172,7 @@ export const vendorDetail: VendorDetailSnapshot = {
     contracts: [{ id: "hop-supply-citra", contract_no: "Citra 2026", material_name: "Citra", qty_committed: 400, qty_received: 262, qty_on_order: 100, qty_available: 38 }],
   },
   purchaseOrders: [{ id: "po141", po_no: 141, status: "sent", closed_at: null, ordered_on: "2026-09-03", expected_on: "2026-09-10", lines_open: 1 }],
+  today: "2026-09-10",
   materials: [
     { id: "citra", name: "Citra 2026", category: "hop", purchase_uom: "each", pack_name: "box", active: true },
     { id: "mosaic", name: "Mosaic 2025", category: "hop", purchase_uom: "each", pack_name: "box", active: false },
