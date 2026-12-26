@@ -26,6 +26,7 @@ export function FormatForm({ format, materials, contents, deleteAction, canCompo
   const taken = formatNameError(sizing.name, takenNames);
   const valid = !taken && sizing.valid && (!creatingComposed || validFormatRows(components, componentOptions.map(option => option.id), false));
   const form = useCommandForm(creatingComposed ? "create_composed_format" : "upsert_format", {
+    target: format?.id,
     validationFields: ["name"],
     build: () => creatingComposed ? { name: sizing.name, packageType: model.packageType, components: components.map(row => ({ childFormatId: row.id, qty: Number(row.qty) })) } : formatCommandInput(model, format),
     reset: () => { setModel(initial); setComponents([{ id: "", qty: "1" }]); },

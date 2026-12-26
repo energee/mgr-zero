@@ -1,8 +1,9 @@
 // app/(app)/purchase-orders/[id]/page.tsx — one purchase order
-// (get_purchase_order): header, lines with ordered / received / still due
-// (derived from receipts, never stored), receipts so far, and the one next
-// action for its state (po-actions.tsx): Mark sent (with Edit draft, the
-// Email button, draftEmail, and the label break note, labelBreakNote) or Receive,
+// (get_purchase_order): header with the PO total, lines with their cost and
+// ordered / received / still due (derived from receipts, never stored; a draft
+// gives only ordered), receipts so far, and the one next
+// action for its state (po-actions.tsx): Mark sent (with Edit draft and the
+// label break note, labelBreakNote) or Receive, both with the Email button (draftEmail),
 // then reason-bearing cancellation before receipts or short closure after
 // receiving, folded below it.
 import { cache } from "react";
@@ -17,7 +18,7 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { poNo } from "@/lib/mgr/doc-no";
-import { receiveMode } from "@/lib/mgr/receive-po-view";
+import { poTotal, receiveMode } from "@/lib/mgr/receive-po-view";
 import { labelBreakNote, type LabelPrices } from "@/lib/mgr/new-po-view";
 import { purchaseOrderClosure, purchaseOrderCorrectionIssue } from "@/lib/mgr/supply-workflow";
 import { poDetailStatus } from "@/lib/mgr/purchase-orders-view";
@@ -97,6 +98,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
   const lineById = new Map(po.lines.map(line => [line.id, line]));
   return <ReceiveForm key={`${po.status}:${po.receipts.length}`} poId={po.id} lines={po.lines} locations={locations} bins={bins} onHand={onHand} today={today} model={{
     title, backHref: "/purchase-orders", state: po.status, status: poDetailStatus(po), note: po.note ?? undefined,
+    total: poTotal(po.lines), expected: po.status === "draft" && po.expected_on ? formatDate(po.expected_on) : undefined,
     editHref: `/purchase-orders/${po.id}/edit`,
     closure: purchaseOrderClosure(po.status, po.receipts.length),
     history: po.receipts.map(receipt => ({

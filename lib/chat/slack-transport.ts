@@ -4,7 +4,7 @@
 // token-scoped WebClient (slack-adapter.ts). Destination validation fails
 // closed: a channel that is not private, is archived, lacks the bot, or is
 // shared/external is rejected with a reason and never replaced by a fallback.
-import type { ChatCapabilitySet, PortableNotification } from "./contracts";
+import type { PortableNotification } from "./contracts";
 import type { ChatProviderTransport, DestinationCheck, ProviderErrorClass, ProviderMessageRef } from "./provider";
 import { renderSlackHome, renderSlackMessage } from "./slack-renderer";
 
@@ -19,10 +19,6 @@ export interface SlackClientLike {
   updateMessage(input: { channel: string; ts: string; text: string; blocks: unknown[] }): Promise<void>;
   publishHome(input: { userId: string; view: unknown }): Promise<void>;
 }
-
-export const SLACK_CAPABILITIES: ChatCapabilitySet = {
-  personalDelivery: true, persistentHome: true, privateSharedSummary: true, messageUpdate: true, modal: true,
-};
 
 const PERMANENT = new Set([
   "invalid_auth", "account_inactive", "token_revoked", "token_expired", "not_authed", "missing_scope",
@@ -50,8 +46,6 @@ export function checkSlackConversation(info: Partial<SlackConversationInfo>): De
 }
 
 export class SlackTransport implements ChatProviderTransport {
-  readonly provider = "slack" as const;
-  readonly capabilities = SLACK_CAPABILITIES;
   constructor(private readonly clientFor: (installationId: string, beforeRequest?: () => void) => SlackClientLike, private readonly o: { mgrBaseUrl: string }) {}
 
   async validateDestination({ installationId, destinationId }: { installationId: string; destinationId: string }): Promise<DestinationCheck> {

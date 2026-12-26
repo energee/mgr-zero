@@ -246,7 +246,7 @@ describe("per-form reasons", () => {
     expect(packagingCloseReason(filled)).toBeNull();
     expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
-    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
+    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240, bom: [] }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
     expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals within source stock for every planned material.");
   });
 
@@ -545,7 +545,7 @@ describe("live forms withhold their submit with the reason", () => {
 
   it("Create replenishment order, with no source and no quantity above zero", () => {
     withheld(html(createElement(ReplenishForm, {
-      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
       skus: [],
       workHrefs: {},
     })), "Still needed: a location to send from and a transfer quantity above zero.");

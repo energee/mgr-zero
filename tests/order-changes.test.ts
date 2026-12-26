@@ -4,8 +4,9 @@
 // and list_order_changes filters the staff report by reason, staff member and
 // customer in the query.
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, orderLineBaseline, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers"
+import { admin, orderLineBaseline, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers"
 import { runCommand, type Ctx } from "../lib/commands/registry";
+import { ORDER_CHANGE_REASONS } from "../lib/mgr/enums";
 import "../lib/commands/all";
 
 let adminCtx: Ctx, salesCtx: Ctx, warehouseCtx: Ctx, buyerCtx: Ctx;
@@ -165,4 +166,10 @@ describe("a taproom transfer changed after confirm", () => {
     const { rows } = await runCommand("list_order_changes", { reasonCode: "brewery_error" }, adminCtx) as { rows: Record<string, unknown>[] };
     expect(rows).toEqual([expect.objectContaining({ order_id: orderId, kind: "taproom_transfer", customer_id: null, customer_name: null })]);
   });
+});
+
+it("adjust_order_lines accepts exactly ORDER_CHANGE_REASONS", () => {
+  const live = sql("select pg_get_functiondef('private.adjust_order_lines_impl(uuid,jsonb,text,text)'::regprocedure)", true).join("\n");
+  const list = live.match(/p_reason_code <> all \(array\[([^\]]+)\]\)/)?.[1];
+  expect(list?.split(",").map(code => code.trim().replace(/^'|'$/g, ""))).toEqual([...ORDER_CHANGE_REASONS]);
 });
