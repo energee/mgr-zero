@@ -17,7 +17,7 @@ export function RecordSheet({ title, onClose, children }: { title: string; onClo
         {/* The record draws its own visible heading; the sheet's title names the surface for a screen reader. */}
         <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle></SheetHeader>
         {/* pt-12 keeps the record's header actions clear of the sheet's Close button. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-6">{children}</div>
       </SheetContent>
     </Sheet>
   );

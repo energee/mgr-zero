@@ -50,6 +50,13 @@ export function BrewFooter({ children }: { children: ReactNode }) {
   return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:static md:mx-0 md:flex-row md:flex-wrap md:items-center md:justify-end md:border-0 md:bg-transparent md:p-0">{children}</div>;
 }
 
+/** The verbs of an unsaved change: stuck to the bottom of the page's or sheet's scroll at every width, so they are in
+ *  reach wherever the change was made. The negative offsets reach the page column's padding (app-shell: p-4, md:py-6,
+ *  and md:px-8 as --page-bleed) or the sheet's (record-sheet), as BrewFooter's do on the phone. */
+export function SaveBar({ children }: { children: ReactNode }) {
+  return <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:-bottom-6 md:-mx-[var(--page-bleed,1rem)] md:flex-row md:items-end md:justify-end md:gap-4 md:px-[var(--page-bleed,1rem)]">{children}</div>;
+}
+
 /** What happens after knockout: the rows cellarPlanRows made, on Prep, Brew day and the recorded plan sheet, under
  *  "Later, in cellar"; a batch started from a transfer, which has no brew day before it, titles it "Cellar plan". */
 export function CellarPlan({ rows, title = "Later, in cellar" }: { rows: [string, string][]; title?: string }) {
