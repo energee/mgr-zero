@@ -1,5 +1,6 @@
 import { breweryDate, formatDate } from "@/lib/date-format";
 import { sentenceCase } from "./labels";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type InventoryMovement = {
   id: string; sku_id: string; location_id: string; bin_id: string; lot_id: string | null;
@@ -50,8 +51,8 @@ export function toInventoryDetailViewProps(input: {
   /** breweries.timezone: movement times print in it (#442). */
   timeZone: string;
 }) {
-  const onHand = input.onHand.reduce((total, row) => total + Number(row.qty), 0);
+  const onHand = fromTicks(input.onHand.reduce((total, row) => total + toTicks(Number(row.qty)), 0));
   const atp = input.atp[0] ? Number(input.atp[0].qty) : onHand;
-  return { ...input, onHandTotal: onHand, available: atp, allocated: onHand - atp };
+  return { ...input, onHandTotal: onHand, available: atp, allocated: fromTicks(toTicks(onHand) - toTicks(atp)) };
 }
 export type InventoryDetailViewModel = ReturnType<typeof toInventoryDetailViewProps>;

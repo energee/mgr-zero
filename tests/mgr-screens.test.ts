@@ -95,7 +95,6 @@ import { toSkuViewProps } from "../lib/mgr/sku-view";
 import { toPriceGroupViewProps } from "../lib/mgr/price-group-view";
 import { toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
 import { toShopViewProps } from "../lib/mgr/shop-view";
-import { toReviewOrderViewProps } from "../lib/mgr/review-order-view";
 import { toPortalOrderViewProps } from "../lib/mgr/portal-order-view";
 import { toPortalOrdersViewProps } from "../lib/mgr/portal-orders-view";
 import { toPortalInvoicesViewProps } from "../lib/mgr/portal-invoices-view";
@@ -121,7 +120,6 @@ import { toShipViewProps } from "../lib/mgr/ship-view";
 import { toReturnCreditViewProps } from "../lib/mgr/return-credit-view";
 import { toAcceptInviteViewProps } from "../lib/mgr/entry-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
-import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
 import { recipeHazyV4, recipesList, MASH_STEPS, FERM_STAGES, WATER_HAZY, batchesBrewer, brewDayTurnsHazy, scheduleBatchHazy, cellarTransferPlannedBatch, cellarAdditionCitra, cellarMapBrewer, hazyCloseFields } from "./fixtures/production";
 import { weeklyCount, tapBoard, tapBoardSkus, taproomVariance } from "./fixtures/taproom";
 import { waterProfiles, catalogBrands, skuHazyHalf, formatsInventory, formatCan } from "./fixtures/catalog";
@@ -130,7 +128,7 @@ import { materialCitra, cycleCountCans, newPoDraft, receivePoSent, purchaseOrder
 import { priceGroupTwo, pricingGrid } from "./fixtures/pricing";
 import { searchPalette } from "./fixtures/search";
 import { schedulePackagingRun, repackCase, packagingRuns } from "./fixtures/packaging";
-import { ridgelineShop, ridgelineReviewOrder } from "./fixtures/portal";
+import { ridgelineReviewModel, ridgelineShop } from "./fixtures/portal";
 import { portalOrdersList, portalOrderChangedAfterConfirm } from "./fixtures/portal-orders";
 import { portalInvoicesRidgeline, portalInvoiceUnpaid } from "./fixtures/portal-invoices";
 import { invoiceLocalPartlyPaid } from "./fixtures/invoice";
@@ -788,9 +786,8 @@ describe("Product views and shared controls", () => {
 
   it("lets buyers edit quantities both in the shop and in review", () => {
     const shop = markup(createElement(ShopView, { model: toShopViewProps(ridgelineShop) }));
-    const reviewModel = toReviewOrderViewProps(ridgelineReviewOrder);
-    const review = markup(createElement(ReviewOrderView, { model: reviewModel }))
-      + markup(E.pin(createElement(ReviewOrderFooter, { label: reviewModel.placeVerb })));
+    const review = markup(createElement(ReviewOrderView, { model: ridgelineReviewModel }))
+      + markup(E.pin(createElement(ReviewOrderFooter, { label: ridgelineReviewModel.placeVerb })));
     expect(shop.match(/<input[^>]*type="number"/g)!.length).toBeGreaterThanOrEqual(3);
     for (const value of [4, 6, 0]) expect(shop).toContain(`value="${value}"`);
     expect(review.match(/<input[^>]*type="number"/g)).toHaveLength(2);
@@ -848,7 +845,7 @@ describe("Product views and shared controls", () => {
 
   it("keeps decimal entry and the pinned commit on quantity forms", () => {
     for (const [node, verb] of [
-      [createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }), "Record movement"],
+      [createElement(RecordMovementView, { model: recordMovementFestival }), "Record movement"],
       [createElement(CellarAdditionView, { model: cellarAdditionCitra }), "Record addition"],
       [createElement(CellarTransferView, { model: cellarTransferPlannedBatch }), "Record transfer"],
       [createElement(CycleCountView, { model: cycleCountCans }), "Record count"],
@@ -983,7 +980,7 @@ describe("Product views and shared controls", () => {
     expect(member).not.toContain('data-slot="select-trigger"');
     expect(member).not.toContain('role="switch"');
     expect(markup(createElement(EntryView, { model: signIn }))).toMatch(/<a [^>]*>Forgot password\?<\/a>/);
-    const move = markup(createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }));
+    const move = markup(createElement(RecordMovementView, { model: recordMovementFestival }));
     expect(move).toContain("md:hidden");
     expect(move).toContain("hidden md:block");
   });

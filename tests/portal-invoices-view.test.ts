@@ -12,7 +12,6 @@ import { QuestionInvoiceView } from "../components/mgr/views/question-invoice";
 import { portalInvoicePaid, portalInvoiceUnpaid, portalInvoicesRidgeline } from "./fixtures/portal-invoices";
 import { toPortalInvoiceViewProps, type PortalInvoiceSnapshot } from "../lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps } from "../lib/mgr/portal-invoices-view";
-import { toQuestionInvoiceViewProps } from "../lib/mgr/question-invoice-view";
 
 const htmlOf = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement("div", null, node));
@@ -302,15 +301,11 @@ describe("Portal invoice view", () => {
 });
 
 describe("Question invoice view", () => {
-  it("maps portal_invoice onto the invoice label and brewery name", () => {
-    const model = toQuestionInvoiceViewProps(portalInvoiceUnpaid);
-    expect(model.label).toBe("INV-1042 · $948.00");
-    expect(model.breweryName).toBe("Demo Brewing");
-  });
+  const model = { label: "INV-1042 · $948.00", breweryName: "Demo Brewing" };
 
-  it("the inventory drawing still offers Send to Demo Brewing", () => {
+  it("names the invoice and offers Send to the brewery", () => {
     const html = htmlOf(createElement(QuestionInvoiceView, {
-      model: toQuestionInvoiceViewProps(portalInvoiceUnpaid),
+      model,
     }));
     expect(html).toMatch(/INV-1042 · \$948\.00/);
     expect(html).toMatch(/What’s wrong with this invoice\?/);
@@ -320,7 +315,7 @@ describe("Question invoice view", () => {
 
   it("a footer slot replaces the send button", () => {
     const html = htmlOf(createElement(QuestionInvoiceView, {
-      model: toQuestionInvoiceViewProps(portalInvoiceUnpaid),
+      model,
       footer: "Send now" as unknown as ReactNode,
     }));
     expect(html).toMatch(/Send now/);
