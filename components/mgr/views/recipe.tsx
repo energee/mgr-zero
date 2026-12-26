@@ -67,6 +67,7 @@ import type { RecipeCostTable } from "@/lib/mgr/recipe-cost-view";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { andList } from "@/lib/mgr/submit-reason";
 import { cn } from "@/lib/utils";
+import { SaveBar } from "./brew-prep";
 import { AddBrandButton } from "./new-recipe";
 import { StepLine } from "./step-line";
 
@@ -232,7 +233,7 @@ export type RecipeControls = {
   error?: string | null;
   /** The sheet differs from what is saved, or the recipe is still being created; the save bar is drawn only then. */
   dirty: boolean;
-  /** Puts the sheet back to what is saved. Without it the bar has no Discard: a recipe being created has nothing to go back to. */
+  /** Puts the sheet back to what is saved. Without it the bar has no Discard, as on a new recipe with nothing filled in. */
   onDiscard?: () => void;
   /** Set while the unchanged sheet would predict other figures from current Materials (materialsNowGive): the line
    *  saying so, and the save that freezes them. */
@@ -445,14 +446,6 @@ export function RecipeView({
         ) : null}
       </div>
 
-      {model.priceGroupOptions && !readOnly ? (
-        <div className="mt-8 max-w-xs">
-          {E.pick("Default price group · optional", model.priceGroup ?? "", model.priceGroupOptions, {
-            help: "Fills in for the brand a batch packages into. Changing it does not change the recipe.",
-          })}
-        </div>
-      ) : null}
-
       {model.cost || model.actuals || model.history?.length ? (
         <div className="mt-8 border-t">
           {model.cost ? (
@@ -509,9 +502,7 @@ export function RecipeView({
     <>
       {sheetBody}
       {controls?.dirty ? (
-        // Stuck to the bottom of the page's scroll at every width, so the verb is in reach wherever the change was made.
-        // The negative offsets reach the page column's padding (app-shell: p-4, md:px-8 md:py-6), as BrewFooter's do on the phone.
-        <div className="sticky -bottom-4 z-10 -mx-4 flex flex-col gap-2 border-t bg-background px-4 py-3 md:-bottom-6 md:-mx-8 md:flex-row md:items-end md:justify-end md:gap-4 md:px-8">
+        <SaveBar>
           <div role="status">{E.polite(controls.blockedReason)}</div>
           <CommandFormMessage error={controls.error} />
           {/* The change note is asked for with the save it describes: above the buttons on a phone, beside them on the desk. */}
@@ -521,7 +512,7 @@ export function RecipeView({
             {controls.onDiscard ? E.btn("Discard", "g", undefined, controls.onDiscard) : null}
             <Button type="submit" className="w-full md:w-fit" disabled={controls.busy || Boolean(controls.blockedReason)}>{controls.busy ? "Saving…" : controls.submitLabel ?? "Save changes"}</Button>
           </div>
-        </div>
+        </SaveBar>
       ) : null}
     </>
   );
