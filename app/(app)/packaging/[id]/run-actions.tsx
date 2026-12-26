@@ -45,6 +45,7 @@ export function StartRunButton({ runId }: { runId: string }) {
 /** The materials the planned packages need, with their amounts, as one string to compare two reads of a plan. */
 const plannedAmounts = (plan: PackagingClosePlan) => plan.planned.filter(row => row.qty > 0).map(row => `${row.materialId} ${row.qty}`).sort().join();
 const PLAN_CHANGED = "The material plan changed. Check the material actuals against it, then close again.";
+const STOCK_CHANGED = "The available material stock changed. Check the current sources and actuals, then close again.";
 
 /** Recheck the packages and material plan before submitting the close. `packages` are the active packages of the run's brand. */
 export function CloseRunForm({ runId, outputs, packages, locations, bins, today, initialPlan }: { runId: string; outputs: Output[]; packages: { id: string; name: string }[]; locations: Location[]; bins: Bin[]; today: string; initialPlan: PackagingClosePlan }) {
@@ -67,7 +68,8 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: plannedPackageQty(quantities[row.sku_id]), bblPerUnit: row.bbl_per_unit ?? undefined })));
   // close_packaging_run records the draw to three decimals.
   const fields = { ...typed, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(Number(draw.toFixed(3)))) };
-  const actuals = followSuggestions(changed.rows, changed.edited, suggestedPackagingActuals({ planned: countedRequirements(plan.planned, quantities), sources: plan.sources }));
+  const rowsFrom = (sources: PackagingClosePlan["sources"]) => followSuggestions(changed.rows, changed.edited, suggestedPackagingActuals({ planned: countedRequirements(plan.planned, quantities), sources }));
+  const actuals = rowsFrom(plan.sources);
   /** Save rows changed by hand. Their materials stop following the counts. */
   function changeActuals(rows: PackagingActualDraft[], ...materialIds: (string | undefined)[]) {
     setChanged(previous => ({ rows, edited: [...previous.edited, ...materialIds.filter(id => id !== undefined)] }));
@@ -86,14 +88,10 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       const planned = saved.outputs.filter(row => row.sku_id !== skuId).map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned }));
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
-      if (plannedAmounts(current) !== plannedAmounts(plan)) {
-        setPlan(current);
-        setError(PLAN_CHANGED);
-        return;
-      }
-      // Materials already on the form keep the stock they were suggested from, so no reviewed lot changes unannounced.
-      const onForm = (source: { materialId: string }) => plan.planned.some(material => material.materialId === source.materialId);
-      setPlan({ ...current, sources: [...plan.sources.filter(onForm), ...current.sources.filter(source => !onForm(source))] });
+      setPlan(current);
+      if (plannedAmounts(current) !== plannedAmounts(plan)) setError(PLAN_CHANGED);
+      // New stock can suggest other lots for the rows already on the form.
+      else if (JSON.stringify(rowsFrom(current.sources)) !== JSON.stringify(actuals)) setError(STOCK_CHANGED);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");
     } finally {
@@ -125,7 +123,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
         return;
       }
       if (packagingCloseReason({ ...model, plan: current })) {
-        askAgain("The available material stock changed. Check the current sources and actuals, then close again.");
+        askAgain(STOCK_CHANGED);
         return;
       }
       await run("close_packaging_run", {

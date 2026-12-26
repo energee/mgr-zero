@@ -295,21 +295,21 @@ it("keeps the sources it sent when the close is refused, even if a different lot
   expect(form().model.actuals).toEqual(shown);
 });
 
-it("keeps the sources already on the form when a package is added, and offers stock for its new material", async () => {
+it.each([
+  ["says so when new stock changes a row already on the form", { lotId: "earlier", lotCode: "EARLIER" }, true],
+  ["says nothing when only the amount in stock grew", { qty: 9000 }, false],
+])("shows current stock when a package is added, and %s", async (_, received, announced) => {
   const form = () => closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props;
   const shown = form().model.actuals;
   const [source, ...others] = hazyCloseFields.plan.sources;
-  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
-  const capStock = { ...source, materialId: "cap", lotId: null, lotCode: null };
-  vi.mocked(command).mockResolvedValueOnce({ outputs: [] }).mockResolvedValueOnce({
-    ...hazyCloseFields.plan, revision: "next", planned: [...hazyCloseFields.plan.planned, cap],
-    sources: [{ ...source, lotId: "earlier", lotCode: "EARLIER" }, source, ...others, capStock],
-  });
+  const sources = [{ ...source, ...received }, ...(announced ? [source] : []), ...others];
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] }).mockResolvedValueOnce({ ...hazyCloseFields.plan, sources });
   action.run.mockResolvedValueOnce(true);
   await form().onAddPackage("extra");
-  const added = form().model.actuals;
-  expect(added.slice(0, shown.length)).toEqual(shown);
-  expect(added.slice(shown.length)).toMatchObject([{ materialId: "cap", locationId: source.locationId, binId: source.binId, used: "" }]);
+  expect(form().model.plan.sources).toEqual(sources);
+  if (announced) expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material stock changed"));
+  else expect(action.setError).toHaveBeenLastCalledWith(null);
+  expect(JSON.stringify(form().model.actuals) === JSON.stringify(shown)).toBe(!announced);
 });
 
 it("leaves the materials alone when adding a package is refused", async () => {
