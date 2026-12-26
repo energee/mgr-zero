@@ -47,7 +47,8 @@ export function TodayView({
             {emptyAction !== undefined ? emptyAction : (model.emptyVerb ? E.btn(model.emptyVerb, "g") : null)}
           </div>
         )
-        : <QueueTable rows={model.rows} linkRows={linkRows} />}
+        // The table scrolls sideways, so as a direct flex child of the page it would shrink to nothing on a full page.
+        : <div className="shrink-0"><QueueTable rows={model.rows} linkRows={linkRows} /></div>}
       {salesLinks.length > 0 && (
         <>
           {E.ttl("Sales")}
