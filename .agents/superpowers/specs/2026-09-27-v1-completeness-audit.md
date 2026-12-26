@@ -82,8 +82,9 @@ ruling to include them. Recipes record water profiles, volumes and salt addition
 may present suggestions or the ion read-out as working. The starting point after v1 is
 `2026-09-14-water-salt-suggestions-design.md`: six ions in ppm, mash and sparge volumes,
 identified salt materials, and brewery source-water defaults, through the shared
-calculator. Acids, mash-pH prediction and per-stage targets stay out of that work. A separate
-mash-pH plan awaits approval: `docs/plans/recipe-mash-ph.md`.
+calculator. Acids, mash-pH prediction and per-stage targets stay out of that work. The
+separate mash-pH plan is also deferred until after v1 (owner, 2026-12-26):
+`docs/plans/recipe-mash-ph.md`.
 
 **D9 — Material count units.** Counting in base units, with clear unit labels, is
 enough for v1. **Later:** the owner asked for pack counting on 2026-11-28 (#1936). The
