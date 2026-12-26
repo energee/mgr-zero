@@ -14,6 +14,7 @@ type Workflow = {
 const workflow = load(read(".github/workflows/dreaming.yml")) as Workflow;
 const validation = workflow.jobs.maintain.steps.find((step) => step.name === "Validate dream changes")!.run!;
 const publication = workflow.jobs.publish.steps.find((step) => step.name === "Publish dream pull request")!.run!;
+const windowStep = workflow.jobs.maintain.steps.find((step) => step.name === "Find the accepted and checked windows")!.run!;
 const preparation = workflow.jobs.maintain.steps.find((step) => step.name === "Prepare cumulative dream documents")!;
 // Exercise the real trust boundary, stopping before authenticated remote publication.
 const publishShell = publication.slice(publication.indexOf("git fetch"), publication.indexOf('body="'));
@@ -122,6 +123,41 @@ function runPublication(overrides: Record<string, string | undefined> = {}, scri
       },
       encoding: "utf8",
     });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Runs the window step on a dev where a dream PR was squash-merged after the commits in `mergedWhileOpen`. */
+function dreamWindow(mergedWhileOpen: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "dream-window-"));
+  const output = join(root, "output");
+  try {
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    git(repo, "init", "-b", "dev");
+    const commit = (message: string) => {
+      git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-m", message);
+      return git(repo, "rev-parse", "HEAD");
+    };
+    const dreamed = commit("the dev head the dream read");
+    for (const message of mergedWhileOpen) commit(message);
+    const head = commit("dream: agent doc maintenance (#42)");
+    git(repo, "update-ref", "refs/remotes/origin/dev", head);
+    const stubs = `
+      gh() {
+        case "$1 $2" in
+          "pr list") echo '[{"commits":[{"oid":"dream-commit"},{"oid":"later-commit"}]}]' | jq -r "\${@: -1}" ;;
+          "api repos/test/repo/commits/dream-commit") echo '{"parents":[{"sha":"${dreamed}"}]}' | jq -r "\${@: -1}" ;;
+          *) return 2 ;;
+        esac
+      }
+    `;
+    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", stubs + windowStep], {
+      cwd: repo, env: { ...env, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "test/repo" }, encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return { dreamed, head, output: Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("="))) };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -277,10 +313,18 @@ describe("dreaming workflow", () => {
     );
   });
 
-  it("does not re-dream an empty window or swallow bot identity lookups", () => {
+  it("dreams the PRs that merged while the last dream was open", () => {
+    const { dreamed, head, output } = dreamWindow(["Merged while the dream PR was open (#43)"]);
+    expect(output).toEqual({ base: dreamed, head, new: "true" });
+  });
+
+  it("does not re-dream a window that holds only the dream itself", () => {
+    expect(dreamWindow([]).output.new).toBe("false");
+  });
+
+  it("does not swallow bot identity lookups", () => {
     const workflow = read(".github/workflows/dreaming.yml");
 
-    expect(workflow).toContain('[ "$base" = "$head" ]');
     expect(workflow).toContain('id="$(gh api "users/${login}" --jq .id)"');
   });
 
