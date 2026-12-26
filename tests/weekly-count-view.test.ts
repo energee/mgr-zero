@@ -85,6 +85,15 @@ it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", 
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
 });
 
+it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
+  const render = (model: object) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", ...model } }));
+  const html = render({ onTap: ["2 Porter", "1 Pils"] });
+  expect(html).toContain("On tap now: 2 Porter, 1 Pils.");
+  expect(html).toMatch(/Kick any empty keg on the <a[^>]*href="\/taproom\/board"/);
+  expect(render({ onTap: [] })).not.toContain("On tap now");
+  expect(render({})).not.toContain("On tap now");
+});
+
 it("keeps correction permission and explicit slot suppression in the shared page", () => {
   const render = (role: "admin" | "warehouse") => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, roles: [role] }, draft: null }));
   expect(render("admin")).toContain("Correct count");

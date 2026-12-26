@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   beginTapBoardAttempt,
   beginTapBoardRefresh,
+  closingFields,
   completeTapBoardAttempt,
   createTapBoardRefreshGuard,
   editTapBoardSheet,
   failTapBoardAttempt,
+  kegsOnTap,
+  missingKegNotice,
   openTapBoardSheet,
   pollErrorAfterTapBoardSave,
   replaceTapBoardSnapshot,
@@ -13,6 +16,7 @@ import {
   TAP_BOARD_POLL_MS,
   tapSheetNeeds,
   tapSheetReason,
+  tapStockNote,
   type TapBoardSnapshot,
 } from "@/lib/mgr/tap-board-state";
 
@@ -59,6 +63,46 @@ describe("what a tap sheet still needs (#1114)", () => {
     const guest = { id, location_id: id, sku_id: null, label: "Cider", nominal_bbl: .5, tap_number: null, opening_fill: 1, not_in_inventory: true, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: null };
     const state = editTapBoardSheet(openTapBoardSheet({ open: [guest], history: [] }, "swap", guest), { identity: "same" });
     expect(() => beginTapBoardAttempt(state, nextId)).toThrow("The open keg has no SKU to reuse. Choose Own keg or Guest keg.");
+  });
+});
+
+describe("what closing a tap does to stock", () => {
+  const own = { id, location_id: id, sku_id: id, label: null, nominal_bbl: .5, tap_number: "3", opening_fill: 1, not_in_inventory: false, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: "Porter" };
+  const guest = { ...own, sku_id: null, sku_name: null, label: "Cider" };
+  const sheet = (kind: "tap" | "kick" | "swap", interval: typeof own | typeof guest | null, fields = {}) =>
+    editTapBoardSheet(openTapBoardSheet(snapshot, kind, interval, id), fields).sheet!;
+
+  it("starts Remaining at Empty only for a kicked keg, and asks for it otherwise", () => {
+    expect(sheet("kick", own).fields).toMatchObject({ reason: "Kicked empty", closeFill: 0 });
+    const pulled = sheet("kick", own, closingFields("Flavor change"));
+    expect(pulled.fields.closeFill).toBeNull();
+    expect(tapSheetReason(pulled)).toBe("Still needed: how much is left.");
+    expect(tapSheetReason(sheet("kick", own, { ...closingFields("Flavor change"), closeFill: .5 }))).toBeNull();
+    expect(closingFields("Kicked empty").closeFill).toBe(0);
+  });
+
+  it("says what each choice does to stock before it is saved", () => {
+    expect(tapStockNote(sheet("tap", null))).toBe("Tapping a keg does not change stock.");
+    expect(tapStockNote(sheet("kick", own))).toBe("One Porter leaves stock as a taproom sale.");
+    expect(tapStockNote(sheet("swap", own))).toBe("One Porter leaves stock as a taproom sale.");
+    expect(tapStockNote(sheet("kick", own, { closeFill: .25 }))).toBe("Stock does not change. The keg can be tapped again.");
+    expect(tapStockNote(sheet("kick", own, closingFields("Quality hold")))).toBeNull();
+    expect(tapStockNote(sheet("kick", guest))).toBe("A guest keg is not in stock, so stock does not change.");
+  });
+
+  it("speaks up after an empty kick or swap only when there was no keg to remove", () => {
+    const none = "Porter came off tap, but MGR had no keg of it here to take out of stock. Check the stock at this location.";
+    expect(missingKegNotice(sheet("kick", own), { movement_id: null })).toBe(none);
+    expect(missingKegNotice(sheet("swap", own), { outgoing: { movement_id: null } })).toBe(none);
+    expect(missingKegNotice(sheet("kick", own), { movement_id: id })).toBeUndefined();
+    expect(missingKegNotice(sheet("kick", own, { closeFill: .5 }), { movement_id: null })).toBeUndefined();
+    expect(missingKegNotice(sheet("kick", guest), { movement_id: null })).toBeUndefined();
+    expect(missingKegNotice(sheet("tap", null), {})).toBeUndefined();
+  });
+
+  it("lists our own kegs on tap by beer for the count, leaving guests out", () => {
+    expect(kegsOnTap([own, guest, { ...own, id: nextId }, { ...own, sku_id: nextId, sku_name: "Pils" }])).toEqual(["2 Porter", "1 Pils"]);
+    expect(kegsOnTap([guest])).toEqual([]);
   });
 });
 

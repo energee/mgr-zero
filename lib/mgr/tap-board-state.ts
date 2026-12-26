@@ -47,7 +47,8 @@ export type TapSheetFields = {
   guestNominalBbl: string;
   tapNumber: string;
   openingFill: .25 | .5 | .6 | 1;
-  closeFill: 0 | .25 | .5;
+  /** Null until chosen, for a keg that came off for any reason but running out. */
+  closeFill: 0 | .25 | .5 | null;
   reason: string;
 };
 
@@ -58,8 +59,17 @@ export type TapBoardSheet = {
   attempt: Attempt;
 };
 
-export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet | null; refreshing?: boolean };
+/** `notice` is what the last saved action left to check (missingKegNotice); opening a sheet clears it. */
+export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet | null; refreshing?: boolean; notice?: string };
 export const TAP_BOARD_POLL_MS = 30_000;
+
+const KICKED_EMPTY = "Kicked empty";
+export const CLOSING_REASONS = [KICKED_EMPTY, "Flavor change", "Quality hold"];
+
+/** The fields a closing reason sets. A keg kicked empty has nothing left; any
+ *  other keg may be part full, and Empty would record it as sold, so the
+ *  person says how much is left. */
+export const closingFields = (reason: string): Pick<TapSheetFields, "reason" | "closeFill"> => ({ reason, closeFill: reason === KICKED_EMPTY ? 0 : null });
 
 /** A new tap starts with no keg SKU chosen, so one click cannot tap the first
  *  keg in the picker; Tap keg waits for a pick (tapSheetNeeds). A swap or kick
@@ -73,8 +83,7 @@ export function openTapBoardSheet(snapshot: TapBoardSnapshot, kind: TapBoardShee
     guestNominalBbl: "",
     tapNumber: interval?.tap_number ?? "",
     openingFill: 1,
-    closeFill: 0,
-    reason: "Kicked empty",
+    ...closingFields(KICKED_EMPTY),
   } } };
 }
 
@@ -131,7 +140,7 @@ export function pollErrorAfterTapBoardSave(current: string | null, result: TapBo
   return result.refreshError === null ? current : "Tap action saved. Board refresh failed; reload when the connection returns.";
 }
 
-type TapSheetNeeds = Partial<Record<"reason" | "skuId" | "guestLabel" | "guestNominalBbl" | "tapNumber", string>>;
+type TapSheetNeeds = Partial<Record<"reason" | "closeFill" | "skuId" | "guestLabel" | "guestNominalBbl" | "tapNumber", string>>;
 
 /** What the sheet's fields still lack, keyed by field, each phrased as a need
  *  ("a guest keg label"). The one rule set: the withheld submit names these
@@ -141,6 +150,7 @@ type TapSheetNeeds = Partial<Record<"reason" | "skuId" | "guestLabel" | "guestNo
 export function tapSheetNeeds(sheet: TapBoardSheet): TapSheetNeeds {
   const fields = sheet.fields, needs: TapSheetNeeds = {};
   if (sheet.kind !== "tap" && !fields.reason.trim()) needs.reason = "a closing reason";
+  if (sheet.kind !== "tap" && fields.closeFill === null) needs.closeFill = "how much is left";
   if (sheet.kind === "kick") return needs;
   if (fields.identity === "own" && !fields.skuId) needs.skuId = "a packaged keg SKU";
   if (fields.identity === "guest") {
@@ -169,7 +179,7 @@ function payload(sheet: TapBoardSheet): TapCommandPayload {
   // A tap sheet's identity is "own" or "guest", so incomingKeg returns a keg.
   if (sheet.kind === "tap") return { locationId: sheet.fields.locationId, keg: incomingKeg(sheet.fields)!, tapNumber, openingFill: sheet.fields.openingFill };
   if (!sheet.interval) throw new Error("Choose an open keg.");
-  const close = { openIntervalId: sheet.interval.id, closeFill: sheet.fields.closeFill, reason: sheet.fields.reason.trim() };
+  const close = { openIntervalId: sheet.interval.id, closeFill: sheet.fields.closeFill!, reason: sheet.fields.reason.trim() };
   if (sheet.kind === "kick") return close;
   if (sheet.fields.identity === "same") {
     if (!sheet.interval.sku_id) throw new Error("The open keg has no SKU to reuse. Choose Own keg or Guest keg.");
@@ -203,6 +213,32 @@ export function setTapBoardError(state: TapBoardState, message: string): TapBoar
 export const tapBoardCommand = (sheet: TapBoardSheet) => sheet.kind === "tap" ? "tap_keg" : sheet.kind === "kick" ? "kick_keg" : "swap_keg";
 
 export const tapLabel = (tap: TapInterval) => tap.sku_name ?? tap.label ?? "Keg";
+
+/** What saving this sheet does to stock, or null until Remaining is chosen. */
+export function tapStockNote({ kind, interval, fields }: TapBoardSheet): string | null {
+  if (kind === "tap") return "Tapping a keg does not change stock.";
+  if (!interval?.sku_id) return "A guest keg is not in stock, so stock does not change.";
+  if (fields.closeFill === null) return null;
+  return fields.closeFill === 0 ? `One ${tapLabel(interval)} leaves stock as a taproom sale.` : "Stock does not change. The keg can be tapped again.";
+}
+
+/** The part of a kick_keg or swap_keg result that says which stock movement
+ *  removed the keg. A kick has it at the top, a swap only under `outgoing`.
+ *  Null means no keg left stock. */
+export type SavedTap = { movement_id?: string | null; outgoing?: { movement_id: string | null } };
+
+/** What to check after our own keg came off empty and MGR had none to remove. */
+export function missingKegNotice({ kind, interval, fields }: TapBoardSheet, saved: SavedTap): string | undefined {
+  if (kind === "tap" || !interval?.sku_id || fields.closeFill !== 0) return;
+  if ((saved.outgoing ?? saved).movement_id) return;
+  return `${tapLabel(interval)} came off tap, but MGR had no keg of it here to take out of stock. Check the stock at this location.`;
+}
+
+/** Our own kegs on tap for the weekly count, one entry per beer and size: "2 Porter". */
+export function kegsOnTap(openTaps: TapInterval[]): string[] {
+  const own = openTaps.filter(tap => tap.sku_id);
+  return [...Map.groupBy(own, tap => tap.sku_id).values()].map(kegs => `${kegs.length} ${tapLabel(kegs[0])}`);
+}
 
 /** The fill chips' labels, on one percent scale (#1192). The tiles and the
  *  history print these same words, so "Full" is the one word for a full keg.

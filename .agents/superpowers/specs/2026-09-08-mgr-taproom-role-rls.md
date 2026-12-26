@@ -46,7 +46,8 @@ Raw `inventory_movements` and raw `lots` are not readable. Qty on hand at
 taproom locations comes from `on_hand_rows()`. The checked print RPC is the
 only exception for a current positive-stock lot code; it does not expose lot
 history or widen `taproom_can`. The weekly count posts its own `depletion` rows
-through `record_taproom_count`, and tapping a keg posts nothing (§16.15).
+through `record_taproom_count`. Closing an own keg at Empty posts one through
+`kick_keg` or `swap_keg`; tapping a keg posts nothing (§16.15).
 They may read a correction's effective receipt, author, time, and reason, while
 the latest-root correction command remains Admin-only under the accepted
 Program 12 completion and correction spec §B.

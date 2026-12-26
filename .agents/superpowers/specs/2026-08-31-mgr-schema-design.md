@@ -208,7 +208,7 @@ material's `base_uom`, per single SKU unit). pk `(sku_id, material_id)`. idx `(m
 
 ### `locations` — gains a `storage` kind and a `bins` child (2026-09-06)
 
-`bins (id, brewery_id, location_id, name, created_at)`, `unique (location_id, name)`, seeded Walk-in / Cold / Dry by `create_location`; `delete_bin` keeps at least one and refuses a bin with ledger history. Ledgers reference `(bin_id, location_id, brewery_id)` so a bin is structurally one of its location's.
+`bins (id, brewery_id, location_id, name, for_taproom, created_at)`, `unique (location_id, name)`, seeded Walk-in / Cold / Dry by `create_location`; `delete_bin` keeps at least one and refuses a bin with ledger history. Ledgers reference `(bin_id, location_id, brewery_id)` so a bin is structurally one of its location's.
 ### `inventory_movements` — unchanged semantics; `lot_id` becomes a real FK
 All existing columns, `removal_shape` check, `bbl` trigger, revoke, indexes, and
 policies carried forward verbatim. `lot_id → lots` composite FK added after `lots` exists
@@ -1134,8 +1134,8 @@ so a public site must consume a menu, never the catalog.
 
 ### 16.8 `tap_intervals` — optional tap state
 
-Two events bracket an interval. Neither posts a movement: physical counts own
-inventory depletion (§16.15). Program 12 implements the §16.13/§16.16 contract:
+Two events bracket an interval. Closing an own keg at Empty posts one depletion;
+nothing else does, and physical counts correct the rest (§16.15). Program 12 implements the §16.13/§16.16 contract:
 
 ```
 tap_intervals (
@@ -1162,8 +1162,8 @@ never reach `inventory_movements`, because `bbl` feeds excise math and a rough
 eyeball has no business in a federal filing. A yield derived from a non-default
 fill renders as *estimated*.
 
-Fill fractions and serving sizes are never ledger quantities: only the count
-posts (§16.15). Serving volume derives from each brand-owned pour's numeric
+Fill fractions and serving sizes are never ledger quantities: a count posts whole
+units, and a kick at Empty posts exactly one keg (§16.15). Serving volume derives from each brand-owned pour's numeric
 `ounces`; its ratio to an open keg derives from that keg's nominal volume,
 not from `format_components.qty` (§16.16).
 
@@ -1410,6 +1410,12 @@ the top and the forty pretzels are cleared once at connect.
 before building — the same call §16.7's publish path needs.
 
 ### 16.15 The count posts depletion; POS is the variance check (decided 2026-09-02)
+
+**Partly replaced 2026-12-25** by `docs/plans/square-taproom-stock.md`. Closing
+an own keg at Empty now posts one `depletion` on the `taproom` channel, so
+consequence 2 below no longer holds for a kick. The count corrects the rest.
+`bins.for_taproom` marks the bin the count covers, at most one per location;
+with none marked it covers every bin.
 
 **This inverts a rule drawn in the wireframes** — the POS frames say "when Square
 is connected the weekly count posts no depletion, it is a variance check against

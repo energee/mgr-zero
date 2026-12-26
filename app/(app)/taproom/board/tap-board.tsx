@@ -10,6 +10,7 @@ import {
   createTapBoardRefreshGuard,
   editTapBoardSheet,
   failTapBoardAttempt,
+  missingKegNotice,
   openTapBoardSheet,
   pollErrorAfterTapBoardSave,
   replaceTapBoardSnapshot,
@@ -17,6 +18,7 @@ import {
   submitAndRefreshTapBoard,
   tapBoardCommand,
   TAP_BOARD_POLL_MS,
+  type SavedTap,
   type TapBoardSnapshot,
   type TapBoardState,
   type TapHistory,
@@ -86,9 +88,10 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
     if (!submitted || submitted.attempt.kind !== "submitting") return;
     const attempt = submitted.attempt;
     let writeFailure: CommandFailureDetail | undefined;
+    let notice: string | undefined;
     const result = await submitAndRefreshTapBoard(
       async () => {
-        const saved = await action.run(tapBoardCommand(submitted), attempt.payload, undefined, {
+        const saved = await action.run(tapBoardCommand(submitted), attempt.payload, data => { notice = missingKegNotice(submitted, data as SavedTap); }, {
           requestId: attempt.requestId, refresh: false, onFailure: detail => { writeFailure = detail; },
         });
         if (!saved) throw new Error(writeFailure?.message ?? "Tap action failed");
@@ -115,7 +118,7 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
       });
       return;
     }
-    setState((current) => completeTapBoardAttempt(current, result.snapshot, result.refreshError));
+    setState((current) => ({ ...completeTapBoardAttempt(current, result.snapshot, result.refreshError), notice }));
     setPollError((current) => pollErrorAfterTapBoardSave(current, result));
   }
 

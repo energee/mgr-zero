@@ -184,7 +184,7 @@ describe("keg and taproom decisions", () => {
     const board = supplyWorkflow("list_open_taps", [{ sku_id: "own", not_in_inventory: true }, { sku_id: null, not_in_inventory: false }]);
     expect(board?.attention).toEqual(["tap_stock_missing", "guest_yield_unavailable"]);
     expect(action(board, "kick_keg")?.blockedBy).toBe("select_open_tap");
-    expect(board?.recovery).toContain("without moving inventory");
+    expect(board?.recovery).toContain("removes one keg from stock");
     expect(action(supplyWorkflow("list_open_taps", []), "kick_keg")).toBeUndefined();
     expect(supplyWorkflow("get_keg_report", { activePools: 1, bySize: [], customers: [], mismatches: [] })?.state).toBe("no_kegs_recorded");
   });
