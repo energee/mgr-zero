@@ -544,7 +544,7 @@ Open the SKU from Inventory and find the exact history row. The action depends o
 
 | Entry or action | Who sees it | What to do |
 | --- | --- | --- |
-| **Adjustment**, **Loss**, **Depletion**, **Destruction**, **Sample** or **Festival removal** entered on **Record movement**, or a **Depletion** from a kicked keg | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. An entry made by a document or a taproom count is not eligible. |
+| **Adjustment**, **Loss**, **Depletion**, **Destruction**, **Sample** or **Festival removal** entered on **Record movement**, an **Adjustment** from a [bin count](#bin-count), or a **Depletion** from a kicked keg | Admin and Warehouse see **Reverse movement**; Sales sees **Read only** | Use the reversal below. Sales asks an Admin or Warehouse member to review the entry. An entry made by a document or a taproom count is not eligible. |
 | Original already corrected | Admin, Sales and Warehouse see **Open correction** | Open the original and correction together before deciding whether anything else is needed. Do not reverse the original again. |
 | Correction entry | Admin, Sales and Warehouse see **Open original** | Review the pair. A correction cannot itself be reversed here. |
 | **Sale removal** linked to an order | Admin, Sales and Warehouse see **Return shipment** | Open the order and use its return workflow. Admin or Sales records the return and credit; Warehouse asks one of them. |
@@ -554,7 +554,7 @@ Open the SKU from Inventory and find the exact history row. The action depends o
 
 For a wrong manual entry without an available correction, do not submit it again or use a different movement type to cancel it. Ask an Admin to review it; an adjustment is only for a verified physical-count difference, not a way to undo a sale, return or other removal.
 
-**Reverse movement** is available to Admin and Warehouse for an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement**, and for the depletion from a [kicked keg](#kick-stock), until it has been reversed. To correct a wrong quantity, reverse the entry, then record it again with the right quantity. For an adjustment with an earlier **Counted on** date, do not reverse it: record another adjustment for the difference, as [Enter a count after the day](#count-late) says. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
+**Reverse movement** is available to Admin and Warehouse for an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement**, for an adjustment from a [bin count](#bin-count), and for the depletion from a [kicked keg](#kick-stock), until it has been reversed. To correct a wrong quantity, reverse the entry, then record it again with the right quantity. For an adjustment with an earlier **Counted on** date, do not reverse it: record another adjustment for the difference, as [Enter a count after the day](#count-late) says. Select the exact history entry, enter a **Correction note**, then **Confirm reversal**. MGR appends the exact opposite quantity and frozen barrel volume in the original bin and lot, preserving package and reporting classification. The original remains; **Open correction** on the original and **Open original** on the correction show the two entries together. A correction keeps the original's movement type, so the ledger labels it **Correction ·** and the type, such as **Correction · Adjustment**. A packaging output correction reads **Correction · Production in** for the same reason: compliance reports it as production. Removing a prior positive adjustment is refused if that exact bin/lot no longer holds enough stock. Retry an unchanged failed form to recover the same result.
 
 A source-document link does not guarantee that the document can be corrected. For example, a completed refused-beer check-in cannot be undone. Follow the original workflow's available actions and ask an Admin when it offers no correction.
 
@@ -601,7 +601,9 @@ On an **Adjustment**, set **Counted on** to the day you counted. Reports count t
 
 For example, you count on December 31 and enter the differences on January 2. With **Counted on** set to December 31, they land in the old quarter. The new quarter then begins at the counted stock, unless you also enter a late loss, sample or other movement in step 1.
 
-No screen shows what was on hand on a past day. Work out each difference in this order:
+To enter a whole bin, use [Count](#bin-count) with that day in **Counted on**. It works out each difference for beer that has not moved since you counted, even later that same day.
+
+No screen shows what was on hand on a past day. For beer that moved, work out each difference in this order:
 
 1. Finish the late paperwork first. Enter every shipment, packaging run and other movement from before the count. Set **Shipped on** or **Packaged on** to the real day. Other movements, such as a loss, sample or depletion, have no **Counted on**; they count on the day you record them. One of those entered late stays out of the old quarter, so that quarter ends above your count by that amount.
 2. Find what MGR shows on hand now for the SKU, in the bin and lot you counted. **Contents** on the [location's page](#locations) lists it.
@@ -1248,6 +1250,32 @@ Select **Receive**. MGR checks lines drawing on the same stock together. If pick
 If you see **Not enough stock in the selected bin and lot**, check the quantity still available. Correct the lot split if the stock is in another lot in that bin. If the bin cannot cover the transfer, enter the amount it can cover, or cancel the transfer and choose a different source. A failed receipt moves no stock, but the pick can remain recorded. If the outcome is unknown, resolve the saved request before taking another action.
 
 Receipt records both sides of the move together. Stock changes location without counting as a removal, and the keg fleet total stays the same. For samples, losses and other lot-specific changes, see [Record a movement](#inventory).
+
+### Count the beer in a bin [#bin-count]
+
+Count a whole bin at once and MGR works out the differences. Admin and Warehouse open the location from **Locations** and choose **Count** on the bin's row. A bin with no beer has no **Count**.
+
+1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
+   - Close or cancel started packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses every package of those beers, because finishing the paperwork adds packages, and a started run can still gain one nobody planned.
+   - If a scheduled run is already packaged, start and close it. MGR does not refuse its beer, so counting first would add it twice. Leave a run that is not packaged yet as it is.
+   - Ship the orders and receive the transfers that have left. MGR refuses a beer on any transfer that is not received or cancelled, in the bin it leaves and the bin it is going to, because it cannot tell whether that beer has left. Only a transfer on a route that has not departed can be counted. If a transfer came back, cancel it.
+   - Record the return of beer refused at a [delivery](#check-in-refused-beer). MGR refuses that beer, because the return adds it back.
+   - Record any other beer that came in or went out, such as a loss, a sample or a return.
+   - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).
+2. Check **Counted on**. It starts on today, and the first count you type keeps that day.
+3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. Leave out beer on an order already shipped in MGR, even if it is still waiting for its truck or came back to go out on a later route: **Ship order** already took it out of stock. Enter 0 for none. Each row shows what MGR has and the difference.
+4. Leave a row blank to skip it. Its stock stays as it is.
+5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
+
+Each row that differs posts an **Adjustment** with the note *Bin count*. A row that matches posts nothing. If any row is refused, nothing is saved. To fix a row, count that beer again with the same **Counted on**. For a count dated today, you can instead use [Reverse movement](#inventory-corrections) on its adjustment; do not reverse one dated earlier.
+
+- **Stock changed while you counted** means a shipment or another entry moved that beer. MGR reads the stock again and blanks each row that changed. Count those again, then select **Record count**. The other rows keep what you typed.
+- A beer that is in the bin but not listed has no stock recorded there. Use **Record movement** to add it as an **Adjustment**.
+- For an earlier **Counted on**, a beer that moved after that day is refused. MGR cannot tell when on that day you counted, so also leave blank any beer that moved later the same day. [Work out the difference](#count-late) for both.
+- A beer MGR shows as a part package, such as 7.5 cases after a part case shipped, is refused because this sheet counts whole packages. Leave it blank and enter any difference with **Record movement**.
+- A retired beer can match, but its stock cannot change. Restore it in Catalog first, or leave it blank.
+
+A bin that shows **Weekly count** instead holds the taproom's beer. That count records what is missing as sold. At a location used as a taproom, this is the [taproom bin](#taproom-bin), or every bin until an Admin names one.
 
 ### Move stock within one location [#move-bin-stock]
 
@@ -2830,7 +2858,7 @@ A bookmarked staff page that your role cannot read opens [**No access**](#no-acc
 
 **A page says "Not found".** The address is mistyped, the record was removed, the link is wrong, or it belongs to a brewery you are not signed in to. Check the address, switch brewery, or ask the person who sent the link. The page offers **Back to Today**, and its browser tab reads **Not found · MGR**.
 
-**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement**, or the depletion from a [kicked keg](#kick-stock), offers **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
+**Inventory is wrong.** Do a physical count and figure out what happened. For a wrongly recorded entry, follow [Correct a movement from SKU history](#inventory-corrections): an adjustment, loss, depletion, destruction, sample or festival removal entered on **Record movement**, an adjustment from a [bin count](#bin-count), or the depletion from a [kicked keg](#kick-stock), offers **Reverse movement**; other entries belong to their original workflow or have no correction action. Record an adjustment only for a verified count difference. Never disguise a sale, sample, loss, destruction, festival removal, return, or transfer as another type. Put a note on the correction.
 
 **A saved Taproom count was too low.** Ask Admin to open the latest saved count and use **Correct count**. Keep the signed compensation and replacement entries with that count; do not add a generic inventory adjustment.
 

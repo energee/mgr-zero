@@ -6239,6 +6239,9 @@ isOneToOne: false
 "record_batch_addition":
 { Args: { "p_brewery": string,"p_lot": string,"p_material": string,"p_note": string,"p_occupancy": string,"p_on"?: string,"p_qty": number,"p_request_id": string,"p_stage": Database["public"]['Enums']["ingredient_stage"] }; Returns: Json
                            },
+"record_bin_count":
+{ Args: { "p_bin": string,"p_brewery": string,"p_counted_on": string,"p_lines": Json,"p_request_id": string }; Returns: Json
+                           },
 "record_brew_day":
 { Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_ingredients_pending"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json
                            },

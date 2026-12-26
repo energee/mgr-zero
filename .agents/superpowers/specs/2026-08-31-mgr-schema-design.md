@@ -104,9 +104,9 @@ other SKU may. A one-way keg needs no pool: it is a BOM line.
 
 **Corrections.** `compensates_id` links a compensating row to its original, unique per original.
 `reverse_inventory_movement` reverses one hand-entered `adjustment`, `loss`, `depletion`,
-`destruction`, `sample` or `festival_removal`, or the `depletion` from a kicked keg. Reports count the
+`destruction`, `sample` or `festival_removal`, a bin count's `adjustment`, or the `depletion` from a kicked keg. Reports count the
 reversal on the day it is saved.
-Compound movements and counts keep their own correction owner: shipped returns, taproom count
+Compound movements and taproom counts keep their own correction owner: shipped returns, taproom count
 corrections, and `packaging_output_corrections` for a closed run. **SCHEMA-GATE remains** for a
 generic reversal of `sale_removal`, `opening_balance`, `production_in` and `return_in`. Those need
 legal sign and type rules, and report semantics, first. See
