@@ -20,19 +20,18 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
       {E.fld("Status", model.status)}
       {E.fld("Still owed", model.stillOwed)}
       {E.tape(model.tape)}
-      {E.info(model.info)}
+      {model.info && E.info(model.info)}
       {bill && <>
-        {E.ttl("QuickBooks Bill")}
+        {E.ttl("QuickBooks Bill", undefined, E.help("Pay the Bill in QuickBooks. MGR does not record or sync Bill payments.", "About QuickBooks Bill"))}
         {E.fld("Bill status", bill.status === "pushed" ? `Posted${bill.billId ? ` · Bill ${bill.billId}` : ""}`
           : bill.status === "pending" ? "Posting result unknown" : bill.status === "push_failed" ? "Rejected by QuickBooks" : "Not posted")}
         {bill.status === "pushed" && E.info("Bill posted, adjust in QuickBooks")}
-        {bill.status === "pending" && E.note("The original Bill snapshot is frozen, including its vendor, purchase account and counted receipt costs. Retry checks QuickBooks for that Bill first. If absent, it resends the exact saved request with the original provider request ID, never a new attempt or corrected receipt quantities.")}
-        {bill.status === "push_failed" && E.note("QuickBooks rejected the Bill. Fix the exact vendor or purchase account mapping, then explicitly confirm Post corrected Bill. A rejected attempt is never silently retried as a new Bill.")}
+        {bill.status === "pending" && E.note("This Bill may already be in QuickBooks. Retry checks there first, and sends the same Bill only if it is missing.")}
+        {bill.status === "push_failed" && E.note("QuickBooks rejected the Bill. Fix the vendor or purchase account mapping, then post the corrected Bill.")}
         {bill.status === "not_posted" && bill.superseded && E.note("This receipt was corrected. Open its latest revision to post the Bill.")}
-        {bill.connectionRequired && E.note("Connect QuickBooks in Settings → Accounting before posting or reconciling a receipt Bill.")}
+        {bill.connectionRequired && E.note("Connect QuickBooks in Settings → Accounting to post this Bill.")}
         {bill.mappingHref && E.row(bill.connectionRequired ? "QuickBooks connection required" : "Vendor and purchase account mapping required",
-          "Verify the exact IDs in Settings → Accounting → mappings.", E.act("Fix Accounting mappings", "attention", bill.mappingHref))}
-        {E.info("Bill payments are managed only in QuickBooks. MGR does not record or sync Bill payments.")}
+          "Settings → Accounting → Mappings", E.act("Fix Accounting mappings", "attention", bill.mappingHref))}
         <CommandFormMessage error={bill.error} />
         <CommandFormMessage error={error} />
         {bill.action && <CommandForm open={confirming} onOpenChange={open => { if (!busy) setConfirming(open); }}
@@ -40,10 +39,9 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
           trigger={E.btn(retry ? "Retry exact Bill" : corrected ? "Post corrected Bill" : "Post Bill to QuickBooks", busy || !onPostBill ? "p disabled" : "p")}>
           <form className="flex flex-col gap-3" onSubmit={event => event.preventDefault()}>
             {E.note(retry
-              ? "Check QuickBooks for the original frozen Bill first. If it is absent, resend that exact saved snapshot with the same provider request ID. Do not create a new attempt, change its vendor or account, or include later receipt corrections."
-              : corrected ? "QuickBooks definitively rejected the previous attempt. Create a corrected Bill using the verified current mappings and receipt details. This is a new attempt, not reconciliation of an unknown result."
-                : "Create one Bill for this receipt using the exact mapped vendor, the brewery-wide purchase account, and each receipt movement's saved unit cost × counted base quantity. Later corrections must be adjusted in QuickBooks.")}
-            {E.info("Payments are QuickBooks-only.")}
+              ? "Checks QuickBooks for this Bill, and sends the same one again only if it is missing. Later receipt corrections are not included."
+              : corrected ? "Creates a new Bill from the current mappings and receipt."
+                : "Creates one Bill for this receipt, at each line's unit cost × counted quantity. Pay it and make later corrections in QuickBooks.")}
             <CommandFormMessage error={error} />
             <CommandFormFooter><Button type="button" disabled={busy || !onPostBill} onClick={async () => {
               if (!busy && await onPostBill?.()) setConfirming(false);

@@ -130,15 +130,23 @@ inspect `site_url` and `uri_allow_list` through the read-only Management API, or
 allowlist is not evidence of hosted configuration. Changing a hosted setting is
 owner-authorized work.
 
-Two items are open:
+The official address is `https://mgr-zero.vercel.app` (owner, 2026-12-26). `APP_URL`
+and the hosted Site URL both use it. Auth accepts any path on the Site URL's own host,
+so its callback needs no allowlist entry. The owner approved removing three wildcard
+entries on 2026-12-25 (#1659). The allowlist now holds only
+`https://mgr-zero-mgr8.vercel.app/` and `https://mgr-zero-mgr8.vercel.app/auth/confirm`,
+an alias of the same deployment.
 
-- **Wildcards.** On 2026-10-30 the allowlist held exact root and `/auth/confirm`
-  URLs, but also `https://mgr-zero-mgr8.vercel.app/**`,
-  `https://mgr-*-zero-mgr8.vercel.app` and `https://mgr-*-zero-mgr8.vercel.app/**`.
-  The owner must approve the exact callback origins and remove the wildcard entries (#311).
-- **Canonical host.** The Site URL uses `mgr-zero-mgr8.vercel.app`, but the
-  repository variable `MGR_URL` uses `mgr-zero.vercel.app`. Both are aliases of the
-  same deployment (#1617). The owner has not said which is canonical.
+To change one hosted setting and leave the others alone, put only that property in a
+`supabase/config.toml` in an empty folder. Preview with
+`supabase config diff --remote=<ref> --workdir <folder>`, then run
+`supabase config push` with the same flags. The preview lists properties the file does
+not name as `remote-only`, and the push skips them.
+
+To test an address without sending email, open
+`https://<ref>.supabase.co/auth/v1/verify?token=x&type=recovery&redirect_to=<encoded URL>`.
+Auth redirects to an allowed address, and to the Site URL otherwise. A change can take
+up to a minute to apply.
 
 Restart the local Supabase stack after changing its redirect allowlist.
 

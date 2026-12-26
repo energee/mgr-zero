@@ -24,13 +24,15 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   });
   const [value, setValue] = useState(initial);
   const [attempted, setAttempted] = useState(false);
-  const errors = kegPoolFieldErrors(value);
+  const perFillSaved = pool?.per_fill_cents != null;
+  const errors = kegPoolFieldErrors(value, perFillSaved);
   const reason = submitReason([
     errors.name && "a pool name", errors.vendorId && "a vendor",
     errors.perFill && "a per-fill cost of zero or more, in dollars and cents",
     errors.deposit && "a deposit of zero or more, in dollars and cents",
   ].filter((need): need is string => Boolean(need)));
   const form = useCommandForm(pool ? "update_keg_pool" : "create_keg_pool", {
+    target: pool?.id,
     build: () => (pool
       ? { poolId: pool.id, name: value.name, vendorId: value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit), active: value.active }
       : { name: value.name, kind: value.kind, vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit) }),
@@ -47,7 +49,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
         if (reason) { event.preventDefault(); event.stopPropagation(); }
         else void form.submit(event);
       }} className="flex flex-col gap-4">
-        <KegPoolFields value={value} vendors={vendors.map(toKegOption)} editing={Boolean(pool)} onChange={setValue} attempted={attempted} />
+        <KegPoolFields value={value} vendors={vendors.map(toKegOption)} editing={Boolean(pool)} perFillSaved={perFillSaved} onChange={setValue} attempted={attempted} />
         <CommandFormMessage error={form.error} />
         <CommandFormFooter>
           {E.submit(pool ? "Save keg pool" : "Add keg pool", { reason, submitting: form.submitting })}

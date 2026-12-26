@@ -3,6 +3,9 @@
 import type { LocationUse } from "./enums";
 import { locationUsesLabel, timezoneLabel } from "./labels";
 
+/** What Taproom bin reads when none is named: all stock here is the taproom's. */
+export const EVERY_BIN = "Every bin here";
+
 export type LocationViewModel = {
   backHref?: string;
   name: string;
@@ -11,18 +14,22 @@ export type LocationViewModel = {
   /** The same uses as staff read them: "Storage · Taproom · Warehouse". */
   usesLabel: string;
   timezone: string;
+  /** The bin holding the taproom's beer, or EVERY_BIN; absent when the place is no taproom. */
+  taproomBin?: string;
 };
 
 export type LocationSnapshot = {
   location: { id: string; name: string; uses: LocationUse[] };
   /** The brewery's IANA zone (Settings → Brewery details); a location has none of its own. */
   timezone: string;
+  taproomBin?: string;
   backHref?: string;
 };
 
 export function toLocationViewProps({
   location,
   timezone,
+  taproomBin,
   backHref,
 }: LocationSnapshot): LocationViewModel {
   return {
@@ -31,5 +38,6 @@ export function toLocationViewProps({
     uses: location.uses,
     usesLabel: locationUsesLabel(location.uses),
     timezone: `Brewery default · ${timezoneLabel(timezone)}`,
+    taproomBin,
   };
 }

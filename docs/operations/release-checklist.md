@@ -7,16 +7,26 @@ The state of each gate is in the [pilot gate status](pilot-gate-status.md).
 A successful deployment is not release sign-off.
 Ask MGR's hosted composer gate (#329) has its own runbook: [Ask MGR hosted verification](ask-mgr-hosted-verification.md).
 
-## Stop gates
+## Before the pilot starts
+
+These are not needed for each release (owner, 2026-12-26). Prove them on the release
+the pilot starts with:
+
+- Every pilot blocker in the [pilot gate status](pilot-gate-status.md) record is done (#311).
+- The ordering walkthrough fixes (#304 and #305, both closed) are retested.
+- The in-scope [connected jobs](pilot-gate-status.md#owner-decisions-2026-09-18)
+  (J01, J02, J06) are retested.
+- The [pilot scorecard](pilot-scorecard.md) Part A is signed off (#729).
+
+## Every release
 
 - `main` CI is green on the release SHA.
-- The ordering walkthrough fixes (#304 and #305, both closed) are retested on the
-  release revision.
-- The in-scope [connected jobs](pilot-gate-status.md#owner-decisions-2026-09-18)
-  (J01, J02, J06) are retested on the release SHA.
+- If the release has a migration, a [backup is taken](restore-backup.md#take-a-backup)
+  and the schema change is reviewed.
+- The deployment to go back to is named (gate B3).
+- After the release, the [hosted smoke](#hosted-smoke) result is recorded.
 - Ted has approved hosted Supabase provisioning, Vercel provisioning, and the
   deployment. Approval of one does not imply the others.
-- Every pilot blocker in the [pilot gate status](pilot-gate-status.md) record is done (#311).
 - Run `bun audit --json` and `bun audit --prod --json` on the final lockfile.
   Record the release SHA, Bun version and both exit statuses in the release PR.
   Use `bun why <package>` to identify the affected versions and their parents.
@@ -29,13 +39,11 @@ Ask MGR's hosted composer gate (#329) has its own runbook: [Ask MGR hosted verif
 Never call a release advisory-free. `bun.lock` with `bun@1.3.10` is the install
 authority; `package-lock.json` is ignored.
 
-The owner approved these exact root `overrides`. Keep all four.
+The owner approved these exact root `overrides`. Keep both.
 
 | Override | Fixes | Reached through |
 | --- | --- | --- |
 | `katex` 0.19.0 (2026-10-16, #934) | [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), affecting ≥0.11.0, <0.18.2 | `@lobehub/icons` → peer `@lobehub/ui` → `remark-math` → `micromark-extension-math`. The pin is above that parent's `^0.16.0` range |
-| `fast-uri` 3.1.9 (#1667) | Four URI-normalization advisories | `shadcn` → `@dotenvx/dotenvx` → `conf` → `ajv` (tooling) |
-| `systeminformation` 5.33.16 (#1667) | [GHSA-3f7j-7jwc-fxfj](https://github.com/advisories/GHSA-3f7j-7jwc-fxfj), Windows command injection | `shadcn` → `@dotenvx/dotenvx` (tooling) |
 | `follow-redirects` 1.16.2 (2026-11-01) | [GHSA-mrwp-f3q8-3g9p](https://github.com/advisories/GHSA-mrwp-f3q8-3g9p), sensitive headers sent across realms on a redirect | `@chat-adapter/slack` → `@slack/web-api` → `axios` (production) |
 
 - The KaTeX pin is global because Bun 1.3.10 does not support nested overrides.
@@ -44,8 +52,9 @@ The owner approved these exact root `overrides`. Keep all four.
 - Remove the `follow-redirects` pin only when the upstream dependency floor
   excludes the vulnerable versions. When another advisory appears, look for a
   newer patched version instead of dropping the pin.
-- `shadcn` is a component CLI, but it has been in `dependencies` since #2185. Vercel
-  installs its tree, and `bun audit --prod` reports it.
+- `shadcn` is a component CLI and not a dependency: `bunx shadcn` runs it when needed.
+  Its one stylesheet is copied to `app/shadcn.css`. The owner approved this on
+  2026-12-26. The `fast-uri` and `systeminformation` overrides went with the package.
 - After an override changes, run `bun install --force --frozen-lockfile`, then
   `bun why <package>`. An ordinary or frozen install can keep the obsolete nested
   directory, so the lock alone does not prove which module a process loads.
@@ -53,15 +62,13 @@ The owner approved these exact root `overrides`. Keep all four.
 Re-review reachability before any of these. If a vulnerable API becomes
 reachable, patch or remove that path before enabling it.
 
-- Passing request input to development tooling (shadcn, ESLint and their merge or
-  glob packages). `deepmerge` 4.3.1
-  ([GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4)) and
+- Passing request input to development tooling (ESLint and its glob packages).
   `braces` 3.0.3 ([GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm))
-  had no patched release when reviewed and are still in the lock. `minimatch` 3.1.5
+  had no patched release when reviewed and is still in the lock. `minimatch` 3.1.5
   ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)) is still
   nested under three ESLint plugins; the fix, 11.0.1, is a major-version override the
-  owner has not approved. Keep untrusted objects, globs and brace patterns away from
-  all three.
+  owner has not approved. Keep untrusted globs and brace patterns away from
+  both.
 - Enabling math rendering, accepting KaTeX renderer options, or changing the deep
   SVG imports in `components/mgr/ai-model-icon.tsx` to a `@lobehub/ui` barrel.
 - Changing the Slack client's configuration, transport or custom headers. The
@@ -204,4 +211,3 @@ request IDs, logs and screenshots private.
   scheduler owners are recorded.
 - Open deferrals name an owner and trigger; none can affect stock, money,
   tenancy, authentication, or recovery truth in the released pilot.
-- The [pilot scorecard](pilot-scorecard.md) Part A is signed off (#729); release sign-off is not pilot success.

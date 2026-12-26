@@ -99,6 +99,12 @@ it("names each stepper button after its field, or the input's own aria-label", (
   expect(renamed).not.toMatch(/aria-label="(Decrease|Increase)"/);
 });
 
+it("takes one Tab per number field: −/+ stay tappable but are not Tab stops, because the arrow keys step the input", () => {
+  const html = renderToStaticMarkup(E.edit("Received", "2", "number", undefined, { onChange: () => {} }));
+  for (const verb of ["Decrease", "Increase"]) expect(html.match(new RegExp(`<button[^>]*aria-label="${verb} Received"[^>]*>`))?.[0]).toContain('tabindex="-1"');
+  expect(html.match(/<input[^>]*>/)?.[0]).not.toContain("tabindex");
+});
+
 // A dense sheet of short numbers (Recipe's process numbers) drops the −/+ buttons, never the input's rules.
 it("draws a compact number field as the same input under a small label, without the stepper's buttons", () => {
   const compact = renderToStaticMarkup(E.edit("Boil time min", "1e3", "number", undefined, { compact: true, min: 1, step: 1, onChange: () => {} }));

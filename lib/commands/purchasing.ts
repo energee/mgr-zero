@@ -6,9 +6,10 @@ import { MATERIAL_QTY_MAX, MATERIAL_QTY_MIN, PG_INT_MAX } from "@/lib/mgr/quanti
 // marking a PO sent is an attestation, so no email leaves here (§1).
 import { z } from "zod";
 import { email } from "@/lib/mgr/email";
-import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, cents, inChunks, priceCents, PAGE_SIZE, phone, unwrap, CommandError, type Ctx } from "./registry";
 import { MATERIAL_CATEGORIES, PACK_NAMES, PAYMENT_TERMS, UOMS, type PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
+import type { MaterialDraft } from "@/lib/mgr/planning-view";
 import { OPEN_PO_STATUSES } from "@/lib/mgr/receive-po-view";
 import { escapeRegex } from "@/lib/escape-regex";
 import { poNo } from "@/lib/mgr/doc-no";
@@ -526,13 +527,33 @@ defineQuery({
   },
 });
 
+/** The draft purchase orders holding each material, with how much of it, in purchase units. */
+async function draftsByMaterial(ctx: Ctx, materialIds: string[]): Promise<Map<string | null, MaterialDraft[]>> {
+  const lines = await inChunks(materialIds, chunk => completeRows("Draft order lines", start =>
+    ctx.db.from("purchase_order_lines").select("po_id, material_id, qty_ordered, purchase_orders!inner(po_no)", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("purchase_orders.status", "draft").in("material_id", chunk)
+      .order("id").range(start, start + PAGE_SIZE - 1)));
+  const drafts = new Map<string | null, MaterialDraft[]>();
+  for (const line of lines) {
+    const held = drafts.get(line.material_id) ?? [];
+    drafts.set(line.material_id, held);
+    // A contract splits one material into two lines of the same order.
+    const same = held.find(draft => draft.poId === line.po_id);
+    if (same) same.qty += Number(line.qty_ordered);
+    else held.push({ poId: line.po_id, poNumber: poNo(line.purchase_orders.po_no), qty: Number(line.qty_ordered) });
+  }
+  return drafts;
+}
+
 // Planning's material gaps: the material_requirements view (demand, supply,
 // gap, needed-by, buy-by and whether it is already out of reach, resolved
 // vendor and contract, names, the vendor's typed lead time, and whether the
-// material is a brand's label).
+// material is a brand's label). A short material also names the draft orders
+// that already hold it, from any vendor. A draft never lowers the shortage:
+// only a sent order is supply.
 defineQuery({
   name: "get_material_requirements",
-  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft",
+  description: "Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a short material lists the draft purchase orders that already hold it, with the quantity in purchase units, and a draft does not lower short; a null vendor, an out-of-reach buy-by, or a label cannot draft",
   input: z.object({ shortOnly: z.boolean().optional().describe("Keep only materials with something short (short > 0)") }), roles: [...PURCHASING],
   handler: async (ctx, i) => {
     const rows = await completeRows("Material requirements", start => {
@@ -542,8 +563,10 @@ defineQuery({
       if (i.shortOnly) q = q.gt("short", 0);
       return q.range(start, start + PAGE_SIZE - 1);
     });
-    return (rows ?? []).map((r) => ({
-      ...r, required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
+    const shortIds = rows.filter(r => Number(r.short) > 0).map(r => r.material_id).filter(id => id !== null);
+    const drafts = await draftsByMaterial(ctx, shortIds);
+    return rows.map((r) => ({
+      ...r, drafts: drafts.get(r.material_id) ?? [], required: Number(r.required), projected: Number(r.projected), on_hand: Number(r.on_hand), on_order: Number(r.on_order), short: Number(r.short),
       purchase_units_short: Number(r.purchase_units_short),
     }));
   },
