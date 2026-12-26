@@ -9,7 +9,7 @@ export type InventoryMovement = {
   /** Which table `ref` names (movementReferences); null when no visible document resolved. */
   ref_kind?: string | null;
   sale_channel_id: string | null; tax_treatment: string | null; dest_state: string | null;
-  locations: { name: string } | null; bins: { name: string } | null; lots: { code: string } | null;
+  locations: { name: string; uses: string[] } | null; bins: { name: string } | null; lots: { code: string } | null;
 };
 /** Whether an entry typed on Record movement can be reversed: reverse_inventory_movement's
  *  own rule. A document's or a count's entry carries its ref and is corrected there. */
@@ -25,9 +25,11 @@ export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind"
   const path = m.ref && m.ref_kind ? SOURCE_PATHS[m.ref_kind] : undefined;
   return path && path + m.ref;
 }
-/** The saved taproom count a movement came from, on Weekly count, where a wrong count is corrected. */
-export function movementCountHref(m: Pick<InventoryMovement, "ref" | "ref_kind" | "location_id">): string | undefined {
-  return m.ref && m.ref_kind === "count" ? `/taproom?location=${m.location_id}&count=${m.ref}#saved-count` : undefined;
+/** The saved taproom count a movement came from, on Weekly count, where a wrong count is corrected.
+ *  None once the location is no longer a taproom: Weekly count opens taprooms only. */
+export function movementCountHref(m: Pick<InventoryMovement, "ref" | "ref_kind" | "location_id" | "locations">): string | undefined {
+  if (!m.ref || m.ref_kind !== "count" || !m.locations?.uses.includes("taproom")) return undefined;
+  return `/taproom?location=${m.location_id}&count=${m.ref}#saved-count`;
 }
 /** Whether SKU detail's action for this movement is the link to its source
  *  document. That link already names the ref, so the meta line leaves it out.

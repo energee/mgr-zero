@@ -16,7 +16,7 @@ vi.mock("@/lib/mgr/page-query", () => ({
 }));
 import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 
-const counted = { ...INVENTORY_DETAIL.movements[0], type: "depletion", ref: "count", ref_kind: "count", ref_label: "Count Dec 1, 2026", location_id: "taproom" };
+const counted = { ...INVENTORY_DETAIL.movements[0], type: "depletion", ref: "count", ref_kind: "count", ref_label: "Count Dec 1, 2026", location_id: "taproom", locations: { name: "Taproom", uses: ["taproom"] } };
 const page = async (row: object) => {
   state.rows = [row];
   return renderToStaticMarkup(await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve({}) }));
@@ -31,6 +31,12 @@ it.each(["admin", "warehouse"])("sends a %s to the saved count, where it can be 
 it("tells a role without Weekly count that it cannot be reversed here", async () => {
   state.roles = ["sales"];
   const html = await page(counted);
+  expect(html).toContain("Not reversible here");
+  expect(html).not.toContain("/taproom");
+});
+
+it("offers no count once the location is no longer a taproom, where Weekly count would refuse it", async () => {
+  const html = await page({ ...counted, locations: { name: "Taproom", uses: ["storage"] } });
   expect(html).toContain("Not reversible here");
   expect(html).not.toContain("/taproom");
 });

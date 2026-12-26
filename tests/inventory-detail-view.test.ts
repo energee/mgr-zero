@@ -49,9 +49,13 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
 });
 it("finds the saved count a depletion came from, where a wrong one is corrected", () => {
-  expect(movementCountHref({ ref: "c1", ref_kind: "count", location_id: "taproom" })).toBe("/taproom?location=taproom&count=c1#saved-count");
-  expect(movementCountHref({ ref: "r1", ref_kind: "run", location_id: "taproom" })).toBeUndefined();
-  expect(movementCountHref({ ref: null, ref_kind: null, location_id: "taproom" })).toBeUndefined();
+  const counted = { ref: "c1", ref_kind: "count", location_id: "taproom", locations: { name: "Taproom", uses: ["storage", "taproom"] } };
+  expect(movementCountHref(counted)).toBe("/taproom?location=taproom&count=c1#saved-count");
+  expect(movementCountHref({ ...counted, ref: "r1", ref_kind: "run" })).toBeUndefined();
+  expect(movementCountHref({ ...counted, ref: null, ref_kind: null })).toBeUndefined();
+  // Weekly count opens taprooms only, so a location that stopped being one has no count to open there.
+  expect(movementCountHref({ ...counted, locations: { name: "Taproom", uses: ["storage"] } })).toBeUndefined();
+  expect(movementCountHref({ ...counted, locations: null })).toBeUndefined();
 });
 it("labels a compensating entry a correction but keeps its reporting type (inventory-L164, L176)", () => {
   expect(movementTypeLabel({ type: "production_in", compensates_id: null })).toBe("Production in");

@@ -245,8 +245,9 @@ describe("Channel view", () => {
     const help = vi.spyOn(E, "help");
     const html = htmlOf(createElement(ChannelView, { model }));
     expect(html).toContain("One-way keg fee ($)");
-    // Drafts keep the captured fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
-    expect(help).toHaveBeenCalledWith(expect.stringMatching(/blank or 0 is no fee[\s\S]*A saved draft keeps its fee until it is saved again or its buyer submits it\./), "About One-way keg fee ($)");
+    expect(help).toHaveBeenCalledWith("Charged for each one-way keg on this channel's wholesale orders; blank or 0 is no fee.", "About One-way keg fee ($)");
+    // When a draft takes a changed fee: one-way-keg-fee.test.ts and qbo-quote.test.ts pin the behavior.
+    expect(html).toContain("A fee change applies to lines added later, and to a draft once it is saved again or its buyer submits it.");
     help.mockRestore();
   });
 
