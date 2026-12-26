@@ -426,7 +426,14 @@ describe("a change that replaces every line of a record", () => {
     await admin.from("packaging_run_outputs").update({ qty_actual: 0 }).eq("run_id", run.id).throwOnError();
     expect(removed(await correct([]))).toEqual([]);
     await admin.from("packaging_run_outputs").update({ qty_actual: 22 }).eq("run_id", run.id).throwOnError();
+    const made = await ins("inventory_movements", { brewery_id: adminCtx.breweryId, sku_id: skuId, location_id: locationId, bin_id: binId, qty: 22, type: "production_in", created_by: adminCtx.userId });
+    await admin.from("packaging_run_outputs").update({ movement_id: made.id }).eq("run_id", run.id).throwOnError();
     const changed = await correct([{ skuId, qtyActual: 20 }]);
+    // The beer is in one bin, which the correction must name again.
+    for (const field of ["locationId", "binId"]) {
+      const place = changed.find(r => r.field === field)!;
+      expect(place.before, field).toBe(place.value);
+    }
     expect(changed.find(r => r.field === "outputs[0].qtyActual")).toMatchObject({ value: 20, before: 22 });
     expect(changed.find(r => r.field === "bblDrawn")).toMatchObject({ value: 10, before: 11 });
   });
@@ -434,16 +441,20 @@ describe("a change that replaces every line of a record", () => {
   it("lists a packaging material a correction leaves out, and what a kept one used and lost", async () => {
     const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-06", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
     const record = await ins("packaging_material_records", { brewery_id: adminCtx.breweryId, run_id: run.id, planned: [], created_by: adminCtx.userId });
-    for (const [name, materialId, used] of [["Floor malt", floorMaltId, 30], ["Spare caps", await seedMaterial(adminCtx.breweryId, { name: "Spare caps", category: "packaging", uom: "each" }), 24]] as const) {
+    const [caps, broken, untouched] = await Promise.all(["Spare caps", "Broken caps", "Untouched caps"].map(name => seedMaterial(adminCtx.breweryId, { name, category: "packaging", uom: "each" })));
+    for (const [name, materialId, used, loss] of [["Floor malt", floorMaltId, 30, 2], ["Spare caps", caps, 24, 2], ["Broken caps", broken, 0, 12], ["Untouched caps", untouched, 0, 0]] as const) {
       await ins("packaging_material_actuals", {
         brewery_id: adminCtx.breweryId, record_id: record.id, material_id: materialId, location_id: locationId, bin_id: binId, lot_id: null,
-        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: 2, qty_unused: 0,
+        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: loss, qty_unused: 0,
       });
     }
     const rows = await labelProposal(adminCtx, "correct_packaging_material_record", {
       recordId: record.id, reason: "Recount", actuals: [{ materialId: floorMaltId, locationId, binId, lotId: null, used: 28, loss: 4, unused: 0 }],
     });
-    expect(removed(rows)).toEqual([{ removed: "Spare caps", before: 24, value: null }]);
+    // What was used and what was lost both go back into stock. A line with neither loses nothing.
+    expect(removed(rows).sort((a, b) => b.removed!.localeCompare(a.removed!))).toEqual([
+      { removed: "Spare caps", before: "24 used, 2 lost", value: null }, { removed: "Broken caps", before: "0 used, 12 lost", value: null },
+    ]);
     expect(rows.find(r => r.field === "actuals[0].used")).toMatchObject({ value: 28, before: 30 });
     expect(rows.find(r => r.field === "actuals[0].loss")).toMatchObject({ value: 4, before: 2 });
   });

@@ -134,8 +134,11 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
 
 /** The input fields of a command that replaces every line: the record's id, its list of lines, and each line's item and
  * quantity. A line names one of `items`: a route's stop is a shipment or a transfer. `columns` gives the stored column of
- * each line field the card compares. */
-type LinesReplaced = { record: string; list: string; items: string[]; quantity: string; columns: Record<string, string> };
+ * each line field the card compares. `lost` says what a removed line held, when that is not its quantity alone;
+ * undefined means the line held nothing, so the card does not list it. */
+type LinesReplaced = {
+  record: string; list: string; items: string[]; quantity: string; columns: Record<string, string>; lost?: (line: Row) => unknown;
+};
 const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", items: ["skuId"], quantity: "qty", columns: { qty: "qty_ordered" } };
 
 /** Where a pulled or used material came from. */
@@ -154,7 +157,11 @@ const LINES_REPLACED: Record<string, LinesReplaced> = {
     columns: { qtyOrdered: "qty_ordered", unitCostCents: "unit_cost_cents", contractId: "contract_id", expectedLotCode: "expected_lot_code" },
   },
   update_packaging_run: { record: "runId", list: "outputs", items: ["skuId"], quantity: "qtyPlanned", columns: { qtyPlanned: "qty_planned" } },
-  correct_packaging_run_outputs: { record: "runId", list: "outputs", items: ["skuId"], quantity: "qtyActual", columns: { qtyActual: "qty_actual" } },
+  // The correction keeps an output it is not given, at 0, so one already there loses nothing.
+  correct_packaging_run_outputs: {
+    record: "runId", list: "outputs", items: ["skuId"], quantity: "qtyActual", columns: { qtyActual: "qty_actual" },
+    lost: line => line.qty_actual || undefined,
+  },
   replace_format_bom: {
     record: "formatId", list: "lines", items: ["materialId"], quantity: "qtyPerUnit", columns: { qtyPerUnit: "qty_per_unit", onBreak: "on_break" },
   },
@@ -166,8 +173,13 @@ const LINES_REPLACED: Record<string, LinesReplaced> = {
   correct_packaging_material_record: {
     record: "recordId", list: "actuals", items: ["materialId"], quantity: "used",
     columns: { used: "qty_used", loss: "qty_loss", unused: "qty_unused", ...MATERIAL_SOURCE },
+    lost: line => line.qty_used || line.qty_loss ? `${line.qty_used} used, ${line.qty_loss} lost` : undefined,
   },
-  save_route: { record: "id", list: "stops", items: ["shipmentId", "stockTransferId"], quantity: "stopNo", columns: { stopNo: "stop_no" } },
+  // A stop has a place on its route, not a quantity: a bare 2 would read as two of something.
+  save_route: {
+    record: "id", list: "stops", items: ["shipmentId", "stockTransferId"], quantity: "stopNo", columns: { stopNo: "stop_no" },
+    lost: line => `Stop ${line.stop_no}`,
+  },
 };
 
 /** The current lines read with each kind of record LINES_REPLACED edits, each named as the input names its list.
@@ -175,7 +187,7 @@ const LINES_REPLACED: Record<string, LinesReplaced> = {
 const CURRENT_LINES: Record<string, string> = {
   order: "lines:order_lines(sku_id, qty_ordered)",
   po: "lines:purchase_order_lines(material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code)",
-  packaging_run: "outputs:packaging_run_outputs(sku_id, qty_planned, qty_actual)",
+  packaging_run: "outputs:packaging_run_outputs(sku_id, qty_planned, qty_actual, ...inventory_movements(location_id, bin_id))",
   format: "lines:format_bom(material_id, qty_per_unit, on_break), components:format_components!format_components_parent_format_id_brewery_id_fkey(child_format_id, qty)",
   batch: "vessel_id:planned_vessel_id, lines:brew_pulls(material_id, recipe_ingredient_id, qty, lot_id, location_id, bin_id)",
   brew_record: "actuals:batch_additions(recipe_ingredient_id, confirmed_qty, stage, ...material_movements(material_id, lot_id, location_id, bin_id))",
@@ -211,7 +223,7 @@ const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.to
  * lines, so every exact match is paired first, then lines of the same quantity, then the rest in order. When several
  * lines of one material change, a row may therefore show another line's old values. The number of lines removed is
  * right either way. */
-function compareLines({ list, items, quantity, columns }: LinesReplaced, input: Row, record: Row) {
+function compareLines({ list, items, quantity, columns, lost = line => line[columns[quantity]] }: LinesReplaced, input: Row, record: Row) {
   const befores = new Map<string, unknown>();
   const omitted: { at: string; name: string; value: unknown }[] = [];
   const proposed = input[list] as Row[] | undefined;
@@ -242,12 +254,9 @@ function compareLines({ list, items, quantity, columns }: LinesReplaced, input: 
     if (name === "unitCostCents" && line.contractId) omitted.push({ at, name, value: "Contract price, if it has one" });
     else if (held !== null) omitted.push({ at, name, value: null });
   }
-  // A run correction keeps an output it is not given, at 0, so one already there loses nothing.
-  const removed = unmatched.filter(line => quantity !== "qtyActual" || line[columns[quantity]] !== 0).map(line => {
+  const removed = unmatched.filter(line => lost(line) !== undefined).map(line => {
     const item = items.find(name => line[column(name)] !== null)!;
-    const qty = line[columns[quantity]];
-    // A stop has a place on its route, not a quantity: a bare 2 would read as two of something.
-    return { item, id: line[column(item)] as string, qty: quantity === "stopNo" ? `Stop ${qty}` : qty };
+    return { item, id: line[column(item)] as string, held: lost(line) };
   });
   return { befores, omitted, removed };
 }
@@ -333,7 +342,10 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
     }
     if (column(at) in record) return { before: record[column(at)], kinds: isIdField(at) ? idFieldKinds(commandName, at) : [] };
     const viaId = `${column(at)}_id`;
-    return viaId in record && at in LABELS ? { before: record[viaId], kinds: [at] } : { kinds: [] };
+    if (viaId in record && at in LABELS) return { before: record[viaId], kinds: [at] };
+    // A run's packages went into one bin, so its location and bin are on each line that made stock.
+    const line = lines && (record[replaced.list] as Row[]).find(line => line[column(at)]);
+    return line ? { before: line[column(at)], kinds: idFieldKinds(commandName, at) } : { kinds: [] };
   };
 
   // A filled field the edit leaves out, which its command then clears, is a row too: nothing else shows the loss.
@@ -370,9 +382,9 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
         if (row.before === name && !sameId(id, held)) row.before = `${name} (a different record)`;
         return { ...row, value: name };
       });
-      const removedRows = (lines?.removed ?? []).map(({ item, id, qty }, index): ProposalRow => {
+      const removedRows = (lines?.removed ?? []).map(({ item, id, held }, index): ProposalRow => {
         const quantity = leaves.find(leaf => leaf.name === replaced.quantity)!;
-        const row: ProposalRow = { field: `removed[${index}]`, ...fieldMeaning(quantity), value: null, before: qty };
+        const row: ProposalRow = { field: `removed[${index}]`, ...fieldMeaning(quantity), value: null, before: held };
         const name = nameIn(idFieldKinds(commandName, item), id);
         return name ? { ...row, removed: name } : { ...row, removed: `Unrecognised record ${id}`, warning: true };
       });
