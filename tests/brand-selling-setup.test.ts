@@ -47,6 +47,13 @@ describe("Brand selling setup", () => {
     for (const control of switches) expect(control).toContain("disabled");
   });
 
+  it("says beside the price when a switched-on keg has no pool", () => {
+    const sells = { ...brandHazy.sells!, formats: brandHazy.sells!.formats.map((format) => ({ ...format, package_type: format.name === "Half" ? "keg" : "case" })) };
+    const html = renderToStaticMarkup(createElement(BrandView, { model: toBrandViewProps({ ...brandHazy, sells }) }));
+    expect(html).toContain("Wholesale $240.00 · No keg pool, no deposit");
+    expect(html.match(/No keg pool, no deposit/g)).toHaveLength(1);
+  });
+
   it("keeps pricing setup tied to the saved group until Save brand", () => {
     const model = toBrandViewProps({ ...brandHazy, saved: emptyBrand });
     expect(model.sells.unpriced).toBe(true);

@@ -44,6 +44,17 @@ describe("toBrandSellsModel", () => {
       .toEqual(["Case", "Four Pack", "Half", "Sixtel (one-way)"]);
   });
 
+  it("warns on a switched-on keg with no pool, and on nothing else", () => {
+    const typed = formats.map((f) => ({ ...f, package_type: ["half", "sixtel"].includes(f.id) ? "keg" : "case" }));
+    const warnings = (sku: { active: boolean; keg_pool_id: string | null }) => toBrandSellsModel({
+      brand: brand({ skus: [{ id: "s-case", format_id: "case", active: true, upc: null, keg_pool_id: null }, { id: "s-six", format_id: "sixtel", upc: null, ...sku }] }),
+      formats: typed, prices, channels,
+    }).packages.map((p) => p.warning);
+    expect(warnings({ active: true, keg_pool_id: null })).toEqual([undefined, undefined, "No keg pool, no deposit"]);
+    expect(warnings({ active: true, keg_pool_id: "pool" })).toEqual([undefined, undefined, undefined]);
+    expect(warnings({ active: false, keg_pool_id: null })).toEqual([undefined, undefined, undefined]);
+  });
+
   it("prices a row across channels in order, skipping unpriced channels and other groups", () => {
     const { packages } = toBrandSellsModel({ brand: brand(), formats, prices, channels });
     expect(packages.map((p) => p.prices)).toEqual(["DTC $22.00 · Wholesale $18.00", "Unpriced", "Unpriced"]);
