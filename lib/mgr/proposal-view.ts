@@ -102,12 +102,15 @@ function cardRows(rows: ProposalRow[]): ProposalViewModel["rows"] {
   });
 }
 
+/** Fields about the change itself. Nothing is saved to compare them with. */
+const ABOUT_THE_CHANGE = ["reason", "confirmEmpty", "previousCorrectionId"];
+
 /** An edit's fields whose current value MGR could not read, so the card cannot say whether they change.
  *  Only top-level fields: a nested one has no column of its own to read. The field naming the edited record has none either. */
 function uncompared(rows: ProposalRow[]) {
   const fields = rows.filter(row => row.field !== "id" && !row.record && isTopLevel(row.field));
   if (!fields.some(row => "before" in row)) return [];
-  return fields.filter(row => !("before" in row)).map(row => fieldLabel(row.field, row.unit));
+  return fields.filter(row => !("before" in row) && !ABOUT_THE_CHANGE.includes(row.field)).map(row => fieldLabel(row.field, row.unit));
 }
 
 /** `text` is what the field's input starts with; a money field is typed in dollars, to two decimal places

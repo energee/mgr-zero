@@ -8,7 +8,7 @@
 // (`before`), read from the record's column of the same name, so the card shows what changes.
 // A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
 // A command that replaces every line of a record (LINES_REPLACED) is compared the same way, line by line,
-// and each current line it leaves out gets a row, because approving deletes that line.
+// and each current line it leaves out gets a row, because approving deletes that line or sets it to zero.
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
 import { leafFields, valuesAt } from "@/lib/mgr/api-schema";
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
@@ -17,7 +17,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labels";
 
 /** `before` is the field's value now, present only when the change edits a record that has that column.
- * `removed` names a current line the change deletes; that row's `before` is the line's quantity.
+ * `removed` names a current line the change drops; that row's `before` is the line's quantity, or a stop's place.
  * `record` is on the field naming the record whose lines a waiting change replaces: whether MGR could read it to compare. */
 export type ProposalRow = {
   field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
@@ -138,8 +138,10 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
 type LinesReplaced = { record: string; list: string; items: string[]; quantity: string; columns: Record<string, string> };
 const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", items: ["skuId"], quantity: "qty", columns: { qty: "qty_ordered" } };
 
-/** A material pulled or used, and where it came from. */
+/** Where a pulled or used material came from. */
 const MATERIAL_SOURCE = { lotId: "lot_id", locationId: "location_id", binId: "bin_id" };
+/** Prep and brew day find a pull by its recipe line, so a pull that loses the link disappears from them. */
+const BREW_LINE = { recipeIngredientId: "recipe_ingredient_id", ...MATERIAL_SOURCE };
 
 /** The commands whose removed lines the card lists. Their SQL drops every current line their list leaves out: it deletes
  * the line, or for a correction sets it to nothing made or used. Only update_packaging_run may leave out the list itself,
@@ -157,21 +159,27 @@ const LINES_REPLACED: Record<string, LinesReplaced> = {
     record: "formatId", list: "lines", items: ["materialId"], quantity: "qtyPerUnit", columns: { qtyPerUnit: "qty_per_unit", onBreak: "on_break" },
   },
   replace_format_components: { record: "formatId", list: "components", items: ["childFormatId"], quantity: "qty", columns: { qty: "qty" } },
-  save_batch_pulls: { record: "batchId", list: "lines", items: ["materialId"], quantity: "qty", columns: { qty: "qty", ...MATERIAL_SOURCE } },
+  save_batch_pulls: { record: "batchId", list: "lines", items: ["materialId"], quantity: "qty", columns: { qty: "qty", ...BREW_LINE } },
   correct_brew_record: {
-    record: "recordId", list: "actuals", items: ["materialId"], quantity: "qty", columns: { qty: "confirmed_qty", stage: "stage", ...MATERIAL_SOURCE },
+    record: "recordId", list: "actuals", items: ["materialId"], quantity: "qty", columns: { qty: "confirmed_qty", stage: "stage", ...BREW_LINE },
+  },
+  correct_packaging_material_record: {
+    record: "recordId", list: "actuals", items: ["materialId"], quantity: "used",
+    columns: { used: "qty_used", loss: "qty_loss", unused: "qty_unused", ...MATERIAL_SOURCE },
   },
   save_route: { record: "id", list: "stops", items: ["shipmentId", "stockTransferId"], quantity: "stopNo", columns: { stopNo: "stop_no" } },
 };
 
-/** The current lines read with each kind of record LINES_REPLACED edits, each named as the input names its list. */
+/** The current lines read with each kind of record LINES_REPLACED edits, each named as the input names its list.
+ * A batch's planned tank is also read under the input's name for it. */
 const CURRENT_LINES: Record<string, string> = {
   order: "lines:order_lines(sku_id, qty_ordered)",
   po: "lines:purchase_order_lines(material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code)",
   packaging_run: "outputs:packaging_run_outputs(sku_id, qty_planned, qty_actual)",
   format: "lines:format_bom(material_id, qty_per_unit, on_break), components:format_components!format_components_parent_format_id_brewery_id_fkey(child_format_id, qty)",
-  batch: "lines:brew_pulls(material_id, qty, lot_id, location_id, bin_id)",
-  brew_record: "actuals:batch_additions(confirmed_qty, stage, ...material_movements(material_id, lot_id, location_id, bin_id))",
+  batch: "vessel_id:planned_vessel_id, lines:brew_pulls(material_id, recipe_ingredient_id, qty, lot_id, location_id, bin_id)",
+  brew_record: "actuals:batch_additions(recipe_ingredient_id, confirmed_qty, stage, ...material_movements(material_id, lot_id, location_id, bin_id))",
+  packaging_material_record: "actuals:packaging_material_actuals(material_id, qty_used, qty_loss, qty_unused, lot_id, location_id, bin_id)",
   route: "stops:deliveries(shipment_id, stock_transfer_id, stop_no)",
 };
 
@@ -199,10 +207,10 @@ const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.to
 
 /** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by
  * its place in the input ("lines[0].qty"). `omitted` are the fields a kept line leaves out that the save clears, or
- * sets from a contract. `removed` are the current lines left unmatched. A purchase order may hold one material
- * twice, so every exact match is paired first, then lines of the same quantity, then the rest in order. When several
- * lines of one material change, a row may therefore show another line's old quantity, cost, contract or lot. The
- * number of lines removed is right either way. */
+ * sets from a contract. `removed` are the current lines left unmatched. One material may be on several
+ * lines, so every exact match is paired first, then lines of the same quantity, then the rest in order. When several
+ * lines of one material change, a row may therefore show another line's old values. The number of lines removed is
+ * right either way. */
 function compareLines({ list, items, quantity, columns }: LinesReplaced, input: Row, record: Row) {
   const befores = new Map<string, unknown>();
   const omitted: { at: string; name: string; value: unknown }[] = [];
@@ -228,13 +236,14 @@ function compareLines({ list, items, quantity, columns }: LinesReplaced, input: 
     const line = proposed[index];
     const held = current[columns[name]];
     befores.set(at, held);
-    // A purchase order line's cost, contract and expected lot are optional, and the save clears one left out.
+    // Some fields are optional, such as a purchase order line's cost or a pull's lot, and the save clears one left out.
     // The exception is a cost: a line that names a contract takes the contract's price, which may be unset.
     if (line[name] !== undefined) continue;
     if (name === "unitCostCents" && line.contractId) omitted.push({ at, name, value: "Contract price, if it has one" });
     else if (held !== null) omitted.push({ at, name, value: null });
   }
-  const removed = unmatched.map(line => {
+  // A run correction keeps an output it is not given, at 0, so one already there loses nothing.
+  const removed = unmatched.filter(line => quantity !== "qtyActual" || line[columns[quantity]] !== 0).map(line => {
     const item = items.find(name => line[column(name)] !== null)!;
     const qty = line[columns[quantity]];
     // A stop has a place on its route, not a quantity: a bare 2 would read as two of something.

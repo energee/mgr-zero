@@ -422,9 +422,30 @@ describe("a change that replaces every line of a record", () => {
       runId: run.id, previousCorrectionId: null, reason: "Recount", bblDrawn: 10, outputs, locationId, binId,
     });
     expect(removed(await correct([]))).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    // The save keeps an output it is not given, at 0, so one already there loses nothing.
+    await admin.from("packaging_run_outputs").update({ qty_actual: 0 }).eq("run_id", run.id).throwOnError();
+    expect(removed(await correct([]))).toEqual([]);
+    await admin.from("packaging_run_outputs").update({ qty_actual: 22 }).eq("run_id", run.id).throwOnError();
     const changed = await correct([{ skuId, qtyActual: 20 }]);
     expect(changed.find(r => r.field === "outputs[0].qtyActual")).toMatchObject({ value: 20, before: 22 });
     expect(changed.find(r => r.field === "bblDrawn")).toMatchObject({ value: 10, before: 11 });
+  });
+
+  it("lists a packaging material a correction leaves out, and what a kept one used and lost", async () => {
+    const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-06", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
+    const record = await ins("packaging_material_records", { brewery_id: adminCtx.breweryId, run_id: run.id, planned: [], created_by: adminCtx.userId });
+    for (const [name, materialId, used] of [["Floor malt", floorMaltId, 30], ["Spare caps", await seedMaterial(adminCtx.breweryId, { name: "Spare caps", category: "packaging", uom: "each" }), 24]] as const) {
+      await ins("packaging_material_actuals", {
+        brewery_id: adminCtx.breweryId, record_id: record.id, material_id: materialId, location_id: locationId, bin_id: binId, lot_id: null,
+        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: 2, qty_unused: 0,
+      });
+    }
+    const rows = await labelProposal(adminCtx, "correct_packaging_material_record", {
+      recordId: record.id, reason: "Recount", actuals: [{ materialId: floorMaltId, locationId, binId, lotId: null, used: 28, loss: 4, unused: 0 }],
+    });
+    expect(removed(rows)).toEqual([{ removed: "Spare caps", before: 24, value: null }]);
+    expect(rows.find(r => r.field === "actuals[0].used")).toMatchObject({ value: 28, before: 30 });
+    expect(rows.find(r => r.field === "actuals[0].loss")).toMatchObject({ value: 4, before: 2 });
   });
 
   it("lists the materials and child formats a format loses", async () => {
@@ -457,6 +478,30 @@ describe("a change that replaces every line of a record", () => {
     expect(removed(rows)).toEqual([{ removed: "Pulled hops", before: 4, value: null }]);
     expect(rows.find(r => r.field === "lines[0].qty")).toMatchObject({ value: 55, before: 50 });
     expect(rows.find(r => r.field === "lines[0].locationId")).toMatchObject({ value: "Annex", before: "Main warehouse" });
+  });
+
+  it("shows the recipe line a pull or an ingredient is cut from, and the tank a Prep save clears", async () => {
+    const recipe = await runCommand("create_recipe", { name: "Card pale" }, adminCtx) as { id: string };
+    const version = await runCommand("create_recipe_version", { recipeId: recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], ingredients: [{ materialId: floorMaltId, perBblQty: 60, stage: "mash" }] }, adminCtx) as { id: string };
+    const ingredient = await admin.from("recipe_ingredients").select("id").eq("recipe_version_id", version.id).single().throwOnError();
+    const vessel = await runCommand("upsert_vessel", { name: "FV planned", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5, recipeVersionId: version.id }, adminCtx) as { id: string };
+    await seedMovement(adminCtx.breweryId, { materialId: floorMaltId, locationId, binId, qty: 400, createdBy: adminCtx.userId });
+    const malt = { materialId: floorMaltId, locationId, binId, qty: 300 };
+    const linked = { ...malt, recipeIngredientId: ingredient.data!.id };
+    const lineOfRecipe = { value: null, before: expect.stringContaining("Floor malt in Card pale") };
+
+    await runCommand("save_batch_pulls", { batchId: batch.id, vesselId: vessel.id, lines: [linked] }, adminCtx);
+    const pulls = await labelProposal(adminCtx, "save_batch_pulls", { batchId: batch.id, vesselId: null, lines: [malt] });
+    expect(pulls.find(r => r.field === "lines[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
+    expect(pulls.find(r => r.field === "vesselId")).toMatchObject({ value: null, before: "FV planned" });
+
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [{ ...linked, stage: "mash" }],
+    }, adminCtx) as { record: { id: string } };
+    const brew = await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Reweighed", initialBbl: 5, actuals: [{ ...malt, stage: "mash" }], process: {}, confirmEmpty: false });
+    expect(brew.find(r => r.field === "actuals[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
   });
 
   it("lists an ingredient a brew correction leaves out, and the knockout volume it had", async () => {

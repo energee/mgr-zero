@@ -2902,14 +2902,16 @@ Each change shows what it does, which agent proposed it and when, its details by
 Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for these changes:
 
 - **Orders:** editing a draft order, adjusting an order's lines, and editing a draft purchase order.
-- **Packaging and brewing:** changing a run's planned units, correcting a run's counts, saving a batch's Prep pulls, and correcting a brew day.
+- **Packaging and brewing:** changing a run's planned units, correcting a run's counts or materials, saving a batch's Prep pulls, and correcting a brew day.
 - **Formats:** changing a format's packaging materials or the packages inside it.
 - **Routes:** changing a route's stops.
 
 For any other change that shows a list, such as what a location is used for, open the record and check that nothing is missing before you approve. For the changes above:
 
-- A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. A route's stop shows its old place, such as **Stop 2**. In a correction, a removed line means none was made or used. A brew day correction also replaces the turn's process readings, such as mash pH. The card shows only the new ones, so check the batch for any that would be lost. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
-- A kept line shows its old quantity when that changes. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
+- A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
+- A route's stop shows its old place, such as **Stop 2**. In a correction, a removed line means none was made or used.
+- A brew day correction also replaces the turn's process readings, such as mash pH. The card shows only the new ones, so check the batch for any that would be lost.
+- A kept line shows its old quantity when that changes. A material line also shows its old lot, location and bin. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
 - When a purchase order, Prep or a brew day has several lines of the same material, a changed or removed line may show another line's old quantity or details. Check those lines on the record.
 - An expected date the agent left off a purchase order is listed as cleared.
 - If MGR cannot read the saved lines, a note says it could not compare the change. Open the record and check it before you approve.

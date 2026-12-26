@@ -360,6 +360,13 @@ describe("a change that replaces every line", () => {
     expect(model.note).toBeNull();
   });
 
+  it("does not call a correction's own reason or confirmations unread, because nothing is saved to compare them with", () => {
+    const own = [{ field: "reason", value: "Recount" }, { field: "confirmEmpty", value: false }, { field: "previousCorrectionId", value: null }];
+    const model = (rows: typeof own) => toProposalViewProps({ ...proposal, rows: [{ field: "recordId", value: "Brew record", record: "read" }, { field: "initialBbl", value: 4.5, before: 5 }, ...rows] });
+    expect(model(own).note).toBeNull();
+    expect(model([...own, { field: "note", value: "Late" }]).note?.text).toBe("MGR could not read what Note is now. Check it before you approve.");
+  });
+
   it("warns that it could not compare, even beside an unnamed record", () => {
     const unread = { field: "orderId", value: "ORD-0007", record: "unread" as const };
     const text = "MGR could not compare this change with the record as it is now, so anything it removes is not listed. Check the record before you approve.";
