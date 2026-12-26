@@ -295,13 +295,8 @@ describe("production-readiness workflow contract", () => {
   });
 
   it("does not enable verbose review output", () => {
-    const claudeArgs = readActionField(
-      review,
-      "anthropics/claude-code-action",
-      "claude_args"
-    );
-
-    expect(claudeArgs).not.toContain("show_full_output");
+    // The switch is an input of its own, not part of claude_args.
+    expect(review).not.toContain("show_full_output");
   });
 
   it("skips bot-authored pull requests", () => {
