@@ -216,7 +216,7 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(state.calls).not.toContain("list_customer_users");
   expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
-  expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
+  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });

@@ -21,6 +21,7 @@ import type { ChatHealth } from "@/lib/commands/chat";
 import { CycleCountView } from "@/components/mgr/views/cycle-count";
 import { PackagingMaterialActuals } from "@/components/mgr/views/packaging-materials";
 import { cycleCountCans } from "./fixtures/purchasing";
+import { helpTexts } from "./help-texts";
 import { CellarAdditionView } from "@/components/mgr/views/cellar-addition";
 import { FormatRowsView } from "@/components/mgr/views/format-rows";
 import { ChatLinkConsentView } from "@/components/mgr/views/chat";
@@ -51,34 +52,35 @@ describe("hint roles", () => {
   };
 
   it("keeps invitation failures assertive without announcing the joining hint", () => {
-    const html = renderToStaticMarkup(createElement(AccountInvitationsView, { invitations: [], error: "Invitation could not be accepted" }));
+    const view = createElement(AccountInvitationsView, { invitations: [], error: "Invitation could not be accepted" });
+    const html = renderToStaticMarkup(view);
     expect(cards(html, "alert")).toBe("Invitation could not be accepted");
-    expect(cards(html, "note")).toContain("Joining grants access");
+    expect(cards(html, "note")).toBe("");
+    expect(helpTexts(view)["this page"]).toBe("Accepting gives you access to the brewery or customer account shown. Your password stays the same.");
   });
 
   it("keeps QuickBooks connection, sync and revocation failures assertive", () => {
     const model = toAccountingViewProps({ connected: false, connectionId: "11111111-1111-4111-8111-111111111111", state: "disconnected", realmLabel: null, lastError: "Reconnect required", remoteRevocationState: "unresolved" });
-    const html = renderToStaticMarkup(createElement(AccountingView, { model, sync: createElement(QboSyncView, { status: {
+    const view = createElement(AccountingView, { model, sync: createElement(QboSyncView, { status: {
       latest: { at: "Oct 16", operator: "Operator", completed: false, superseded: true }, latestFailure: { at: "Oct 15", operator: "Operator" }, lastSuccess: null, retryRequestId: null,
-    } }) }));
-    for (const error of ["Last connection error: Reconnect required", "could not confirm remote revocation", "Latest failed attempt", "saved batch was superseded"]) expect(cards(html, "alert")).toContain(error);
-    // The staleness line is plain text in the sync row (#945): present, never announced.
-    expect(html).toContain("Payment status may be stale");
-    expect(cards(html, "alert")).not.toContain("Payment status may be stale");
-    expect(cards(html, "note")).toContain("QuickBooks remains the accounting record");
+    } }) });
+    const html = renderToStaticMarkup(view);
+    for (const error of ["Last connection error: Reconnect required", "QuickBooks could not confirm it removed MGR&#x27;s access", "Latest failed attempt", "saved batch was superseded"]) expect(cards(html, "alert")).toContain(error);
+    // That status is only as fresh as the last sync, and who owns the books, are ⓘs: present, never announced (#945).
+    expect(helpTexts(view)).toMatchObject({ "Last successful sync": "MGR reads payment status only when you sync.", QuickBooks: "QuickBooks remains the accounting record." });
     const disconnect = renderToStaticMarkup(createElement(DisconnectQuickBooksView, { status: "unresolved" }));
-    expect(cards(disconnect, "alert")).toContain("did not confirm revocation");
+    expect(cards(disconnect, "alert")).toContain("did not confirm that it removed");
     expect(cards(disconnect, "note")).toContain("Stops: invoice push");
   });
 
   it("keeps Square OAuth, connection and unresolved disconnect outcomes assertive", () => {
     const html = renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: false, merchant: "", state: "disconnected", oauthFailed: true, error: "Reconnect required" } }));
-    expect(cards(html, "alert")).toContain("Square authorization was cancelled");
+    expect(cards(html, "alert")).toContain("Square authorization did not finish");
     expect(cards(html, "alert")).toContain("Last connection error: Reconnect required");
-    expect(cards(html, "note")).toContain("Publish what the taproom can sell");
+    expect(cards(html, "alert")).not.toContain("Publish the taproom menu");
     for (const status of ["unresolved", "pending"] as const) {
       const disconnect = renderToStaticMarkup(createElement(DisconnectSquareView, { status }));
-      expect(cards(disconnect, "alert")).toContain(status === "unresolved" ? "did not confirm revocation" : "outcome was not recorded");
+      expect(cards(disconnect, "alert")).toContain(status === "unresolved" ? "did not confirm that it removed" : "answer was not recorded");
       expect(cards(disconnect, "note")).toContain("Stops: menu publishing");
     }
   });
@@ -104,12 +106,13 @@ describe("hint roles", () => {
     expect(cards(count, "alert")).toContain("No trustworthy response arrived");
     expect(cards(count, "note")).toContain(cycleCountCans.lines[0].preview);
     for (const restoring of [false, true]) {
-      const packaging = renderToStaticMarkup(createElement(PackagingMaterialActuals, {
+      const view = createElement(PackagingMaterialActuals, {
         plan: { revision: "1", planned: [], sources: [], materials: [], lots: [] }, locations: [], bins: [], restoring,
         rows: [{ key: "row", materialId: "cans", locationId: "warehouse", binId: "shelf", lotId: null, used: "1", loss: "0", unused: "0" }],
-      }));
-      expect(cards(packaging, "alert")).toContain(restoring ? "Replacement use plus loss exceeds" : "Used plus loss exceeds");
-      expect(cards(packaging, "note")).toContain("Unused is an observation");
+      });
+      const packaging = renderToStaticMarkup(view);
+      expect(cards(packaging, "alert")).toContain(`Used plus lost is more than this source holds${restoring ? " after reversal" : ""}`);
+      expect(helpTexts(view).Materials).toBe("Unused is only noted; it adds no stock. Enter zero for a planned material that was not used.");
     }
   });
 

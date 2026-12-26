@@ -36,13 +36,13 @@ export function SchedulePackagingRunView({ model, controls = {}, messages, foote
         })}
         {row.listed === undefined ? null : E.sw(row.listed, "On the wholesale list")}
       </>)}</div>)
-      : E.info(model.brandId ? <>This brand has no packages yet. {catalogHref === null
+      : E.polite(model.brandId ? <>This brand has no packages yet. {catalogHref === null
         ? "An admin or sales member can add a package in Catalog."
-        : <Link href={catalogHref ?? "#"}>Add a package in Catalog</Link>}</> : "Pick a brand to plan its packages.")}
+        : <Link className="underline" href={catalogHref ?? "#"}>Add a package in Catalog</Link>}</> : "Pick a brand to plan its packages.")}
     {model.leftInSource ? E.fld(model.leftLabel, model.leftInSource) : null}
     {model.sourceWarning ? E.note(model.sourceWarning) : null}
     {E.ttl("Materials")}
-    {model.materials ? E.tbl(["Material", "Planned", "On hand", "Short"], model.materials, ["l", "r", "r", "r"]) : E.info(model.materialsMessage ?? "Choose planned outputs to preview materials.")}
+    {model.materials ? E.tbl(["Material", "Planned", "On hand", "Short"], model.materials, ["l", "r", "r", "r"]) : E.polite(model.materialsMessage ?? "Choose planned outputs to preview materials.")}
     {model.warning ? E.note(model.warning) : null}
     {messages}
     {footer !== undefined ? footer : E.submit("Save run plan", { reason: scheduleRunReason(model) })}

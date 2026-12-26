@@ -74,7 +74,7 @@ export function WaterView({ title = "Water", water, profiles, materials, header,
       ? <Link href={profilesHref} target="_blank" rel="noopener" className="block">{E.nav("Water profiles", "Add or edit a source or target")}</Link>
       : E.nav("Water profiles", "Add or edit a source or target")}
     <WaterVolumes water={water} onChange={onChange} />
-    {E.edit("Target mash pH", water.targetMashPh, "number", undefined, { onChange: onChange ? (nextValue: string) => onChange?.({ targetMashPh: nextValue }) : undefined, min: MASH_PH_BOUNDS.min, max: MASH_PH_BOUNDS.max, step: "0.01" })}
+    {E.edit("Target mash pH", water.targetMashPh, "number", undefined, { onChange: onChange ? (nextValue: string) => onChange?.({ targetMashPh: nextValue }) : undefined, min: MASH_PH_BOUNDS.min, max: MASH_PH_BOUNDS.max, step: "0.01", fineStep: true })}
     {E.ttl("Salts and acids")}
     {water.additions.map((a, i) => <Fragment key={`${i}-${a.materialId}`}>{listRow(name(materials, a.materialId), waterAdditionDetail(a), i, water.additions.length, verbs)}</Fragment>)}
     {E.row("Add addition", "Material, amount and stage", E.act("Add", "primary", undefined, onAdd))}
