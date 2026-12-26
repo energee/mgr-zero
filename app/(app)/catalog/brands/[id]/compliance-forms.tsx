@@ -32,9 +32,11 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
   const [colas, setColas] = useState<ColaSearch>();
   const [details, setDetails] = useState<ColaDetails>();
   const [loadingCola, setLoadingCola] = useState(false);
+  // Its id is the approval this will edit, even from Add approval; a new one has none.
+  const input = approvalInput(brand.id, v, approval, approvals);
   const form = useCommandForm("upsert_brand_approval", {
-    target: approval?.id,
-    build: () => approvalInput(brand.id, v, approval, approvals),
+    target: input.id,
+    build: () => input,
     reset: () => { reset(); setColas(undefined); setDetails(undefined); search.setError(null); },
   });
   const busy = search.busy || form.busy;
@@ -104,14 +106,16 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
   );
 }
 
-export function RegistrationForm({ brand, registration }: { brand: Brand; registration?: Registration }) {
+export function RegistrationForm({ brand, registration, registrations = [] }: { brand: Brand; registration?: Registration; registrations?: Registration[] }) {
   // state is locked when editing: a registration is addressed by brand and state, so changing it would add a row, not move it.
   // approved_on is not shown; registrationInput omits it, so the upsert keeps it (#438, #522).
   const { v, set, reset } = useFields({ state: registration?.state ?? "", registrationNo: registration?.registration_no ?? "", expiresOn: registration?.expires_on ?? "" });
+  const input = registrationInput(brand.id, v);
   const form = useCommandForm("upsert_state_registration", {
-    target: registration?.id,
+    // Add registration for a state the brand already has edits that row.
+    target: (registration ?? registrations.find(row => row.state === input.state))?.id,
     validationFields: ["state"],
-    build: () => registrationInput(brand.id, v),
+    build: () => input,
     reset,
   });
   const model = {

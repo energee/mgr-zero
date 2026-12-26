@@ -84,11 +84,11 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       ...(compliance?.approvals ?? []).map((approval) => [approval.id, <ApprovalForm key={`${approval.id}-${approval.ttb_id}-${approval.approved_on}`} brand={subject} approval={approval} approvals={compliance?.approvals} />] as const),
       ...(compliance?.registrations ?? []).map((registration) => [registration.id, <RegistrationForm key={`${registration.id}-${registration.registration_no}-${registration.expires_on}`} brand={subject} registration={registration} />] as const),
     ]);
-  const addCompliance = subject && <div className="flex gap-2 py-2"><ApprovalForm brand={subject} approvals={compliance?.approvals} /><RegistrationForm brand={subject} /></div>;
+  const addCompliance = subject && <div className="flex gap-2 py-2"><ApprovalForm brand={subject} approvals={compliance?.approvals} /><RegistrationForm brand={subject} registrations={compliance?.registrations} /></div>;
   function onSellsAs(row: SellsAsRow, on: boolean) {
     const save = (next: boolean) => {
       const { name, input } = sellsAsCommand(row, next, brand!.id);
-      return sellsAction.run(name, input, undefined, { target: row.skuId ?? undefined });
+      return sellsAction.run(name, input, undefined, { target: row.skuId });
     };
     void reconcileBooleanChange(row.on, on, save, (value) => setSwitched((s) => ({ ...s, [row.formatId]: value })));
   }
