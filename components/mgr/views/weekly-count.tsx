@@ -37,6 +37,8 @@ export type WeeklyCountViewModel = {
   /** Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
   locationsHref?: string | null;
   draft?: TaproomCountState; roles: readonly StaffRole[]; lotLabels: Record<string, string>;
+  /** Our own kegs on tap (kegsOnTap), named above the worksheet so an empty one is kicked before the count. */
+  onTap?: string[];
   receipt?: { date: string; recorded: string; priorHref?: string; correction?: string; correctionForm?: TaproomCorrectionState; canCorrect: boolean; lines: { key: string; name: string; detail: string; recorded: number; counted: number; result: string }[] };
   history: { key: string; date: string; detail: string; href?: string }[];
   /** breweries.timezone: the server renders these client views first, so both sides format in it (#442). */
@@ -49,6 +51,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
       <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} locations={model.locations} location={model.location} />
     </div>
     {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
+      {!model.receipt && model.onTap && model.onTap.length > 0 && <div className="contents print:hidden">{E.info(<>On tap now: {model.onTap.join(", ")}. Kick any empty keg on the <Link href={model.boardHref ?? "#"}>Tap board</Link> first, then count each keg still on tap as one.</>)}</div>}
       {!model.receipt && (draft !== undefined ? draft : model.draft && <WeeklyCountDraftView state={model.draft} roles={model.roles} lotLabels={model.lotLabels} timeZone={model.timeZone} />)}
       <div className="contents print:hidden">
         {model.receipt && <section id="saved-count" aria-label="Saved count" className="flex scroll-mt-4 flex-col gap-3">
