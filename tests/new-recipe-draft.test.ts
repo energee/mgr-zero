@@ -120,10 +120,10 @@ it("moves the sheet to the created recipe when only the sheet fails to save", as
   expect(created.notice).toContain("Restored your unsaved changes");
 });
 
-type Options = { requestId?: string; onSent?: (id: string) => void; onFailure?: (failure: { kind: "definitive" | "unknown" }) => void };
-/** create_recipe goes out as `req-1` and ends as `kind`. */
-function createFails(kind: "definitive" | "unknown") {
-  harness.run.mockImplementation(async (_name: string, _input: unknown, _done: unknown, options: Options) => { options.onSent!(options.requestId ?? "req-1"); options.onFailure!({ kind }); return false; });
+type Options = { requestId?: string; onSent?: (id: string) => void; onFailure?: (failure: { kind: "definitive" | "unknown"; code?: string }) => void };
+/** create_recipe goes out as `req-1` and ends as `kind`, with the refusal's `code`. */
+function createFails(kind: "definitive" | "unknown", code?: string) {
+  harness.run.mockImplementation(async (_name: string, _input: unknown, _done: unknown, options: Options) => { options.onSent!(options.requestId ?? "req-1"); options.onFailure!({ kind, code }); return false; });
 }
 
 it("finishes a recipe whose create got no answer with the same request, so there is never a second one", async () => {
@@ -145,6 +145,17 @@ it("finishes a recipe whose create got no answer with the same request, so there
   expect(harness.run.mock.calls[0]).toMatchObject(["create_recipe", { name: "Harvest ale" }, expect.any(Function), { requestId: "req-1" }]);
   expect(harness.run.mock.calls[1][1]).toMatchObject({ recipeId: "r1", fermentationSchedule: [primary] });
   expect(kept()).toEqual([]);
+});
+
+it.each([["rate_limited", true], ["admission_unavailable", true], ["duplicate", false]])("after an unanswered create, a resend refused as %s keeps its request: %s", (code, keeps) => {
+  visit().fields!.onChange(typed);
+  createFails("unknown");
+  render().controls.onSubmit();
+  createFails("definitive", code);
+  render().controls.onSubmit();
+  expect(visit().fields!.busy).toBe(keeps);
+  render().controls.onSubmit();
+  expect(harness.run.mock.calls[2][3].requestId).toBe(keeps ? "req-1" : undefined);
 });
 
 it("unlocks the fields when the create is refused, and sends the corrected recipe as a new request", () => {

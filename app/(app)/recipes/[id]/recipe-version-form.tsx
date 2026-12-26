@@ -283,8 +283,14 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         requestId: sentId,
         // Kept before it goes out, so a reload mid-send knows it too.
         onSent: (requestId) => { setSentId(requestId); keep(draft, parent, { requestId }); },
-        // A refused recipe was not made: its fields unlock, and the next send is a new request.
-        onFailure: ({ kind }) => { if (kind === "definitive") { setSentId(undefined); keep(keptSheet(), parent, {}); } },
+        // A refused recipe was not made: its fields unlock, and the next send is a new request. A resend turned away
+        // because MGR is busy never ran, so it says nothing about the first send: that request is kept.
+        onFailure: ({ kind, code }) => {
+          const turnedAway = code === "rate_limited" || code === "admission_unavailable";
+          if (kind !== "definitive" || (sentId && turnedAway)) return;
+          setSentId(undefined);
+          keep(keptSheet(), parent, {});
+        },
       });
       if (!ok) return;
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
