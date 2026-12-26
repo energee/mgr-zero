@@ -32,8 +32,8 @@ export function PushInvoiceView({ action, invoiceLabel, busy = false, error, onC
 }
 
 /** `owedCents` is what is still owed in MGR; null when it knows of no balance, as after QuickBooks voided the invoice. */
-export function WriteOffInvoiceView({ invoiceLabel, owedCents = null, reason: controlledReason, onReasonChange, busy = false, error, onSubmit }: {
-  invoiceLabel: string; owedCents?: number | null; reason?: string; onReasonChange?: (reason: string) => void; busy?: boolean; error?: string | null; onSubmit?: FormEventHandler<HTMLFormElement>;
+export function WriteOffInvoiceView({ invoiceLabel, owedCents, reason: controlledReason, onReasonChange, busy = false, error, onSubmit }: {
+  invoiceLabel: string; owedCents: number | null; reason?: string; onReasonChange?: (reason: string) => void; busy?: boolean; error?: string | null; onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
   const [draft, setDraft] = useState("");
   const reason = controlledReason ?? draft;
@@ -66,7 +66,7 @@ export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", a
       <PushInvoiceView action={pendingPush} invoiceLabel={invoiceLabel} busy={push?.busy} error={push?.error} tax={push?.tax} onConfirm={() => push?.onConfirm(pendingPush)} />
     </CommandForm>}
     {actions.includes("write_off") && <CommandForm open={writeOff?.open ?? open} onOpenChange={writeOff?.onOpenChange ?? setOpen} title="Write off invoice" trigger={<Button variant="destructive">Write off</Button>}>
-      <WriteOffInvoiceView invoiceLabel={invoiceLabel} owedCents={writeOff?.owedCents} reason={writeOff?.reason} onReasonChange={writeOff?.onReasonChange} busy={writeOff?.busy} error={writeOff?.error} onSubmit={writeOff?.onSubmit} />
+      <WriteOffInvoiceView invoiceLabel={invoiceLabel} owedCents={writeOff?.owedCents ?? null} reason={writeOff?.reason} onReasonChange={writeOff?.onReasonChange} busy={writeOff?.busy} error={writeOff?.error} onSubmit={writeOff?.onSubmit} />
     </CommandForm>}
   </div>;
 }

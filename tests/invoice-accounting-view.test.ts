@@ -79,7 +79,7 @@ describe("Invoice accounting actions", () => {
 
 describe("Write off invoice", () => {
   it.each(["", "   "])("requires a nonblank reason %j", reason => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", reason }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason }));
     expect(html).toContain('maxLength="500"');
     expect(html).toContain("required");
     expect(html).toContain("disabled");
@@ -95,7 +95,7 @@ describe("Write off invoice", () => {
   });
 
   it("retains the entered reason beside the server error", () => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", reason: "Customer closed", error: "Invoice changed; review it again" }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason: "Customer closed", error: "Invoice changed; review it again" }));
     expect(html).toContain('value="Customer closed"');
     expect(html).toContain('role="alert"');
     expect(html).toContain("Invoice changed; review it again");
@@ -103,7 +103,7 @@ describe("Write off invoice", () => {
   });
 
   it("freezes the reason and confirm action while saving", () => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", reason: "Customer closed", busy: true }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason: "Customer closed", busy: true }));
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html).toContain("Writing off…");
   });

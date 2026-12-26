@@ -109,7 +109,7 @@ export function QboSyncButton({ status, disabled = false }: { status?: QboSyncSt
   return <QboSyncView status={status} disabled={disabled} busy={action.busy} error={action.error} onSync={() => void sync()} />;
 }
 
-export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owedCents = null }: { invoiceId: string; invoiceLabel: string; kind: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; owedCents?: number | null }) {
+export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owedCents }: { invoiceId: string; invoiceLabel: string; kind: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; owedCents: number | null }) {
   const commandAction = useCommandAction();
   const [reason, setReason] = useState("");
   const [pendingPush, setPendingPush] = useState<QboRemoteCreateAction | null>(null);
