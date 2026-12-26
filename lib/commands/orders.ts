@@ -618,25 +618,36 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
+  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
-    const [brewery, pars] = await Promise.all([
+    const [brewery, pars, openLines] = await Promise.all([
       unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
       completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
         .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
         .order("sku_id").range(start, start + PAGE_SIZE - 1)),
+      completeRows("Open taproom orders", start => ctx.db.from("order_lines")
+        .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+        .eq("orders.kind", "taproom_transfer").eq("orders.to_location_id", i.locationId).in("orders.status", ["submitted", "confirmed", "picked"])
+        .order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
+    // A counted line brings its count, less any beer to put back after it was lowered. Raising a line clears its count.
+    const onOrderTicks = new Map<string, number>();
+    for (const line of openLines) {
+      const qty = Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered);
+      onOrderTicks.set(line.sku_id, (onOrderTicks.get(line.sku_id) ?? 0) + toTicks(qty));
+    }
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
       const onHand = bySku.get(p.sku_id) ?? 0;
-      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand)));
+      const onOrder = onOrderTicks.get(p.sku_id) ?? 0;
+      const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand) - onOrder));
       const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, suggested: fractional ? gap : Math.ceil(gap) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap) };
     });
   },
 });
