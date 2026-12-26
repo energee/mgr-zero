@@ -1534,8 +1534,8 @@ A change you leave unsaved is kept in that browser tab. Coming back to the recip
 - Finishing a save with an unknown result through **Retry saved request** reloads the page without clearing the kept change, so the notice can appear even though the save went through.
 - If a restored ingredient quantity isn't an ordinary number above zero, the save bar asks for *a quantity per bbl above zero for every ingredient*, or for *an ingredient with a quantity per bbl* when no ingredient has a usable one. Select that ingredient's name, fix the quantity and select **Save ingredient**.
 - A new recipe is kept the same way: its fields and its sheet come back when you return to **New recipe** in the same tab. **Discard** and **Create recipe** clear them. If the recipe was created but its sheet was not saved, the sheet is kept on that recipe's own page instead.
-- If you finished an unanswered **Create recipe** through **Retry saved request**, look for the recipe in **Recipes** before you create it again.
-- If the tab cannot keep a change, the page says *Your changes could not be kept in this tab; they are lost if you leave the page before saving.* If a kept change cannot be read, it says *Your unsaved changes could not be read; starting from the saved recipe.*
+- If **Create recipe** gets no answer, the page says the recipe may be saved already and locks its brand, name, note and base. Select **Create recipe** again to finish it, also after **Retry saved request**. It never makes a second recipe.
+- If the tab cannot keep a change, the page says *Your changes could not be kept in this tab; they are lost if you leave the page before saving.* If a kept change cannot be read, it says *Your unsaved changes could not be read; starting from the saved recipe.* A new recipe says *Your unsaved recipe could not be read; starting from a blank one.*
 
 ### A recipe that starts from a base [#recipe-base]
 
@@ -1559,7 +1559,7 @@ Select **Edit name and note** in the same sentence to change the **Name** and an
 
 ### Create a recipe
 
-Select **New recipe** to open a blank sheet: an optional **Brand**, a **Name**, and an optional note sit as fields above the sheet. The form says *The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.* Once you pick a brand, **Name** becomes **Description · optional**, so a recipe with a brand needs no name of its own. Without a brand, a name is required. Admin can select **Add** beside the **Brand** pick to create the brand from a name and alias, as on a saved recipe; the new brand is picked for the recipe, and *Brand created* confirms it. A recipe takes its style from the brand. One **Create recipe** saves the recipe and its sheet and opens it. A new recipe's bar is always up and has no **Discard**.
+Select **New recipe** to open a blank sheet: an optional **Brand**, a **Name**, and an optional note sit as fields above the sheet. The form says *The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.* Once you pick a brand, **Name** becomes **Description · optional**, so a recipe with a brand needs no name of its own. Without a brand, a name is required. Admin can select **Add** beside the **Brand** pick to create the brand from a name and alias, as on a saved recipe; the new brand is picked for the recipe, and *Brand created* confirms it. A recipe takes its style from the brand. One **Create recipe** saves the recipe and its sheet and opens it. A new recipe's bar is always up. **Discard** joins it once something is filled in, and goes away while the recipe is being saved.
 
 A recipe holds its mash schedule, brewhouse efficiency and yeast attenuation, an optional boil length, and its ingredients. See [Recipes](#recipes) for the sheets and their limits.
 

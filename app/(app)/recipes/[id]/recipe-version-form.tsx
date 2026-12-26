@@ -87,6 +87,7 @@ const BLANK_DRAFT: RecipeDraft = { batchBbl: "", numbers: BLANK_NUMBERS, notes: 
 /** The temperature of the schedule's saccharification rest, null when no step is one. */
 const mashRestF = (steps: MashStep[]) => saccharificationRest(steps)?.tempF ?? null;
 const NOT_KEPT = "Your changes could not be kept in this tab; they are lost if you leave the page before saving.";
+const UNANSWERED = "This recipe was sent, but no answer came back, so it may be saved already. Create recipe finishes it without making a second one.";
 
 export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands = [], canCreateBrand = false, storedName = null, storedNote = null, bases, baseId = null, page, savedFigures, initial, baseVersionId = null, loaded, materials, profiles, unit, costs, measurements }: {
   recipeId?: string; title: string; backHref: string;
@@ -134,6 +135,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const [parent, setParent] = useState(BLANK_RECIPE);
   const [draft, setDraft] = useState(loaded?.draft ?? start);
   const [notice, setNotice] = useState<string | null>(loaded?.notice ?? null);
+  // The create_recipe request still without an answer. Its fields lock, because only the same recipe can be sent again under it.
+  const [sentId, setSentId] = useState<string>();
   // The one Recipe numbers sheet and the one Water sheet: which is open, whichever fact or action opened it.
   const [sheetOpen, setSheetOpen] = useState<"numbers" | "water" | null>(null);
   const [newBrandOpen, setNewBrandOpen] = useState(false);
@@ -166,7 +169,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       }
       if (!kept) return;
       setDraft(kept.draft);
-      if (kept.parent) setParent(kept.parent);
+      if (kept.newRecipe) {
+        setParent(kept.newRecipe.fields);
+        setSentId(kept.newRecipe.requestId);
+      }
       // The Use this again notice stays: this also runs once ?from is dropped, on the copy it just kept.
       const restored = kept.stale ? "Restored your unsaved changes. The recipe has been saved again since you made them." : "Restored your unsaved changes";
       setNotice((shown) => shown ?? restored);
@@ -186,10 +192,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   }
   // Every change is kept as it is made, so mounting writes only for Use this again.
   // An untouched copy is not kept: its key is removed, so returning shows no notice.
-  function keep(sheet: RecipeDraft, fields: NewRecipeValues, id = createdId) {
+  function keep(sheet: RecipeDraft, fields: NewRecipeValues, { id, requestId }: { id?: string; requestId?: string } = { id: createdId, requestId: sentId }) {
     const keptAt = recipeDraftKey(context, id);
     try {
-      if (changed(sheet, fields)) writeRecipeDraft(sessionStorage, keptAt, baseVersionId, sheet, id === undefined ? fields : undefined);
+      if (changed(sheet, fields)) writeRecipeDraft(sessionStorage, keptAt, baseVersionId, sheet, id === undefined ? { fields, requestId } : undefined);
       else sessionStorage.removeItem(keptAt);
     } catch { setError(NOT_KEPT); }
   }
@@ -206,6 +212,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     sessionStorage.removeItem(key);
     setDraft(start);
     setParent(BLANK_RECIPE);
+    setSentId(undefined);
     setNotice(null);
     // A failed save's message, or the warning that the change could not be kept, is about the change just dropped.
     setError(null);
@@ -264,9 +271,16 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         if (typeof got !== "string") return;
         id = got;
         setCreatedId(got);
+        setSentId(undefined);
         // The recipe exists now, so its sheet is kept under it: New recipe must not offer to create it again.
         sessionStorage.removeItem(key);
-        keep(draft, parent, got);
+        keep(draft, parent, { id: got });
+      }, {
+        requestId: sentId,
+        // Kept before it goes out, so a reload mid-send knows it too.
+        onSent: (requestId) => { setSentId(requestId); keep(draft, parent, { requestId }); },
+        // A refused recipe was not made: its fields unlock, and the next send is a new request.
+        onFailure: ({ kind }) => { if (kind === "definitive") { setSentId(undefined); keep(draft, parent, {}); } },
       });
       if (!ok) return;
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
@@ -286,6 +300,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   // A recipe being created has nothing saved to differ from: its bar is always up.
   const dirty = creating || shouldKeepDraft(start, draft);
   const touched = changed(draft, parent);
+  // A create still without an answer matters more than whatever else the page of a new recipe has to say.
+  const newNotice = sentId && !action.busy ? UNANSWERED : notice;
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.
   const frozen = !dirty && savedFigures !== undefined;
   // Refresh is offered only on a sheet that can be saved as it stands. A line whose material the page cannot find
@@ -342,8 +358,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       }}
       parentForm={creating ? <>
         {/* The row lays the parent fields out side by side; a notice takes a whole row of it. */}
-        {notice && touched ? <div className="basis-full">{E.info(notice)}</div> : null}
-        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked} />
+        {newNotice && touched ? <div className="basis-full">{E.info(newNotice)}</div> : null}
+        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked || sentId !== undefined} />
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
       </> : notice && dirty
         // The notice is about an unsaved change, so it goes once the sheet is back to what is saved.
@@ -355,7 +371,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         onSubmit: () => void submit(), busy: action.busy, blockedReason, error: action.error,
         dirty,
         // A new recipe has something to discard once a field is filled in, until its fields are saved and lock.
-        onDiscard: creating && (!touched || parentLocked) ? undefined : discard,
+        // Not while it is being sent: it would be created all the same.
+        onDiscard: creating && (!touched || parentLocked || action.busy) ? undefined : discard,
         refresh: refreshText ? { text: refreshText, onRefresh: () => void submit() } : undefined,
         submitLabel: creating && !parentLocked ? "Create recipe" : undefined,
         onOpen: setSheetOpen,

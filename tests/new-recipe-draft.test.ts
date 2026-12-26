@@ -1,11 +1,12 @@
 // tests/new-recipe-draft.test.ts — a recipe being created is kept in the tab like a saved recipe's
-// changes (#2467): fields and sheet come back, Discard and creating it clear them, and a recipe whose
-// sheet failed to save is kept under the recipe that now exists, so New recipe cannot create it twice.
+// changes (#2467): fields and sheet come back, Discard and creating it clear them, and New recipe cannot
+// create it twice: a recipe whose sheet failed to save is kept under the recipe that now exists, and one
+// whose create got no answer is finished with the same request.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), setError: vi.fn(), busy: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between renders of one editor; `slots = []` is a fresh visit to the page.
@@ -18,7 +19,7 @@ vi.mock("react", async importOriginal => ({
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, replace: vi.fn() }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: null, run: harness.run, setError: harness.setError }) }));
 
 import { RecipeEditor } from "@/app/(app)/recipes/[id]/recipe-version-form";
 import { NewRecipeFieldsView, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
@@ -45,7 +46,7 @@ function render(props: Props = page) {
   harness.next = 0;
   harness.effects = [];
   const view = find(RecipeEditor(props), RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
-  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void } | undefined;
+  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
   const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
   return { fields, ferment, controls: view.controls!, notice: words(view.parentForm) };
 }
@@ -64,7 +65,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
-  harness.run.mockReset(); harness.push.mockReset(); harness.setError.mockReset();
+  harness.run.mockReset(); harness.push.mockReset(); harness.setError.mockReset(); harness.busy = false;
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -111,4 +112,49 @@ it("moves the sheet to the created recipe when only the sheet fails to save", as
   const created = visit({ ...page, title: "Harvest ale", recipeId: "r1" });
   expect(created.ferment.stages).toEqual([primary]);
   expect(created.notice).toContain("Restored your unsaved changes");
+});
+
+type Options = { requestId?: string; onSent?: (id: string) => void; onFailure?: (failure: { kind: "definitive" | "unknown" }) => void };
+/** create_recipe goes out as `req-1` and ends as `kind`. */
+function createFails(kind: "definitive" | "unknown") {
+  harness.run.mockImplementation(async (_name: string, _input: unknown, _done: unknown, options: Options) => { options.onSent!(options.requestId ?? "req-1"); options.onFailure!({ kind }); return false; });
+}
+
+it("finishes a recipe whose create got no answer with the same request, so there is never a second one", async () => {
+  visit().fields!.onChange(typed);
+  render().ferment.onChange([primary]);
+  createFails("unknown");
+  render().controls.onSubmit();
+  expect(harness.run.mock.calls[0][3].requestId).toBeUndefined();
+  // Retry saved request reloads the page: the recipe exists by then, but nothing here has its id.
+  const again = visit();
+  expect(again.fields!.values).toEqual(typed);
+  expect(again.fields!.busy).toBe(true);
+  expect(again.notice).toContain("no answer came back");
+  expect(again.notice).not.toContain("Restored");
+  harness.run.mockReset();
+  harness.run.mockImplementation(async (name: string, _input: unknown, done: (data: unknown) => void) => { done(name === "create_recipe" ? { id: "r1" } : {}); return true; });
+  again.controls.onSubmit();
+  await vi.waitFor(() => expect(harness.push).toHaveBeenCalledWith("/recipes/r1"));
+  expect(harness.run.mock.calls[0]).toMatchObject(["create_recipe", { name: "Harvest ale" }, expect.any(Function), { requestId: "req-1" }]);
+  expect(harness.run.mock.calls[1][1]).toMatchObject({ recipeId: "r1", fermentationSchedule: [primary] });
+  expect(kept()).toEqual([]);
+});
+
+it("unlocks the fields when the create is refused, and sends the corrected recipe as a new request", () => {
+  visit().fields!.onChange(typed);
+  createFails("definitive");
+  render().controls.onSubmit();
+  const refused = render();
+  expect(refused.fields!.busy).toBe(false);
+  expect(refused.notice).not.toContain("no answer came back");
+  refused.fields!.onChange({ ...typed, name: "Harvest ale 2" });
+  render().controls.onSubmit();
+  expect(harness.run.mock.calls[1][3].requestId).toBeUndefined();
+});
+
+it("offers no Discard while the recipe is being sent", () => {
+  visit().fields!.onChange(typed);
+  harness.busy = true;
+  expect(render().controls.onDiscard).toBeUndefined();
 });
