@@ -20,8 +20,9 @@ export type ReceivePoControls = {
 
 /** Receive purchase order and Correct receipt print why they are withheld
  *  (receiveReason), beside their own button rather than the closure block's.
- *  A draft offers its Email button (`model.email`, with the label art line on a label order),
- *  its label break note (`model.breakNote`), Mark sent and Edit draft (`model.editHref`, Edit PO).
+ *  The Email button (`model.email`) is by a draft's Mark sent, with the label art line on a label order, and under
+ *  the status once the order is sent. A draft also offers its label break note (`model.breakNote`), Mark sent and
+ *  Edit draft (`model.editHref`, Edit PO).
  *  A label line's unit cost shows the price per 1,000 under it. */
 export function ReceivePoView({ model, controls, messages, submitting = false }: {
   model: ReceivePoViewModel; controls: ReceivePoControls; messages?: ReactNode;
@@ -34,10 +35,15 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   let verb: ReactNode = null;
   if (receiving) verb = E.pin(<IrreversibleSubmit label={correcting ? "Correct receipt" : "Receive purchase order"} submitting={submitting} reason={receiveReason(model)} />);
   else if (mode === "draft") verb = E.pin(E.submit("Mark sent", { submitting }));
+  const email = model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
+    <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
+    {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
+  </div> : E.info(model.email.note));
   return <>
     {E.back("Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
     {model.status && E.fld("Status", model.status)}
     {model.note && E.fld("Note", model.note)}
+    {mode !== "draft" && email}
     <div className={receiving ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]" : undefined}>
       <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-4">
         {correcting && E.edit("Correction reason", model.correctionReason ?? "", "text", undefined, { onChange: controls.reason, required: true })}
@@ -101,10 +107,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
         })}
         {mode === "draft" && <>
           {model.breakNote && E.note(model.breakNote)}
-          {model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
-            <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
-            {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
-          </div> : E.info(model.email.note))}
+          {email}
           {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia })}
           {E.info("MGR records that you sent it today; nothing is emailed from here.")}
         </>}
