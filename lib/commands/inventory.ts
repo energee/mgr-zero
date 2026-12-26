@@ -45,7 +45,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner",
+  name: "reverse_inventory_movement", description: "Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and taproom counts keep their correction owner",
   compensation: "Cannot be undone; a reversal cannot be reversed, so enter the movement again with record_movement.",
   input: z.object({ movementId: z.string().uuid(), note: z.string().trim().min(1) }), roles: ["admin", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reverse_inventory_movement", {
@@ -54,7 +54,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer is on an open packaging run, in unreconciled tank packaging, on a transfer not yet received or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
+  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer is on an open packaging run, in unreconciled tank packaging, on a transfer that is in transit or picked with no route, or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
   compensation: "Record a corrected count with record_bin_count and the same countedOn. A line counted today can instead be reversed with reverse_inventory_movement.",
   input: z.object({
     binId: z.string().uuid(), countedOn: z.string().date().optional().describe("The brewery-local day of the count; left out means today. An earlier day is refused for beer that moved since"),

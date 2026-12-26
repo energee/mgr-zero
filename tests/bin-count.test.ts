@@ -103,8 +103,12 @@ it("refuses a beer on a transfer nobody has received, in the bin it left and the
   await admin.from("stock_transfer_lines").update({ from_bin_id: bins![0].id, to_bin_id: place.binId }).eq("id", moving.id);
   await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not received yet.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
-  // Picked but still here: the shelf and the books agree.
+  // Only a route marks a transfer in transit. Without one, a picked transfer may have left already.
   await admin.from("stock_transfers").update({ status: "picked" }).eq("id", transfer.id);
+  await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not received yet.");
+  // On a route that has not departed, it is still here.
+  const route = await ins("routes", { brewery_id: breweryId, delivery_date: day(0) });
+  await ins("deliveries", { brewery_id: breweryId, route_id: route.id, stock_transfer_id: transfer.id, stop_no: 1 });
   expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
 });
 
@@ -133,6 +137,13 @@ it("names a retired beer it cannot adjust, and accepts one that matches", async 
   await admin.from("skus").update({ active: false }).eq("id", stout.skuId);
   expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
   await expect(count([line(stout, 6, 5)])).rejects.toThrow("Stout case is retired, so its stock cannot change. Restore it in Catalog, or leave it blank.");
+});
+
+it("lets a counted line be undone with Reverse movement", async () => {
+  await count([line(stout, 6, 5)]);
+  const movementId = sql(`select id from inventory_movements where brewery_id='${breweryId}' and note='Bin count'`, true)[0];
+  await runCommand("reverse_inventory_movement", { movementId, note: "Miscounted" }, ctx);
+  expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
 });
 
 it("refuses to count a beer whose stock is a part package", async () => {

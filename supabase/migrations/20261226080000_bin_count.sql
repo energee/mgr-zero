@@ -17,9 +17,11 @@ begin
       and coalesce(batch.intended_brand_id, run.brand_id, p_brand) = p_brand) then
     raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', p_name;
   end if;
-  -- Receiving a transfer takes what was picked out of one bin and adds it to the other.
+  -- Receiving a transfer takes what was picked out of one bin and adds it to the other. Only a departed route
+  -- marks it in transit, so one that is picked with no route may have left too.
   if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
-    where transfer.brewery_id = p_brewery and transfer.status = 'in_transit'
+    where transfer.brewery_id = p_brewery and (transfer.status = 'in_transit' or transfer.status = 'picked'
+        and not exists (select 1 from public.deliveries stop where stop.stock_transfer_id = transfer.id))
       and p_bin in (moving.from_bin_id, moving.to_bin_id) and moving.sku_id = p_sku and moving.qty_picked > 0) then
     raise exception '% is on a transfer that is not received yet. Receive it first, or leave this beer blank.', p_name;
   end if;
