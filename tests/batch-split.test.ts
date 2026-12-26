@@ -306,7 +306,7 @@ describe("a split batch on its own pages", () => {
     expect(html).toContain(label);
     expect(html).toContain("8 bbl by transfer");
     expect(html).toContain("Started on");
-    expect(html).toContain("No brew sheet: its brew-day ingredients are on the batch it came from.");
+    expect(html).toContain("No brew sheet: its brew-day ingredients and earlier additions are on the batch it came from.");
     for (const brewedWording of ["Knockout", "Brewed on", "predates material records"]) expect(html).not.toContain(brewedWording);
   });
 
