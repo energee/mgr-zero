@@ -45,7 +45,7 @@ describe("cellar action triggers (#1115)", () => {
     }));
     expect(markup).toContain("10.125 bbl");
     expect(markup).toContain("physically empty");
-    expect(markup).toContain("does not record loss or add packaged inventory");
+    expect(markup).toContain("without recording a loss or packaged beer");
     expect(markup).toContain("before completing the batch or filing a report covering this date");
     expect(markup).toContain('href="/packaging#pending-reconciliation"');
     expect(markup).toContain("Emptied on");

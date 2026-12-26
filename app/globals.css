@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "./shadcn.css";
 @import "streamdown/styles.css";
 
 @source "../node_modules/streamdown/dist/*.js";
@@ -217,6 +217,11 @@
   h1, h2, h3, h4 {
     @apply font-heading;
   }
+  /* A browser keeps a fieldset as wide as its content, which cut fields off a phone's right edge.
+     `auto` lets it shrink like any other box, but not squash a switch beside a long label. */
+  fieldset {
+    min-width: auto;
+  }
 }
 
 /* Keep the active option visible without changing the upstream primitives.
@@ -420,9 +425,11 @@
   color: var(--foreground);
 }
 
-/* The same visible marker follows every shared required field label. */
+/* The same visible marker follows every shared required field label, alone or beside its ⓘ ([data-help]). */
 [data-slot="field"]:has(:required) > [data-slot="field-label"]::after,
-[data-slot="field"][data-required="true"] > [data-slot="field-label"]::after {
+[data-slot="field"]:has(:required) > [data-help] > [data-slot="field-label"]::after,
+[data-slot="field"][data-required="true"] > [data-slot="field-label"]::after,
+[data-slot="field"][data-required="true"] > [data-help] > [data-slot="field-label"]::after {
   content: " (required)";
   font-weight: normal;
 }

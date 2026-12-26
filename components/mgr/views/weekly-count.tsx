@@ -148,8 +148,11 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <fieldset disabled={locked} className="contents">
         {groups.map(group => ({ ...group, rows: group.rows.filter(({ line }) => !hidden?.has(line.key)) })).filter(group => group.rows.length > 0).map(group => <Fragment key={group.brandId}>{E.group(group.brandName)}{group.rows.map(({ line, row }) => {
           const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
-          const quantityError = countQuantityError(line);
-          const error = touched.shown(row - 1) ? quantityError : undefined;
+          // Warehouse looks stock up by lot code, so a count above recorded stock names it for every role, as the printed label does.
+          const lot = savedLineDetail({ bin_name: null, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: false, showLotCode: true }) || "Untracked";
+          const quantityError = countQuantityError(line, lot);
+          // A blank waits until its row is touched. A typed or put-back count says what is wrong at once.
+          const error = line.quantity !== "" || touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
           let countStatus = "No count entered yet.";
           if (line.quantity !== "") {
@@ -193,8 +196,9 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-8 border-t bg-background py-3 shadow-[0_2rem_0_var(--background)] [&_button]:min-h-11">
         <div className="basis-full empty:hidden">
           {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
-          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount; entered quantities will be cleared.</CommandFormMessage>}
-          {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+          {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all.</CommandFormMessage>}
+          {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
+          {state.attempt.kind === "idle" && state.cleared && <CommandFormMessage tone="warning">The day, the recorded stock or the last saved count changed, so some counts were cleared. Count the blank buckets again.</CommandFormMessage>}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
         {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting", busy: "Recording…",
@@ -242,7 +246,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
         <Textarea id={`correction-reason-${state.countId}`} value={state.reason} disabled={locked} onChange={event => { const value = event.target.value; if (onReason) onReason(value); else setInternalState(current => updateCorrectionReason(current, value)); }} required />
       </div>
       {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID, reason, and corrected quantities are frozen. Retry unchanged to recover the original result.</CommandFormMessage>}
-      {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+      {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
     </form>
   </CommandForm>;
 }

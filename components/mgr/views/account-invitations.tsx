@@ -8,8 +8,7 @@ export function AccountInvitationsView({ invitations, action, error, continueHre
 }) {
   const workflow = invitationWorkflow(invitations.length);
   return <>
-    {E.hd("Invitations")}
-    {E.info("Joining grants access to the brewery or customer account shown. Your existing password stays the same.")}
+    {E.hd("Invitations", undefined, E.help("Accepting gives you access to the brewery or customer account shown. Your password stays the same."))}
     {error && E.note(error, "alert")}
     {/* A staff invitation always carries a role (invite_requests check), so the fallback never shows. */}
     {workflow.state === "invitations_pending" ? invitations.map(invite => <form key={invite.id} action={action}>

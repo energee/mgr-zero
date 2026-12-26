@@ -80,7 +80,7 @@ export function toOrderChangesViewProps(s: OrderChangesSnapshot): OrderChangesVi
   const filtered = reason !== "all" || staff !== "all" || customer !== "all";
   const rows = s.rows.map((r) => ({
     key: r.id,
-    // A taproom transfer has no customer; Order reads it the same way (order-view.ts).
+    // A taproom transfer has no customer. Its taproom is not named: list_order_changes returns only a customer name.
     title: `${docNo("ORD", r.order_no, "Order")} · ${r.customer_name ?? "Taproom transfer"}`,
     detail: [
       sentenceCase(r.reason_code),

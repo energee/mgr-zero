@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: false, setOpen() {}, submitting: false, error: null, submit() {} }) }));
 import { EditReleaseForm } from "../app/(app)/catalog/release-form";
 import { ReleaseView } from "../components/mgr/views/release";
+import { helpTexts } from "./help-texts";
 import { batchReleaseForms, releaseCommand, releaseDetail, skuReleaseForms, updateReleaseCommand, type ReleaseBatchRow, type ReleaseRow } from "../lib/mgr/release-view";
 
 const batchRow = (skuId: string, name: string): ReleaseBatchRow => ({
@@ -110,7 +111,9 @@ describe("release forms skip what is already released", () => {
     expect(partly.lines.map((l) => l.skuId)).toEqual(["s-case"]);
     expect(partly.detail).toBe("ready Dec 4, 2026 · 17 bbl · 2 packages · 1 released");
     // A batch form with one package left still names it, and asks for barrels, not units.
-    const html = renderToStaticMarkup(createElement(ReleaseView, { form: partly }));
+    const view = createElement(ReleaseView, { form: partly });
+    expect(helpTexts(view)["Open to wholesale (bbl)"]).toBe("Every package below draws from these barrels. The rest covers the taprooms and a short yield.");
+    const html = renderToStaticMarkup(view);
     expect(html).toMatch(/Stout · case/);
     expect(html).toMatch(/Open to wholesale \(bbl\)/);
     expect(html).not.toMatch(/quantity/i);

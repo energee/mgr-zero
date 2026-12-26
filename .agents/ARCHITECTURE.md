@@ -59,6 +59,7 @@ never copy it into a second place.
 | `lib/mgr/labels.ts`, `lib/mgr/tax-treatments.ts`, `lib/mgr/enums.ts` | Stored enum labels and option arrays, imported by forms and by zod validation alike (`tests/boundary.test.ts`). |
 | `lib/mgr/roles.ts` | Role-set predicates. Staff permissions and navigation are the union of the held roles. |
 | `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. Several files carry deliberate local changes, so after a re-add run `git diff components/ui` and put them back. Build every new part on Base UI, never Radix (owner, 2026-12-25). How to add one, and the move of the older Radix parts: `.agents/superpowers/plans/2026-09-11-base-ui-progressive-migration.md`. |
+| `app/shadcn.css` | The base styles `components/ui/` relies on, copied unchanged from the shadcn package; its header says which version and when to copy it again. |
 | `components/mgr/` | Product composites over `components/ui`: `app-shell.tsx` is the one staff and portal shell, `command-form.tsx` is every mutation form's surface (Sheet on phone, Dialog on desk), and `e.tsx` is the `E.*` vocabulary. |
 | `lib/mgr/nav.ts` | Navigation manifests, role filtering, active-tab resolution and browser-tab titles. |
 | `app/globals.css`, `app/layout.tsx` | Design tokens, fonts, coarse-pointer target sizes and the inline theme boot script. |
@@ -161,7 +162,8 @@ If nothing fits, say what you checked before adding a control.
 | Document or record state | `E.status(label, tone)` | A coloured word |
 | Icon | `Icon` (`icon.tsx`), or a QuickBooks, Square or Slack mark from `brand-icons.tsx`; `docs/plans/hugeicons.md` says where icons go and how to find a name | The Hugeicons package component directly, or Lucide where that plan does not allow it |
 | Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
-| Caution or consequence | `E.note` (amber), `E.info` (blue); `E.help` beside the title for what a page is for | `E.info` for a routine fact |
+| What a page, section or field means | `E.help` beside a title or heading; the `help` option on `E.edit`, `E.pick`, `E.picks`, `E.searchPick` and `E.fld` | A standing paragraph |
+| Caution or consequence of an action | `E.note` (amber), `E.info` (blue), or the field's own `note` option; one visible sentence | `E.help`, which hides it |
 | Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
 
 ## Iron rules

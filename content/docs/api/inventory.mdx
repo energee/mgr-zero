@@ -10,7 +10,7 @@ history admissible for excise reporting.
 
 `reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
 
-`record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity.
+`record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity. A chat-origin preview of a dated count is refused with `400 bad_request`, so send a dated count with `origin` `ui`.
 
 `get_inventory_value` returns one total for the brewery, with its uncosted units. Cost freezes at packaging close from consumed-lot receipt costs (or last cost for untracked materials), batch knockout volume after brew-record corrections, barrels drawn, and the standard packaging bill of material. It has no as-of date or historical backfill.
 
@@ -26,7 +26,12 @@ never its requested quantity. After a partial pick, a line never picked counts a
 zero, so a receipt quantity for it is refused. If the transfer has a stop on a route
 that has not departed, depart the route or remove the stop before receiving.
 `get_stock_transfer` reads a line with no pick as `qty_picked: 0`, not `null`,
-on a picked or in-transit transfer.
+on a picked or in-transit transfer. Once a transfer is received, each line also
+has `qty_received`, worked out from the ledger rows. Those rows name the item
+and the bin, not the line. Lines with the same item and the same two bins share
+the amount: picked lines are filled first, then in entry order. `qty_received`
+is `null` when one item's lines cross between several source and destination
+bins and the bin totals do not settle the line.
 
 `create_bin` and `update_bin` reject a name already used by another bin at the same
 location, comparing after trimming spaces and ignoring case. The refusal is
@@ -251,7 +256,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One stock transfer with its lines, location and bin names
+One stock transfer with its lines, location and bin names, and what each line received
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -302,7 +307,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Immutable movements newest-first as &#123; rows, nextCursor &#125;, plus total for a numbered page, with location/bin/lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation
+Immutable movements newest-first as &#123; rows, nextCursor &#125;, plus total for a numbered page, with location (name and uses), bin and lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation
 
 | Field | Type | Required |
 | --- | --- | --- |
