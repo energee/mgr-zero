@@ -24,7 +24,7 @@ export function CommandRecoveryView({ rows, busy, error, onRetry, onDiscard }: {
 }) {
   if (!rows.length && !error) return null;
   return <section aria-label="Unresolved requests" className="space-y-3 rounded-xl border p-4">
-    {E.note("An earlier request may have completed. Retry or discard it before submitting that action again. Recovery stays in this browser tab across reloads; nothing is sent automatically.")}
+    {E.note("An earlier request may have completed. Retry or discard it before you repeat that action. It is kept in this tab only.")}
     <CommandFormMessage error={error} />
     {rows.map(row => <div key={row.requestId} className="space-y-2">
       <p>{sentenceCase(row.name.replace(/^upsert_/, "save_"))} · {row.path}</p>
@@ -37,7 +37,7 @@ export function CommandRecoveryView({ rows, busy, error, onRetry, onDiscard }: {
         </div>;
       })}</dl></details>
       <ConfirmDiscard busy={busy} onDiscard={() => onDiscard?.(row.requestId)}
-        note="MGR will stop offering this retry and will not send it. Check the result first: open the record and confirm whether the change was saved."
+        note="Check the record first: the change may already be saved. MGR will not offer or send this request again."
         retry={E.btn("Retry saved request", busy ? "p disabled" : "p", undefined, () => onRetry?.(row.requestId))} />
     </div>)}
   </section>;

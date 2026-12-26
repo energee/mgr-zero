@@ -265,6 +265,7 @@ const AUTHENTICATED_RPCS = [
   "snooze_notification(uuid,uuid,timestamp with time zone,uuid)",
   "update_bin(uuid,uuid,text,uuid)",
   "update_draft_order(uuid,uuid,date,text,text,jsonb,uuid,boolean,uuid,uuid,boolean)",
+  "set_taproom_bin(uuid,uuid,uuid,uuid)",
   "update_location(uuid,uuid,text,location_kind[],uuid)",
   "update_purchase_order(uuid,uuid,uuid,date,jsonb,uuid)",
   "update_sku(uuid,uuid,boolean,text,uuid,uuid,boolean,numeric,boolean,boolean,boolean)",

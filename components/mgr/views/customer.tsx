@@ -8,7 +8,6 @@ import { PAYMENT_TERMS } from "@/lib/mgr/enums";
 import { COUNTRY_OPTIONS, CUSTOMER_TYPE_OPTIONS, PAYMENT_TERM_LABEL, sentenceCase } from "@/lib/mgr/labels";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { E, type FieldControls } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { UsStateField } from "@/components/mgr/us-state-field";
 import { CUSTOMER_ALIAS_HELP, customerNameError, customerStateReason, RELEASE_DELAY_HELP, RELEASE_SHARE_HELP, releaseDelayError, releaseShareError, type CustomerEditValues, type CustomerViewModel } from "@/lib/mgr/customer-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -22,21 +21,17 @@ const TAX_OPTIONS = [{ value: "", label: "Inherit sale channel" }, ...TAX_TREATM
 
 /** Shared by the new-customer dialog and inline customer detail. */
 export function CustomerSaleChannelField({ value, channels, controls }: { value: string; channels: { id: string; name: string }[]; controls: FieldControls }): ReactNode {
-  const helpId = controls.id ? `${controls.id}-help` : undefined;
   return E.pick("Sale channel", value, channels.map(channel => ({ value: channel.id, label: channel.name === "DTC" ? "Direct to consumer (DTC)" : channel.name })), {
     ...controls,
     required: true,
-    "aria-describedby": helpId,
-    description: <FieldDescription id={helpId}>The sale channel sets prices and the default tax treatment. An Export channel does not override a customer’s tax treatment.</FieldDescription>,
+    help: "Sets prices and the default tax treatment. An Export channel does not override a customer’s own tax treatment.",
   });
 }
 
 export function CustomerTaxTreatmentField({ value, controls }: { value: string; controls: FieldControls }): ReactNode {
-  const helpId = controls.id ? `${controls.id}-help` : undefined;
   return E.pick("Tax treatment", value, TAX_OPTIONS, {
     ...controls,
-    "aria-describedby": helpId,
-    description: <FieldDescription id={helpId}>Inherit the channel default or override it for this customer. Export tax treatment means shipment outside the US without payment of tax.</FieldDescription>,
+    help: "Inherit the channel default, or override it for this customer. Export means shipped outside the US without payment of tax.",
   });
 }
 
@@ -47,13 +42,9 @@ export function CustomerAccountFields({ values, controls }: {
   values: CustomerAccountValues;
   controls: Record<keyof CustomerAccountValues, FieldControls>;
 }) {
-  const aliasHelpId = controls.alias.id ? `${controls.alias.id}-help` : undefined;
   return <>
     {E.edit("Customer name", values.name, "text", undefined, { ...controls.name, required: true })}
-    <div className="flex min-w-0 flex-col gap-2">
-      {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, "aria-describedby": aliasHelpId })}
-      <FieldDescription id={aliasHelpId}>{CUSTOMER_ALIAS_HELP}</FieldDescription>
-    </div>
+    {E.edit("Alias", values.alias, "text", undefined, { ...controls.alias, help: CUSTOMER_ALIAS_HELP })}
     {E.pick("Type", values.type, CUSTOMER_TYPE_OPTIONS, controls.type)}
     {E.pick("Country", values.country, COUNTRY_OPTIONS, { ...controls.country, required: true })}
     {values.country === "US"
@@ -158,7 +149,6 @@ export function CustomerView({
                 ? ("portalUsers" in detail ? detail.portalUsers : null)
                 : E.act("Invite")}
             </div>
-            <p className="text-sm text-muted-foreground">Buyer access to orders and invoices.</p>
             {model.portalUsers.length || model.invitations.length ? <div className="flex flex-col gap-3">
               {model.portalUsers.map(u => <div key={u.key}>
                 {E.row(u.email, "", detail ? detail.revokePortalUser?.[u.key] : <RevokePortalUserControl name={u.email} />)}
@@ -176,14 +166,8 @@ export function CustomerView({
               <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={controls("saleChannelId")} />
               <CustomerPaymentTermsField value={values.paymentTerms} controls={controls("paymentTerms")} />
               <CustomerTaxTreatmentField value={values.taxTreatment} controls={controls("taxTreatment")} />
-              <div className="flex min-w-0 flex-col gap-2">
-                {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), "aria-describedby": `${formId}-release-delay-help`, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
-                <FieldDescription id={`${formId}-release-delay-help`}>{RELEASE_DELAY_HELP}</FieldDescription>
-              </div>
-              <div className="flex min-w-0 flex-col gap-2">
-                {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), "aria-describedby": `${formId}-release-share-help`, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
-                <FieldDescription id={`${formId}-release-share-help`}>{RELEASE_SHARE_HELP}</FieldDescription>
-              </div>
+              {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), help: RELEASE_DELAY_HELP, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
+              {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), help: RELEASE_SHARE_HELP, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
             </div>
           </section>
           <section aria-label="Customer activity" className="flex flex-col gap-3">

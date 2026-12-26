@@ -63,14 +63,19 @@ export function shipSourceLabel(stock: ShipSources["stock"][number], bins: { id:
 const pickedOf = (l: ShipSnapshot["lines"][number]) => Number(l.qty_picked ?? 0);
 const shipOf = (l: ShipSnapshot["lines"][number]) => Number(l.qty_shipped ?? pickedOf(l));
 
+/** The quantity a line should ship: what was ordered, or the pick when an older line was picked above its order. */
+const dueOf = (l: ShipSnapshot["lines"][number]) => Math.max(Number(l.qty_ordered), pickedOf(l));
+
+/** A line shipping less than was ordered needs a reason, however it was picked; ship_order refuses it without one (#2528). */
+export const shipsShort = (l: ShipSnapshot["lines"][number], qty: number) => qty < dueOf(l);
+
 /** Map get_order plus proposed ship qtys (qty_shipped, else qty_picked). */
 export function toShipViewProps({ order, lines, locations, invoiceTiming: asked = "now", backHref }: ShipSnapshot): ShipViewModel {
   const pickup = Boolean(order.pickup);
   const invoiceTiming = pickup ? "now" : asked;
   const source = locations.find((l) => l.id === order.from_location_id)?.name ?? "—";
   const dest = stateOrCountry(order.ship_tos);
-  const anyShort = lines.some((l) => shipOf(l) < pickedOf(l));
-  const short = lines.find((l) => shipOf(l) < pickedOf(l));
+  const short = lines.find((l) => shipsShort(l, shipOf(l)));
   const tape: [string, string][] = [];
   for (const l of lines) {
     const qty = shipOf(l);
@@ -98,15 +103,15 @@ export function toShipViewProps({ order, lines, locations, invoiceTiming: asked 
       return {
         key: l.id,
         ...lineLabel(l.skus),
-        detail: anyShort ? `ordered ${ordered} · picked ${picked}` : `picked ${picked}`,
+        detail: short ? `ordered ${ordered} · picked ${picked}` : `picked ${picked}`,
         qty,
         picked,
-        tone: qty < picked ? "w" : "ok",
+        tone: shipsShort(l, qty) ? "w" : "ok",
         shortReason: l.short_reason ?? undefined,
       };
     }),
     shortNote: short
-      ? `Shipping ${shipOf(short)} of ${pickedOf(short)} ${shortNameWord}: the remaining ${pickedOf(short) - shipOf(short)} is cancelled and its allocation released. There is no backorder.`
+      ? `Shipping ${shipOf(short)} of ${dueOf(short)} ${shortNameWord}: the remaining ${dueOf(short) - shipOf(short)} is cancelled and its allocation released. There is no backorder.`
       : undefined,
     pickup,
     invoiceTiming,

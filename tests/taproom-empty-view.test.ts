@@ -44,7 +44,7 @@ const headers = {
 describe.each(Object.entries(headers))("%s header", (title, screen) => {
   it("follows the title with links to the other two pages, keeping the location in them", () => {
     const html = renderToStaticMarkup(screen(TWO));
-    const links = new RegExp(`<h1[^>]*>${title}</h1>(?:</div>)+<div[^>]*>((?:<a [^>]*>[^<]*</a>)+)</div>`).exec(html)?.[1];
+    const links = new RegExp(`<h1[^>]*>${title}</h1>(?:<button[^>]*aria-label="About this page"[\\s\\S]*?</button>)?(?:</div>)+<div[^>]*>((?:<a [^>]*>[^<]*</a>)+)</div>`).exec(html)?.[1];
     const pages = [["Weekly count", countHref], ["Tap board", boardHref], ["Variance by brand", varianceHref]].filter(([label]) => label !== title);
     expect([...links?.matchAll(/href="([^"]*)"[^>]*>([^<]*)</g) ?? []].map(([, href, label]) => [label, href])).toEqual(pages);
   });
