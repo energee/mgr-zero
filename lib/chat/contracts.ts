@@ -46,14 +46,6 @@ export type PortableNotification = Omit<z.infer<typeof portableNotificationSchem
   actions: readonly PortableAction[];
 };
 
-export type ChatCapabilitySet = {
-  personalDelivery: boolean;
-  persistentHome: boolean;
-  privateSharedSummary: boolean;
-  messageUpdate: boolean;
-  modal: boolean;
-};
-
 export type ChatPreviewId =
   | "settings-disconnected" | "settings-active" | "link"
   | "app-home" | "personal-dm" | "team-digest" | "preferences"

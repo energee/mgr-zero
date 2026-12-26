@@ -307,6 +307,16 @@ describe("adjustment reasons", () => {
   });
 });
 
+it("names the destination taproom on the order, the Orders list and the pick sheet", async () => {
+  const tap = await seedLocation(b.id, { name: "Tap destination", uses: ["taproom"] });
+  const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId, qty: 1 }] }, adminCtx) as { order_id: string };
+  type Named = { id: string; to_location: { name: string } | null };
+  const { order } = await runCommand("get_order", { orderId }, adminCtx) as { order: Named };
+  const { rows } = await runCommand("list_orders", { limit: 200 }, adminCtx) as { rows: Named[] };
+  const sheet = await runCommand("daily_pick_sheet", {}, adminCtx) as Named[];
+  for (const named of [order, ...[rows, sheet].map(list => list.find(row => row.id === orderId))]) expect(named?.to_location).toEqual({ name: "Tap destination" });
+});
+
 describe("taproom pars", () => {
   it("par 0 removes the replenishment target (#472)", async () => {
     const tap = await seedLocation(b.id, { name: "Tap par", uses: ["taproom"] });
@@ -315,6 +325,41 @@ describe("taproom pars", () => {
     expect(before.map(s => [s.skuId, s.par])).toEqual([[skuId, 4]]);
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 0 }, adminCtx);
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
+  });
+
+  it("does not suggest what open orders already bring to this taproom", async () => {
+    const tap = await seedLocation(b.id, { name: "Tap restock", uses: ["taproom"] });
+    const other = await seedLocation(b.id, { name: "Other tap", uses: ["taproom"] });
+    await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 6 }, adminCtx);
+    const suggestion = async () => {
+      const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onOrder: number; suggested: number }[];
+      return [row.onOrder, row.suggested];
+    };
+    const replenish = async (toLocationId: string, qty: number) => (await runCommand("create_replenishment_order",
+      { fromLocationId: whId, toLocationId, lines: [{ skuId, qty }] }, adminCtx) as { order_id: string }).order_id;
+    await replenish(other.id, 5);
+    expect(await suggestion()).toEqual([0, 6]);
+
+    const orderId = await replenish(tap.id, 4);
+    expect(await suggestion()).toEqual([4, 2]);
+    // A short pick brings only what was picked.
+    const { lines } = await runCommand("get_order", { orderId }, adminCtx) as { lines: { id: string }[] };
+    await runCommand("record_pick", { orderId, picks: [{ lineId: lines[0].id, qty: 3 }] }, adminCtx);
+    expect(await suggestion()).toEqual([3, 3]);
+    // Adding another beer reopens the order for picking; the short count still stands until its own line is raised.
+    const extra = (await seedCatalog(b.id, { product: "Added beer" })).skuId;
+    const adjust = (qty: number) => runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "customer_request", lines: [{ skuId, qty }, { skuId: extra, qty: 1 }] }, adminCtx);
+    await adjust(4);
+    expect(await suggestion()).toEqual([3, 3]);
+    await adjust(5);
+    expect(await suggestion()).toEqual([5, 1]);
+
+    const { order_id: draft } = await runCommand("create_order", { kind: "taproom_transfer", fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId, qty: 9 }] }, adminCtx) as { order_id: string };
+    expect(await suggestion()).toEqual([5, 1]);
+    await runCommand("submit_order", { orderId: draft }, adminCtx);
+    expect(await suggestion()).toEqual([14, 0]);
+    await runCommand("cancel_order", { orderId: draft, reason: "Not needed" }, adminCtx);
+    expect(await suggestion()).toEqual([5, 1]);
   });
 });
 
@@ -377,5 +422,32 @@ describe("standing taproom allocations", () => {
     expect(read.shipment.invoices).toEqual([{ id: invoice.id, invoice_no: invoice.invoice_no }]);
     const bill = await runCommand("get_invoice", { invoiceId: invoice.id }, adminCtx) as { invoice: { shipments: { orders: { id: string; order_no: number } | null } | null } };
     expect(bill.invoice.shipments?.orders).toEqual({ id: order.id, order_no: read.order.order_no });
+  });
+});
+
+describe("kegs on tap", () => {
+  const available = async (sku: string) => Number((await runCommand("get_atp", { skuId: sku }, adminCtx) as { qty: number }[])[0]?.qty ?? 0);
+  const receive = (sku: string, at: { id: string; binId: string }, qty: number) => ins("inventory_movements", {
+    brewery_id: b.id, sku_id: sku, location_id: at.id, bin_id: at.binId, qty, type: "opening_balance", created_by: adminCtx.userId });
+  const tap = async (sku: string, at: { id: string }) => (await runCommand("tap_keg", { locationId: at.id, keg: { skuId: sku }, openingFill: 1 }, adminCtx) as { id: string }).id;
+
+  it("are not available to sell, and kicking one changes nothing for wholesale", async () => {
+    const taproom = await seedLocation(b.id, { name: "Tapped stock", uses: ["taproom"] });
+    const keg = await seedCatalog(b.id, { product: "Tapped", sku: "Tapped keg", packageType: "keg", bblPerUnit: .5 });
+    await receive(keg.skuId, taproom, 2);
+    const interval = await tap(keg.skuId, taproom);
+    expect(await available(keg.skuId)).toBe(1);
+    await runCommand("kick_keg", { openIntervalId: interval, closeFill: 0, reason: "Kicked empty" }, adminCtx);
+    expect(await available(keg.skuId)).toBe(1);
+  });
+
+  it("count only against stock at their own location, from the day it is recorded", async () => {
+    const taproom = await seedLocation(b.id, { name: "Late paperwork", uses: ["taproom"] }), warehouse = await seedLocation(b.id, { name: "Full of it" });
+    const keg = await seedCatalog(b.id, { product: "Late", sku: "Late keg", packageType: "keg", bblPerUnit: .5 });
+    await receive(keg.skuId, warehouse, 5);
+    await tap(keg.skuId, taproom);
+    expect(await available(keg.skuId)).toBe(5);
+    await receive(keg.skuId, taproom, 1);
+    expect(await available(keg.skuId)).toBe(5);
   });
 });

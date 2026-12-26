@@ -18,6 +18,7 @@ import BeerPage from "../app/(app)/beer/page";
 import LocationsPage from "../app/(app)/locations/page";
 import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
+import TapBoardPage from "../app/(app)/taproom/board/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
 import { RefreshOnReturn } from "../components/mgr/refresh-on-return";
 import { SearchSheet } from "../components/mgr/search-palette";
@@ -26,6 +27,9 @@ import type * as PageQuery from "../lib/mgr/page-query";
 const pageState = vi.hoisted(() => ({
   roles: ["taproom"] as StaffRole[],
   calls: [] as string[],
+  quickBooks: { connected: false, state: "disconnected", realmLabel: null as string | null },
+  unsent: 0,
+  failing: [] as string[],
   taps: [] as { sku_id: string; sku_name: string }[],
   priorCount: null as { id: string; counted_on: string } | null,
 }));
@@ -41,14 +45,15 @@ vi.mock("@/lib/auth/request-context", () => ({
 }));
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
 vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined }));
-vi.mock("@/lib/mgr/page-query", async importOriginal => ({
-  ...(await importOriginal<typeof PageQuery>()),
-  runPageQuery: async (name: string) => {
+vi.mock("@/lib/mgr/page-query", async importOriginal => {
+  const runPageQuery = async (name: string) => {
     pageState.calls.push(name);
     switch (name) {
       case "get_today": return [];
       case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
       case "list_open_taps": return pageState.taps;
+      case "list_tap_history": case "list_skus": return [];
+      case "list_bins": return [{ id: "dry", name: "Dry", for_taproom: false }, { id: "bin", name: "Cold", for_taproom: true }];
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
@@ -66,13 +71,20 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
       };
       case "list_invoice_questions": return [];
       case "list_agent_proposals": return [];
-      case "get_qbo_connection": return { connected: false, state: "disconnected", realmLabel: null };
+      case "get_qbo_connection": return pageState.quickBooks;
+      case "list_invoices": return { rows: [], nextCursor: null, total: pageState.unsent };
+      case "get_first_run_state": return { hasLocation: true, hasBrand: true };
       default: throw new Error(`Unexpected page query: ${name}`);
     }
-  },
-}));
+  };
+  return {
+    ...(await importOriginal<typeof PageQuery>()),
+    runPageQuery,
+    optionalPageQuery: async (name: string) => pageState.failing.includes(name) ? undefined : runPageQuery(name),
+  };
+});
 
-beforeEach(() => { pageState.roles = ["taproom"]; pageState.calls = []; pageState.taps = []; pageState.priorCount = null; });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], priorCount: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -95,6 +107,43 @@ describe("live page exclusion decisions", () => {
     pageState.roles = ["taproom", "brewer"]; pageState.calls = [];
     await TodayPage({ searchParams: Promise.resolve({}) });
     expect(pageState.calls).toEqual(["get_today", "list_agent_proposals"]);
+  });
+
+  const todayHtml = async (roles: StaffRole[]) => {
+    pageState.roles = roles;
+    return renderToStaticMarkup((await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0]);
+  };
+
+  it("counts the invoices waiting for QuickBooks on Today for Sales, and only while there are some", async () => {
+    pageState.quickBooks = { connected: true, state: "connected", realmLabel: "Books" };
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
+    pageState.unsent = 3;
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("3 invoices not sent to QuickBooks");
+    expect(html).toContain('href="/invoices?status=unsent"');
+    expect(html).toContain("No tasks due in your queue");
+    pageState.quickBooks = { connected: false, state: "disconnected", realmLabel: null };
+    expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
+  });
+
+  it.each(["get_qbo_connection", "list_invoices"])("still shows Today when %s fails", async name => {
+    Object.assign(pageState, { failing: [name], unsent: 3, quickBooks: { connected: true, state: "connected", realmLabel: "Books" } });
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("No tasks due in your queue");
+    expect(html).not.toContain("not sent to QuickBooks");
+  });
+
+  it("says on Today that QuickBooks needs reconnecting, and links only an Admin to it", async () => {
+    pageState.quickBooks = { connected: false, state: "recovery_required", realmLabel: "Books" };
+    pageState.unsent = 3;
+    const sales = await todayHtml(["sales"]);
+    expect(sales).toContain("QuickBooks needs reconnecting");
+    expect(sales).not.toContain('href="/settings/accounting"');
+    expect(sales).not.toContain("not sent to QuickBooks");
+    const admin = await todayHtml(["admin"]);
+    expect(admin).toContain("Reconnect QuickBooks");
+    expect(admin).toContain('href="/settings/accounting"');
+    expect(await todayHtml(["warehouse", "brewer"])).not.toContain("QuickBooks");
   });
 
   it("passes quiet-hours permission through the live preferences adapter", async () => {
@@ -151,6 +200,20 @@ describe("live page exclusion decisions", () => {
     expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
     pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
     expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
+  });
+
+  it("offers Move stock on both taproom pages only to a role that may move it", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    for (const [role, href] of [["taproom", undefined], ["warehouse", "/locations/tap?moveStock=1"]] as const) {
+      pageState.roles = [role];
+      expect((await TaproomPage(params)).props.model.moveStockHref, role).toBe(href);
+      expect((await TapBoardPage(params)).props.navigation.moveStockHref, role).toBe(href);
+    }
+  });
+
+  it("tells the tap board the name of the location's taproom bin", async () => {
+    const page = await TapBoardPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    expect(page.props.navigation.taproomBin).toBe("Cold");
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {

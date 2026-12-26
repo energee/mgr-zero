@@ -12,7 +12,7 @@ const groups = {
   salesWarehouse: ["customers", "deliveries", "invoice_lines", "invoice_payment_voids", "invoice_payments", "invoices", "lots", "order_deposit_lines", "order_events", "order_lines", "orders", "routes", "sale_channels", "ship_tos", "shipments", "stock_transfer_lines", "stock_transfers"],
   // Every role reads COLA approvals; formula approvals stay Admin and Sales (#965).
   cola: ["brand_approvals"],
-  sales: ["brewery_state_licenses", "channel_prices", "invoice_questions", "price_group_barcodes", "qbo_customer_decisions", "qbo_customer_snapshots", "report_basis_amendments", "report_filings", "reporting_basis_corrections", "state_registrations"],
+  sales: ["brewery_state_licenses", "channel_prices", "invoice_questions", "price_group_barcodes", "report_basis_amendments", "report_filings", "reporting_basis_corrections", "state_registrations"],
   warehouse: ["pos_catalog_items", "pos_catalog_ownership", "pos_catalog_variations", "pos_menu_lines", "pos_menus", "pos_sales", "pos_sale_expectations", "pos_sales_coverage"],
   warehouseTaproom: ["pos_item_mappings", "pos_locations"],
   integrations: ["pos_connections", "qbo_connections", "qbo_pushes"],
@@ -87,7 +87,7 @@ describe("all staff-dependent RLS policies preserve multi-role union (#797)", { 
     // These existing policies sit behind a stricter service-only ACL. Grant only
     // inside this rolled-back owner transaction so SELECT actually exercises RLS,
     // rather than claiming a pre-policy ACL error proves policy correctness.
-    await connection.query("grant select on public.qbo_customer_snapshots, public.qbo_customer_decisions, public.volume_adjustment_reclassifications to authenticated");
+    await connection.query("grant select on public.volume_adjustment_reclassifications to authenticated");
     await connection.query("update public.breweries set portal_fulfillment_location_id=$1 where id=$2", [own.wh.id, own.brewery.id]);
     for (const test of policies) {
       const column = test.table === "breweries" ? "id" : "brewery_id";

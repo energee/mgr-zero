@@ -138,6 +138,10 @@ describe("delivery and route decisions", () => {
 });
 
 describe("stock and replenishment decisions", () => {
+  it("counts kegs on tap in the reason for a shortfall", () => {
+    expect(fulfillmentWorkflow("get_shortfalls", [])?.state).toBe("no_shortfalls");
+    expect(fulfillmentWorkflow("get_shortfalls", [{}])?.recovery).toContain("less our own kegs on tap");
+  });
   it("keeps list guidance scoped to returned rows and uses detail reads instead of blind writes", () => {
     const orders = fulfillmentWorkflow("list_orders", { rows: [{ status: "cancelled", needs_restock: true }], nextCursor: "next" })!;
     expect(orders.attention).toEqual(["restock_pending"]);

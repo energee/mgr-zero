@@ -57,7 +57,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
     ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;
-  const accountingActions = model.hasLocalBalanceDue && canRun(ctx, "write_off_invoice")
+  const accountingActions = model.localBalanceCents != null && canRun(ctx, "write_off_invoice")
     ? [...presentation.actions, "write_off" as const]
     : presentation.actions;
   return (
@@ -69,7 +69,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       correction={memo}
       questionAction={(q) => <MarkAnswered questionId={q.id} />}
       quickbooks={{ detail: presentation.detail }}
-      accountingActions={<QboInvoiceActions invoiceId={invoice.id} invoiceLabel={model.title} kind={invoice.kind} actions={accountingActions} />}
+      accountingActions={<QboInvoiceActions invoiceId={invoice.id} invoiceLabel={model.title} kind={invoice.kind} actions={accountingActions} owedCents={model.localBalanceCents} />}
     />
   );
 }

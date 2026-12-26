@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { closeWithConfirmedMaterials } from "./packaging-fixture";
 // tests/compliance.test.ts — Program 9: the compliance registry (brand
 // approvals, state registrations, brewery licenses), the period report
@@ -200,24 +199,6 @@ describe("approval label images", () => {
 });
 
 describe("registry", () => {
-  it("keeps the recreated pre-image overload private until the forward migration retires it", () => {
-    const identifier = readFileSync(new URL("../supabase/migrations/20261024213409_cola_identifier_format.sql", import.meta.url), "utf8");
-    const reconciliation = readFileSync(new URL("../supabase/migrations/20261024213414_cola_identifier_image_reconciliation.sql", import.meta.url), "utf8");
-    const oldSignature = "public.upsert_brand_approval(uuid,uuid,uuid,public.approval_kind,text,date,date,text,uuid,text[],text)";
-    const currentSignature = "public.upsert_brand_approval(uuid,uuid,uuid,public.approval_kind,text,date,date,text,uuid,text[],text,text)";
-    expect(sql(`begin;
-      alter table public.brand_approvals drop constraint brand_approvals_cola_ttb_id_format;
-      ${identifier}
-      select role || ':' || has_function_privilege(role, '${oldSignature}', 'execute')::text
-        from (values ('anon'), ('authenticated'), ('service_role')) roles(role) order by role;
-      ${reconciliation}
-      select to_regprocedure('${oldSignature}') is null;
-      select has_function_privilege('authenticated', '${currentSignature}', 'execute');
-      select has_function_privilege('anon', '${currentSignature}', 'execute');
-      select has_function_privilege('service_role', '${currentSignature}', 'execute');
-      rollback;`, true)).toEqual(["anon:false", "authenticated:false", "service_role:false", "t", "t", "f", "f"]);
-  });
-
   it("sales records a COLA on a brand, a second identical one conflicts, warehouse is denied", async () => {
     const saved = await runCommand("upsert_brand_approval", { brandId, kind: "cola", ttbId: "23001001000123", approvedOn: "2026-01-15" }, sales) as { id: string; ttb_id: string };
     expect(saved.ttb_id).toBe("23001001000123");
@@ -453,7 +434,7 @@ describe("generate_compliance_report", () => {
     expect(sql(`select occurred_on from inventory_movements where id='${movement.id}'`, true)).toEqual(["2025-09-30"]);
   });
 
-  it("totals beer produced, returns and count differences on each side of a quarter's local midnight", async () => {
+  it("totals beer produced, returns, count differences and opening stock on each side of a quarter's local midnight", async () => {
     const brewery = await makeBrewery();
     expect(brewery.timezone).toBe("America/New_York");
     const owner = await makeStaffCtx(brewery.id);
@@ -470,6 +451,7 @@ describe("generate_compliance_report", () => {
       { ...base, qty: 8, type: "return_in", created_at: after },
       { ...base, qty: 12, type: "adjustment", created_at: after },
       { ...base, qty: -14, type: "adjustment", created_at: after },
+      { ...base, qty: 16, type: "opening_balance", created_at: after },
       // Removals that are not count differences.
       { ...base, qty: -3, type: "loss", created_at: before },
       { ...base, qty: -5, type: "destruction", created_at: after },
@@ -479,6 +461,7 @@ describe("generate_compliance_report", () => {
     // A reversed overage comes out of overage; it is not a shortage.
     const [mistake] = insertFixture<{ id: string }>("inventory_movements", { ...base, qty: 20, type: "adjustment", created_at: after });
     insertFixture("inventory_movements", { ...base, qty: -20, type: "adjustment", compensates_id: mistake.id, created_at: after });
+
 
     async function brew(brewedOn: string, initialBbl: number): Promise<string> {
       const vessel = await runCommand("upsert_vessel", { name: `FV ${brewedOn}`, kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
@@ -494,12 +477,12 @@ describe("generate_compliance_report", () => {
     const figures = async (periodStart: string, periodEnd: string) =>
       (await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd }, owner) as Report).figures;
     const fourth = await figures("2025-10-01", "2025-12-31");
-    expect(fourth).toMatchObject({ beerProduced: 9, returnedToBrewery: 2, countOverage: 8, countShortage: 1, balances: true });
+    expect(fourth).toMatchObject({ beerProduced: 9, returnedToBrewery: 2, countOverage: 8, openingStock: 0, countShortage: 1, balances: true });
     const first = await figures("2026-01-01", "2026-03-31");
-    expect(first).toMatchObject({ beerProduced: 7, returnedToBrewery: 4, countOverage: 6, countShortage: 7, balances: true });
-    // With nothing packaged, returns and overage are all of In.
+    expect(first).toMatchObject({ beerProduced: 7, returnedToBrewery: 4, countOverage: 6, openingStock: 8, countShortage: 7, balances: true });
+    // With nothing packaged, returns, overage and opening stock are all of In.
     expect(fourth.lines.find(line => line.class === "can")!.in).toBe(10);
-    expect(first.lines.find(line => line.class === "can")!.in).toBe(10);
+    expect(first.lines.find(line => line.class === "can")!.in).toBe(18);
   });
 
   it("cross-foots every package class from the ledger and keys removals by frozen tax treatment", async () => {

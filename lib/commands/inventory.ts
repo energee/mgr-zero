@@ -105,7 +105,7 @@ const readRoles = ["admin", "sales", "warehouse"] as const;
 
 type OnHandRow = { brewery_id: string; sku_id: string; location_id: string; qty: number };
 type BinOnHandRow = OnHandRow & { bin_id: string };
-type AtpRow = { brewery_id: string; sku_id: string; qty: number };
+type AtpRow = { brewery_id: string; sku_id: string; qty: number; on_tap: number };
 
 defineQuery({
   name: "get_on_hand", description: "Physical on-hand quantity per SKU and location. Pass skuId for one SKU; omit it for every SKU. Use it for where stock sits; use get_atp for what can still be promised, since on-hand ignores open allocations.",
@@ -161,10 +161,10 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations, across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
+  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations and minus our own kegs on tap (on_tap), across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
   input: bySku, roles: [...readRoles],
   handler: (ctx, i) => completeRows<AtpRow>("Available stock", async (_, after) => {
-    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId);
+    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty, on_tap").eq("brewery_id", ctx.breweryId);
     let counted = ctx.db.from("atp").select("sku_id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.skuId) counted = counted.eq("sku_id", i.skuId);
@@ -256,11 +256,12 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
     packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
+    brandId: z.string().uuid().optional().describe("Keep only SKUs of this brand"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -271,7 +272,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).order("id").limit(PAGE_SIZE);
       if (after) query = query.gt("id", after.id);
       let count = ctx.db.from("skus").select(i.packageType ? "id, formats!inner(package_type)" : "id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
-      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType]] as const) {
+      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType], ["brand_id", i.brandId]] as const) {
         if (value !== undefined) { query = query.eq(column, value); count = count.eq(column, value); }
       }
       const [result, counted] = await Promise.all([query, count]);

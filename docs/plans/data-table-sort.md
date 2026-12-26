@@ -34,7 +34,6 @@ Pass `sortable={false}`, or `{ sortable: false }` to `E.tbl`, when the order is 
 - **Monthly compliance** class lines and state rows follow the TTB report's order, and staff copy them row by row onto the form.
 - **Finished goods** sits under a heading per brand, and **Packaging runs** history under a heading per day. Sorting would scatter the rows from their headings.
 - **Batch** loss history shows a running yield. Its packaging history is newest first.
-- **Pick sheet** totals are grouped by format.
 - **Weekly count**'s saved receipt.
 - **Price groups** is a hand-drawn grid of inline editors in saved order, not a `RecordTable`.
 

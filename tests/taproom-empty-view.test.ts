@@ -56,3 +56,13 @@ describe.each(Object.entries(headers))("%s header", (title, screen) => {
     expect(renderToStaticMarkup(screen(TWO))).toMatch(/<label[^>]*>Location<\/label>/);
   });
 });
+
+describe("Move stock in the header", () => {
+  const moveStockHref = "/locations/a?moveStock=1";
+  it.each([
+    ["Weekly count", createElement(WeeklyCountView, { model: { moveStockHref, locations: TWO, location: "a", roles: [], lotLabels: {}, history: [], timeZone }, draft: null })],
+    ["Tap board", createElement(TapBoardView, { state: { snapshot: { open: [], history: [] }, sheet: null }, skus: [], timeZone, navigation: { moveStockHref, locations: TWO, location: "a" } })],
+  ])("%s links to it for someone who may restock the taproom", (_title, view) => {
+    expect(renderToStaticMarkup(view)).toContain(`href="${moveStockHref}">Move stock</a>`);
+  });
+});

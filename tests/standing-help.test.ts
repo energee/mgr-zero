@@ -147,11 +147,11 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
   // Rendered closed, an ⓘ holds no text, so a sentence found here is one the reader sees.
   const kegSku = { ...toSkuViewProps(skuHazyHalf), showKegPool: true };
   const can = { name: "16oz can", unit: "each", lotTracked: false };
-  const planned = { revision: "1", planned: [{ ...can, materialId: "can", qty: 24 }], sources: [], materials: [{ ...can, id: "can" }], lots: [] };
+  const planned = { revision: "1", planned: [{ ...can, materialId: "can", qty: 24, bom: [] }], sources: [], materials: [{ ...can, id: "can" }], lots: [] };
   const turn = { title: "Batch", vesselId: "v", vessels: [], initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [] };
   const channelRule = "A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies to lines added later, and to a draft once it is saved again or its buyer submits it.";
   const kegPoolRule = "Orders not yet shipped use the new pool; deposits on submitted orders stay.";
-  const plannedRule = "Used starts at the planned amount. Change it to what the run used.";
+  const plannedRule = "Used is worked out from the counts. Change it if the run used a different amount.";
   const correction = { plan: planned, rows: [], locations: [], bins: [], reason: "" };
   const closes = "A closed keg’s entry cannot be edited or deleted.";
   const release = { qty: "10", ordersCloseOn: "" };
@@ -166,7 +166,7 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
     ["Close packaging run", createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [] }), `Used plus lost comes off stock. ${plannedRule}`],
     ["Correct material actuals", createElement(PackagingMaterialCorrection, correction), "Later stock use, a completed batch or a filed report blocks a correction."],
     ["Add brew turn", createElement(BrewDayView, { model: turn }), "Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit."],
-    ["Tap keg", createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }), "Tapping a keg does not change stock."],
+    ["Tap keg", createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], taproomBin: "Cold", timeZone: "UTC" }), "If Cold has no spare, one moves there from a bin that does."],
     ["Kick keg", createElement(TapKegView, { sheet: kickKeg, skus: [], timeZone: "UTC" }), closes],
     ["Repack", createElement(RepackView, { model: repackCase }), "Repack does not record damage."],
     ["Set standing allocation", createElement(ReplenishmentQuantityView, { kind: "standing", location: "Taproom", skus: [], skuId: "", qty: "4" }), "Holds stock for this taproom without an order, so there is less to promise elsewhere."],
@@ -193,9 +193,11 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
     // A correction starts from what was recorded, not from the plan; a plan without materials starts from nothing.
     const actuals = (props: object) => text(createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [], ...props }));
     expect(actuals({ restoring: true })).not.toContain(plannedRule);
-    expect(actuals({ plan: { ...planned, planned: [] } })).not.toMatch(/comes off stock|Used starts/);
+    expect(actuals({ plan: { ...planned, planned: [] } })).not.toContain("comes off stock");
     const extra = { key: "extra", materialId: "can", locationId: "", binId: "", lotId: null, used: "1", loss: "", unused: "" };
-    expect(actuals({ plan: { ...planned, planned: [] }, rows: [extra] })).toMatch(/comes off stock\.(?! Used starts)/);
+    const unplanned = actuals({ plan: { ...planned, planned: [] }, rows: [extra] });
+    expect(unplanned).toContain("comes off stock.");
+    expect(unplanned).not.toContain(plannedRule);
     expect(text(createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }))).not.toContain(closes);
     expect(text(createElement(ReplenishmentQuantityView, { kind: "par", location: "Taproom", skus: [], skuId: "", qty: "4" }))).not.toContain("promise elsewhere");
   });

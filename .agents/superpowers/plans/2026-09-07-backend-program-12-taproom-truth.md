@@ -10,12 +10,13 @@ the caller-supplied completion loss first sketched here.
 ## Weekly count
 
 - The count is the inventory source. Point-of-sale data only gives the expected figure
-  and never posts. Nothing on the tap board posts to the finished-goods ledger.
+  and never posts. On the tap board, closing our own keg at Empty posts
+  one depletion, and tapping one can move a keg into the taproom bin (schema design §16.15).
 - A count that matches stock still saves its header and every line. It writes no
   movement, and needs no Taproom channel or POS connection.
 - `get_taproom_count({ countId })` returns the saved count, its prior count, every
   observation and the frozen BBL of each linked movement.
-- `get_taproom_count_snapshot({ locationId })` returns every current movement bucket whose recorded stock is not zero, with safe bin/SKU labels, today's brewery-local date, prior count identity, and a revision binding relevant movement IDs and prior count. SQL aggregation reads beyond API row limits. No raw lots or printed lot codes are exposed.
+- `get_taproom_count_snapshot({ locationId })` returns every current movement bucket whose recorded stock is not zero, in the taproom bin or, when none is named, at the location, with safe bin/SKU labels, today's brewery-local date, prior count identity, and a revision binding relevant movement IDs and prior count. SQL aggregation reads beyond API row limits. No raw lots or printed lot codes are exposed.
 - `record_taproom_count` is open to Admin, Warehouse and Taproom. Quantities are whole
   packaged units remaining. A partly full keg counts as one until it is gone. Fill chips
   never enter the ledger.

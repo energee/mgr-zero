@@ -35,7 +35,7 @@ type Location = { id: string; name: string; uses: string[] };
 type Bin = { id: string; location_id: string; name: string };
 type SaleChannel = { id: string; name: string; tax_treatment: string; system_code: string | null };
 type BinOnHandRow = { sku_id: string; location_id: string; bin_id: string; qty: string };
-type AtpRow = { sku_id: string; qty: string };
+type AtpRow = { sku_id: string; qty: string; on_tap: string };
 type Movement = { compensates_id: string | null; bin_id: string; bbl: string; dest_state: string | null; sale_channel_id: string | null; ref: string | null; ref_kind: string | null; ref_label: string | null; lots: { code: string } | null; id: string; created_at: string; occurred_on: string; type: string; qty: string; sku_id: string; location_id: string; note: string | null };
 
 type InventorySearch = { page?: string | string[]; limit?: string | string[]; movementType?: string; recordMovement?: string; movementHandoff?: string; skuId?: string; locationId?: string; binId?: string; lotId?: string; qty?: string; type?: string; saleChannelId?: string; destState?: string; note?: string };

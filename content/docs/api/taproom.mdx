@@ -6,7 +6,8 @@ description: "Taproom counts, taps, kegs and replenishment."
 ### Physical counts
 
 1. **Prepare.** `get_taproom_count_snapshot` returns every bin, SKU and lot bucket
-   whose recorded stock is not zero, with a `revision`.
+   whose recorded stock is not zero, with a `revision`. It uses the location's
+   [taproom bin](#taproom-bin) when one is named, and every bin there otherwise.
    `lotId: null` names untracked stock, never automatic allocation.
 2. **Print, if needed.** `get_taproom_print_labels` takes that exact `revision`, refuses a changed one,
    and returns only current positive Taproom stock. Each bucket keeps its row number from the complete
@@ -20,6 +21,10 @@ never changes the posting.
 
 Omitted, duplicate, extra, fractional, negative, overcount, historical and same-day repeat submissions are
 refused. Changed stock, a new prior count or a new brewery-local date needs a fresh snapshot.
+
+A count or correction that lowers a beer's stock below its open kegs on tap at the location is refused. The
+error names the kegs and the stock left. Kick the empty kegs first, or count the kegs still on tap. Only the
+bins being counted are checked, and when the taproom bin is one of them, that bin alone.
 
 `correct_taproom_count` lets an Admin replace only the latest uncorrected count, once.
 
@@ -45,8 +50,8 @@ response.
 A taproom holds stock like any other location, with two additions: a par level per SKU, and standing
 allocations that reserve stock against a recurring need. Setting a standing allocation to zero releases it.
 
-Replenishment reads the gap between par and on-hand and suggests a transfer
-quantity. `create_replenishment_order` turns those quantities into an
+Replenishment suggests a transfer quantity: par less what is on hand and what
+open taproom orders already bring. `create_replenishment_order` turns those quantities into an
 already-confirmed taproom transfer, skipping the draft and submit steps.
 
 ### Kegs
@@ -64,6 +69,36 @@ refund is its own credit memo.
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts
 Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count
 that changes while the query pages returns a conflict instead of partial totals; reload.
+
+### Kicking kegs
+
+`kick_keg` closes an open keg interval, opened with `tap_keg`, at `closeFill` `0`, `0.25` or `0.5`. `swap_keg`
+closes its outgoing keg the same way and opens the replacement in one call.
+
+- Closing an own keg at `0` posts one taproom depletion of one unit of its beer. It comes from the location's
+  taproom bin first, oldest lot first, then from another bin there. Stock already picked for an open order or
+  transfer is not used. If no other stock is free, nothing leaves.
+- The response's `movement_id` names that depletion (`outgoing.movement_id` for `swap_keg`). It is `null` when no
+  stock leaves: a partly full keg, a guest keg, or no free stock of that beer at the location. The interval still
+  closes.
+- Undo a mistaken kick with `reverse_inventory_movement` on `movement_id`, which needs a note. To put the keg back
+  on tap, open it again with `tap_keg`.
+- Retry with the same `requestId`, as for every write. Closing an interval that is already closed returns a
+  conflict that names who closed it and when.
+
+### Taproom bin [#taproom-bin]
+
+`set_taproom_bin` is admin-only. Send the location's `locationId` and the `binId` of a bin at that location, or
+`null` to clear the mark. Naming a bin replaces the one named before.
+
+- The location must be an owned place with the taproom use, and the bin must belong to it. Otherwise the write is
+  refused.
+- The weekly count then lists only that bin, and a kick takes its keg from there first. `list_bins` shows the mark
+  as `for_taproom`.
+- Beer in other bins at the location is outside the count and outside the check against kegs on tap. Move the
+  kegs on tap into this bin before you name it.
+- A bin marked as the taproom bin cannot be deleted while its location is a taproom. `delete_bin` refuses it.
+- Retry with the same `requestId`, as for every write.
 
 {/* ops:taproom */}
 
@@ -264,7 +299,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
+Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer, or held by another tap. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -411,7 +446,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
+Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -428,7 +463,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's
+Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, a tapped keg moves into it, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -465,7 +500,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is &#123;skuId&#125; or &#123;label, nominalBbl&#125;; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. An own outgoing keg closed empty leaves finished goods as in kick_keg, with its depletion in outgoing.movement_id; the incoming keg changes no inventory
+Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is &#123;skuId&#125; or &#123;label, nominalBbl&#125;; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. An own outgoing keg closed empty leaves finished goods as in kick_keg, with its depletion in outgoing.movement_id; an own incoming keg moves stock as in tap_keg
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -487,7 +522,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Open a keg interval at an owned taproom. keg is &#123;skuId&#125; for an own packaged keg or &#123;label, nominalBbl&#125; for a guest; freezes size and flags absent stock. Optional tap numbers may repeat. Does not change inventory
+Open a keg interval at an owned taproom. keg is &#123;skuId&#125; for an own packaged keg or &#123;label, nominalBbl&#125; for a guest; freezes size. Optional tap numbers may repeat. When the location's taproom bin has no spare keg of that beer, one moves into it from another bin there, oldest lot first, never a keg picked for an order or transfer. not_in_inventory is true for a guest keg, and when the location had no free keg
 
 | Field | Type | Required |
 | --- | --- | --- |

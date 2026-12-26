@@ -33,7 +33,8 @@ export function moveDone(todo: string, progress: string, target: string, date: s
   if (!/^## Done\n/m.test(progress)) throw new Error("PROGRESS.md has no ## Done section");
   return {
     todo: todo.replace(`- [ ] ${hit}\n`, ""),
-    progress: progress.replace(/^## Done\n/m, `## Done\n- ${date} — ${hit} (#${pr})\n`),
+    // A function, because `$` in the item would be special in a replacement string.
+    progress: progress.replace(/^## Done\n/m, () => `## Done\n- ${date} — ${hit} (#${pr})\n`),
   };
 }
 
@@ -53,7 +54,7 @@ export function dropClosed(todo: string, progress: string, closed: number[], dat
     if (issue === null || !closed.includes(issue)) continue;
     next = {
       todo: next.todo.replace(`- [ ] ${item}\n`, ""),
-      progress: next.progress.replace(/^## Done\n/m, `## Done\n- ${date} — ${item} (issue closed)\n`),
+      progress: next.progress.replace(/^## Done\n/m, () => `## Done\n- ${date} — ${item} (issue closed)\n`),
     };
   }
   return next;

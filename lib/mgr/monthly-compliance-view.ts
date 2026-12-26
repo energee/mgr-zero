@@ -62,6 +62,7 @@ const FORM_FIGURES: { key: FormFigure; title: string; detail: string }[] = [
   { key: "beerProduced", title: "Beer produced", detail: "Adds each brew turn's volume, by Brewed on." },
   { key: "returnedToBrewery", title: "Returned to brewery", detail: "Adds beer returned to finished goods. Included in In." },
   { key: "countOverage", title: "Count overage", detail: "Adds adjustments that added stock. Included in In." },
+  { key: "openingStock", title: "Opening stock entered", detail: "Adds opening balances. Included in In." },
   { key: "countShortage", title: "Count shortage", detail: "Adds adjustments that removed stock. Included in Out." },
 ];
 const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;

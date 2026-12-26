@@ -4,6 +4,7 @@ import { Fragment, useId, useMemo, type FormEventHandler, type ReactNode } from 
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
+import { OnHand } from "@/components/mgr/views/finished-goods";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import type { ReplenishmentAllocation, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
@@ -94,20 +95,20 @@ export function ReplenishmentView({
           },
         })}</div>
         {suggestions.length ? <RecordTable
-          headers={["SKU", "Par", "On hand", "Suggested", "Transfer qty"]}
-          align={["l", "r", "r", "r", "r"]}
+          headers={["SKU", "Par", "On hand", "On order", "Suggested", "Transfer qty"]}
+          align={["l", "r", "r", "r", "r", "r"]}
           rows={suggestions.map((suggestion) => {
             const qty = qtys[suggestion.skuId] ?? "";
             return {
               key: suggestion.skuId,
               href: null,
-              cells: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.suggested,
+              cells: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested,
                 <TransferQuantity key="quantity" skuId={suggestion.skuId} sku={suggestion.sku} value={qty} canEdit={model.canEdit} onQuantity={onQuantity} />],
-              sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
+              sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
             };
           })}
         /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
-        {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock meets the current pars. You can still enter transfer quantities.")}
+        {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
         {feedback}
         {/* With no pars there is nothing to order, so no withheld button or reason either. */}
         {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
@@ -137,7 +138,7 @@ export function ReplenishmentView({
       rows={shortfalls.map((shortfall) => ({
         key: shortfall.skuId,
         href: null,
-        cells: [shortfall.detail.title, shortfall.onHand, shortfall.allocated,
+        cells: [shortfall.detail.title, <OnHand key="on-hand" qty={shortfall.onHand} onTap={shortfall.onTap} />, shortfall.allocated,
           <span key="atp" className={shortfall.atp < 0 ? "text-destructive" : undefined}>{shortfall.atp}</span>,
           <details key="reservations" open={Boolean(model.skuFilter)} className="max-w-64 whitespace-normal wrap-anywhere">
             <summary className="cursor-pointer font-medium underline underline-offset-4">Reservations</summary>

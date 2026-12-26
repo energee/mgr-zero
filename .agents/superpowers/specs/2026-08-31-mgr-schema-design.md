@@ -124,8 +124,11 @@ disposition, sold (the default) or destroyed (#814). A sold disposition is omitt
 boundary so legacy requests keep their replay hash. Destruction carries no channel, tax or state.
 A destroyed line is not correctable; a sold or matching line is (§16.15).
 
-**`atp`** subtracts open reservations from global on-hand, including reserved SKUs with no movement
-history (zero on hand).
+**`atp`** subtracts open reservations and our own kegs on tap from global on-hand, including reserved
+SKUs with no movement history (zero on hand). `on_tap` says how many kegs that is.
+
+**`tapped_stock`** is one keg per own open tap, by SKU and location, never more than the location has on
+hand. `atp` and `portal_availability` both subtract it.
 
 ## 5. Orders, shipments, invoices
 
@@ -437,7 +440,7 @@ item, and only variations carry a price or a size. There is no hand-entered quan
 "or null" in every on-hand, availability and par query, forever, to avoid one setup row. A location
 starts with Walk-in, Cold and Dry. The rules are in
 `2026-09-06-mgr-locations-bins-transfers-design.md`. There is no bin `kind`. `for_taproom`
-marks the bin a taproom count covers, at most one per location (§16.15).
+marks the bin that holds a taproom's beer, at most one per location (§16.15).
 Re-keying `taproom_pars` on bin is deferred.
 
 A bin is a physical place: cooler, walk-in, to-go fridge. Menus read them, so availability comes from
@@ -462,9 +465,9 @@ repack (`docs/plans/square-packaged-menu.md`).
 
 ### 16.8 `tap_intervals`
 
-Opening and closing a keg bracket an interval. Closing an own keg at Empty posts one depletion; nothing
-else does (§16.15). Nominal barrels are frozen from the format at opening. A guest keg has a label and typed barrels, never a fake SKU. A guest, or
-an own keg with no stock, is flagged `not_in_inventory`. Tap numbers are optional and may repeat. An
+Opening and closing a keg bracket an interval. Opening an own keg can move one into the taproom bin, and
+closing one at Empty posts one depletion; nothing else posts (§16.15). Nominal barrels are frozen from the format at opening. A guest keg has a label and typed barrels, never a fake SKU. A guest, or
+an own keg whose location had no free keg, is flagged `not_in_inventory`. Tap numbers are optional and may repeat. An
 interval names no lot or bin.
 
 **Fill levels are estimates for a report, never ledger quantities.** `bbl` feeds excise math, and an
@@ -536,8 +539,8 @@ loses data exactly when it matters: a follow keg of the same beer, where nothing
 command carries the open interval's id and requires `closed_at is null`. The second call fails and says
 who closed it and when. Tap history is the correction path.
 
-**A keg that is not in taproom stock may be tapped.** Tapping posts nothing (§16.15), so
-`not_in_inventory` only keeps it out of variance.
+**A keg that is not in taproom stock may be tapped.** `not_in_inventory` says the location had no free
+keg to move (§16.15). It keeps the keg out of variance.
 
 **`taproom` role.** The first role that maps to a shift. An enum value alone narrows nothing, so it
 shipped with per-role policies (`2026-09-08-mgr-taproom-role-rls.md`).
@@ -570,9 +573,10 @@ item MGR does not own from that list, or reading Square's archive state for it.
 | **Expected** | POS sales × serving size | no |
 | **Variance** | expected − actual | nothing; it is a report |
 
-**Partly replaced 2026-12-25** by `docs/plans/square-taproom-stock.md`. Closing an own keg at Empty posts
-one whole-keg `depletion` on the Taproom channel, and the count corrects the rest. The count covers the
-`for_taproom` bin, or every bin when none is marked.
+**Partly replaced 2026-12-25** by `docs/plans/square-taproom-stock.md`. Opening an own keg moves one
+into the `for_taproom` bin when that bin has no spare. Closing one at Empty posts one whole-keg
+`depletion` on the Taproom channel, and the count corrects the rest. With no bin marked, a tap moves
+nothing and the count covers every bin.
 
 POS is not the source of truth for inventory. The gap is the product: bad pours, theft, staff drinks,
 comps (taxpaid, #814). Line cleaning and dumps marked destroyed sit beside the gap, not in it.
@@ -582,8 +586,8 @@ kick or a count says it is gone. That keeps taproom on-hand real, and a month-en
 correctly.
 
 - Counts are in whole packages, so `inventory_movements.qty` stays `numeric(12,2)`.
-- Tapping has no ledger effect, so a mis-tap corrupts nothing. A mistaken kick at Empty is reversed like
-  a hand-entered depletion.
+- A mis-tap can move a keg between two bins of one location, which **Move stock** undoes. A mistaken kick
+  at Empty is reversed like a hand-entered depletion.
 
 **Comparison rules** (`get_taproom_variance`)
 - A period is a pair of completed counts, `(prior.observed_at, current.observed_at]`. A first count has
