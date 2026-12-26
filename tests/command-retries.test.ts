@@ -2,7 +2,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 let renderedContext = { actorId: "actor-a", breweryId: "brewery-a" };
 vi.mock("@/lib/brewery-provider", () => ({
   useBrewery: () => renderedContext.breweryId,
@@ -392,6 +393,16 @@ it("reports the request id actually sent, and a deliberate new attempt replaces 
   await exact.run("publish_pos_item", { posLocationId: "l", brandId: "b" }, false, "l:b");
   expect(sent).toHaveLength(5);
   expect(sent[4]).not.toBe(sent[3]);
+});
+
+it("refreshes after a discard, so Back never shows a page from before the request ran (#2468)", () => {
+  const saved = beginRecovery(sessionStorage, renderedContext, "/batches/b1", "record_brew_day", { batchId: "b1" }, { target: "b1" }).attempt;
+  renderToStaticMarkup(createElement(CommandRecovery));
+  refresh.mockClear();
+  discardSaved("not-saved");
+  expect(refresh).not.toHaveBeenCalled();
+  discardSaved(saved.requestId);
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 it("keeps a request in flight in this tab out of reach of Discard until its outcome arrives (#615)", async () => {
