@@ -168,10 +168,10 @@ it("links the invoice delivery raised on an on-delivery shipment, and says it wa
 it.each([
   ["already on a route", { pickup: false }, [{ outcome: null }]],
   ["a pickup", { pickup: true }, []],
-])("offers no Add to route for a shipment %s (#1505)", async (_, flags, deliveries) => {
+])("offers no Add to route for a shipment %s, and still names its destination (#1505)", async (_, flags, deliveries) => {
   query.mockImplementation(async name => {
     if (name === "get_order") return {
-      order: { ...order, ...flags, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
+      order: { ...order, ...flags, ship_tos: { country: "US", state: "PA" }, status: "shipped" }, lines: lines.map(line => ({ ...line, qty_shipped: 1 })),
       shipment: { id: "shipment", invoice_timing: "now", deliveries, invoices: [] }, events: [{ event: "shipped", payload: { invoice_id: null } }],
     };
     if (name === "list_locations") return [];
@@ -179,6 +179,7 @@ it.each([
   });
   const page = await ShipPage({ params });
   expect(page.props.model.routeHref).toBeUndefined();
+  expect(page.props.model.tape[0][0]).toContain("ships to PA");
 });
 
 it("links Return shipment to the invoice's return page, and says where a deferred one starts (#1489)", () => {
