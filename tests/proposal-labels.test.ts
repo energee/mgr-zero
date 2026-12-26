@@ -2,7 +2,7 @@
 // so every id on the card must read as a name. The coverage test at the end is
 // what scorecard row U6 in docs/plans/agent-access.md measures.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial } from "./helpers";
+import { admin, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, seedMaterial, seedMovement } from "./helpers";
 import { listTools, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { leafFields } from "@/lib/mgr/api-schema";
@@ -412,6 +412,142 @@ describe("a change that replaces every line of a record", () => {
     expect(removed(await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, startedAt: "2027-01-05T10:00:00Z" }))).toEqual([]);
     const changed = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [{ skuId, qtyPlanned: 30 }] });
     expect(changed.find(r => r.field === "outputs[0].qtyPlanned")).toMatchObject({ value: 30, before: 24 });
+  });
+
+  it("lists the output a run correction leaves out, and the barrels it had drawn", async () => {
+    const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-06", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
+    await admin.from("packaging_run_outputs").update({ qty_actual: 22 }).eq("run_id", run.id).throwOnError();
+    await admin.from("packaging_runs").update({ bbl_drawn: 11 }).eq("id", run.id).throwOnError();
+    const correct = (outputs: object[]) => labelProposal(adminCtx, "correct_packaging_run_outputs", {
+      runId: run.id, previousCorrectionId: null, reason: "Recount", bblDrawn: 10, outputs, locationId, binId,
+    });
+    expect(removed(await correct([]))).toEqual([{ removed: "Hazy IPA · keg 0.5 bbl", before: 22, value: null }]);
+    // The save keeps an output it is not given, at 0, so one already there loses nothing.
+    await admin.from("packaging_run_outputs").update({ qty_actual: 0 }).eq("run_id", run.id).throwOnError();
+    expect(removed(await correct([]))).toEqual([]);
+    await admin.from("packaging_run_outputs").update({ qty_actual: 22 }).eq("run_id", run.id).throwOnError();
+    const made = await ins("inventory_movements", { brewery_id: adminCtx.breweryId, sku_id: skuId, location_id: locationId, bin_id: binId, qty: 22, type: "production_in", created_by: adminCtx.userId });
+    await admin.from("packaging_run_outputs").update({ movement_id: made.id }).eq("run_id", run.id).throwOnError();
+    const changed = await correct([{ skuId, qtyActual: 20 }]);
+    // The beer is in one bin, which the correction must name again.
+    for (const field of ["locationId", "binId"]) {
+      const place = changed.find(r => r.field === field)!;
+      expect(place.before, field).toBe(place.value);
+    }
+    expect(changed.find(r => r.field === "outputs[0].qtyActual")).toMatchObject({ value: 20, before: 22 });
+    expect(changed.find(r => r.field === "bblDrawn")).toMatchObject({ value: 10, before: 11 });
+  });
+
+  it("lists a packaging material a correction leaves out, and what a kept one used and lost", async () => {
+    const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-06", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
+    const record = await ins("packaging_material_records", { brewery_id: adminCtx.breweryId, run_id: run.id, planned: [], created_by: adminCtx.userId });
+    const [caps, broken, untouched] = await Promise.all(["Spare caps", "Broken caps", "Untouched caps"].map(name => seedMaterial(adminCtx.breweryId, { name, category: "packaging", uom: "each" })));
+    for (const [name, materialId, used, loss, unused] of [["Floor malt", floorMaltId, 30, 2, 0], ["Spare caps", caps, 24, 2, 6], ["Broken caps", broken, 0, 12, 0], ["Untouched caps", untouched, 0, 0, 0]] as const) {
+      await ins("packaging_material_actuals", {
+        brewery_id: adminCtx.breweryId, record_id: record.id, material_id: materialId, location_id: locationId, bin_id: binId, lot_id: null,
+        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: loss, qty_unused: unused,
+      });
+    }
+    const rows = await labelProposal(adminCtx, "correct_packaging_material_record", {
+      recordId: record.id, reason: "Recount", actuals: [{ materialId: floorMaltId, locationId, binId, lotId: null, used: 28, loss: 4, unused: 0 }],
+    });
+    // What was used and lost goes back into stock, and the unused note is dropped. A line with none of them loses nothing.
+    expect(removed(rows).sort((a, b) => b.removed!.localeCompare(a.removed!))).toEqual([
+      { removed: "Spare caps", before: "24 used, 2 lost, 6 unused", value: null }, { removed: "Broken caps", before: "0 used, 12 lost, 0 unused", value: null },
+    ]);
+    // A unit after the words would read as the last amount's alone.
+    expect(rows.filter(r => r.removed && r.unit)).toEqual([]);
+    expect(rows.find(r => r.field === "actuals[0].used")).toMatchObject({ value: 28, before: 30 });
+    expect(rows.find(r => r.field === "actuals[0].loss")).toMatchObject({ value: 4, before: 2 });
+  });
+
+  it("lists the materials and child formats a format loses", async () => {
+    const formats = await Promise.all(["Case of four", "Four-pack", "Single can"].map(name =>
+      ins("formats", { brewery_id: adminCtx.breweryId, name, basis: "packaged", package_type: "can", bbl_per_unit: name === "Case of four" ? null : 0.01 })));
+    const [parent, fourPack, single] = formats.map(format => format.id as string);
+    const [carton, tape] = await Promise.all(["Carton", "Tape"].map(name => seedMaterial(adminCtx.breweryId, { name, category: "packaging", uom: "each" })));
+    await runCommand("replace_format_bom", { formatId: parent, lines: [{ materialId: carton, qtyPerUnit: 1 }, { materialId: tape, qtyPerUnit: 2 }] }, adminCtx);
+    await runCommand("replace_format_components", { formatId: parent, components: [{ childFormatId: fourPack, qty: 6 }, { childFormatId: single, qty: 1 }] }, adminCtx);
+
+    // One read of the format serves both cards, each comparing its own list.
+    const [bom, components] = await labelProposals(adminCtx, [
+      { command: "replace_format_bom", input: { formatId: parent, lines: [{ materialId: carton, qtyPerUnit: 3, onBreak: "return_to_stock" }] } },
+      { command: "replace_format_components", input: { formatId: parent, components: [{ childFormatId: fourPack, qty: 4 }] } },
+    ]);
+    expect(removed(bom)).toEqual([{ removed: "Tape", before: 2, value: null }]);
+    expect(bom.find(r => r.field === "lines[0].qtyPerUnit")).toMatchObject({ value: 3, before: 1 });
+    expect(bom.find(r => r.field === "lines[0].onBreak")).toMatchObject({ value: "return_to_stock", before: "consumed" });
+    expect(removed(components)).toEqual([{ removed: "Single can", before: 1, value: null }]);
+    expect(components.find(r => r.field === "components[0].qty")).toMatchObject({ value: 4, before: 6 });
+  });
+
+  it("lists a pull that Prep loses, and where a kept pull came from", async () => {
+    const batch = await ins("batches", { brewery_id: adminCtx.breweryId, planned_on: "2027-01-07", planned_bbl: 10, created_by: adminCtx.userId });
+    const hopsId = await seedMaterial(adminCtx.breweryId, { name: "Pulled hops", category: "hop" });
+    const other = await seedLocation(adminCtx.breweryId, { name: "Annex" });
+    const malt = { materialId: floorMaltId, locationId, binId, qty: 50 };
+    await runCommand("save_batch_pulls", { batchId: batch.id, vesselId: null, lines: [malt, { ...malt, materialId: hopsId, qty: 4 }] }, adminCtx);
+    const rows = await labelProposal(adminCtx, "save_batch_pulls", { batchId: batch.id, vesselId: null, lines: [{ ...malt, qty: 55, locationId: other.id, binId: other.binId }] });
+    expect(removed(rows)).toEqual([{ removed: "Pulled hops", before: 4, value: null }]);
+    expect(rows.find(r => r.field === "lines[0].qty")).toMatchObject({ value: 55, before: 50 });
+    expect(rows.find(r => r.field === "lines[0].locationId")).toMatchObject({ value: "Annex", before: "Main warehouse" });
+  });
+
+  it("shows the recipe line a pull or an ingredient is cut from, and the tank a Prep save clears", async () => {
+    const recipe = await runCommand("create_recipe", { name: "Card pale" }, adminCtx) as { id: string };
+    const version = await runCommand("create_recipe_version", { recipeId: recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], ingredients: [{ materialId: floorMaltId, perBblQty: 60, stage: "mash" }] }, adminCtx) as { id: string };
+    const ingredient = await admin.from("recipe_ingredients").select("id").eq("recipe_version_id", version.id).single().throwOnError();
+    const vessel = await runCommand("upsert_vessel", { name: "FV planned", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5, recipeVersionId: version.id }, adminCtx) as { id: string };
+    await seedMovement(adminCtx.breweryId, { materialId: floorMaltId, locationId, binId, qty: 400, createdBy: adminCtx.userId });
+    const malt = { materialId: floorMaltId, locationId, binId, qty: 300 };
+    const linked = { ...malt, recipeIngredientId: ingredient.data!.id };
+    const lineOfRecipe = { value: null, before: expect.stringContaining("Floor malt in Card pale") };
+
+    await runCommand("save_batch_pulls", { batchId: batch.id, vesselId: vessel.id, lines: [linked] }, adminCtx);
+    const pulls = await labelProposal(adminCtx, "save_batch_pulls", { batchId: batch.id, vesselId: null, lines: [malt] });
+    expect(pulls.find(r => r.field === "lines[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
+    expect(pulls.find(r => r.field === "vesselId")).toMatchObject({ value: null, before: "FV planned" });
+
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [{ ...linked, stage: "mash" }],
+    }, adminCtx) as { record: { id: string } };
+    const brew = await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Reweighed", initialBbl: 5, actuals: [{ ...malt, stage: "mash" }], process: {}, confirmEmpty: false });
+    expect(brew.find(r => r.field === "actuals[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
+  });
+
+  it("lists an ingredient a brew correction leaves out, and the knockout volume it had", async () => {
+    const hopsId = await seedMaterial(adminCtx.breweryId, { name: "Kettle hops", category: "hop" });
+    for (const [materialId, qty] of [[floorMaltId, 500], [hopsId, 20]] as const) await seedMovement(adminCtx.breweryId, { materialId, locationId, binId, qty, createdBy: adminCtx.userId });
+    const vessel = await runCommand("upsert_vessel", { name: "FV card", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5 }, adminCtx) as { id: string };
+    const malt = { materialId: floorMaltId, stage: "mash", locationId, binId, qty: 300 };
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [malt, { ...malt, materialId: hopsId, stage: "boil", qty: 3 }],
+    }, adminCtx) as { record: { id: string } };
+    const rows = await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Reweighed", initialBbl: 4.5, actuals: [{ ...malt, qty: 310 }], process: {}, confirmEmpty: false });
+    expect(removed(rows)).toEqual([{ removed: "Kettle hops", before: 3, value: null }]);
+    expect(rows.find(r => r.field === "actuals[0].qty")).toMatchObject({ value: 310, before: 300 });
+    expect(rows.find(r => r.field === "actuals[0].stage")).toMatchObject({ value: "mash", before: "mash" });
+    expect(rows.find(r => r.field === "initialBbl")).toMatchObject({ value: 4.5, before: 5 });
+  });
+
+  it("lists a delivery or a transfer a route loses, and what stop a kept one was", async () => {
+    const cellar = await seedLocation(adminCtx.breweryId, { name: "Cellar" });
+    const shipment = await ins("shipments", { brewery_id: adminCtx.breweryId, order_id: orderId, created_by: adminCtx.userId });
+    const transfer = await ins("stock_transfers", { brewery_id: adminCtx.breweryId, from_location_id: locationId, to_location_id: cellar.id, created_by: adminCtx.userId, status: "picked" });
+    const route = await ins("routes", { brewery_id: adminCtx.breweryId, name: "North", delivery_date: "2027-01-08" });
+    await ins("deliveries", { brewery_id: adminCtx.breweryId, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    await ins("deliveries", { brewery_id: adminCtx.breweryId, route_id: route.id, stock_transfer_id: transfer.id, stop_no: 2 });
+    const save = (stops: object[]) => labelProposal(adminCtx, "save_route", { id: route.id, name: "North", deliveryDate: "2027-01-08", stops });
+
+    const kept = await save([{ stockTransferId: transfer.id.toUpperCase(), stopNo: 1 }]);
+    expect(removed(kept)).toEqual([{ removed: expect.stringContaining(orderLabel), before: "Stop 1", value: null }]);
+    expect(kept.find(r => r.field === "stops[0].stopNo")).toMatchObject({ value: 1, before: 2 });
+    expect(removed(await save([{ shipmentId: shipment.id, stopNo: 1 }]))).toEqual([{ removed: expect.stringContaining("Cellar"), before: "Stop 2", value: null }]);
+    // A new route replaces nothing.
+    expect(removed(await labelProposal(adminCtx, "save_route", { deliveryDate: "2027-01-08", stops: [{ shipmentId: shipment.id, stopNo: 1 }] }))).toEqual([]);
   });
 
   it("compares nothing once the change is decided", async () => {
