@@ -1284,21 +1284,21 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue
+Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue (omit to keep the current value)
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `name` | string | yes |
 | `timezone` | string | yes |
-| `readingDueHours` | integer | yes |
 | `ttbRegistryNo` | string | no |
 | `customerPhone` | string | no |
+| `readingDueHours` | integer | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
-  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "update_brewery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "name": "string", "timezone": "string", "readingDueHours": 1 } }'
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "update_brewery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "name": "string", "timezone": "string" } }'
 ```
 
 ## update_staff_role [#update_staff_role]
