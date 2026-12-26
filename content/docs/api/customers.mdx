@@ -3,42 +3,37 @@ title: "Customers"
 description: "Customer accounts, ship-to addresses and portal invitations."
 ---
 
-A customer is a distributor, retailer, brewery, or other account, carrying a
-two-letter `state`, a required sale channel (which decides its prices), and an
-optional licence number and payment terms.
-`upsert_customer` creates when `id` is omitted and updates when it is present.
-Customer `paymentTerms` freezes each new invoice's `due_on` at `issued_on` plus
-0 (`due_on_receipt`), 15 (`net15`), or 30 (`net30`) days. Explicit due dates
-are preserved; credit memos receive no inferred due date. Changing terms does
-not update issued invoices. The historical null-date backfill uses current terms,
-not unknown issue-time terms, and does not enqueue a QuickBooks push.
+`upsert_customer` creates when `id` is omitted and updates when it is present. The
+required sale channel decides the customer's prices. A US customer or ship-to
+needs a two-letter `state`; one in another `country` takes none.
 
-Ship-to addresses matter beyond delivery. The state on the ship-to drives excise
-destination reporting, so an address is a compliance record, not just a label.
-Portal orders ship from one warehouse per brewery, set with
-`set_portal_fulfillment_source`. Portal ordering fails until that is set.
+`paymentTerms` sets each new invoice's `due_on` to `issued_on` plus 0
+(`due_on_receipt`), 15 (`net15`) or 30 (`net30`) days. Explicit due dates are
+preserved, and a credit memo gets no inferred due date. Changing terms does not
+update issued invoices.
 
-`invite_customer_user` is available to Admin and Sales. It emails a new Auth
-account and attaches buyer membership to the specified customer. An email
-that already has a confirmed Auth account instead gets a pending invitation:
-the command returns `{ inviteId, state: "pending_consent" }`, and membership is
-granted only when that account signs in and calls `accept_account_invitation`
-(see [Team](/docs/api/team)). The command conflicts only when that account
-already belongs to the customer or an invitation for the email is already open.
+The state on the ship-to drives excise destination reporting, so treat an address
+as a compliance record.
+
+Portal orders ship from one warehouse per brewery. Portal ordering fails until
+`set_portal_fulfillment_source` sets it.
+
+`invite_customer_user` follows the
+[invitation rules](/docs/api/team#invitations). It conflicts only when the account already belongs to
+the customer or an invitation for the email is already open.
+
 `list_customer_invitations` returns a customer's open buyer invitations, expired
 ones included: `{ userId, inviteId, email, sentAt, expired }`. Exactly one id is
-set. `userId` is a new Auth account that has not signed in yet: an Admin emails it
-again with `resend_customer_invite`, and `revoke_customer_user` withdraws it. That
-buyer is also in `list_customer_users`. `inviteId` is an existing account's
-invitation: an Admin replaces it with `resend_account_invitation`, which keeps the
-same customer and starts a new seven-day consent window, and
-`revoke_account_invitation` withdraws it. `resend_customer_invite` refuses any
-other `userId` with `409 no_pending_invite`. `409 invite_email_confirmed` means the
-buyer confirmed the address without signing in: Auth cannot invite it again, so ask
-them to reset the password.
-Keep the same request ID and input after an interrupted invitation; completion
-reuses the saved user identity. Replaying a completed invite never restores
-revoked membership.
+set:
+
+| Id set | Who it is | Send again (Admin) | Withdraw |
+| --- | --- | --- | --- |
+| `userId` | A new Auth account that has not signed in yet. It is also in `list_customer_users`. | `resend_customer_invite` | `revoke_customer_user` |
+| `inviteId` | An existing account's invitation | `resend_account_invitation`, which keeps the customer and starts a new seven-day consent window | `revoke_account_invitation` |
+
+`resend_customer_invite` refuses any other `userId` with `409 no_pending_invite`, and
+a buyer who confirmed the address without signing in with
+[`409 invite_email_confirmed`](/docs/api#errors).
 
 {/* ops:customers */}
 
