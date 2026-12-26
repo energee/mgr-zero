@@ -8,19 +8,19 @@ Start a new message in your brewery’s MGR channel, usually `#mgr`. You don’t
 
 ## Try it [#try-it]
 
-For a quick check, post **“MGR, are you listening? Just a test. No changes needed.”** Open the thread to see the reply. You don’t need to create or approve anything.
+For a quick check, post **“MGR, are you listening? Just a test. No changes needed.”** and open the thread to see the reply.
 
-For real work, give the item, location and change you want. Keep each request in its own thread. For example:
+For real work, give the item, location and change you want, one request per thread. For example:
 
 - “Add a bin called Returns at the North warehouse.”
 - “Rename the Dry bin at the taproom to Back bar.”
 - “We broke two cases of House Lager, 16 oz cans, in the Cold bin at North. Please record the loss.”
 
-MGR can look up records to understand your request. It replies in one short line. It replies to ask a question, to tell you what it proposed or logged, to say what was decided, to say where to do something in MGR, to answer a question about a batch, a tank or a packaging run, to answer a listening check or a cancellation, or to say it cannot do something. Otherwise it does not reply, and usually adds a check mark instead.
+MGR can look up records to understand your request. It replies in one short line, and only to ask or answer a question, tell you what it proposed or logged, say what was decided, answer a listening check or a cancellation, or say it cannot do something. Otherwise it usually adds a check mark instead.
 
 ## Ask how to do something [#how-to]
 
-Ask how to do a job in MGR, whatever your role. MGR looks it up in the [staff guide](/docs/staff-guide) and replies with where to click. For example:
+Any role can ask how to do a job. MGR looks it up in the [staff guide](/docs/staff-guide) and replies with where to click. For example:
 
 - **Cellar:** “How do I write off what’s left in FV1?”
 - **Brewer:** “Where do I log a dry hop?”
@@ -33,15 +33,15 @@ A reply looks like **“Cellar, arrow beside Transfer, Record remaining loss. It
 
 Ask about a batch, a tank or a packaging run. For example, “What has batch B-0101 packaged so far?” MGR answers in the thread in one short line, such as **“B-0101 packaged Dec 3: 80 cases and 12 kegs. 10 more kegs planned Dec 10.”** Cans and kegs filled together are one packaging run, so they come as one entry.
 
-Everyone in the channel can read the answer. A long history is shortened to fit one line. Open the batch in MGR for the full record.
+Everyone in the channel can read the answer. A long history is shortened to fit one line, so open the batch in MGR for the full record.
 
-MGR answers in Slack only about batches, tanks and packaging runs. It does not post anything else it looks up, such as customer, order, price, money or staff records. Ask for one of those and it says it can’t share it there. Open MGR for those records and for reports.
+MGR answers in Slack only about batches, tanks and packaging runs. Ask for a customer, order, price, money or staff record and it says it can’t share it there. Open MGR for those records and for reports.
 
 ## Ask for a feature [#feature-requests]
 
-Tell MGR what a screen should do that it can’t do yet. For example, “The cellar additions page should take several ingredients at once.” If MGR can’t tell whether you want a change recorded now or the product changed, it asks. If it finds that MGR can’t do what you asked, it offers to log it. Reply “yes” in the thread. Once that’s clear, it replies **“Logged a feature request: …”**. That reply means the request reached the MGR team for review. It doesn’t mean the feature is planned or built.
+Tell MGR what a screen should do that it can’t do yet. For example, “The cellar additions page should take several ingredients at once.” If MGR can’t tell whether you want a change recorded now or the product changed, it asks. If it finds that MGR can’t do what you asked, it offers to log it: reply “yes” in the thread. **“Logged a feature request: …”** means the request reached the MGR team for review. It doesn’t mean the feature is planned or built.
 
-MGR writes its own short summary of the request. It leaves out names, amounts and your exact words, because feature requests are posted on MGR’s public issue list. MGR sees its earlier reply in the thread, so asking again there normally gets a check mark, not a second request.
+Feature requests are posted on MGR’s public issue list, so MGR writes its own short summary and leaves out names, amounts and your exact words. Asking again in the same thread normally gets a check mark, not a second request.
 
 <Callout type="info">
   MGR saves new human messages and replies in the connected channel, even without a mention. Authorized agents can read them. Automatic processing shares messages and recent thread context with Claude. Keep passwords and private customer details out of the channel.
@@ -55,7 +55,7 @@ MGR proposes one change at a time and says what’s next, such as **“I propose
 
 If MGR asks “Which warehouse?”, reply in the same thread. Send corrections as new replies, not edits to old messages. For example, “North, and call the bin Damaged instead of Returns.”
 
-- **Still discussing it?** Reply “Never mind, don’t propose this.” Check whether a proposal was already made.
+- **Still discussing it?** Reply “Never mind, don’t propose this.” Then check whether a proposal was already made.
 - **Already proposed?** The assigned reviewer can open [Changes to approve](/proposals) and choose **Decline** to cancel. To fix a value, choose **Edit**, check the change and choose **Approve my version**. If the field can’t be edited, decline and start a corrected request. A Slack reply won’t change or withdraw a pending proposal.
 - **Already approved?** Check the result in MGR. Follow **If this is wrong** on the proposal to correct the saved change.
 
@@ -63,7 +63,7 @@ If MGR asks “Which warehouse?”, reply in the same thread. Send corrections a
 
 Check **Today → Changes to approve** or **Me → Agents → Changes to approve** in MGR. Choose **View Slack thread** to compare the proposal with the request. **Approve** runs the change under your MGR account. **Decline** rejects it. Pending proposals expire after 24 hours.
 
-MGR then tells the thread what you decided, in the words it used to propose the change. It leaves out any next steps:
+MGR then tells the thread what you decided, in the words it used to propose the change:
 
 - **“Done: adding West as a warehouse.”** The change is saved. If you edited it first, the reply starts **“Done, with changes made in MGR”**. Open MGR for the final values.
 - **“Declined: adding West as a warehouse.”** Nothing changed.
@@ -71,11 +71,14 @@ MGR then tells the thread what you decided, in the words it used to propose the 
 
 MGR posts nothing when a proposal expires, when **Bot replies and reactions** is off, or when it can’t confirm that the change was saved.
 
-You get the proposal when your Slack account is linked, your MGR role allows the change, and you’re the only person who posted in the thread. MGR must have received the original message, not just a later reply. Earlier replies still count, even after MGR handled them.
+You get the proposal when all of these are true:
 
-Otherwise, the Admin who connected the proposing agent gets it. For example, a linked Warehouse employee can review a new bin. A new location needs an Admin. If a teammate joins the discussion before the proposal is made, it goes to the connecting Admin too.
+- Your Slack account is linked.
+- Your MGR role allows the change. For example, Warehouse can review a new bin, but a new location needs an Admin.
+- You’re the only person who posted in the thread before the proposal was made, counting replies MGR already handled.
+- MGR received the original message, not just a later reply.
 
-Only the assigned person can decide. Linking later or adding a reply won’t move an existing proposal. MGR checks the reviewer’s current permissions when they approve.
+Otherwise, the Admin who connected the proposing agent gets it. Only the assigned person can decide. Linking later or adding a reply won’t move an existing proposal. MGR checks the reviewer’s current permissions when they approve.
 
 ## Link your accounts [#link]
 
@@ -90,9 +93,10 @@ If the link expired, start again from **Home**. An Admin can check **Linked peop
 ## Why hasn’t MGR replied? [#no-reply]
 
 1. **Open the thread.** MGR doesn’t answer by DM or with a new channel post. An eyes or check mark reaction is an acknowledgment, not proof that anything was saved. A check mark with no reply is normal when MGR has nothing to ask.
-2. **Give it a moment.** Automatic processing waits for 10 seconds of quiet after the last message in the thread. A burst can get one reply. Claude still needs time to start and respond. Slack may show a working indicator. MGR allows one reply per thread every 30 seconds.
+2. **Give it a moment.** Automatic processing waits for 10 seconds of quiet after the last message in the thread, then Claude needs time to start and respond. A burst can get one reply. MGR allows one reply per thread every 30 seconds.
 3. **Check before repeating a request.** A proposal can be waiting even if the reply failed. Ask the connecting Admin to check their queue too. If needed, test with the [listening check](#try-it) in a new thread.
-4. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
+4. **“I couldn’t start on that. Ask again later, or do it in MGR.”** Claude refused to start, so nothing was done. Reply in the same thread later, or make the change in MGR yourself.
+5. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
 
 ## Admin controls and activity [#admin]
 
@@ -100,6 +104,7 @@ In **Settings → AI and agents**, check **Allow outside agents**. Choose a chan
 
 - **Automatic Claude agent** starts work on new messages. Turn it off to cancel queued work and stop further automatic actions. A Claude session already running may stay open. Manual access remains available.
 - **Bot replies and reactions** controls posting, including manual replies. The automatic agent also needs it on to propose changes; while it is off, a request for a change stays unhandled for someone to answer. Turning it off does not stop message collection or reading. Turn both switches on for automatic replies.
+- **Claude did not answer** lists requests from the last 7 days that got no reply and no check mark. Open the thread. Ask again there, or do the work in MGR. Check [Changes to approve](/proposals) first, because a proposal can exist without a reply. A request leaves the list when MGR answers in that thread, when an agent marks it handled, or after 7 days. It also leaves if you change the channel, disconnect the bot, or turn off **Automatic Claude agent** while the request is waiting or Claude is still working on it. An empty list then does not mean the request was answered. If more keep appearing, check the task and its usage limits in Claude.
 - **Disconnect MGR bot** stops the channel connection. It doesn’t uninstall the Slack app or erase the audit history.
 
 If you use a Claude Code routine, give it only the **MGR Slack** connector. MGR starts the routine with a specific thread to work on. **Run now** and an hourly watch don’t supply that assignment. Use the regular **MGR** connector for manual requests in Claude, not the routine connector.
