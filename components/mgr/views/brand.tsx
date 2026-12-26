@@ -124,7 +124,7 @@ export function BrandView({
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-2">
-        {E.back("Catalog", model.title, createAction, model.backHref)}
+        {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
         {model.badges.length ? (
           <div className="flex flex-wrap gap-1.5">
             {model.badges.map((badge) => <Fragment key={badge.key}>{E.status(badge.label, badge.tone, badge.href)}</Fragment>)}
@@ -136,10 +136,7 @@ export function BrandView({
           {E.cols(
             <RegistryInput label="Brand name" value={model.name} onChange={controls.name} required id="brand-name" error={nameError} onBlur={nameBlur} note={nameNote} />,
             // list_brands and SKU search match it; Catalog and the portal note it under the name, pickers beside it. Never on Square or SKU names.
-            <div className="flex min-w-0 flex-col gap-2">
-              {E.edit("Alias", model.alias, "text", undefined, { id: "brand-alias", onChange: controls.alias, "aria-describedby": "brand-alias-help" })}
-              <FieldDescription id="brand-alias-help">An informal name, such as a series number. Search finds it; buyers see it under the brand name in the portal.</FieldDescription>
-            </div>,
+            E.edit("Alias", model.alias, "text", undefined, { id: "brand-alias", onChange: controls.alias, help: "An informal name, such as a series number. Search finds it; buyers see it under the brand name in the portal." }),
           )}
           {/* Four short facts share a row once the column is wide enough, two by
               two below that. Style gets the most room: its names run long. ABV
@@ -170,15 +167,13 @@ export function BrandView({
           </div>
         </section>
         <section aria-label="Sells as and compliance" className="flex min-w-0 flex-col gap-3">
-          {model.isNew ? E.info("Save the brand to add SKUs and compliance.") : (
+          {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
-              {E.ttl("Sells as", "sells-as")}
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <FieldDescription className="min-w-0 flex-1 basis-56">{model.sells.packages.length
-                  ? "Switch on a packaged format to create a SKU for this brand. A format alone is not a SKU."
-                  : "Add a packaged format in Catalog, then return here and switch it on to create this brand’s SKU."}</FieldDescription>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
+              {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
               {model.sells.packages.map((row) => (
                 <div key={row.formatId}>{E.row(nameAndFacts(row.name, row.prices), "", (
                   <span className="flex items-center gap-2">
@@ -196,11 +191,12 @@ export function BrandView({
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}
               {model.sells.pours.map((pour) => <div key={pour.key}>{E.row(nameAndFacts(pour.name, `${pour.size} · ${pour.prices}`), "", "Pour")}</div>)}
               {model.sells.unpriced
-                ? E.info("Choose a price group and save the brand before adding pours or setting prices.")
-                : <FieldDescription>
-                  {model.sells.pours.length ? "Pours are servings from the tap, shared by every brand on this price group." : "No pours on this price group yet. Pours are servings from the tap, not SKUs."}
-                  {linkRows !== false && <> {E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}</>}
-                </FieldDescription>}
+                ? E.polite("Choose a price group and save to add pours or set prices.")
+                : <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                  {!model.sells.pours.length && "No pours on this price group yet."}
+                  {linkRows !== false && E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}
+                  {E.help("Pours are servings from the tap, not SKUs. Every brand on this price group shares them.", "About pours")}
+                </div>}
               {model.labels && (model.labels.href
                 ? E.nav("Labels", model.labels.detail, "", undefined, model.labels.href)
                 : E.row("Labels", model.labels.detail, labelAction !== undefined ? labelAction : E.act("Track labels")))}
@@ -221,8 +217,6 @@ export function BrandView({
           )}
         </section>
       </div>
-      {/* Still a note (#1311), in one sentence; quiet text here, because the page already ends in the Save bar. */}
-      {!model.isNew && <FieldDescription role="note">Brands cannot be deleted or archived; to stop selling a format, switch it off under Sells as.</FieldDescription>}
       {/* Save stays in view under both columns: the switches and compliance
           rows above it save on their own, the fields only with this button.
           --bar is the surface the view sits on (the page, or a sheet's
