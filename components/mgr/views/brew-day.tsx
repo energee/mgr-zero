@@ -11,9 +11,8 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, knockoutNeeds, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
-import { actualQty, turnLine } from "@/lib/mgr/brew-day-view";
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
