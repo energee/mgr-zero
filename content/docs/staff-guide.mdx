@@ -2980,7 +2980,7 @@ If a response is lost, including on a staff or buyer invitation, **Unresolved re
 
 Nothing is sent automatically. Reloading the same browser tab preserves recovery; keep the tab open until it finishes. Return to the original signed-in account and brewery to recover its requests.
 
-A saved request blocks the same action on the same record. Row actions (prices, invoice pushes, menu items, mappings, deletes, and edits to an existing row such as a ship-to, bin, license or team member) are scoped to their row, so you can still save another price cell, push another invoice, or edit another row. Other actions, such as recording a movement or creating an order, wait until the saved request is retried or discarded, even for a different bin or customer. Different actions on the same page can still run.
+A saved request blocks the same action on the same record. Row actions (prices, invoice pushes, menu items, mappings, deletes, and edits to an existing row such as a ship-to, bin, license or team member) are scoped to their row, so you can still save another price cell, push another invoice, or edit another row. Releases of one batch share its barrels, so an unresolved edit of one holds edits to the others. Other actions, such as recording a movement or creating an order, wait until the saved request is retried or discarded, even for a different bin or customer. Different actions on the same page can still run.
 
 Some forms have their own recovery step; open that form to retry. CSV imports use **Retry same batch** on the Import page. Order, count, completion and Ask MGR recovery controls also keep their own workflows. In Ask MGR, retrying the same movement preview uses the original request, even after you reload.
 
