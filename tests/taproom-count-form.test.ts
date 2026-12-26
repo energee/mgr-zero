@@ -19,9 +19,14 @@ vi.mock("react", async original => ({
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-const action = vi.hoisted(() => ({ busy: false, error: null as string | null }));
+type Failure = { kind: "unknown"; status: number; message: string };
+const action = vi.hoisted(() => ({ busy: false, error: null as string | null, failure: null as Failure | null, sent: [] as string[] }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ ...action, pending: null, setError: (error: string | null) => { action.error = error; },
-  run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void) => { onSuccess({ id: "saved" }); return true; } }) }));
+  run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void, options: { requestId: string; onFailure: (failure: Failure) => void }) => {
+    action.sent.push(options.requestId);
+    if (action.failure) { options.onFailure(action.failure); return false; }
+    onSuccess({ id: "saved" }); return true;
+  } }) }));
 import { TaproomCountForm } from "@/app/(app)/taproom/count-form";
 import type { TaproomCountState } from "@/lib/mgr/taproom-count-state";
 
@@ -44,7 +49,7 @@ const quantities = (view: ReturnType<typeof draw>) => view.state.draft.lines.map
 
 let tab: Map<string, string>;
 beforeEach(() => {
-  reload(); tab = new Map(); action.busy = false; action.error = null;
+  reload(); tab = new Map(); action.busy = false; action.error = null; action.failure = null; action.sent = [];
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -123,4 +128,19 @@ it("gives the counts back after a reload, and drops them once the count is saved
 it("opens a blank worksheet when the kept count cannot be read", () => {
   tab.set("mgr:weekly-count:actor:brewery:bar", "not-json");
   expect(quantities(draw(snapshot("one", line("a", 4))))).toEqual([""]);
+});
+
+it("keeps the counts, the request ID and the server's reference when a save fails on the server", async () => {
+  const stock = snapshot("one", line("a", 4));
+  const view = draw(stock);
+  view.onQuantity(view.state.draft.lines[0].key, "3");
+  action.failure = { kind: "unknown", status: 500, message: "database error. Reference: ref-1" };
+  await draw(stock).onSubmit({ preventDefault: () => {} });
+  const failed = draw(stock);
+  expect(quantities(failed)).toEqual(["3"]);
+  expect(failed.state.attempt).toMatchObject({ kind: "unknown", message: "database error. Reference: ref-1" });
+  action.failure = null;
+  await failed.onSubmit({ preventDefault: () => {} });
+  expect(action.sent).toHaveLength(2);
+  expect(action.sent[1]).toBe(action.sent[0]);
 });
