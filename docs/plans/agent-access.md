@@ -147,10 +147,11 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
 - The card lists a filled field an edit-by-`id` leaves out when its command clears it
   (`CLEARED_WHEN_OMITTED`, 2026-12-11). Making those commands keep an omitted field
   is a separate change; remove a command's entry when it does.
-- Four commands replace every line of a record: `update_draft_order`,
+- The card compares lines for four commands that replace them all: `update_draft_order`,
   `adjust_order_lines`, `update_purchase_order` and `update_packaging_run`
-  (2026-12-25). While the change waits, the card compares its lines with the current
-  ones and lists each line approving deletes (`LINES_REPLACED`).
+  (`LINES_REPLACED`, 2026-12-25). It lists each line approving deletes. `save_route`,
+  `save_batch_pulls`, `replace_format_components` and `replace_format_bom` also delete
+  what their list leaves out, and their cards do not say so yet.
 - A person may edit a proposal before approving (2026-12-11): only top-level text,
   number or dollars values the agent sent, never a record id. A malformed edit leaves
   the proposal `pending`; a refusal by the command itself fails it.

@@ -137,8 +137,9 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
 type LinesReplaced = { record: string; list: string; item: string; quantity: string; columns: Record<string, string> };
 const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", item: "skuId", quantity: "qty", columns: { qty: "qty_ordered" } };
 
-/** The commands whose SQL deletes every current line their list leaves out. Only update_packaging_run may leave out
- * the list itself, which keeps the lines. */
+/** The commands whose removed lines the card lists. Their SQL deletes every current line their list leaves out. Only
+ * update_packaging_run may leave out the list itself, which keeps the lines. save_route, save_batch_pulls,
+ * replace_format_components and replace_format_bom also delete what they leave out, and the card does not compare them. */
 const LINES_REPLACED: Record<string, LinesReplaced> = {
   update_draft_order: ORDER_LINES_REPLACED,
   adjust_order_lines: ORDER_LINES_REPLACED,
@@ -181,8 +182,8 @@ const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.to
 /** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by its
  * place in the input ("lines[0].qty"). `omitted` are the filled fields a kept line leaves out. `removed` are the current
  * lines left unmatched. A purchase order may hold one material twice, so every exact match is paired first, then lines
- * of the same quantity, then the rest in order. Two changed lines alike in material and quantity may therefore each
- * show the other's old contract or lot. The number of lines removed is right either way. */
+ * of the same quantity, then the rest in order. When several lines of one material change, a row may therefore show
+ * another line's old quantity, cost, contract or lot. The number of lines removed is right either way. */
 function compareLines({ list, item, quantity, columns }: LinesReplaced, input: Row, record: Row) {
   const befores = new Map<string, unknown>();
   const omitted: { at: string; name: string; value: unknown }[] = [];
@@ -209,8 +210,8 @@ function compareLines({ list, item, quantity, columns }: LinesReplaced, input: R
     const held = current[columns[name]];
     befores.set(at, held);
     // A purchase order line's cost, contract and expected lot are optional, and the save clears one left out.
-    // The exception is a cost: a line that names a contract takes the contract's price.
-    if (line[name] === undefined && held !== null) omitted.push({ at, name, value: name === "unitCostCents" && line.contractId ? "Contract price" : null });
+    // The exception is a cost: a line that names a contract takes the contract's price, which may be unset.
+    if (line[name] === undefined && held !== null) omitted.push({ at, name, value: name === "unitCostCents" && line.contractId ? "Contract price, if it has one" : null });
   }
   return { befores, omitted, removed: unmatched.map(line => ({ id: line[column(item)] as string, qty: line[columns[quantity]] })) };
 }

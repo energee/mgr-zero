@@ -338,7 +338,7 @@ describe("a change that replaces every line of a record", () => {
     const contract = await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400 }, adminCtx) as { id: string };
     const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450 }] }, adminCtx) as { id: string };
     const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: contract.id }] });
-    expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price", before: 450 });
+    expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price, if it has one", before: 450 });
   });
 
   describe("a purchase order line's contract and expected lot", () => {

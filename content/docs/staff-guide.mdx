@@ -2848,11 +2848,11 @@ Each change shows what it does, which agent proposed it and when, its details by
 - Some edits clear a filled detail the agent left out, such as a brand's style or hops. It is listed with its value struck through and **None** as the new value, so check for it before you approve.
 - If MGR cannot read a detail's current value, a note above the details names it. Check that detail before you approve.
 
-Four changes replace every line: editing a draft order, adjusting an order's lines, editing a draft purchase order, and changing a packaging run's planned units. For these, MGR compares the change with the lines saved now.
+Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for four of them: editing a draft order, adjusting an order's lines, editing a draft purchase order, and changing a packaging run's planned units. It does not list what is removed by a change to a delivery route's stops, a batch's pulls, or a format's contents or materials. Open that record and compare it before you approve.
 
 - A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
-- A kept line shows its old quantity when that changes. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price**.
-- Two changed purchase order lines with the same material and quantity may show each other's old contract or lot, so check both.
+- A kept line shows its old quantity when that changes. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
+- When a purchase order has several lines of the same material, a changed or removed line may show another line's old quantity, cost, contract or lot. Check those lines on the order.
 - An expected date the agent left off a purchase order is listed as cleared.
 - If MGR cannot read the saved lines, a note says it could not compare the change. Open the order or run and check it before you approve.
 
