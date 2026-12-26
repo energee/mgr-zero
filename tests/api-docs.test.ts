@@ -8,6 +8,7 @@ import * as runtime from "react/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
+import { API_ERRORS } from "@/lib/mgr/api-errors";
 import { API_AREAS, apiOperations, areaOf, operationsInArea } from "@/lib/mgr/api-operations";
 import { opsEnd, opsStart, renderArea, renderErrors, renderRoleMatrix } from "@/lib/mgr/api-reference";
 import { getCommandDefinition, listTools } from "@/lib/commands/registry";
@@ -261,6 +262,16 @@ describe("HTTP API reference", () => {
         scope === "tenant" && (roles === "any" || (roles === "customer" ? role === roles : roles.some(r => r === role))) ? "✓" : "");
       expect(row?.split("|").slice(3, -1).map(cell => cell.trim()), name).toEqual(allowed);
     }
+  });
+
+  // The errors page is the caller's whole failure contract, so a code it does not explain is a dead end.
+  it("explains every error code a command names", () => {
+    const files = ["app/api/command/route.ts", "lib/request-json.ts", "lib/supabase/invites.ts", "lib/qbo.ts", "lib/pos.ts",
+      ...readdirSync(resolve(root, "lib/commands")).filter((file) => file.endsWith(".ts")).map((file) => `lib/commands/${file}`)];
+    const raised = files.flatMap((file) => [...read(file).matchAll(/CommandError\((?:"[^"\n]*"|[^;"\n])*?,\s*\d{3},\s*"([a-z_]+)"/g)].map((match) => match[1]));
+    expect(raised).toContain("invite_failed");
+    const documented = API_ERRORS.map((error) => error.code);
+    expect([...new Set(raised)].filter((code) => !documented.includes(code))).toEqual([]);
   });
 
   it("states the envelope once, in the overview, and the codes under errors", () => {
