@@ -257,7 +257,9 @@ describe("Beer view", () => {
     const hrefs = (roles: Parameters<typeof canOpen>[0]) => toBeerViewProps({ ...beerOverview, roles }).navs.map(({ href }) => href);
     expect(hrefs(["brewer"])).toEqual(["/cellar", "/materials"]);
     expect(hrefs(["sales"])).toEqual(["/inventory"]);
-    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/taproom/board", "/taproom/variance", "/materials", "/kegs"]);
+    // Warehouse has no Settings, where Admin opens Locations (#2464).
+    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/taproom/board", "/taproom/variance", "/materials", "/kegs", "/locations"]);
+    expect(hrefs(["warehouse", "admin"])).not.toContain("/locations");
     expect(hrefs(["brewer", "sales"])).toEqual(["/inventory", "/cellar", "/materials"]);
   });
 
