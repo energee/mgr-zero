@@ -8,127 +8,126 @@ never copy it into a second place.
 
 | Path | Owns |
 | --- | --- |
-| `supabase/migrations/*.sql` | Schema, RLS policies, triggers, grants, and the transactional command-request ledger. The only source of truth for data rules. Every file is immutable once committed — `supabase db push` applies a version once and never rereads it, so a schema change is a new migration and `supabase/migrations.lock.json` pins the rest (see `.agents/superpowers/specs/2026-08-31-mgr-schema-decisions.md`). Application roles have read-only table access; every mutation enters through an explicitly granted, idempotent `security definer` RPC with `search_path = ''`, database-derived actor/tenant/role checks, and a canonical request hash. Private helpers and implementation functions are not executable by application roles. |
+| `supabase/migrations/*.sql` | Schema, RLS policies, triggers, grants and the command-request ledger. The only source of truth for data rules. A committed file is immutable (`AGENTS.md` Authority). Application roles have read-only table access; private helpers are not executable by them. |
 | `lib/commands/registry.ts` | `defineCommand` / `defineQuery`, `Ctx`, role checks, the limit on `ctx.agent`, `CommandError`. Every domain operation the app performs is registered here. |
-| `lib/commands/<area>.ts` | Business logic per area (catalog, inventory, orders, customers, portal; `import.ts` owns independent, atomic CSV rows with durable batch and row outcomes). Handlers read through the RLS-bound `ctx.db`; public-schema writes call the narrow RPC boundary and forward `CommandExecution.requestId`. `orders.ts` owns order lifecycle (create/submit/confirm/adjust/cancel), allocations, pick/ship, per-shipment invoices, credit memos, and replenishment. `customers.ts` owns customer/ship-to/price-list CRUD and the portal fulfillment source. `catalog.ts` owns products, SKUs, locations and their bins (`list_bins`, `create_bin`, `update_bin`, `delete_bin`); `inventory.ts` owns the movement ledger at bin grain (`record_movement` needs a `binId`; `get_bin_on_hand`). `portal.ts` owns the customer-role commands, including `portal_create_order`, `portal_update_draft_order`, `portal_submit_order`, `portal_quote_order`, `portal_submit_quote`, `portal_catalog`, `portal_brands` (sell-sheet fields and COLA TTB id for brand headings and the reference sheet), `portal_cola_label_image` (stored COLA label copies only, never TTB), `portal_schedule`, `portal_orders`, `portal_order`, `portal_invoices`, `portal_invoice`, `raise_invoice_question`, and `get_portal_account` — the only commands a `customer` role may call. |
+| `lib/commands/<area>.ts` | Business logic per area. Handlers read through the RLS-bound `ctx.db`; writes call one RPC and forward `CommandExecution.requestId`. `catalog.ts` also owns sale channels, price groups, locations and bins; `inventory.ts` owns the movement ledger at bin grain; `customers.ts` owns channel prices and the portal fulfillment source; `orders.ts` owns allocations, shipping, invoices, credit memos and replenishment. `portal.ts` holds every brewery-scoped command a `customer` may call. |
 | `lib/agent/mcp-tools.ts`, `app/api/mcp/route.ts` | The MCP tools outside agents get. They hold no business logic: reads go through `runCommand`, and writes become proposals. |
 | `lib/agent/operations.ts` | What a model can find and describe. MCP and Ask MGR (`lib/chat/agent.ts`) share it, and `agentHidden` keeps an operation from both. |
 | `lib/commands/agent-proposals.ts` | A person's side of an agent's proposal. `isProposable` is checked when proposing and again at approval, because a token can call `create_agent_proposal` directly. Approving runs the stored command on the person's session, in the brewery it was proposed for. |
-| `lib/commands/purchasing.ts` | Vendors, materials, contracts, purchase orders (create/send/receive/cancel/close-short), material requirements/planning, and material counts. `send_purchase_order` is an attestation (`sent_via` mailto/external, never `direct` until a provider is approved) — transport is a property, never a `po_status` fork. Lead time is an observed, never-stored vendor view (`ordered_on → received_on`), beside the typed lead time in business days, whose one rule is `public.add_business_days` with its TypeScript twin `lib/mgr/business-days.ts`; a contract's remaining commitment is four numbers (committed, received, on order, available). |
+| `lib/commands/purchasing.ts` | Vendors, materials, contracts, purchase orders, requirements and material counts. `send_purchase_order` is an attestation (`sent_via` mailto/external, never `direct` until a provider is approved): transport is a property, never a `po_status` fork. Observed lead time is a view, never stored. The typed lead time in business days has one rule, `public.add_business_days`, with its TypeScript twin `lib/mgr/business-days.ts`. How a count picks lots: `.agents/superpowers/specs/2026-09-27-material-count-preview.md`. What orders and batches add to Planning: `docs/plans/projected-packaging-demand.md`. |
 | `lib/commands/releases.ts` | Portal releases (`docs/plans/portal-release-windows.md`): `release_sku`, `update_release`, `withdraw_release` (Admin/Sales), `list_releases` and `list_release_batches`. A release offers one SKU to portal buyers from a planned batch or packaged stock, from a ships-from date. `private.release_state` owns every count (confirmed, pre-ordered, remaining), whether a release is open, and what it holds back from the stock offer; `portal_availability`, `portal_releases`, the submit guard `private.assert_portal_offers` and `release_rows` all read it. `skus.portal_from_stock` turns a SKU's portal stock offer off; staff ordering is unchanged. |
 | `lib/commands/packaging.ts` | Packaging runs: schedule (brand-first, no tank required), start against one exact source occupancy, close (lot + output movements + BOM consumption, first-expiring-first for lot-tracked materials), repack (breakdown only, admin/warehouse), and late packaging (`docs/plans/late-packaging.md`): releasing an emptied tank with counts pending, resolving it, and recording packages against an ended tank stay. |
 | `lib/commands/delivery.ts` | Delivery routes: `save_route` (header + stops replaced in one call), `depart_route`, `leave_delivery_for_later`, `return_route`, `get_delivery_stop`. A departed route is frozen to replanning; an unattempted open stop can leave through `leave_delivery_for_later`, and return waits until no open stop remains. |
-| `lib/commands/transfers.ts` | Internal bin-to-bin and cross-location `stock_transfers` (create, which submits; pick/receive/cancel) — a document distinct from priced customer `orders`; bin-to-bin moves inside one location are structurally barred from becoming deliveries. |
-| `lib/commands/landings.ts`, `lib/commands/search.ts`, `lib/commands/settings.ts`, `lib/commands/tenancy.ts` | The Beer/Work/More landing aggregates; the Beer landing's below-par count and signed customer-keg sum belong to the caller-RLS-bound `get_beer_overview_aggregates` SQL RPC, with other counts still parallel and the taproom stock branch unchanged; cross-entity `search_entities` (parallel per-entity RLS-bound reads, not a definer function — RLS already decides the rows); brewery settings (`update_brewery`); the pre-tenant `provision_brewery` caller. |
-| `lib/commands/invites.ts` | Staff roster read; customer portal membership (`list_customer_users`, and `revoke_customer_user` for Admin or Sales); `update_staff_role` and `revoke_staff` (Admin only, always keeps one admin); staff/customer invitations, open invitation lists (`list_pending_invitations`, `list_customer_invitations`) and resend/revoke, and pre-tenant invitation acceptance. Delegates Auth invitation delivery to `lib/supabase/invites.ts`. |
-| `lib/commands/qbo.ts` | QuickBooks Online: OAuth connect/disconnect, customer mapping, the company-wide Beer Sales item and tax choice (`docs/plans/qbo-beer-sales.md`; `set_qbo_item_mapping` is retired), invoice push and payment sync, and issued-token revoke on a failed OAuth completion. |
-| `lib/commands/taproom.ts` | Keg pools/events, durable explicit-bucket taproom counts, and tap interval reads plus atomic tap/kick/swap RPCs. Intervals freeze nominal size, never write inventory, and keep guest identity separate from own SKUs absent stock. Completed-period brand variance reads count-owned frozen sold depletion (with destruction reported separately) against immutable `pos_sale_expectations`; the draft projection reads expected consumption from the latest durable count through its server as-of without posting inventory or allocating lots. Both reuse `private.taproom_pos_allocations`; `pos_sales_coverage` records explicit source/location observation windows. `private.reconcile_pos_sale` owns first serving interpretation of raw order/line facts, with no application or service execute grant until the provider owner lands. |
-| `lib/commands/production.ts` | Recipe, batch, vessel, cellar and fermentation operations. A brew turn records actual ingredients or marks them pending, which consumes no stock until `correct_brew_record` reconciles it. Batch completion previews and commits one database-owned formula over all batch occupancies, frozen closed-run output movements, transfers and typed adjustments; completion accepts no caller amount or classification. |
-| `lib/commands/compliance.ts` | Compliance registry, lot trace, generated and immutable filed reports, and completion-loss review. Loss reattribution allocates one exact part of a completion root through a frozen append-only signed pair; report removal totals include it once, while the cellar breakdown is explanatory. Direct cellar Taproom volume files under its frozen Taproom tax treatment (#816). |
+| `lib/commands/transfers.ts` | Cross-location `stock_transfers`, a document distinct from priced customer `orders`. A bin-to-bin move inside one location is `move_stock_bin` in `lib/commands/inventory.ts`, never a delivery. |
+| `lib/commands/landings.ts`, `lib/commands/search.ts` | Beer, Work and More landing aggregates, and `search_entities`. Search runs parallel RLS-bound reads, not a definer function: RLS already decides the rows. |
+| `lib/commands/invites.ts`, `lib/supabase/invites.ts` | Staff roster, portal membership, invitations and pre-tenant acceptance; the second file makes the sole Auth admin invite call. `update_staff_role` and `revoke_staff` are Admin only and always keep one admin. See the invitation gate below. |
+| `lib/commands/qbo.ts`, `lib/qbo.ts` | QuickBooks connection, customer mapping, the company-wide Beer Sales item (`docs/plans/qbo-beer-sales.md`), invoice push, payment sync, vendor Bills from receipts (`docs/plans/qbo-vendor-bill.md`) and the staff link to an invoice (`docs/operations/qbo-staff-invoice-link.md`). |
+| `lib/commands/pos.ts`, `lib/pos.ts` | Square operations and transport. See "Square publication" below. |
+| `lib/commands/taproom.ts` | Keg pools and events, taproom counts, tap intervals. See "Taproom counts and Square sales" below. |
+| `lib/commands/production.ts` | Recipe, batch, vessel, cellar and fermentation operations. A brew turn records actual ingredients or marks them pending, which consumes no stock until `correct_brew_record` reconciles it. Batch completion commits one database-owned formula and accepts no caller amount or classification. |
+| `lib/commands/compliance.ts`, `lib/compliance-period.ts` | Compliance registry, lot trace, generated and immutable filed reports, loss review, and reporting periods as URL keys. Loss reattribution allocates one exact part of a generic loss (from completion, a transfer or a tank's remaining beer) through a frozen append-only signed pair. Removal totals include it once; the cellar breakdown only explains them. Direct cellar Taproom volume files under its frozen Taproom tax treatment (#816). |
+| `lib/ttb/colas.ts` | TTB's public COLA registry client; it bundles TTB's missing intermediate certificate. An attachment URL cannot render without the TTB session, so an image read opens a fresh one, verifies approval, permit and attachment, and returns bounded bytes. A saved label is then served from MGR's copy; a buyer only ever gets that copy. |
 | `lib/commands/all.ts` | The one side-effecting import that registers every command module. |
-| `app/api/command/route.ts` | The single HTTP entry point. Dispatches to the registry; contains no business logic. Cookie session or `Authorization: Bearer <supabase access_token>`. |
-| `lib/commands/admission.ts` | `consumeAdmission` / `requireAdmission`: the per-user request budget (`consume_command_admission`) shared by `/api/command`, Ask MGR `/api/chat`, and the authenticated portal invoice-payment broker; fails closed with 503 and returns a whole-second retry for the caller's 429. `get_cola_image` checks admission inside its authorized handler only on a cache miss; serving a stored label does not spend budget. The payment broker authorizes its invoice before admission and uses the existing unavailable redirect on denial. |
-| `app/(portal)/portal/invoices/[id]/pay/route.ts` | Customer payment broker: reads a persisted provider bearer link only after authorizing the active customer invoice, then opens the allowlisted provider URL in a new tab without exposing it to the portal. Its shared POST form uses `rel="noopener"`, not `noreferrer`, to retain a verifiable Origin; the dedicated Next header rule keeps `Referrer-Policy: no-referrer` before any external redirect. An unavailable link returns the invoice’s generic `payment=unavailable` status. Same-origin redirects use canonical `APP_URL`, never request Host. |
+| `app/api/command/route.ts` | The single HTTP entry point. Dispatches to the registry. |
+| `lib/commands/admission.ts` | The per-user request budget shared by `/api/command`, `/api/chat`, the MCP routes and the portal payment broker. It fails closed with 503. `get_cola_image` spends budget only on a cache miss. |
+| `app/(portal)/portal/invoices/[id]/pay/route.ts` | Customer payment broker. It authorizes the customer's invoice before admission, reads the payment link from QuickBooks at click time, and redirects to the allowlisted URL. The link is a bearer link: never store it or show it in the portal. The form uses `rel="noopener"`, not `noreferrer`, to keep a verifiable Origin; the Next header rule keeps `Referrer-Policy: no-referrer` before the external redirect. An unavailable link returns `payment=unavailable`. Redirects use `APP_URL`, never request Host. |
 | `lib/commands/client.ts`, `use-command-form.ts` | How the UI calls commands. |
 | `lib/supabase/server.ts` | RLS-bound client for request paths. |
-| `lib/supabase/invites.ts` | Durable staff/customer invitations: RLS-bound claim and membership RPCs surround the sole Auth admin invite call. `private.invite_requests` and an Auth-transaction trigger preserve identity across lost responses; replay never regrants revoked membership. |
-| `lib/supabase/provision.ts` | Brewery bootstrap (#467). Calls only the service-only `provision_brewery` RPC with the session-verified actor, after `lib/commands/tenancy.ts` has refused a dedicated deployment. |
-| `lib/supabase/public-menu.ts` | Server-only website menu reader. It may call only the service-only `get_published_pos_menu` RPC, whose opaque public id and fixed safe projection expose explicitly published current rows without granting anonymous access to tenant tables. The route hashes that stable projection into its public content version and ETag and applies one CORS policy to success, conditional, missing, and failure responses. |
-| `lib/supabase/cola-label-images.ts` | Writes MGR's copy of a saved COLA label through the service-only `store_cola_label_image`, after `get_cola_image` authorized the caller, admitted the cache miss, and fetched the permit-checked label from TTB. Staff read copies through `get_stored_cola_label_image` without spending command admission; no client supplies the bytes. |
-| `lib/pos.ts`, `lib/commands/pos.ts`, `lib/supabase/integration-tokens.ts` | Square transport, registered POS operations, and the credential boundary. Catalog publication owns one durable Square parent item per brand, premise, and menu group; poured formats are its variation identities. A location publish freezes its complete sorted brand manifest and atomically reserves every child attempt under the same per-brand locks used by standalone item publication before the first provider write, including prior-owned brands that now need retirement. Each item attempt freezes its exact request body, provider idempotency key, source variations, expected item/variation versions, credential generation, committed catalog generation, and owned or explicitly adopted identity. A sales mapping never grants write ownership or supplies a provider identity; existing provider objects become writable only through durable MGR ownership or an explicit adoption verified against an observed mapped variation. Adoption of a format that already has durable ownership must name that same variation identity or fail before an attempt is recorded. Unknown outcomes replay that body; exact menu replay traverses only its saved manifest; known version conflicts require a new current-object snapshot. A definitive child rejection terminally records the menu's completed, rejected, and superseded child outcomes so corrected work can start, while an uncertain child keeps the manifest recoverable. The catalog generation advances atomically with a successful snapshot commit, which supersedes unresolved publication derived from the prior committed snapshot; publication admission is blocked while a newer current-seller catalog fetch is unfinished, including its credential-refresh handoff, and captures the committed generation after that sync settles. OAuth reconnect terminally settles unresolved catalog work before installing its new credential; safe different-seller replacement also clears current publication ownership while retaining event history. A newer credential or catalog generation terminally supersedes unresolved publication work, and definitive missing or malformed owned provider objects reject their attempts. The publication lease admits current Admin or Warehouse only for its concrete durable attempt, refreshes an expired access credential through the same credential CAS, and terminally settles current-generation publication if Square rejects its authorization. Losing an eligible role terminally settles that actor's unfinished manifest and children as `role_changed`, so another current Admin or Warehouse operator can begin corrected work while the original audit remains immutable. |
-| `lib/supabase/admin.ts` | Service-role client. Import restricted by eslint (see rule 4). |
-| `lib/brewery.ts`, `lib/brewery-provider.tsx` | Current-brewery resolution and switching across the signed-in user's memberships. The provider is the client half the layouts mount; it lives in `lib` because `lib` never imports a route directory under `app/` (`tests/boundary.test.ts`). |
-| `lib/portal.ts` | `getActiveCustomer()`: resolves which customer account the session operates as from `customer_users`, mirroring `lib/brewery.ts`. Signed-out requests go to `/portal/login`; signed-in accounts without customer membership go to `/no-membership`. |
-| `proxy.ts`, `app/(auth)/` | Session refresh and login. Customer-only accounts (a `customer_users` row, no `brewery_users` row) land on `/portal` instead of `/`. |
-| `app/(app)/<area>/` | Staff pages and forms. Thin: read via queries, mutate via commands. |
-| `app/(portal)/` | Wholesale customer portal route group (own layout, `/portal` shop + cart, `/portal/pre-order`, `/portal/orders`, `/portal/invoices`, `/portal/account`) — reads/writes only through the `portal.ts` customer-role commands above, including quote/submit, schedule, account, and invoice-detail operations. |
-| `lib/order-form-rules.ts` | Pure "is the New Order form submittable" rule behind `app/(app)/orders/order-form.tsx` (customer + ship-to or to-location, from-location, at least one complete line and no partially entered or invalid lines; only wholly blank spare rows are omitted), mirroring `create_order`'s input schema; also supplies the empty-catalog hint. |
-| `lib/portal-cart.ts` | Pure decisions behind the portal cart's Save draft/Submit buttons (`app/(portal)/portal/cart.tsx`): which command syncs the cart's current lines (`portal_create_order` vs `portal_update_draft_order`) and when the buttons are disabled; also the unsaved new cart kept in localStorage for 7 days per buyer, customer account and brewery (#710), separate from exact-request recovery in sessionStorage. |
-| `lib/mgr/pallet-fit.ts` | Pure, advisory: `palletFit` groups order lines by physical package (type and size, across brands, one group per `formats.pallet_fit`) into full pallet units and what fills the last; `palletHint` is the phone bar's nudge. Shop's order summary, Review order and the staff Order page show it; nothing enforces it. Only Admin sets the fit (`upsert_format`). |
-| `lib/keg-deposits.ts` | Pure: `kegDepositRows` joins `keg_customer_balances` and `keg_deposit_balances` per customer × pool × size and flags a mismatch only once a deposit was refunded and kegs on deposit differ from kegs out plus kegs lost at that customer. The deposit refund and Returned shell event remain separate ledger records. `return_shipment` can write both atomically for an empty-keg refund; refund-only and manual return operations still reconcile here for Customer keg balance and Keg report. |
-| `components/mgr/views/`, `lib/mgr/*-view.ts` | Live presentation and pure command-payload adapters. Pages load authorized data. Forms own editing, routing and request recovery. Views receive actual options, actions and links, not sample alternatives. See `app/(app)/purchase-orders/new-po-form.tsx` for save followed by mark sent. Test inputs belong under `tests/`. |
-| `lib/mgr/page-query.ts` | Staff server-page query adapter: checks the registry's actual role permission before reading and redirects denied deep links to the existing No access screen. Dedicated mutation pages call its permission guard without executing a write. API/command authorization stays in the registry/RPC. |
-| `lib/mgr/not-found.ts` | `orNotFound()`: wraps a detail page's registry read so an unknown or malformed id renders the app's `not-found.tsx` instead of the generic error boundary; shared by `(app)` and `(portal)` detail pages. |
-| `lib/email/jobs.ts`, `lib/email/digest.ts`, `lib/email/transport.ts` | Buyer order-confirmation delivery and the weekly release digest (`docs/plans/release-pool-and-ceilings.md`), which queues into the same delivery rows. The confirmation transaction snapshots linked customer users and order facts in private delivery rows. Only the email job service boundary leases and finishes those rows; it sends immutable Resend requests within their deduplication window. `get_order_email_status` exposes tenant-authorized Admin/Sales diagnostics. |
-| `lib/chat/` | Provider-neutral chat notification contracts and validation, Chat SDK state, Slack adapter/transport/renderer, OAuth installation and staff linking, job authentication, preview fixtures, and `jobs.ts`, the rule-4 service-role owner. Service access is limited to integration state: OAuth/link lifecycle, callback receipts and action intents, occurrence scan/fan-out, delivery leases/results, App Home reads, destination proofs, and `chat_sdk` cleanup; it never executes domain commands or impersonates staff. |
+| `lib/supabase/admin.ts` | Service-role client. Import restricted by eslint; rule 4 lists every caller and what it may do. |
+| `lib/commands/context.ts`, `lib/auth/request-context.ts` | `buildContext`: verified identity, brewery membership, and `ctx.agent` with its live-session check. The membership lookups are request-scoped and shared by layouts and commands. |
+| `lib/brewery.ts`, `lib/brewery-provider.tsx`, `lib/portal.ts` | Which brewery or customer account the session acts as. The provider lives in `lib` because `lib` never imports from `app/` (`tests/boundary.test.ts`). |
+| `proxy.ts`, `app/(auth)/` | Session refresh and login. Customer-only accounts land on `/portal`. An account with neither membership, or a staff account that opens the portal, goes to `/no-membership`. |
+| `app/(app)/<area>/`, `app/(portal)/` | Staff and customer pages and forms. Thin: read via queries, mutate via commands. |
+| `lib/env/{public,server,server-parser}.ts` | Runtime configuration. `public` holds the only Supabase values allowed in browser bundles. `readAppUrl` is the public origin for links and OAuth redirects, never taken from a request Host. |
+| `lib/order-form-rules.ts` | Whether the New Order form can be submitted, mirroring `create_order`'s input schema. Only wholly blank spare rows are omitted. |
+| `lib/portal-cart.ts` | Which command saves the portal cart. The unsaved new cart is kept in localStorage for 7 days per buyer, customer account and brewery (#710), separate from exact-request recovery in sessionStorage. |
+| `lib/mgr/pallet-fit.ts` | Advisory pallet packing hints on Shop, Review order and the staff Order page; nothing enforces them. |
+| `lib/keg-deposits.ts` | Joins keg and deposit balances per customer, pool and size. It flags a mismatch only once a deposit was refunded and kegs on deposit differ from kegs out plus kegs lost at that customer. The deposit refund and the Returned shell event stay separate records; `return_shipment` can write both atomically. |
+| `components/mgr/views/`, `lib/mgr/*-view.ts` | Live presentation and pure payload adapters. Pages load authorized data. Forms own editing, routing and request recovery. Views receive actual options, actions and links, not sample alternatives. Test inputs belong under `tests/`. |
+| `lib/mgr/page-query.ts` | Page reads for staff: checks the registry's role permission before reading and redirects a denied deep link to the No access screen. Authorization itself stays in the registry and RPC. |
+| `lib/mgr/not-found.ts` | `orNotFound()`: an unknown or malformed id renders `not-found.tsx`, not the generic error boundary. |
+| `lib/email/` | Buyer order confirmations and the weekly release digest (`docs/plans/release-pool-and-ceilings.md`), which share the same delivery rows. The confirmation transaction snapshots recipients and order facts; the job sends that frozen request within Resend's deduplication window. |
+| `lib/chat/` | Provider-neutral chat contracts, Chat SDK state, Slack adapter and renderer, OAuth and staff linking, and `jobs.ts`, the rule-4 owner. It never executes domain commands or impersonates staff. |
 | `lib/commands/chat.ts`, `lib/commands/today.ts` | Staff chat linking and notification settings; the role-filtered Today projection. |
-| `app/api/chat/`, `app/api/webhooks/slack/` | Thin Slack OAuth, scheduled-job, and events/App Home routes that delegate to `lib/chat/`. |
-| `app/(app)/settings/chat/` | Admin connection settings, health, linked people and disconnect confirmation; personal preferences for every staff role; read-only link identity preview followed by explicit command consent. `chat-settings-client.tsx` owns forms and the ten provider-free fixture previews. |
-| `lib/commands/context.ts`, `lib/auth/request-context.ts` | `buildContext`: the command caller's verified identity and brewery membership; `ctx.agent` and the live-session check for an agent's bearer token; the request-scoped Supabase identity and membership lookups shared by layouts and commands. A command reads its role array (`staffRolesAt`: one `brewery_users` row, shared by the cookie and bearer paths, each rejecting a non-UUID brewery as not_member first); pages read full memberships with the `staff_brewery` name and timezone (`getActiveBrewery`), and a later `getStaffRoles` reuses them. |
-| `lib/env/{public,server,server-parser}.ts` | Runtime configuration: the only Supabase values permitted in browser bundles; the server-only environment singleton; and the parser (incl. optional `VERCEL_ENV`, and `readAppUrl` — the public origin for links and OAuth redirects, never taken from a request Host) shared by server code, scripts, and tests. |
-| `lib/commands/movement-input.ts` | `movementInput`, the `record_movement` command's input schema. It registers no command, so the client-side Composer can import it; `lib/commands/inventory.ts`, `lib/commands/preview.ts`, and the inventory page share it. |
-| `lib/composer/state.ts` | The Composer drawer's `record_movement` proposal: the `composerProposal` schema that `lib/chat/messages.ts` parses the newest assistant message's proposal against. A malformed or non-movement proposal returns an operator error instead of reaching the commit button. |
-| `lib/ttb/colas.ts` | TTB's public COLA registry client: searches by permit, parses details and discovers label attachments. `search_colas`, `get_cola_details`, and `get_cola_image` in `lib/commands/compliance.ts` own access. Image reads verify approval, permit and attachment membership, then return bounded image data through a fresh TTB session. Bundles TTB's missing intermediate certificate. Catalog's bulk review explicitly saves the chosen attachment identifier on `brand_approvals.image_url` through `upsert_brand_approval`; attachment URLs cannot render without the TTB session. |
-| `lib/compliance-period.ts` | Compliance reporting periods as URL keys (month `YYYY-MM`, quarter `YYYY-Qn`, year `YYYY`): their date ranges and labels, shared by the compliance pages and `lib/commands/compliance.ts`. |
-| `lib/time-window.ts`, `lib/volume.ts` | Domain display helpers: a stored `hh:mm` window (may wrap midnight) as the string a brewer reads; a stored barrel figure in the unit a brewer reads (storage and TTB stay bbl), including `saleVolume` — a shipped line's two-decimal bbl removal total, which `formatVolume` would round to a glyph — and the raw-figure formatters `bblFixed` (two-decimal, TTB report precision) and `bblExact` (stored precision, for variance, loss, and previews). |
-| `lib/uuid.ts` | Client-safe canonical UUID guard shared by routes, command context, cursor validation, and portal response validation. |
-| `lib/mgr/quantity-input.ts` | Client-safe numeric notation, storage limits (`PG_INT_MAX`, `MATERIAL_QTY_MAX`), quantity ticks and percent field text shared by commands and forms. |
-| `lib/hash.ts` | `sha256` hex digests and `oauthState`, the server-generated 256-bit OAuth secret the QBO, Square, and Slack starts share. Only the hash is stored. Retrying a pending start rotates its digest without creating a second intent or extending expiry; only the latest URL works. |
-| `lib/mgr/money.ts` | Cents as text: `money` for anything an operator reads (thousands separators, a true minus sign on a credit) and `dollarsInput` for the text of a dollars field; `toCents` turns that field back into integer cents (empty is undefined), except that the purchase price fields keep up to four decimals of a cent. An eslint `no-restricted-syntax` rule rejects a local `(cents / 100).toFixed(2)` everywhere else; `lib/qbo.ts` is exempt because its decimal string is a wire value, not a display. |
-| `lib/mgr/labels.ts`, `lib/mgr/tax-treatments.ts`, `lib/mgr/enums.ts` | Stored enum labels and option arrays. Client forms and shared views import these plain arrays directly; commands import the same arrays for zod validation (`tests/boundary.test.ts`). |
-| `lib/mgr/roles.ts` | Shared role-set predicates: `hasAnyRole` tests overlap against an explicit allowed list, including Admin where permitted; `onlyRoles` is true only for a nonempty set held entirely within the excluded roles. Staff permissions and navigation are the union of the held roles. Portal customer membership remains separate. Canonical staff role order is `STAFF_ROLES` in `lib/mgr/enums.ts`. |
-| `lib/mgr/doc-icons.ts` | The one name → icon map the docs may use (page frontmatter via `lib/source.ts`, landing cards via `<DocIcon />`). |
-| `hooks/use-mobile.ts` | shadcn's Sidebar breakpoint hook on `useSyncExternalStore` (one shared MediaQueryList, 768px = Tailwind md). |
-| `components/mgr/{date-picker,time-window-field,volume-field}.tsx` | Shared calendar date (ISO yyyy-mm-dd), two-thumb time-of-day range, and volume with a per-instance unit addon. `E.edit(…, "date")` uses DatePicker; screen views import TimeWindowField and VolumeField directly. |
-| `components/mgr/{qty,palette}.tsx` | Screen views import Qty for a labeled quantity with a unit addon and Palette for grouped search results. VolumeField composes Qty with a named radiogroup; `E.edit` and `E.stq` use StepQuantity. PriceGroupsView imports TabBar directly for channel tabs. |
-| `components/mgr/user-avatar.tsx` | Decorative staff initials derived from the displayed identity. |
-| `components/login-form.tsx` | The sign-in card for staff and customers (shadcn `login-03`, minus social login and sign-up — accounts are invitation-only). Forgot password opens `/reset`. |
-| `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. |
-| `components/mgr/` | Product composites over `components/ui`: `app-shell.tsx` (the one staff/portal shell: Sidebar rail at md+, phone tab bar, `PortalShell`), `command-form.tsx` (every mutation form's surface: Sheet on phone, Dialog on desk), `me-sheet.tsx`, `theme-toggle.tsx`, `icon.tsx`/`brand-icons.tsx` (the one Hugeicons wrapper and the QuickBooks/Square/Slack marks), `e.tsx` (the `E.*` vocabulary screens compose). |
-| `lib/mgr/nav.ts`, `lib/mgr/sidebar-state.ts` | Navigation manifests (staff tabs + rail children, portal tabs), role filtering, active-tab resolution, browser-tab titles (`navTitle` uses named subpage headings before the section label; record-specific metadata reuses request-cached authorized page reads; `tests/record-page-titles.test.ts` exercises actual metadata behavior and dynamic record coverage); the rail's persisted open state. |
-| `app/globals.css`, `app/layout.tsx` | Design tokens (light `:root` / `.dark`), fonts, coarse-pointer target sizes, and the inline theme boot script. |
-| `tests/` | Proof. Runs against the real local Supabase stack, never mocks. |
-| `scripts/seed-dev.ts` | Idempotent, local-only development seed for real staff and buyer walkthroughs. |
-| `content/docs/{index,how-mgr-works,staff-guide,portal-guide}.mdx` | Customer documentation as Fumadocs MDX, served at `/docs` by `app/(docs)/docs` (`lib/source.ts` is the content index, `components/mdx.tsx` the component set, `app/api/search` the search index); `fumadocs-ui/css/shadcn.css` maps the docs theme onto the app tokens: `index.mdx` is the master audience chooser; `how-mgr-works.mdx` is the short explanation of the model; staff and portal guides separately cover every available screen and action for their users. Uses customer language only and never exposes implementation phases or internals. |
-| `.agents/superpowers/specs/` | Product and schema design decisions (why). |
-| `.agents/agents/documentation-maintainer.md`, `.github/workflows/documentation-agent.yml` | Writes missing staff and portal tasks after merges and audits all routes weekly or on request. The guide writer may edit only the three guide MDX files, `README.md` and newly added `docs/` pages. The guide and API agents use `documentation-backlog.yml` for daily triage and `scripts/rolling-docs.sh` to retain pending edits in their separate, human-reviewed PRs. |
-| `.github/workflows/documentation-health.yml`, `scripts/documentation-health*.ts`, `scripts/update-documentation-health.ts` | Reconciles documentation health from GitHub evidence. `scripts/guide-coverage.ts` checks staff and portal routes against guide headings for the dashboard and full guide audits. `scripts/issue-dashboard.ts` maintains the pinned issue. The guide, API and Dreaming `report` jobs use `scripts/file-doc-findings.sh` to retain gaps by category and area. See `docs/operations/documentation-agent.md`. |
-| `content/docs/api/` (index plus one page per area), `lib/mgr/api-operations.ts`, `lib/mgr/api-schema.ts`, `lib/mgr/api-errors.ts` | The HTTP API reference, served at `/docs/api`. Generated blocks (envelope, role matrix, per-area operations with field tables and self-validating curl examples) are written between markers by `bun run docs:api`, deriving operations exclusively from the command registry and its schemas; `tests/api-docs.test.ts` fails on drift in either direction. |
-| `lib/mgr/field-vocabulary.ts` | What each operation input field means, keyed by field name, for outside agents: `meaning`, plus `unit` for a number and `entity` for an id. A name with more than one meaning stays out and uses `.describe()` on its schema. `tests/field-vocabulary.test.ts` fails on any input field with neither. |
-| `lib/mgr/record-labels.ts`, `lib/mgr/proposal-labels.ts` | How to read a record's readable name, and an approval card built from it. `record-labels.ts` holds each kind's table, select and name; `search_entities` and `proposal-labels.ts` both use it, except that a card names a SKU by its brand's current name and search by its saved name. `labelProposal` turns a proposed command's input into rows, with each id shown as a name through `ctx.db`. An id with no name shows as an unrecognised record with a warning. |
-| `.github/workflows/doc-agent-watch.yml` | Opens one GitHub issue per problem when Dreaming, the documentation agent, the HTTP API agent or `hosted jobs` fails, or when no `dream:` commit lands on dev for 3 days. A hosted job's issue closes when that job next succeeds and reopens if it fails again; order-email issues are labeled `severity: high`. A Production deployment status from Vercel that fails, or a successful deploy whose `$MGR_URL/login` does not serve, opens one `severity: high` "Production deploy failing" issue; the next serving deploy closes it. |
-| `.agents/agents/http-api.md`, `.github/workflows/http-api-agent.yml` | Post-merge and weekly HTTP API reference maintenance, mirroring the documentation agent; a PR body with `API: none` skips it. Claude may edit only the `content/docs/api/*.mdx` prose — never hand-write the generated tables (`Bash` is absent from its allowlist; the workflow runs `bun run docs:api`) — and opens the reviewable `docs/http-api` pull request via the MGR App token. |
-| `app/icon.svg`, `lib/mgr-icon.ts`, `components/mgr-icon.tsx` | Canonical MGR mark. The SVG is the Next.js favicon; the module owns the path; the component is the in-app reuse. `docs/brand/mgr-github-app-icon.png` is a 1024px raster of the same path for the MGR GitHub App avatar. |
-| `.agents/agents/dreaming.md`, `.agents/DRIFT.md`, `.github/workflows/dreaming.yml`, `.github/claude-ci-settings.json` | Daily/manual agent-doc curation and its unresolved read-only drift ledger, including linking newly added or unlinked specs, plans, and runbooks (specs and plans stay read-only). Claude edits documents with read-only GitHub access under the shared CI deny list (read from dev, not the checked-out dream branch); the workflow validates and publishes through the MGR GitHub App (`mgr[bot]`). |
-| `.agents/skills/` | Project-local, harness-compatible agent workflows loaded on demand. |
-| `.pi/prompts/` | Pi slash commands. `http-api.md` is a thin alias that loads `.agents/agents/http-api.md`; `simplify.md` is a self-contained prompt. |
-| `.agents/` | This file, agent memory and progress; worktrees live under `.agents/worktrees/`. |
+| `app/(app)/settings/chat/` | Connection settings, health, linked people, personal preferences, and a read-only link identity preview followed by explicit consent. |
+| `lib/composer/` | The Composer's `record_movement` proposal (`state.ts`) and the offline outbox. A malformed proposal returns an operator error and never reaches the commit button. |
+| `lib/commands/movement-input.ts` | The `record_movement` input schema. It registers no command, so the client-side Composer can import it. |
+| `lib/time-window.ts`, `lib/volume.ts` | A stored `hh:mm` window (may wrap midnight) and a stored barrel figure as a brewer reads them. Storage and TTB stay bbl. |
+| `lib/uuid.ts`, `lib/mgr/quantity-input.ts` | Client-safe UUID guard; numeric notation and storage limits shared by commands and forms. |
+| `lib/hash.ts` | `sha256` digests and `oauthState`, the OAuth secret QuickBooks, Square and Slack starts share. Only its hash is stored. Retrying a pending start rotates the digest without extending expiry, so only the latest URL works. |
+| `lib/mgr/money.ts` | Cents as text and back. Purchase prices keep up to four decimals of a cent. Eslint rejects a local `(cents / 100).toFixed(2)`; `lib/qbo.ts` is exempt because its string is a wire value. |
+| `lib/mgr/labels.ts`, `lib/mgr/tax-treatments.ts`, `lib/mgr/enums.ts` | Stored enum labels and option arrays, imported by forms and by zod validation alike (`tests/boundary.test.ts`). |
+| `lib/mgr/roles.ts` | Role-set predicates. Staff permissions and navigation are the union of the held roles. |
+| `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. Several files carry deliberate local changes, so after a re-add run `git diff components/ui` and put them back. The move from Radix to Base UI is part done: `.agents/superpowers/plans/2026-09-11-base-ui-progressive-migration.md`. |
+| `components/mgr/` | Product composites over `components/ui`: `app-shell.tsx` is the one staff and portal shell, `command-form.tsx` is every mutation form's surface (Sheet on phone, Dialog on desk), and `e.tsx` is the `E.*` vocabulary. |
+| `lib/mgr/nav.ts` | Navigation manifests, role filtering, active-tab resolution and browser-tab titles. |
+| `app/globals.css`, `app/layout.tsx` | Design tokens, fonts, coarse-pointer target sizes and the inline theme boot script. |
+| `tests/` | Proof. Database suites run against the real local Supabase stack. |
+| `content/docs/{index,how-mgr-works,staff-guide,portal-guide}.mdx` | Customer documentation, served at `/docs` by `app/(docs)/docs`. Customer language only: never implementation phases or internals. `lib/mgr/doc-icons.ts` is the one icon map it may use. |
+| `content/docs/api/`, `lib/mgr/api-operations.ts`, `lib/mgr/api-schema.ts`, `lib/mgr/api-errors.ts` | The HTTP API reference. `bun run docs:api` writes the blocks between markers from the command registry; never hand-write them. |
+| `lib/mgr/field-vocabulary.ts` | What each operation input field means to an outside agent, keyed by field name. A name with more than one meaning stays out and uses `.describe()` on its schema. |
+| `lib/mgr/record-labels.ts`, `lib/mgr/proposal-labels.ts` | How to read a record's name, and an approval card built from it. A card names a SKU by its brand's current name; search uses its saved name. An id with no name shows as an unrecognised record with a warning. |
+| `.agents/agents/`, `.github/workflows/{dreaming,documentation-agent,http-api-agent,documentation-health}.yml` | The agents that maintain these docs, the guides and the API reference. `docs/operations/documentation-agent.md` is the runbook. |
+| `.github/workflows/doc-agent-watch.yml` | Opens one issue per problem when Dreaming, the documentation agent, the HTTP API agent or `hosted jobs` fails, when no `dream:` commit lands on dev for 3 days, or when a Production deploy fails or `$MGR_URL/login` does not serve. |
+| `app/icon.svg`, `lib/mgr-icon.ts`, `components/mgr-icon.tsx` | The MGR mark: favicon, path and in-app component. `docs/brand/mgr-github-app-icon.png` is a raster of the same path for the GitHub App. |
 
-The chat RPC boundary is explicit. Authenticated commands use
-`begin_chat_installation`, `begin_chat_reauthorization`,
-`disable_chat_installation`, `disconnect_chat_installation`,
-`set_brewery_quiet_hours`, `set_personal_notification_destination`,
-`set_notification_preference`,
-`set_personal_quiet_hours`, `snooze_notification`, `consume_chat_link_proof`,
-`unlink_chat_user`, and `set_brewery_operating_defaults`; authenticated reads
-use `get_chat_link_intent`, `get_chat_integration_health`, and
-`list_chat_user_links`. Never grant `activate_chat_installation` or
-`find_chat_oauth_intent` to `authenticated`; never trust a caller
-`token_store_key` (activate always stores `slack:installation:<team id>`).
-The chat service alone may call `find_chat_oauth_intent`,
-`activate_chat_installation`, `mark_chat_installation_reauthorization`,
-`reconcile_chat_installation`, `issue_chat_link_proof`, `resolve_chat_actor`,
-`scan_chat_notification_occurrences`, `list_chat_scan_targets`,
-`lease_chat_deliveries`, `complete_chat_delivery`, `retry_chat_delivery`,
-`suppress_chat_delivery`, `record_chat_callback_receipt`,
-`claim_chat_callback_receipts`, `complete_chat_callback_receipt`,
-`get_chat_home_items`, `get_chat_delivery_context`,
-`block_notification_destination`, `issue_chat_action_intent`,
-`consume_chat_action_intent`, `set_notification_destination`,
-`get_chat_settings_installation`, `chat_credential_has_canonical_owner`,
-`has_active_canonical_chat_installation`, `get_chat_installation_lifecycle`,
-`chat_settings_request_completed`, and `prune_chat_integration_logs`.
-`lib/chat/jobs.ts` calls only those named RPCs — never
-`from("chat_installations")`. Private helpers and trigger functions stay
-ungranted. Every browser write carries the existing command `requestId`; the
-service calls above are limited to integration state and current projections.
-Callback receipts, deliveries, and action intents are not pruned
-automatically; call `prune_chat_integration_logs` before hosted traffic
-(v1 90-day log prune). No scheduler is wired.
+### Square publication
+
+- Catalog publication owns one durable Square parent item per brand, premise and
+  menu group. Poured formats are its variations.
+- A location publish freezes its complete sorted brand manifest and reserves every
+  child attempt before the first provider write. It takes the same per-brand locks
+  as publishing one item, and includes prior-owned brands that now need retirement.
+- Each attempt freezes its exact request body, idempotency key, source variations,
+  expected provider versions, credential generation, catalog generation, and the owned
+  or adopted identity.
+- A sales mapping never grants write ownership or supplies a provider identity. An
+  existing Square object becomes writable only through durable MGR ownership, or an
+  explicit adoption verified against an observed mapped variation. Adopting a format
+  that already has an owner must name that same variation, or it fails before an
+  attempt is recorded.
+- An unknown outcome replays the frozen body, and a menu replay covers only its saved
+  manifest. A known version conflict needs a new snapshot of the current object. A
+  missing or malformed owned object rejects its attempt.
+- A definitive child rejection records every child outcome, so corrected work can
+  start. An uncertain child keeps the manifest recoverable.
+- The catalog generation advances with a successful snapshot commit. A newer catalog
+  or credential generation supersedes unresolved publication. Publication is refused
+  while a newer catalog fetch is unfinished.
+- A reconnect settles unresolved catalog work before it installs the new
+  credential. Switching to a different seller also clears current publication
+  ownership and keeps the event history.
+- The publication lease admits a current Admin or Warehouse only, for its own
+  durable attempt. If Square rejects the authorization, current-generation work is
+  settled. Losing the role settles that person's unfinished work as
+  `role_changed`, so another current Admin or Warehouse member can start corrected
+  work. The original audit stays.
+
+### Taproom counts and Square sales
+
+- A count names explicit buckets and is durable. Tap intervals freeze nominal size,
+  never write inventory, and keep guest beer separate from own SKUs.
+- Brand variance compares the sold depletion frozen by a count with immutable
+  `pos_sale_expectations`. Destruction is reported separately.
+- The draft projection reads expected consumption from the latest durable count
+  through its server as-of. It posts no inventory and allocates no lots.
+- Variance and the projection both reuse `private.taproom_pos_allocations`. `pos_sales_coverage` records which
+  source and location windows were observed.
+- `private.reconcile_pos_sale` owns the first serving interpretation of raw order
+  facts. Sale recording and the two Square mapping commands call it; no application or
+  service role may execute it.
 
 ## Changing a workflow
 
-Start at the route. For example, the purchase-order page reads authorized data and hands it to the form. The form owns input state, submission, navigation and recovery. A saved draft survives a failed send. The view renders the actual options, values and actions. Put calculations shared between callers in the domain model; keep stock changes in transactional commands. Test the result or failure at its owner, then inspect the real seeded page on phone and desktop. Use small typed test inputs, not a parallel UI.
+Start at the route. A page reads authorized data and hands it to the form. The form
+owns input state, submission, navigation and recovery; a saved draft survives a
+failed send (`app/(app)/purchase-orders/new-po-form.tsx`). The view renders the
+actual options, values and actions. Put calculations shared between callers in the
+domain model, and stock changes in transactional commands. Test the result or
+failure at its owner, with small typed inputs, not a parallel UI.
+
+A view slot left `undefined` draws the view's default; `null` draws nothing. A slot never
+replaces the whole drawing.
 
 ## Choosing a screen control
 
@@ -146,6 +145,8 @@ If nothing fits, say what you checked before adding a control.
 | A document's read-only facts | `FactsGrid`; `E.fld` for one label and value | A two-column table |
 | Link row to another page | `E.nav` | `E.row` wrapped in a link |
 | Create or edit form | `CommandForm`, opened by `sheetTrigger` (ghost Edit on a row, Add beside the list) | A new Sheet or Dialog |
+| Lines on a create form | Flat fields in a `section` named by `aria-label` (`new-po.tsx`) | Cards, separators, visible line numbers or a Draft badge, which review removed from New PO (#1267) |
+| Several inputs for each record in a list | One `E.row` per record with the inputs in its `foot` (`packaging-materials.tsx`) | A bordered card per record. The owner picked rows for Close packaging run on 2026-12-16 (#2110) |
 | Form's save button | `E.submit(label, { submitting, reason })`, with `submitReason` (`lib/mgr/submit-reason.ts`) for the "Still needed" text | A disabled button with no reason |
 | Verb that cannot be undone | `IrreversibleSubmit` | A primary button |
 | Delete, remove, disconnect | `ConfirmDeleteControl` | A destructive button that runs on one tap |
@@ -166,273 +167,194 @@ Each rule names what enforces it. If a rule is only enforced by prose, that is
 a gap to close, not a convention to trust.
 
 1. **Every domain operation is a command.** All public-schema mutations and
-   queries go through `lib/commands/registry.ts` via
-   `defineCommand`/`defineQuery` and the single
-   endpoint `app/api/command/route.ts` (cookie session or Bearer access token;
-   an agent's OAuth token is Bearer only and runs queries only, through
-   `/api/command` or `app/api/mcp/route.ts`, unless a query sets `agentHidden`.
-   A role limits database reads only, so a query that reaches a provider or a
-   credential must set it; `tests/agent-hidden.test.ts` fails otherwise).
-   No route handler or page contains
-   inline business logic. There is no resource REST API and no API-key table —
-   new operations are registered commands, not new routes. Handlers signal user-facing failures by throwing
-   `CommandError`; anything else surfaces as a generic 500 with the real error
-   logged server-side. Supabase Auth session primitives (sign-up, sign-in/out, magic-link
-   exchange, password reset/update, session refresh) are the sole non-domain
-   exception; they never authorize direct public-schema access. SaaS tenant
-   provisioning is domain work: `provision_brewery` uses the registry’s explicit
-   authenticated pre-tenant context and invokes one
-   narrow `security definer` RPC for the brewery + first admin membership — never a fake
-   `breweryId` or an RLS bypass. AI write tools only propose registered commands;
-   an explicit user confirmation is required before execution. *Enforced by:*
-   `tests/registry.test.ts` (validation and role checks); structure by review.
+   queries go through `lib/commands/registry.ts` and the single endpoint
+   `app/api/command/route.ts` (cookie session or Bearer access token). No route
+   handler or page contains inline business logic. There is no resource REST API
+   and no API-key table: a new operation is a registered command, not a new route.
+   - A handler signals a user-facing failure by throwing `CommandError`. Anything
+     else surfaces as a generic 500, with the real error logged server-side.
+   - An agent's OAuth token is Bearer only and runs queries only, through
+     `/api/command` or `app/api/mcp/route.ts`, unless a query sets `agentHidden`.
+     A role limits database reads only, so a query that reaches a provider or a
+     credential must set it; `tests/agent-hidden.test.ts` fails otherwise.
+   - Supabase Auth session primitives (sign-up, sign-in/out, magic-link exchange,
+     password reset/update, session refresh) are the sole non-domain exception.
+     They never authorize direct public-schema access.
+   - Provisioning a brewery is domain work. `provision_brewery` uses the registry's
+     authenticated pre-tenant context, never a fake `breweryId` or an RLS bypass.
+   - AI write tools only propose registered commands. A person must confirm before
+     execution.
+
+   *Enforced by:* `tests/registry.test.ts` (validation and role checks);
+   structure by review.
 2. **`inventory_movements` is append-only.** `UPDATE`/`DELETE` are revoked at
    the database for `authenticated`/`anon`. A correction appends new rows through
    a declared compensating command; there is no generic Undo. A compensation is
    available only when the schema can link it structurally to the original and
    downstream reports preserve the original classification. Compound writes own
-   their compensation — a shipped order is corrected through the
+   their compensation: a shipped order is corrected through the
    return/credit-memo command, never by reversing one movement.
-   `bbl` is computed by trigger from `qty * formats.bbl_per_unit` for the SKU's
-   format; callers never supply it. *Enforced by:* grants and trigger in `supabase/migrations/`,
+   `bbl` is computed by trigger from `qty * formats.bbl_per_unit`; callers never
+   supply it. *Enforced by:* grants and trigger in `supabase/migrations/`,
    proven by `tests/rls-ledger.test.ts`.
 3. **Every tenant table carries `brewery_id` with RLS.** Access derives from
-   `brewery_users` / `customer_users` via `my_brewery_ids()`, `is_staff_of()`,
-   `staff_roles()` / `has_staff_role()` (the role-array helpers from #797),
-   `my_customer_ids()` and `my_staff_brewery_ids(roles)`. Staff membership stores a
-   nonempty canonical array; authorization uses overlap with explicitly allowed
-   roles, not a primary role. Cross-tenant FKs are composite so a row can't reference
-   another brewery's data. An outside agent's OAuth token is an ordinary
-   `authenticated` JWT with a `client_id` claim, so the guards are in the database:
-   `private.request_scope_allows` hides a brewery with `agents_enabled` off or a
-   revoked session, and `private.refuse_agent_token` stops it committing.
-   `private.agent_access_token_hook` gives the token a session id that does not
-   exist, so Supabase Auth refuses it on `/auth/v1/user`; without that hook an
-   agent could set the person's password. A new write outside
-   `private.command_requests` needs the trigger too, and a new read that skips the
-   scope check needs one of its own. Portal customers never
-   `SELECT` the `breweries` base
-   table (`ttb_registry_no`, `settings` stay staff-only); they
-   read `portal_brewery` (`id`, `name`, `timezone`, `portal_fulfillment_location_id`).
-   Staff and customers share one table grant, so the same holds for
-   `invoices`, `order_events`, `shipments` and `deliveries` (#754): no customer
-   policy on the base table; buyers read the `portal_invoices`,
-   `portal_order_events`, `portal_shipments` and `portal_keg_deposits`
-   projections, which omit QBO sync bookkeeping, write-off attribution, event
-   payloads and staff ids (deliveries have no portal projection).
-   `orders`, `order_lines`, `order_deposit_lines` and `skus` follow the same
-   rule (#788). Buyers read `portal_orders`: only the columns
-   `portal_order_rows` returns, with ship-to and lines inlined. Buyers read
-   `portal_sku_prices`: active, priced SKUs on the caller's channels, with no
-   QBO mapping; each row carries its format's package facts and pallet fit. Each
-   line of `portal_order_rows` carries its deposit's name and unit price, and
-   nothing else from `order_deposit_lines`. `sku_prices` returns no customer
-   rows, because it is `security_invoker` over `skus`.
-   A definer projection is never inlined, so a filter on its view runs after
-   every caller row is built; single-row reads pass an id to the rows function
-   instead (`portal_order_rows(p_order)`).
-   Buyers read customer identity through `portal_customers` (`id`,
-   `brewery_id`, `name`, `sale_channel_id`). Membership discovery uses this
-   projection too, not a base-table embed. `customers`, `brands`, `formats`
-   and `channel_prices` have no customer SELECT policies (#793).
-   QuickBooks customer reconciliation adds nine `customers` columns (billing
-   email, phone, five billing-address parts, `qbo_sync_token`, `qbo_sync_state`)
-   and the `qbo_customer_snapshots` and `qbo_customer_decisions` tables. The
-   tables are readable by admin and sales only; no application role (including
-   service_role) has a write or service-read grant, so tests seed and read them
-   with privileged SQL. A unique index allows one QuickBooks customer per MGR
-   customer within a brewery and realm; legacy rows with a NULL realm sit
-   outside that uniqueness. The new `customers` columns are not admin/sales
-   only: warehouse already reads whole `customers` rows (`list_customers` and
-   `get_customer` select `*`) through the existing staff policy, so it sees
-   these columns too. That is inherited access, not a new role grant. A buyer
-   cannot read them: the customer policy on `customers` is gone (#793).
-   Customer, order, invoice, price and compliance reads admit only the staff
-   roles of the commands that read them, via
-   `brewery_id in (select my_staff_brewery_ids(array[...]))`; a brewer gets none
-   of them (#770). Every other staff policy uses the same form. No policy calls
-   a SECURITY DEFINER helper such as `is_staff_of` or `taproom_can` per row:
-   the helper cannot be inlined, so it runs once per other brewery's row
-   (#1102, #1198). Taproom access is the `taproom` role in that array, plus
-   the taproom-location filter on `locations`, `bins` and `taproom_pars`.
-   `tests/staff-roles-schema.test.ts` enforces it. `tests/rls-taproom.test.ts`
-   checks sales, warehouse and brewer against each table's command role list.
-   Staff `on_hand` balances aggregate the RLS-bound movement ledger directly so
-   brewery/SKU/location predicates push below aggregation (#1643). Only taproom-only
-   memberships use `taproom_on_hand_rows`, which exposes taproom-use location
-   quantities without granting raw history. Mixed-role memberships use the staff
-   branch once. `atp` sums movements and negative open allocations at SKU grain.
-   `keg_bin_on_hand_rows` still resolves memberships once per query (#756).
-   *Enforced by:* RLS policies in migrations, proven by
-   `tests/rls-tenancy.test.ts`, `tests/rls-portal-columns.test.ts` and `tests/rls-portal-order-columns.test.ts`; `tests/schema-rules.test.ts` reads `pg_catalog`
-   to assert RLS on every table, `security_invoker` on every view,
-   `search_path` on every function, and an `RLS-EXCEPTION:` comment on any
-   permissive policy; `tests/agent-access.test.ts` for agent tokens, including a
-   reviewed list of volatile functions with no ledger claim.
-4. **`createAdminClient()` is restricted to `lib/supabase/integration-tokens.ts`,
-   `lib/supabase/invites.ts`, `lib/supabase/provision.ts`, `lib/supabase/public-menu.ts`,
-   `lib/supabase/cola-label-images.ts`, `lib/auth/masquerade.ts`,
-   `lib/chat/jobs.ts`, `lib/email/jobs.ts`, and `lib/retention/jobs.ts`.**
-   The token boundary is the sole credential path: each operation admits only its named roles,
-   proves the concrete connection is visible through `ctx.db`, then passes the
-   verified actor to a service-only RPC that rechecks current membership and role
-   in the same token read/write statement. Integration modules must use this
-   boundary; they never receive a service-client allowlist. The same boundary
-   holds each brewery's write-only TypeSafe key for Jev suggestions
-   (`set_brewery_typesafe_key`, `get_brewery_typesafe_key_status`,
-   `read_brewery_typesafe_key`, over `private.brewery_typesafe_keys`) and the count of
-   what each suggestion answered (`record_material_kind_suggestion`,
-   `get_material_kind_suggestion_outcomes`, over `private.material_kind_suggestions`). `invite_staff` and
-   `invite_customer_user` use `lib/supabase/invites.ts`: the RLS-bound claim RPC
-   verifies the current actor and role before Auth, and the completion RPC
-   rechecks them. Auth identity is bound by a private trigger in Auth's own
-   transaction; no client-supplied user id can create membership.
-   Portal quote tax refresh uses the service-only `read_portal_quote_tax_tokens`,
-   `lease_portal_quote_tax_refresh`, `cas_portal_quote_tax_tokens`, and
-   `mark_portal_quote_tax_authorization_failed` RPCs. Reads and new leases require
-   an unexpired pending quote, customer membership, and the original connected
-   company. A refresh holder may store rotated credentials or mark recovery after
-   quote expiry using its random lease capability and immutable quote identity.
-   `lib/chat/jobs.ts` is the one internal-job owner: it serves chat provider
-   webhooks and scheduled jobs where no user exists, may call only the named
-   `service_role` chat RPCs (`scan_chat_*`, `lease_chat_deliveries`,
-   `complete/retry/suppress_chat_delivery`, `claim/complete_chat_callback_receipt`,
-   `issue_chat_link_proof`, `resolve_chat_actor`, `reconcile_chat_installation`,
-   `activate_chat_installation`, `find_chat_oauth_intent`,
-   `mark_chat_installation_reauthorization`, `issue_chat_action_intent`,
-   `consume_chat_action_intent`, `set_notification_destination`,
-   `get_chat_settings_installation`, `chat_credential_has_canonical_owner`,
-   `has_active_canonical_chat_installation`, `get_chat_installation_lifecycle`,
-   `chat_settings_request_completed`, `prune_chat_integration_logs`),
-   never `from("chat_installations")`, never ordinary domain commands, and
-   never mints a user token. Those activate/find RPCs are not granted to
-   `authenticated` and must not trust a caller `token_store_key`.
-   `lib/auth/masquerade.ts` may use the service client only for `start_masquerade`.
-   The database rechecks the operator and live Auth session. The PostgREST
-   pre-request hook applies the target identity to the authenticated role
-   for one transaction. No target Auth token is issued.
-   `lib/supabase/provision.ts` may call only `provision_brewery`, which is
-   `service_role` only (#467): the pre-tenant command refuses a dedicated
-   deployment (`MGR_DEDICATED=1`, which the database cannot read), then passes
-   the session-verified actor; the RPC rechecks the account exists.
-   `lib/supabase/public-menu.ts` may call only `get_published_pos_menu`; that
-   service-only function accepts an opaque public id and returns location name,
-   safe labels, prices, serving sizes, and availability for rows
-   explicitly published to the website. It cannot expose tenant or provider ids.
-   `lib/supabase/cola-label-images.ts` may call only `store_cola_label_image`,
-   from `get_cola_image` after the command admitted the caller and TTB returned
-   the permit-checked label; the function keeps only labels saved on an approved
-   COLA and never replaces a stored copy, so no client can supply the bytes.
-   `lib/email/jobs.ts` may call only `lease_order_emails`,
-   `finish_order_email`, `count_undelivered_order_emails` (returns only a
-   number), `release_digest_rows` and `queue_release_digest`
-   (the last two through `lib/email/digest.ts`, which is handed the client).
-   These service-only RPCs expose frozen confirmation deliveries, check
-   recipient membership, and require the current lease token when recording
-   provider outcomes. The digest pair reads each customer's open pre-orders on
-   the brewery's digest day and queues one delivery per portal user and week;
-   the recipient is read in the database, never taken from the job. The job
-   may also call `link_order_emails`, which adds the site's address to saved
-   confirmations not yet attempted. It cannot execute domain commands.
-   *Enforced by:* `no-restricted-imports` in `eslint.config.mjs`, run in CI.
+   `brewery_users` / `customer_users` through the membership helpers. Staff
+   membership stores a nonempty canonical role array; authorization uses overlap
+   with explicitly allowed roles, not a primary role. Cross-tenant FKs are
+   composite, so a row can't reference another brewery's data.
+   - **Staff policies** use `brewery_id in (select my_staff_brewery_ids(array[...]))`.
+     Customer, order, invoice, price and compliance reads admit only the roles of
+     the commands that read them; a brewer gets none of them (#770). No policy calls
+     a SECURITY DEFINER helper such as `is_staff_of` per row: it cannot be inlined,
+     so it runs once per other brewery's row (#1102, #1198). Taproom access is the
+     `taproom` role in that array, plus the taproom-location filter on `locations`,
+     `bins` and `taproom_pars`.
+   - **Buyers never read a base table that staff share.** Staff and customers share
+     one table grant, so there is no customer SELECT policy on `breweries`,
+     `invoices`, `order_events`, `shipments`, `deliveries` (#754), `orders`,
+     `order_lines`, `order_deposit_lines`, `skus` (#788), `customers`, `brands`,
+     `formats` or `channel_prices` (#793). Buyers read the `portal_*` projections,
+     which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
+     ids, `ttb_registry_no` and `settings`. Deliveries have no portal projection.
+     `sku_prices` returns no customer rows, because it is `security_invoker` over
+     `skus`. Membership discovery uses `portal_customers` too, not a base-table embed.
+   - **A definer projection is never inlined**, so a filter on its view runs after
+     every caller row is built. A single-row read passes an id to the rows function
+     instead (`portal_order_rows(p_order)`).
+   - **An outside agent's token** is an ordinary `authenticated` JWT with a
+     `client_id` claim, so the guards are in the database.
+     `private.request_scope_allows` hides a brewery with `agents_enabled` off or a
+     revoked session. `private.refuse_agent_token` stops it committing.
+     `private.agent_access_token_hook` gives the token a session id that does not
+     exist, so Supabase Auth refuses it on `/auth/v1/user`; without that hook an
+     agent could set the person's password. A new write outside
+     `private.command_requests` needs the trigger too, and a new read that skips the
+     scope check needs one of its own.
+   - **QuickBooks customer reconciliation.** `qbo_customer_snapshots` and
+     `qbo_customer_decisions` are readable by admin and sales only. No application
+     role may write them, and `service_role` may not read them either, so tests seed
+     and read them with privileged SQL. One QuickBooks customer maps to one MGR
+     customer within a brewery and realm; legacy rows with a NULL realm sit outside
+     that rule.
+     Warehouse reads whole `customers` rows, so it sees the billing and sync columns
+     too: inherited access, not a role grant.
+   - **`on_hand`** aggregates the RLS-bound ledger directly, so brewery, SKU and
+     location predicates push below aggregation (#1643). Only taproom-only
+     memberships use `taproom_on_hand_rows`, which exposes taproom quantities without
+     raw history. A mixed-role member uses the staff branch, once.
+     `keg_bin_on_hand_rows` resolves memberships once per query (#756).
+
+   *Enforced by:* RLS policies in migrations, proven by `tests/rls-tenancy.test.ts`,
+   `tests/rls-portal-columns.test.ts`, `tests/rls-portal-order-columns.test.ts`,
+   `tests/staff-roles-schema.test.ts` and `tests/rls-taproom.test.ts` (each table's
+   command role list). `tests/schema-rules.test.ts` reads `pg_catalog` to assert RLS
+   on every table, `security_invoker` on every view, `search_path` on every function,
+   and an `RLS-EXCEPTION:` comment on any permissive policy.
+   `tests/agent-access.test.ts` covers agent tokens, including a reviewed list of
+   volatile functions with no ledger claim.
+4. **`createAdminClient()` is restricted to these nine files.** Each may call only
+   the service-only RPCs its row describes. *Enforced by:* `no-restricted-imports`
+   in `eslint.config.mjs`, run in CI. Which RPCs are service-only is pinned by
+   `tests/rls-taproom.test.ts`.
+
+   | File | What it may do |
+   | --- | --- |
+   | `lib/supabase/integration-tokens.ts` | The sole credential path. Each operation admits only its named roles, proves the connection is visible through `ctx.db`, then passes the verified actor to an RPC that rechecks membership and role in the same token statement. Integration modules must use it; they never get a service client. It also holds each brewery's write-only TypeSafe key and the count of what each suggestion answered. |
+   | `lib/supabase/invites.ts` | Send the Auth invitation between an RLS-bound claim and completion, each of which rechecks the actor and role. A private trigger binds the Auth identity; no client-supplied user id can create membership. |
+   | `lib/supabase/provision.ts` | Call `provision_brewery` (#467), after `lib/commands/tenancy.ts` has refused a dedicated deployment (`MGR_DEDICATED=1`, which the database cannot read). It passes the session-verified actor; the RPC rechecks that the account exists. |
+   | `lib/supabase/public-menu.ts` | Call `get_published_pos_menu`, which takes an opaque public id and returns only location name, safe labels, prices, serving sizes and availability of rows published to the website. Never tenant or provider ids. |
+   | `lib/supabase/cola-label-images.ts` | Call `store_cola_label_image`, after the command admitted the caller and TTB returned the permit-checked label. It keeps only labels saved on an approved COLA and never replaces a stored copy. No client supplies the bytes. |
+   | `lib/auth/masquerade.ts` | Call `start_masquerade`. The database rechecks the operator and live Auth session. The PostgREST pre-request hook applies the target identity for one transaction. No target Auth token is issued. |
+   | `lib/chat/jobs.ts` | Serve chat webhooks, the Slack assistant and scheduled jobs, where no user exists. Integration state only: never `from("chat_installations")`, never a domain command, never a minted user token. |
+   | `lib/email/jobs.ts` | Lease and finish frozen deliveries, add the site's address to confirmations not yet attempted, queue the digest and count what is undelivered. An outcome needs the current lease token. The database, never the job, picks the recipient and checks membership. It hands its client to `lib/email/digest.ts`. |
+   | `lib/retention/jobs.ts` | Prune command requests and agent history, and read the agent friction report. |
+
+   - **Portal quote tax refresh.** Reads and new leases require an unexpired pending
+     quote, customer membership and the original connected company. The holder of a
+     refresh may still store rotated credentials, or mark recovery, after the quote
+     expires, using its random lease and the immutable quote identity.
+   - **Chat.** Never grant `activate_chat_installation` or `find_chat_oauth_intent` to
+     `authenticated`. Never trust a caller's `token_store_key`: activation always
+     stores `slack:installation:<team id>`. Callback receipts, deliveries and action
+     intents are not pruned automatically; call `prune_chat_integration_logs` before
+     hosted traffic (v1 90-day log prune). No scheduler is wired for the chat scan,
+     delivery or cleanup jobs.
 5. **Every mutation is one idempotent Postgres transaction.**
    Application roles have no direct table DML. A write handler calls one
-   explicitly granted `security definer` RPC (`ctx.db.rpc(...)`) that asserts
-   `auth.uid()`-derived tenant/role access, claims the actor/request ID against
-   the canonical payload, performs all dependent writes, and stores the result
-   before commit. An identical replay returns that result; changed command,
-   brewery, or payload conflicts. Private implementation helpers retain the
-   multi-row transaction rule and are not application-callable. Per-row
-   independent bulk work (CSV import) and the durable
-   Auth invitation workflow are the exemptions; each says so
-   with an `// atomic-exempt:` comment. MGR v1
-   learned this after real data loss
-   (`.agents/superpowers/specs/2026-08-31-mgr-v1-review.md`). *Enforced
-   by:* `tests/data-api-boundary.test.ts`,
+   explicitly granted `security definer` RPC (`ctx.db.rpc(...)`) with
+   `search_path = ''`. It asserts `auth.uid()`-derived tenant and role access, claims
+   the actor and request ID against the canonical payload, performs all dependent
+   writes, and stores the result before commit. An identical replay returns that
+   result; a changed command, brewery or payload conflicts. MGR v1 learned this
+   after real data loss (`.agents/superpowers/specs/2026-08-31-mgr-v1-review.md`).
+
+   The exemptions each say so with an `// atomic-exempt:` comment: independent CSV
+   rows, the durable Auth invitation workflow, and deleting the Slack credential
+   after a disconnect. *Enforced by:* `tests/data-api-boundary.test.ts`,
    `tests/command-idempotency.test.ts`, `tests/schema-rules.test.ts`, and
    `tests/write-atomicity.test.ts`.
 
 ## Pre-implementation gates
 
-- **A page asks the query for the rows it wants.** When a page needs a subset —
-  taprooms, warehouses, open orders — the filter is an input on the registered
-  query and Postgres applies it (`list_locations` takes `use`). Reading
-  everything and narrowing it in the page spends the row cap on rows the caller
-  discards, and copies the domain rule into every page that asks. A predicate
-  repeated across pages (`l.kind === "taproom"`, `l.uses.includes("taproom")`)
-  is the signal that the query is missing an input, not that the pages need a
-  shared helper. The same reflex applies when one column becomes many (a `kind`
-  that becomes a set of `uses`): change the question the query answers, then
-  let the callers ask it. The exception is a page that needs the whole list
-  anyway — `/settings` prints every location and names the portal's
-  warehouse — where a second filtered read is a round trip for rows already
-  in hand, so derive the subset from the list you fetched.
-- **Replayable commands are idempotent at the server.** `/api/command` carries
-  one stable `requestId` per write action. `private.command_requests` binds it
-  to the authenticated actor, brewery, command, and canonical payload, commits
-  the first result with the domain effect, returns that result on replay, and
-  rejects mismatched reuse. This permits transport retries for current write
-  RPCs. It does not by itself enable the AI composer or an offline outbox;
-  registry-owned preview/version contracts and explicit eligibility remain
-  required below.
-- **Ask MGR writes require a registry-owned preview.** The language layer emits
-  only a candidate command name + input; an internal registered
-  `preview_command` (hidden from models) canonicalizes and issues a version token;
-  commit revalidates and rejects stale state. The full contract (registry
-  fields, loop, attribution, limits) is
-  `.agents/superpowers/specs/2026-09-07-mgr-ai-chat-design.md`; plan
-  `.agents/superpowers/plans/2026-09-07-ai-chat.md`; transport is
-  `.agents/superpowers/plans/2026-09-11-composer-ai-sdk.md`. Shipped:
-  `preview_command` (`lib/commands/preview.ts`), the `record_movement`
-  Composer proposal (`lib/composer/state.ts`), and the offline outbox for
-  fermentation readings (`lib/composer/outbox.ts`). Any other command needs
-  its own registry-owned preview contract before Ask MGR can propose it in chat.
+- **A page asks the query for the rows it wants.** The filter is an input on the
+  registered query and Postgres applies it (`list_locations` takes `use`). Narrowing
+  in the page spends the row cap on rows the caller discards, and copies the domain
+  rule into every page that asks. A predicate repeated across pages means the query
+  is missing an input, not that the pages need a shared helper. When one column
+  becomes many (a `kind` that becomes a set of `uses`), change the question the query
+  answers. The exception is a page that needs the whole list anyway, such as
+  `/settings`: derive the subset from the list you fetched.
+- **Idempotent commands do not by themselves enable offline or AI writes.** A stable
+  `requestId` permits transport retries (rule 5). The outbox and the composer also
+  need a registry-owned preview or version contract and explicit eligibility.
+- **Ask MGR writes require a registry-owned preview.** The language layer emits only
+  a candidate command name and input. The hidden `preview_command` canonicalizes it
+  and issues a version token; commit revalidates and rejects stale state. Only
+  `record_movement` has a preview; any other command needs its own before Ask MGR can
+  propose it. Only fermentation readings use the offline outbox
+  (`lib/composer/outbox.ts`). The contract is
+  `.agents/superpowers/specs/2026-09-07-mgr-ai-chat-design.md`; the transport is
+  `.agents/superpowers/plans/2026-09-11-composer-ai-sdk.md`.
 - **Outside agents submit proposals for human approval.** MCP's `propose_command`
-  accepts tenant commands allowed by `canRun` and `isProposable`. A command
-  marked `agentHidden` is excluded. No preview hook is required. Approval
-  rechecks eligibility and runs the command on the reviewer's session. See
-  `docs/plans/agent-access.md` (Q4).
-- **Inventory correction needs durable identity.** The FG ledger links exact reversals of hand-entered adjustments and removals through
-  unique same-tenant `compensates_id`; the trigger preserves original bucket,
-  classification and frozen BBL. `source_movement_id` remains shipped-return
-  provenance. Inventory SKU detail exposes only eligible standalone corrections.
-  Taproom counts now persist headers and explicit bin/SKU/lot UUID-or-null lines,
-  including zero-variance counts. Their one-RPC command rejects stale revisions,
-  incomplete buckets and overcounts; shortages post exact-bucket depletion with
-  frozen BBL. The count UI also exposes the latest uncorrected mistaken-low root
-  to Admin: one replacement count and linked signed movements preserve the root,
-  reporting classification, observation time, and effective next-count baseline.
+  accepts tenant commands allowed by `canRun` and `isProposable`, never one marked
+  `agentHidden`. No preview hook is required. Approval rechecks eligibility and runs
+  the command on the reviewer's session. See `docs/plans/agent-access.md` (Q4).
+- **Inventory correction needs durable identity.** An exact reversal of a hand-entered
+  adjustment or removal links through unique same-tenant `compensates_id`; the trigger
+  preserves the original bucket, classification and frozen BBL. `source_movement_id`
+  is shipped-return provenance only. A taproom count persists its header and explicit
+  bin/SKU/lot lines, including zero variance; it rejects stale revisions, incomplete
+  buckets and overcounts, and posts a shortage as exact-bucket depletion, or as
+  destruction when marked Destroyed. Admin may correct the latest uncorrected count
+  once, up or down, with linked signed movements that preserve the root, its
+  classification, observation time and baseline.
   Batch completion links any exact automatic generic-loss root from
   `batches.completion_adjustment_id`, excludes that nonphysical row from vessel
   volume, and validates the reciprocal same-tenant graph at commit. See the
   accepted Program 12 completion and correction spec.
 - **Auth invitations use a durable external-write workflow.** One canonical
   command request claims a private invitation. Auth's first `invited_at` write
-  binds its user id in that same transaction using an invitation token and
-  matching email; mutable user metadata alone cannot create membership.
-  Completion locks the invitation and atomically creates membership and marks
-  complete. Tests force both lost Auth responses and real membership failures
-  for staff and customers. Completed retries return the original user id without
-  restoring revoked access. An unfinished request blocks its email only within
-  its own brewery; a failed request never blocks a new one. A `pending_auth`
-  row older than 15 minutes for that email is marked failed before the next
-  claim inserts, so a crash between claim and completion doesn't block the
-  email forever (#580). Existing Auth accounts receive a pending-consent invitation.
-  The signed-in recipient accepts through the identity-bound pre-tenant command;
-  acceptance rechecks expiry, confirmed email and current inviter authority.
-  Completed replay never restores revoked membership; a new invitation does.
-  Team, first-run, and customer detail
-  share the command recovery lifecycle: frozen input and request identity survive
-  reloads in the same browser tab, scoped to the original actor and tenant.
-- **CSV exemption stops between logical rows.** `import_csv` may continue after
-  one independent CSV row fails, but dependent writes inside a logical row still
-  require one Postgres function. `begin_csv_import` binds the complete batch
-  manifest to its request;
-  `import_csv_row` commits each logical row and its durable committed or blocked
-  outcome. Exact reruns return original results, including opening movement IDs.
-  Corrected batches contain only blocked rows. Proven by `tests/commands-import.test.ts`;
-  the wizard preserves unresolved batch identity and original preview row numbers
-  across reloads in the same browser tab.
+  binds its user id in that same transaction, using an invitation token and
+  matching email; mutable user metadata alone cannot create membership. Completion
+  locks the invitation, creates membership and marks it complete atomically.
+  - A completed replay returns the original user id and never restores revoked
+    access. A new invitation does.
+  - An unfinished request blocks its email only within its own brewery; a failed one
+    never blocks a new one. A `pending_auth` row older than 15 minutes for that email
+    is marked failed before the next claim, so a crash cannot block it forever (#580).
+  - An existing Auth account gets a pending-consent invitation. The signed-in
+    recipient accepts it; acceptance rechecks expiry, confirmed email and the
+    inviter's current authority.
+  - Never delete or change an existing Auth account to undo a failed invitation. A
+    retry resumes the saved request.
+  - Team, first-run and customer detail keep frozen input and request identity across
+    reloads in the same browser tab, scoped to the original actor and tenant.
+- **The CSV exemption stops between logical rows.** `import_csv` may continue after
+  one independent row fails, but dependent writes inside a logical row still need one
+  Postgres function. `begin_csv_import` binds the batch manifest to its request, and
+  `import_csv_row` commits each row with its durable committed or blocked outcome.
+  An exact rerun returns the original results; a corrected batch contains only blocked
+  rows. *Enforced by:* `tests/commands-import.test.ts`.
 
 ## Schema conventions
 
@@ -440,44 +362,30 @@ Append-only ledgers over mutable counters; triggers for derived values;
 no status columns that won't be kept accurate. Full rationale:
 `.agents/superpowers/specs/2026-08-31-mgr-schema-decisions.md`.
 
-RLS predicates are index-backed: every table whose policy filters on
-`brewery_id` has an index whose first column is `brewery_id` (a unique
-constraint or query index leading with it counts). Policies call
-`(select auth.uid())`, never bare `auth.uid()`, so the lookup runs once per
-statement instead of once per row. *Enforced by:*
-`tests/schema-rls-indexes.test.ts` (from the 2026-09-05 security audit, not committed; PR #149).
+- RLS predicates are index-backed: every table whose policy filters on `brewery_id`
+  has an index whose first column is `brewery_id` (a unique constraint or query index
+  leading with it counts).
+- Policies call `(select auth.uid())`, never bare `auth.uid()`, so the lookup runs
+  once per statement instead of once per row.
+- `movements_onhand_idx` and `allocations_open_idx` carry `include (qty)`, so
+  `portal_availability`'s per-brewery sums can be index-only scans. The cost: on
+  `allocations`, a qty update on an open row is no longer a HOT update.
+- No two indexes on one table may share the same keys, whatever their `include`
+  (#794). Widen an existing index with `include` instead.
 
-`movements_onhand_idx` and `allocations_open_idx` carry `include (qty)`, so
-`portal_availability`'s per-brewery sums can be index-only scans. Heap fetches
-remain for pages vacuum has not yet marked all-visible. The cost: on
-`allocations`, a qty update on an open row is no longer a HOT update;
-`inventory_movements` is append-only, so it pays only the wider entry.
-*Enforced by:* `tests/schema-rls-indexes.test.ts`, which explains the
-function's body and expects both index-only scans, and rejects two indexes on
-one table with the same keys whatever their `include` (#794). So widen an
-existing index with `include` rather than adding a second one on the same keys.
+*Enforced by:* `tests/schema-rls-indexes.test.ts`, which also explains
+`portal_availability` and expects both index-only scans.
 
 ## Working files
 
-Agent-facing files and where each harness reads them. `AGENTS.md` keeps a
-short version of this list.
+Agent-facing files and where each harness reads them.
 
-- `.agents/MEMORY.md` — durable facts and decisions. Written by the dreaming PR from merged PR descriptions; edit directly only in a dedicated docs PR.
-- `.agents/PROGRESS.md` — dated Done log only. Same rule: state the change in the PR description, the dreaming PR writes it here.
-- `.agents/DRIFT.md` — unresolved contradictions in artifacts the dreaming agent cannot edit.
-- `.agents/codemaps/` — five short maps (architecture, backend, frontend, data, dependencies) of where things live. Each header names the commit it describes. Nothing regenerates them automatically: rerun Claude Code's `/ecc:update-codemaps` after structural changes. This file stays the owner of every rule; a map that disagrees with it is stale.
+- `.agents/MEMORY.md` (durable facts and decisions), `.agents/PROGRESS.md` (dated Done log) and `.agents/DRIFT.md` (contradictions in artifacts the dreaming agent cannot edit) are written by the dreaming PR. State the change in your PR description; edit them directly only in a dedicated docs PR.
+- `.agents/codemaps/` — two maps of where things live: `architecture.md` and `data.md`. Nothing regenerates them. This file stays the owner of every rule; a map that disagrees with it is stale.
 - `.agents/superpowers/{specs,plans}` — design specs and plans; `docs/superpowers` is a symlink to it (the superpowers skills write there).
 - `.agents/agents/` — subagent definitions; `.claude/agents` is a symlink to it (Claude Code only reads `.claude/agents`).
-- `.claude/settings.json` — shared Claude Code allowlist: the proof checks and plain `git fetch`, in exact forms. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code (`git fetch --upload-pack`, `vitest --config`).
-- `.agents/skills/` — project-local reusable workflows; `.claude/skills` is a symlink to it (Claude Code only reads `.claude/skills`); `.pi/prompts/` may provide thin Pi command aliases without duplicating skill instructions.
-- `.agents/worktrees/<branch>/` — the only place for worktrees: `scripts/worktree.sh <branch> [base]` creates one, symlinks the gitignored `.env.local`/`.env.test.local` from the main checkout, and runs `bun install` (Turbopack rejects a node_modules symlink, so each worktree owns its own). Plain `git worktree add` leaves a checkout that cannot run `vitest` or `next dev`. Gitignored.
-- `scripts/land-pr.sh <pr> [--merge]` — lands work PRs into `dev` only. It syncs `origin/dev` (resolving only a `migrations.lock.json` conflict), regenerates the lock and API docs, runs the local proof (tsc, lint, the PR's tests plus every test naming a SQL function its migrations define, against the test database `scripts/test-db.sh` builds, under its exclusive lock), pushes, waits for CI and reruns Docker/port infra failures. `--merge` rechecks the target and squashes the tested head. Before syncing it requires `claude-code-review.yml`: one run in which the `claude-review` job succeeded. That job reviews against main's `.agents/skills/code-review/SKILL.md` and fails unless the review posted a `## Code review` summary naming the PR's head commit. A draft is marked ready first, since that workflow skips drafts. Bot PRs and PRs editing that workflow are exempt, as the workflow skips them. Chain calls in migration-timestamp order for a queue; one session merges at a time. Exit codes are listed in its header.
-- `scripts/land-pr.sh <pr> --sync-only` — syncs and regenerates without requiring an earlier review, running proof, pushing, or merging the PR. Use it to repair conflicts that prevent GitHub from scheduling review. Resolve non-lock conflicts and commit, then rerun it; prove and push the repaired branch before requesting review. Normal landing still enforces the review and CI gates above.
-- `.agents/agents/dreaming.md` — prompt for the dreaming workflow
-  (`.github/workflows/dreaming.yml`) that curates the agent docs via a
-  `dreaming/main` PR authored by the MGR GitHub App (`mgr[bot]`). A dream
-  that changes only the logs (`MEMORY.md`, `PROGRESS.md`, `DRIFT.md`,
-  `TODO.md`) merges itself once CI passes; one that touches `AGENTS.md`,
-  this file, or an agent definition waits for a person;
-  merged PRs are its input; committed `.remember/today-*.md` digests, when
-  present, are extra evidence.
+- `.agents/skills/` — project-local reusable workflows; `.claude/skills` is a symlink to it. `.pi/prompts/` holds thin Pi aliases and Pi's own `simplify.md`.
+- `.claude/settings.json` — shared Claude Code allowlist: the proof checks and plain `git fetch`, in exact forms. `AGENTS.md` "Working files" says what never to add.
+- `scripts/worktree.sh <branch> [base]` — `README.md` "Worktrees" says what it does. `.agents/worktrees/` is gitignored. Turbopack rejects a node_modules symlink, so each worktree runs its own `bun install`.
+- `scripts/land-pr.sh <pr> [--merge|--sync-only]` — how to run it and its exit codes are in `.agents/skills/land/SKILL.md`. It syncs `origin/dev`, regenerates the lock, API docs and database types, then runs tsc, lint, the PR's tests and every test naming a SQL function its migrations define. Before syncing it requires a passed `claude-review` job, which reads the checklist from `main` and fails unless the review posted a `## Code review` summary naming the PR's head commit. Bot PRs and PRs editing that workflow are exempt.
+- `.agents/agents/dreaming.md` — prompt for the dreaming workflow, which curates the agent docs on a `dreaming/main` PR as `mgr[bot]`. A dream that changes only `MEMORY.md`, `PROGRESS.md`, `DRIFT.md` or `TODO.md` merges itself once CI passes; one that touches `AGENTS.md`, this file or an agent definition waits for a person. Merged PRs are its input; committed `.remember/today-*.md` digests, when present, are extra evidence.

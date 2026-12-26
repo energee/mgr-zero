@@ -2,9 +2,8 @@
 # Restore a Production backup
 
 A backup is three files: `roles.sql`, `schema.sql` and `data.sql`.
-They load into an **empty** Supabase database, in that order.
-These steps expect `data.sql` to hold `COPY` blocks, which `supabase db dump --data-only --use-copy` writes. Without `--use-copy` it holds `INSERT` lines, and step 4 does not fit them.
-Loaded as they are, they fail; the steps below are the ones that worked.
+They load into an **empty** Supabase database, in that order. Loaded as they are, they fail; follow the steps below.
+`data.sql` must hold `COPY` blocks, which `supabase db dump --data-only --use-copy` writes. Without `--use-copy` it holds `INSERT` lines, and step 4 does not fit them.
 
 The files hold real customer records. Once QuickBooks or Square is connected, `data.sql` also holds their access tokens in plain text.
 Keep the files, and any copy you restore, private and out of Git.

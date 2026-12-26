@@ -1,117 +1,53 @@
-# MGR — Slice 1B Design: Orders → Allocations → Ship → Invoices (+ Portal)
+# MGR — Slice 1B order decisions
 
-Builds the order lifecycle on the baseline schema (`00001_baseline.sql`) and the
-slice-1A command registry. Parent spec: `2026-08-30-mgr-slice1-core-orders-design.md`
-§4/§4b — this doc records the decisions that spec left open, plus 1B's exact scope.
+Status: shipped (#15, merged 2026-09-01). Later changes are marked where they apply.
+Keep the numbers: `00001_baseline.sql` cites decisions 3 and 7, and `tests/rls-orders.test.ts` cites 2.
 
-Status: Historical — implemented in slice 1B (#15, merged 2026-09-01). The portal
-shows no ATP: no availability badges or counts (decision 7). Landed pre-#285:
-the baseline is no longer edited in place; a schema change is a new timestamped
-migration plus `bun run migrations:lock`. Whether a table, command or gate
-exists is read from `supabase/migrations`, `lib/commands/registry.ts` and
-`components/mgr/screens.tsx`.
+Not repeated here:
 
-## Scope
-
-**In:** wholesale order lifecycle (draft → submitted → confirmed → picked →
-shipped, plus cancelled), allocations/ATP flows, pick lists + daily pick sheet,
-partial shipment + short-ship reconciliation, per-shipment invoices, returns as
-invoice-linked credit memos, taproom replenishment (pars → internal transfer
-orders) with standing taproom allocations, customer/ship-to/price-list CRUD,
-customer portal (order entry to `submitted`, history, invoices), order change tracking (`order_events`), vitest data-layer coverage,
-one agent-browser portal smoke.
-
-**Out (deferred):** keg deposit invoice lines and `keg_events` (keg slice),
-the shortfall/competing-demand view (ATP may still go negative — it just isn't
-given its own screen yet), QBO push and AI chat (1C), barcodes/bins/waves/routes
-(slice 10), smart availability (slice 8).
+- Lifecycle, short-ship, invoice timing, allocations and taproom pars:
+  `2026-08-30-mgr-slice1-core-orders-design.md` §4 and §4b.
+- Which status accepts which command: `lib/mgr/order-status.ts`.
+- Portal releases and customer limits: `docs/plans/portal-release-windows.md`
+  and `docs/plans/release-pool-and-ceilings.md`.
 
 ## Decisions
 
-1. **Portal onboarding** — staff invite by email against a customer, reusing
-   the 1A invitation machinery (`invite_customer_user` already exists). No
-   self-signup. 1B adds the portal routes and login redirect for customer users.
-2. **Edit rules** — staff may adjust/add/remove lines while `confirmed` or
-   `picked`; allocations adjust in the same transaction. Adjusting or cancelling
-   a `picked` order sets `orders.needs_restock` (the spec's "staged, needs
-   restocking" indicator), cleared on re-pick or ship. The portal is read-only
-   after submit; portal users edit only their own `draft` orders.
-3. **Change tracking** — `order_events`, an append-only per-order log written
-   inside the same command functions that make each change. Not a generic audit
-   system; orders only.
-4. **Pick/ship** — two steps. Pick records `qty_picked` per line (order →
-   `picked`); shortage is captured at pick time. Ship pre-fills from picked
-   quantities; staff adjust, add carrier/tracking, confirm.
-5. **Invoice timing** — the ship command creates the invoice (shipped qty ×
-   snapshot prices) in the same transaction as the shipment, ledger movements,
-   allocation fulfillment, and remainder cancellation. No separate invoicing
-   step to forget.
-6. **Returns** — credit memo against an original invoice: select lines and
-   quantities to credit → one transaction writes a `credit_memo` invoice with
-   negative lines at original prices plus `return_in` movements. No free-form
-   credit memos in 1B.
-7. **Portal surface** — beyond ordering: read-only invoices/credit memos
-   and their price-list catalog grouped by brand and listed package (½ keg,
-   ⅙ keg, case, bottle). The shop is the wholesale offer, not ATP: no in/low/out
-   badges and no counts. Staff designate which packaging-run outputs are on
-   that list; Confirm still sees ATP.
-8. **Supporting CRUD** — full create/edit screens for customers (ship-tos
-   inline) and price lists, alongside the existing CSV import.
+1. **Portal onboarding.** Staff invite a buyer by email against a customer
+   (`invite_customer_user`). There is no self-signup.
+2. **Edit rules.** Staff may add, remove or change lines while an order is
+   `confirmed` or `picked`. Allocations change in the same transaction. Portal
+   users edit only their own `draft` orders; the portal is read-only after submit.
+   - An added or raised line returns a picked order to `confirmed` (#811).
+   - `orders.needs_restock` means beer picked for the order must go back. It is
+     set when a picked order loses a counted line or drops below its count, when
+     an order with picked beer is cancelled, and when less ships than was picked.
+   - Only `confirm_restock` (Put back) clears it. Pick and ship are refused until
+     then. The original rule, cleared on re-pick or ship, is gone.
+3. **Change tracking.** `order_events` is an append-only log per order. The
+   function that makes a change writes its event in the same transaction. The
+   payload holds the smallest useful diff. This is for orders only, not a generic
+   audit system.
+4. **Pick and ship are two steps.** Shortage is captured at pick time. Ship
+   pre-fills from the picked quantities.
+5. **Invoice timing.** The ship command creates the invoice in its own
+   transaction, so there is no separate invoicing step to forget. Self-delivery
+   later became the exception: it can defer the invoice to `confirm_delivery`.
+6. **Returns.** A credit memo always credits lines of an original invoice, at
+   their original prices, with `return_in` movements for returned beer. There are
+   no free-form credit memos.
+7. **Portal surface.** The shop is the wholesale offer, not ATP. It lists the
+   customer's priced packages by brand (½ keg, ⅙ keg, case, bottle). Buyers read their
+   invoices and credit memos but change none.
+   - Stock beer shows no in/low/out badge and no count. Confirm still shows staff
+     the ATP.
+   - Buyers never receive raw stock quantities. `portal_availability` returns
+     only a coarse tier, where low is a fixed "under 20 units".
+   - Staff choose what is orderable with the per-SKU **Orderable from stock**
+     switch and with releases (owner, 2026-11-18). This replaced designating
+     packaging-run outputs. A release may show **Few left** or **Sold out**, and a
+     buyer with a limit sees their own.
 
-## Schema changes (edit `00001_baseline.sql` in place, `supabase db reset`)
-
-- `order_events`: `id, brewery_id, order_id (composite FK), actor references
-  auth.users, event text, payload jsonb not null default '{}', created_at`.
-  Append-only like `inventory_movements`: no UPDATE/DELETE grants; inserts only
-  via security-definer command functions. RLS: staff read within brewery;
-  customer users read events of their own orders. Payload holds the minimal
-  diff (e.g. `{"line": …, "sku": …, "qty": [24, 18], "reason": …}`).
-- `orders.needs_restock boolean not null default false`.
-- Everything else 1B needs already exists: `orders`, `order_lines`
-  (`qty_ordered/qty_picked/qty_shipped`, price snapshots), `allocations`
-  (incl. `taproom_standing`), `shipments` (one per order; remainder cancelled),
-  `invoices`/`invoice_lines` + `brewery_counters` numbering, `taproom_pars`,
-  `customer_users` + portal RLS, ATP view.
-
-## Commands (registry; every multi-row write is one plpgsql function — iron rule 5)
-
-Order lifecycle: `create_order` / `update_draft_order` (staff + portal; portal
-constrained to own customer, own price list), `submit_order`, `confirm_order`
-(creates order-line allocations; returns ATP soft warnings, never blocks),
-`adjust_order_lines` (staff; atomic re-allocation; sets `needs_restock` when
-`picked`; since #811 an added or raised line returns a picked order to `confirmed`), `cancel_order` (releases allocations), `record_pick`, `ship_order`
-(shipment + `sale_removal`/`taproom_transfer` movements with channel and
-`dest_state` from the ship-to + allocation fulfillment + invoice + remainder
-cancellation, one transaction; `taproom_transfer` orders write transfer
-movements only — no invoice, no `sale_removal`), `create_credit_memo`,
-`create_replenishment_order` (par gap → internal `taproom_transfer` order).
-Each writes its `order_events` rows in the same function.
-
-Supporting CRUD: customers, ship-tos, price lists (+ items), taproom pars,
-standing taproom allocations — plain registry commands.
-
-Queries: orders list/detail (with events + allocation state), daily pick sheet
-(confirmed orders grouped by `requested_ship_date`), invoices list/detail,
-replenishment view (ledger on-hand vs. par → suggested quantities), portal
-catalog (price-list prices).
-
-## UI
-
-Staff (per the UI-layout plan and wireframes — keep wireframes in step):
-orders list + detail with event timeline and ATP badges, order form, pick list
-(printable/phone) + daily pick sheet, ship screen, invoices list/detail +
-credit-memo flow, customers + price-lists CRUD, taproom replenishment view.
-
-Portal: separate route group; customer users land there after login. Catalog →
-cart → draft → submit; order history with status and adjustment notices;
-read-only invoices.
-
-## Testing
-
-vitest against local Supabase: full lifecycle (order → confirm → allocations →
-pick → ship → movements + invoice, remainder cancelled), adjust-after-pick →
-`needs_restock` + re-allocation, cancel → allocations released, credit memo →
-negative invoice + `return_in`, replenishment order creation,
-`order_events` written for every transition, RLS (tenant isolation; customer
-users see only their own orders/invoices/events; no staff data). Agent-browser:
-one portal ordering smoke (login → catalog → cart → submit). CI unchanged.
+**Replenishment orders** are created already `confirmed`, so a par gap holds its
+allocations at once. They write `taproom_transfer` movements only: no invoice and
+no `sale_removal`.
