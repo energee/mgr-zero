@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -7,6 +8,7 @@ import { CommandRecoveryView } from "./views/command-recovery";
 
 export function CommandRecovery() {
   const context = useCommandContext();
+  const router = useRouter();
   const [rows, setRows] = useState<RecoveryAttempt[]>([]);
   const { busy, error, setError, run } = useCommandAction();
   useEffect(() => {
@@ -30,13 +32,15 @@ export function CommandRecovery() {
     await run(attempt.name, attempt.input, () => location.reload(), { requestId: attempt.requestId, target: attempt.target, provenance: attempt.provenance, refresh: false });
   }
   // Discard only after the user has checked the result: nothing is sent, and
-  // the same record accepts a new submit again.
+  // the same record accepts a new submit again. The request may have run, so
+  // refresh: browser Back would otherwise show pages from before it.
   function discard(requestId: string) {
     setError(null);
     try {
       const attempt = readRecoveries(sessionStorage, context).find(row => row.requestId === requestId);
       if (!attempt || attempt.owner) return setError("This request is no longer pending in this account.");
-      if (!discardRecovery(sessionStorage, context, requestId)) setError("This request is no longer pending in this account.");
+      if (!discardRecovery(sessionStorage, context, requestId)) return setError("This request is no longer pending in this account.");
+      router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The saved request could not be discarded."); }
   }
   return <CommandRecoveryView rows={rows} busy={busy} error={error} onRetry={retry} onDiscard={discard} />;

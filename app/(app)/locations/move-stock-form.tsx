@@ -16,7 +16,7 @@ import { binStockIdentity, moveStockReason, type MoveStockValue } from "@/lib/mg
 
 const EMPTY: MoveStockValue = { source: "", toBinId: "", qty: "", note: "" };
 
-export function MoveStockForm({ bins, stock }: { bins: { id: string; name: string }[]; stock: BinMoveStock[] }) {
+export function MoveStockForm({ bins, stock, autoOpen = false }: { bins: { id: string; name: string }[]; stock: BinMoveStock[]; autoOpen?: boolean }) {
   const [value, setValue] = useState(EMPTY);
   const selected = selectedBinStock(stock, value.source);
   const amount = Number(value.qty);
@@ -25,6 +25,7 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
   const binNames = new Map(bins.map(b => [b.id, b.name]));
   const binName = (id: string) => binNames.get(id) ?? "Unknown bin";
   const form = useCommandForm("move_stock_bin", {
+    defaultOpen: autoOpen,
     build: () => ({
       skuId: selected?.kind === "sku" ? selected.stock_id : undefined,
       skuLotId: selected?.kind === "sku" ? selected.lot_id ?? undefined : undefined,

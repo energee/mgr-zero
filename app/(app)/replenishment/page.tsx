@@ -11,7 +11,7 @@ import { workHrefsFor } from "@/components/mgr/work-tabs";
 export const metadata = { title: navTitle("/replenishment") };
 
 type LocationRow = { id: string; name: string; uses: ("warehouse" | "taproom" | "storage")[] };
-type Shortfall = { skuId: string; skuName: string; onHand: number; allocated: number; atp: number; reservations: { id: string; source: string; ref: string; qty: number; orderId?: string; orderNo?: number }[] };
+type Shortfall = { skuId: string; skuName: string; onHand: number; onTap: number; allocated: number; atp: number; reservations: { id: string; source: string; ref: string; qty: number; orderId?: string; orderNo?: number }[] };
 
 export default async function ReplenishmentPage({ searchParams }: { searchParams: Promise<{ location?: string; sku?: string }> }) {
   const { location, sku } = await searchParams;
@@ -71,7 +71,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
         tone: "primary",
         href: r.orderId ? `/orders/${r.orderId}` : r.source === "taproom_standing" ? `/replenishment?location=${r.ref}&sku=${shortfall.skuId}#standing-allocations` : undefined,
       }));
-      return { skuId: shortfall.skuId, onHand: shortfall.onHand, allocated: shortfall.allocated, atp: shortfall.atp, detail };
+      return { skuId: shortfall.skuId, onHand: shortfall.onHand, onTap: shortfall.onTap, allocated: shortfall.allocated, atp: shortfall.atp, detail };
     }),
     canEdit: ctx.roles.includes("admin") || ctx.roles.includes("sales"),
     skuFilter: sku,

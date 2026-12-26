@@ -49,7 +49,7 @@ describe("invoice workflow decisions", () => {
     expect(decision?.recovery).toMatch(/record its payment in QuickBooks/);
     expect(decision?.actions).toContainEqual({ command: "write_off_invoice", label: "Write off invoice" });
     const model = toInvoiceViewProps(snapshot);
-    expect(model).toMatchObject({ paymentBalanceCents: null, hasLocalBalanceDue: true, state: { label: "Unpaid" } });
+    expect(model).toMatchObject({ paymentBalanceCents: null, localBalanceCents: 53900, state: { label: "Unpaid" } });
     expect(model.summary.settlement).toContainEqual({ label: "Outstanding balance", value: "$539.00", strong: true });
   });
 

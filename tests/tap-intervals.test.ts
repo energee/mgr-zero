@@ -2,7 +2,7 @@ import { rawDatabase } from "./raw-database";
 import { assert } from "vitest";
 import { Client } from "pg";
 import { expect, it } from "vitest";
-import { DB, admin, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { DB, admin, closePgSessions, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -24,7 +24,7 @@ it("opens packaged kegs with frozen nominal volume, stock flag, optional repeata
   const f = await fixture(); const i = input(f);
   const first = await f.ctx.db.rpc("tap_keg", i); expect(first.error).toBeNull();
   expect(first.data).toMatchObject({ sku_id: f.cat.skuId, nominal_bbl: .5, not_in_inventory: true, opening_fill: 1, opened_by: f.ctx.userId });
-  await ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: f.cat.skuId, location_id: f.location.id, bin_id: f.location.binId, qty: 2, type: "opening_balance", created_by: f.ctx.userId });
+  await ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: f.cat.skuId, location_id: f.location.id, bin_id: f.location.binId, qty: 4, type: "opening_balance", created_by: f.ctx.userId });
   for (const opening_fill of [.25,.5,.6,1]) {
     const r = await f.ctx.db.rpc("tap_keg", { ...input(f), p_tap_number: "1", p_opening_fill: opening_fill });
     expect(r.error).toBeNull(); assert(r.data !== null);
@@ -362,13 +362,13 @@ it("a keg pulled at Quarter or Half, and any guest keg, leaves stock alone", asy
   expect(await removals(f)).toEqual([]);
 });
 
-it("a kick takes the taproom bin's oldest lot, and an older lot in the warehouse stays", async () => {
-  const f = await fixture(), warehouse = await warehouseBeside(f);
+it("a kick takes the taproom bin's oldest lot, and an older lot in the warehouse stays until that bin is empty", async () => {
+  // This keg goes on before any stock is recorded, so its tap has no keg to move.
+  const f = await fixture(), warehouse = await warehouseBeside(f), early = await open(f);
   const [oldest, older, newer] = [await lot(f, "A", "2026-01-01"), await lot(f, "B", "2026-02-01"), await lot(f, "C", "2026-03-01")];
   await stock(f, 1, { bin: warehouse, lot: oldest }); await stock(f, 1, { lot: newer }); await stock(f, 1, { lot: older });
-  const kegs = [await open(f), await open(f), await open(f)];
+  const kegs = [await open(f), await open(f), early];
   for (const keg of kegs) await kick(f, keg!.id);
-  // The third kick finds the taproom bin empty: nobody logged that keg's move, so it comes from the warehouse.
   expect(await removals(f)).toEqual([
     { qty: -1, bin_id: f.location.binId, lot_id: older }, { qty: -1, bin_id: f.location.binId, lot_id: newer }, { qty: -1, bin_id: warehouse, lot_id: oldest },
   ]);
@@ -411,10 +411,11 @@ it("a kick never takes a keg picked for a transfer or an order", async () => {
   expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
   expect(await removals(f)).toEqual([]);
 
-  // On the truck, the taproom bin's keg is still held. The free one is in the warehouse.
+  // On the truck, the taproom bin's keg is still held. The free one arrives in the warehouse after this keg is tapped.
   expect((await admin.from("stock_transfers").update({ status: "in_transit" }).eq("id", transferId)).error).toBeNull();
+  const early = (await open(f))!;
   await stock(f, 1, { bin: warehouse });
-  await kick(f, (await open(f))!.id);
+  await kick(f, early.id);
   expect(await removals(f)).toEqual([{ qty: -1, bin_id: warehouse, lot_id: null }]);
 
   // A cancelled order needs its keg no more, even before anyone puts it back.
@@ -461,4 +462,90 @@ it("a kick that must remove a keg fails whole when the Taproom channel is missin
   const refused = await f.ctx.db.rpc("kick_keg", close(f, tapped.id));
   expect(refused.error?.message).toMatch(/restore the Taproom sale channel/);
   expect((await admin.from("tap_intervals").select("closed_at").eq("id", tapped.id).single()).data?.closed_at).toBeNull();
+});
+
+/** Kegs moved between bins, oldest first: where from, where to, and why. */
+const moves = async (f: F) => (await admin.from("inventory_movements").select("qty,bin_id,lot_id,note").eq("brewery_id", f.brewery.id).eq("type", "location_transfer").order("created_at").order("qty")).data;
+
+it("tapping uses the taproom bin's spare first, then moves the oldest keg from another bin", async () => {
+  const f = await fixture(), warehouse = await warehouseBeside(f);
+  const [older, newer] = [await lot(f, "A", "2026-01-01"), await lot(f, "B", "2026-02-01")];
+  await stock(f, 1, { lot: newer }); await stock(f, 1, { bin: warehouse, lot: newer }); await stock(f, 1, { bin: warehouse, lot: older });
+  expect(await open(f)).toMatchObject({ not_in_inventory: false });
+  expect(await moves(f)).toEqual([]);
+  const second = await f.ctx.db.rpc("tap_keg", { ...input(f), p_tap_number: "2" });
+  expect(second.data).toMatchObject({ not_in_inventory: false });
+  const move = { lot_id: older, note: "Tapped, Tap 2" };
+  expect(await moves(f)).toEqual([{ ...move, qty: -1, bin_id: warehouse }, { ...move, qty: 1, bin_id: f.location.binId }]);
+  expect(await open(f)).toMatchObject({ not_in_inventory: false });
+  // Three in stock and three on tap: a fourth has no keg left to take.
+  expect(await open(f)).toMatchObject({ not_in_inventory: true });
+  expect(await moves(f)).toHaveLength(4);
+});
+
+it("a tap leaves a picked keg where it is and says its own is not in stock", async () => {
+  const f = await fixture(), warehouse = await warehouseBeside(f), staff = await makeStaffCtx(f.brewery.id, "admin");
+  await stock(f, 1, { bin: warehouse });
+  const second = await seedLocation(f.brewery.id, { name: "Second taproom", uses: ["taproom"] });
+  const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: f.location.id, toLocationId: second.id,
+    lines: [{ skuId: f.cat.skuId, qty: 1, fromBinId: warehouse, toBinId: second.binId }] }, staff) as { transferId: string };
+  const line = (await admin.from("stock_transfer_lines").select("id").eq("transfer_id", transferId).single()).data!;
+  await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: line.id, qty: 1 }] }, staff);
+  expect(await open(f)).toMatchObject({ not_in_inventory: true });
+  expect(await moves(f)).toEqual([]);
+});
+
+it("a keg swapped at Half for the same beer moves a new keg, not the one coming off", async () => {
+  const f = await fixture(), warehouse = await warehouseBeside(f);
+  await stock(f, 1); await stock(f, 1, { bin: warehouse });
+  const outgoing = await open(f); assert(outgoing !== null);
+  const swapped = await f.ctx.db.rpc("swap_keg", { ...swap(f, outgoing.id), p_closing_fill: .5 });
+  expect(swapped.error).toBeNull(); assert(swapped.data !== null);
+  expect(swapped.data.incoming.not_in_inventory).toBe(false);
+  expect((await moves(f))!.map(row => [row.bin_id, row.qty])).toEqual([[warehouse, -1], [f.location.binId, 1]]);
+});
+
+it("a swap at Empty removes a keg tapped before its stock was recorded, not its replacement's", async () => {
+  const f = await fixture(), early = await open(f); assert(early !== null);
+  await stock(f, 1);
+  const swapped = await f.ctx.db.rpc("swap_keg", swap(f, early.id));
+  expect(swapped.error).toBeNull(); assert(swapped.data !== null);
+  expect(swapped.data.outgoing.movement_id).not.toBeNull();
+  expect(swapped.data.incoming.not_in_inventory).toBe(true);
+});
+
+it("kicking a keg that was never in stock leaves the keg on another tap", async () => {
+  const f = await fixture(); await stock(f, 1);
+  const inStock = await open(f), notInStock = await open(f); assert(inStock !== null); assert(notInStock !== null);
+  expect(await kick(f, notInStock.id)).toMatchObject({ movement_id: null });
+  expect((await kick(f, inStock.id)).movement_id).not.toBeNull();
+});
+
+it("a location stays a taproom while a keg is on tap there", async () => {
+  const f = await fixture(), staff = await makeStaffCtx(f.brewery.id, "admin"), keg = await open(f); assert(keg !== null);
+  const stopBeingTaproom = () => runCommand("update_location", { locationId: f.location.id, name: "Warehouse", uses: ["warehouse"] }, staff);
+  await expect(stopBeingTaproom()).rejects.toThrow(/off tap/);
+  await kick(f, keg.id);
+  await expect(stopBeingTaproom()).resolves.toMatchObject({ uses: ["warehouse"] });
+});
+
+it("a location that lost Taproom with a keg still on tap says how to save it", async () => {
+  const f = await fixture(), staff = await makeStaffCtx(f.brewery.id, "admin"), keg = await open(f); assert(keg !== null);
+  const save = (uses: string[]) => runCommand("update_location", { locationId: f.location.id, name: "Renamed", uses }, staff);
+  sql(`update public.locations set uses = '{warehouse}' where id = '${f.location.id}'`); // as MGR once allowed
+  await expect(save(["warehouse"])).rejects.toThrow("select Taproom until every keg is off tap");
+  await save(["warehouse", "taproom"]);
+  await kick(f, keg.id);
+  await expect(save(["warehouse"])).resolves.toMatchObject({ name: "Renamed", uses: ["warehouse"] });
+});
+
+it("a location stays a taproom while a keg is just being tapped there", async () => {
+  const f = await fixture(), staff = await makeStaffCtx(f.brewery.id, "admin"), bartender = await staffSession(f.ctx.userId);
+  try {
+    await bartender.query("select public.tap_keg($1,$2,$3,null,null,null,1,$4)", [f.brewery.id, f.location.id, f.cat.skuId, crypto.randomUUID()]);
+    const stopBeingTaproom = staff.db.rpc("update_location", { p_brewery: f.brewery.id, p_id: f.location.id, p_name: "Warehouse", p_uses: ["warehouse"], p_request_id: crypto.randomUUID() }).then(result => result);
+    await expect.poll(() => sql("select 1 from pg_locks where locktype='transactionid' and not granted").length, { timeout: 5000 }).toBeGreaterThan(0);
+    await bartender.query("commit");
+    expect((await stopBeingTaproom).error?.message).toMatch(/off tap/);
+  } finally { await closePgSessions(); }
 });

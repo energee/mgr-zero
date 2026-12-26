@@ -159,6 +159,14 @@ describe("Finished goods view", () => {
     expect(toFinishedGoodsViewProps(snapshot).rows[0]).toMatchObject({ onHand: "5", allocated: "5", atp: "0", short: false });
   });
 
+  it("says how many kegs are on tap, and does not call them allocated", () => {
+    const snapshot = assembleFinishedGoods([{ id: "s1", name: "Porter" }], [{ sku_id: "s1", qty: 8 }], [{ sku_id: "s1", qty: 5, on_tap: 1 }]);
+    const model = toFinishedGoodsViewProps(snapshot);
+    expect(model.rows[0]).toMatchObject({ onHand: "8", onTap: 1, allocated: "2", atp: "5" });
+    expect(htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] } }))).toContain("1 on tap");
+    expect(htmlOf(createElement(FinishedGoodsView, { model: toFinishedGoodsViewProps(finishedGoodsList), movements: { rows: [] } }))).not.toContain("on tap");
+  });
+
   it("rounds summed decimal on-hand rows to the two-decimal qty (#472)", () => {
     const snapshot = assembleFinishedGoods([{ id: "s1", name: "Hazy" }], [{ sku_id: "s1", qty: "0.10" }, { sku_id: "s1", qty: "0.20" }], [{ sku_id: "s1", qty: "0.10" }]);
     expect(snapshot.skus[0]?.on_hand).toBe(0.3);
