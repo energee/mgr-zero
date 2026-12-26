@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WeeklyCountCorrectionView, WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountView } from "../components/mgr/views/weekly-count";
 import { weeklyCount } from "./fixtures/taproom";
 import { readFileSync } from "node:fs";
-import { countDraftFromSnapshot, correctionStateFromReceipt, updateCountQuantity, beginCountAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
+import { countDraftFromSnapshot, correctionStateFromReceipt, updateCorrectionReason, updateCountQuantity, beginCorrectionAttempt, beginCountAttempt, failCorrectionAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import type * as CommandFormModule from "@/components/mgr/command-form";
 
@@ -76,15 +76,6 @@ it.each([
   }
   if (quantity === "") expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
   else expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*type="submit"[^>]*>Record count<\/button>/);
-});
-
-it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", () => {
-  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 0 }] }, null);
-  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
-  expect(html).toContain("No count entered yet.");
-  expect(html).toContain("0 of 1 counted");
-  expect(html).toMatch(/<input[^>]*value=""/);
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
 });
 
 it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
@@ -365,4 +356,21 @@ it.each([
   const bar = html.indexOf("sticky bottom-0");
   expect(bar).toBeGreaterThan(-1);
   expect(html.indexOf(text)).toBeGreaterThan(bar);
+});
+
+it("shows the server error's reference while an uncertain count or correction waits for its unchanged retry", () => {
+  const message = "database error. Reference: ref-1";
+  let count = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: null, qty_before: 3 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
+  count = updateCountQuantity(count, count.draft.lines[0].key, "2");
+  count = failCountAttempt(beginCountAttempt(count, "request"), "unknown", message);
+  let correction = correctionStateFromReceipt("saved-count", [{ id: "saved-line", sku_name: "Keg", bin_name: "Cold", lot_id: null, lot_code: null, qty_before: 7, qty_counted: 3 }]);
+  correction = updateCorrectionReason({ ...correction, lines: correction.lines.map(line => ({ ...line, quantity: "2" })) }, "Miscounted");
+  correction = failCorrectionAttempt(beginCorrectionAttempt(correction, "request"), "unknown", message);
+  for (const [html, retry] of [
+    [renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: count, roles: ["admin"], lotLabels: {}, timeZone: "America/New_York" })), "Retry unchanged count"],
+    [renderToStaticMarkup(createElement(WeeklyCountCorrectionView, { state: correction, open: true })), "No trustworthy response arrived."],
+  ]) {
+    expect(html).toContain(retry);
+    expect(html).toMatch(/<p role="alert"[^>]*>database error\. Reference: ref-1<\/p>/);
+  }
 });

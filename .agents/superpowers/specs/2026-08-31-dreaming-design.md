@@ -7,7 +7,8 @@ The prompt, including the list of files it may edit, is
 A scheduled CI job reads merged work and curates the living agent docs, so each
 session starts from accurate context. The idea is Anthropic's "dreaming"
 (Managed Agents memory consolidation). That version reads session transcripts.
-CI has none, so the inputs are the commits and PRs since the last dream, plus
+CI has none, so the inputs are the commits and PRs since the last accepted dream
+read `dev` (the parent of its commit, so PRs merged while it was open count), plus
 any committed `.remember/today-*.md` digests. The remember plugin retires those
 digests locally, so they are often absent.
 
