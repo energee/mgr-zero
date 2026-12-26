@@ -58,7 +58,7 @@ never copy it into a second place.
 | `lib/mgr/money.ts` | Cents as text and back. Purchase prices keep up to four decimals of a cent. Eslint rejects a local `(cents / 100).toFixed(2)`; `lib/qbo.ts` is exempt because its string is a wire value. |
 | `lib/mgr/labels.ts`, `lib/mgr/tax-treatments.ts`, `lib/mgr/enums.ts` | Stored enum labels and option arrays, imported by forms and by zod validation alike (`tests/boundary.test.ts`). |
 | `lib/mgr/roles.ts` | Role-set predicates. Staff permissions and navigation are the union of the held roles. |
-| `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. Several files carry deliberate local changes, so after a re-add run `git diff components/ui` and put them back. The move from Radix to Base UI is part done: `.agents/superpowers/plans/2026-09-11-base-ui-progressive-migration.md`. |
+| `components/ui/` | shadcn primitives. Don't hand-edit; re-add with the shadcn CLI. Several files carry deliberate local changes, so after a re-add run `git diff components/ui` and put them back. Build every new part on Base UI, never Radix (owner, 2026-12-25). How to add one, and the move of the older Radix parts: `.agents/superpowers/plans/2026-09-11-base-ui-progressive-migration.md`. |
 | `components/mgr/` | Product composites over `components/ui`: `app-shell.tsx` is the one staff and portal shell, `command-form.tsx` is every mutation form's surface (Sheet on phone, Dialog on desk), and `e.tsx` is the `E.*` vocabulary. |
 | `lib/mgr/nav.ts` | Navigation manifests, role filtering, active-tab resolution and browser-tab titles. |
 | `app/globals.css`, `app/layout.tsx` | Design tokens, fonts, coarse-pointer target sizes and the inline theme boot script. |

@@ -74,7 +74,7 @@ Owner dispositions (#1667):
   check of every provider mark.
 - **Icon and primitive overlap:** keep Lucide in shadcn primitives and
   `sort-head.tsx`, Hugeicons in the product wrapper, and both Radix and Base UI
-  primitives. The overlap is not a bug.
+  primitives. The overlap is not a bug. New parts use Base UI.
 - **License:** keep AGPL-3.0-only and the current repository visibility. Only a
   future owner request changes that.
 - **Frozen hosted install:** done. `vercel.json` has installed with

@@ -9,6 +9,19 @@ Drawer was later removed (#1368). `radix-ui` is still imported by 20
 Goal: move the shadcn primitives from Radix to Base UI without a preset-wide
 rewrite. The application stays releasable after each phase.
 
+## New parts use Base UI
+
+The owner chose Base UI on 2026-12-25. shadcn made it the default in July 2026, and
+one toolkit is simpler than two. Do not add a new `radix-ui` import.
+
+`components.json` is still on `radix-nova`, so plain `shadcn add <name>` brings the
+Radix version. Add the Base UI version by its address, with `--dry-run` first:
+
+`bunx shadcn add https://ui.shadcn.com/r/styles/base-nova/<name>.json`
+
+This rule does not schedule the phases below. Radix is still maintained, so the older
+parts can wait. shadcn's `migrate-radix-to-base` agent skill converts one part at a time.
+
 ## Rules
 
 - Migrate one shared `components/ui` primitive at a time, and update all of its consumers in the same change.
