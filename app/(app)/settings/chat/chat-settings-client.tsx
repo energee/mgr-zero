@@ -58,7 +58,7 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
     {settings.channel && unanswered > 0 && <>
       {E.note(saved.repliesEnabled
         ? `Claude did not answer ${plural(unanswered, "request")} in the last 7 days. Check Changes to approve first. Then ask again in the thread, or do the work in MGR.`
-        : `Bot replies are off. ${plural(unanswered, "request")} from the last 7 days ${unanswered === 1 ? "has" : "have"} no answer. Open each thread, then do the work in MGR.`, "alert")}
+        : `Bot replies are off. ${plural(unanswered, "request")} from the last 7 days ${unanswered === 1 ? "has" : "have"} no answer. Check Changes to approve first. Then open each thread and do the work in MGR.`, "alert")}
       {settings.unanswered.map(({ thread, askedAt }) => <Fragment key={thread}>
         {E.row(`Asked ${formatDateTime(askedAt, timeZone)}`, <a href={slackThreadHref(settings.channel!, thread)} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
       </Fragment>)}

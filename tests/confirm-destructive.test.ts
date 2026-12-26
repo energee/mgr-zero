@@ -168,7 +168,7 @@ describe("each connection removal confirms, and says what is lost and how to und
 
     // With replies off the bot cannot answer in the thread, so nobody is told to ask there again.
     const off = render([first], false);
-    expect(off).toContain("Bot replies are off. 1 request from the last 7 days has no answer. Open each thread, then do the work in MGR.");
+    expect(off).toContain("Bot replies are off. 1 request from the last 7 days has no answer. Check Changes to approve first. Then open each thread and do the work in MGR.");
     expect(off).not.toContain("ask again");
     expect(off).toContain('href="https://slack.com/archives/C0123456789/p1800000000000001"');
     expect(render([first, { ...first, thread: "1800000000.000002" }], false)).toContain("2 requests from the last 7 days have no answer.");
