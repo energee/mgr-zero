@@ -285,12 +285,28 @@ describe("suggested order", () => {
     const r = await releasePool(next, 6);
     const suggest = async () => await runCommand("portal_suggested_order", {}, regular) as { releaseId: string; skuId: string; qty: number; lastOn: string }[];
     // (6 + 4/2 + 2/4) / (1 + 1/2 + 1/4) = 4.86: five, not the plain average of four. No case history, so no case suggestion.
-    expect((await suggest()).filter((s) => s.releaseId === r.keg || s.releaseId === r.case)).toMatchObject([{ releaseId: r.keg, skuId: next.kegId, qty: 5, lastOn: day(0) }]);
+    expect((await suggest()).filter((s) => s.releaseId === r.keg || s.releaseId === r.case)).toMatchObject([{ releaseId: r.keg, skuId: next.kegId, qty: 5, lastOn: sql(`select private.brewery_today('${breweryId}')`, true)[0] }]);
     await submit(regular, [{ skuId: next.kegId, qty: 3, releaseId: r.keg }]);
     // Three of the five are ordered.
     expect((await suggest()).find((s) => s.releaseId === r.keg)).toMatchObject({ qty: 2 });
     // Another buyer takes the rest of the pool (9 kegs): nothing is left to suggest.
     await submit(buyer, [{ skuId: next.kegId, qty: 9, releaseId: r.keg }]);
     expect((await suggest()).some((s) => s.releaseId === r.keg)).toBe(false);
+  });
+
+  it("dates the latest order on the brewery's day, not UTC's", async () => {
+    const regular = await makeBuyer("Evening buyer");
+    const style = await ins("styles", { brewery_id: breweryId, name: `Evening ${crypto.randomUUID().slice(0, 6)}` });
+    const past = await beer(`Evening past ${crypto.randomUUID().slice(0, 4)}`, style.id);
+    const { order_id } = await submit(regular, [{ skuId: past.kegId, qty: 2, releaseId: (await releasePool(past, 6)).keg }]);
+    // 23:30 at the brewery two days ago is already the next day in UTC.
+    const [orderedOn, utcDay] = sql(`with moved as (
+        update public.orders o set created_at = (private.brewery_today('${breweryId}') - 2 + time '23:30') at time zone b.timezone
+        from public.breweries b where b.id = o.brewery_id and o.id = '${order_id}' returning o.created_at)
+      select private.brewery_today('${breweryId}') - 2, (created_at at time zone 'UTC')::date from moved`, true)[0].split("|");
+    expect(utcDay).not.toBe(orderedOn);
+    const next = await releasePool(await beer("Evening Sour", style.id), 6);
+    const suggested = await runCommand("portal_suggested_order", {}, regular) as { releaseId: string; lastOn: string }[];
+    expect(suggested.find((s) => s.releaseId === next.keg)).toMatchObject({ lastOn: orderedOn });
   });
 });

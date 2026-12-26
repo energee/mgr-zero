@@ -446,14 +446,6 @@ export function RecipeView({
         ) : null}
       </div>
 
-      {model.priceGroupOptions && !readOnly ? (
-        <div className="mt-8 max-w-xs">
-          {E.pick("Default price group · optional", model.priceGroup ?? "", model.priceGroupOptions, {
-            help: "Fills in for the brand a batch packages into. Changing it does not change the recipe.",
-          })}
-        </div>
-      ) : null}
-
       {model.cost || model.actuals || model.history?.length ? (
         <div className="mt-8 border-t">
           {model.cost ? (

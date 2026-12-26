@@ -130,7 +130,9 @@ never copy it into a second place.
 
 Start at the route. A page reads authorized data and hands it to the form. The form
 owns input state, submission, navigation and recovery; a saved draft survives a
-failed send (`app/(app)/purchase-orders/new-po-form.tsx`). The view renders the
+failed send (`app/(app)/purchase-orders/new-po-form.tsx`). Entries that must also
+survive a reload build on `lib/mgr/order-draft.ts` or `lib/mgr/ship-draft.ts` and
+`components/mgr/draft-notice.tsx`. The view renders the
 actual options, values and actions. Put calculations shared between callers in the
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.
@@ -240,14 +242,9 @@ a gap to close, not a convention to trust.
      agent could set the person's password. A new write outside
      `private.command_requests` needs the trigger too, and a new read that skips the
      scope check needs one of its own.
-   - **QuickBooks customer reconciliation.** `qbo_customer_snapshots` and
-     `qbo_customer_decisions` are readable by admin and sales only. No application
-     role may write them, and `service_role` may not read them either, so tests seed
-     and read them with privileged SQL. One QuickBooks customer maps to one MGR
-     customer within a brewery and realm; legacy rows with a NULL realm sit outside
-     that rule.
-     Warehouse reads whole `customers` rows, so it sees the billing and sync columns
-     too: inherited access, not a role grant.
+   - **QuickBooks customers.** A unique index links each QuickBooks customer to at
+     most one MGR customer within a brewery and realm; legacy rows with a NULL realm
+     sit outside that rule.
    - **`on_hand`** aggregates the RLS-bound ledger directly, so brewery, SKU and
      location predicates push below aggregation (#1643). Only taproom-only
      memberships use `taproom_on_hand_rows`, which exposes taproom quantities without

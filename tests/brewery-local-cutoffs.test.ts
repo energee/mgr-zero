@@ -109,6 +109,24 @@ describe("brewery-local purchasing cutoffs", () => {
     expect(error).toBeNull();
     expect(data?.find(row => row.sku_id === catalog.skuId)).toMatchObject({ units: 2, needed_by: today });
   });
+
+  it("judges a state registration on the brewery day when a sample is previewed", async () => {
+    const { id: locationId, binId } = await seedLocation(ctx.breweryId, { name: "Registration cutoff warehouse" });
+    const chat = await runCommand("create_chat_conversation", {}, ctx) as { id: string };
+    const [yesterday, tomorrow] = sql(`select concat_ws('|', date '${today}' - 1, date '${today}' + 1)`, true)[0].split("|");
+    const warnings = async (approvedOn: string, expiresOn: string) => {
+      const { skuId, brandId } = await seedCatalog(ctx.breweryId, { product: `Registered ${crypto.randomUUID()}` });
+      await runCommand("record_movement", { skuId, locationId, binId, qty: 5, type: "opening_balance" }, ctx);
+      await admin.from("state_registrations").insert({ brewery_id: ctx.breweryId, brand_id: brandId, state: "PA", approved_on: approvedOn, expires_on: expiresOn }).throwOnError();
+      const { preview } = await runCommand("preview_command", {
+        name: "record_movement", conversationId: chat.id, input: { skuId, locationId, binId, qty: -1, type: "sample", destState: "PA" },
+      }, ctx) as { preview: { warnings: string[] } };
+      return preview.warnings;
+    };
+    expect(await warnings(today, today)).toEqual([]);
+    expect(await warnings(yesterday, yesterday)).toEqual([expect.stringContaining("is not registered in PA")]);
+    expect(await warnings(tomorrow, tomorrow)).toEqual([expect.stringContaining("is not registered in PA")]);
+  });
 });
 
 it("keeps the brewery's current week visible on Sunday after UTC has reached Monday", async () => {
