@@ -170,5 +170,5 @@ export type BeforeBooksState = EmptyState & { detail: string; action?: { label: 
 export function beforeBooksState(booksOpenedOn: string, admin: boolean, today: string): BeforeBooksState {
   const title = `Books ${booksVerb(booksOpenedOn, today)} ${formatDate(booksOpenedOn)}`;
   const detail = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
-  return admin ? { title, detail, action: { label: "Open Settings", href: "/settings" } } : { title, detail };
+  return admin ? { title, detail, action: { label: "Open Settings", href: "/settings/brewery" } } : { title, detail };
 }

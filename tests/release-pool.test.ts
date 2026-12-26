@@ -247,7 +247,7 @@ describe("weekly digest", () => {
       ]));
       // The key is the Monday of the week, so a changed digest day cannot send a second digest that week.
       const monday = new Date(Date.parse(`${today}T12:00:00Z`) - ((digestDay + 6) % 7) * 864e5).toISOString().slice(0, 10);
-      expect(rows[0]).toMatchObject({ digest_week: monday, today, new_this_week: true, ships_from: "2030-01-16" });
+      expect(rows[0]).toMatchObject({ digest_week: monday, today, customer_name: "Digest buyer", new_this_week: true, ships_from: "2030-01-16" });
       // A customer who sees releases a week late still reads one as new the week it opens to them.
       sql(`update public.releases set released_at = now() - interval '8 days' where id in ('${r.keg}', '${r.case}')`, true);
       expect((await mine())[0]).toMatchObject({ new_this_week: false });

@@ -13,8 +13,8 @@ import { emailError } from "@/lib/mgr/email";
 import { toBrandViewProps } from "@/lib/mgr/brand-view";
 import { brandHazy } from "./fixtures/catalog";
 import { toWaterProfileFields, waterPhError } from "@/lib/mgr/water-profiles-view";
-import { BrewerySettingsFormView } from "@/components/mgr/views/brewery-settings-form";
-import { labelVendorOptions, toBrewerySettingsValues } from "@/lib/mgr/settings-view";
+import { ProductionDefaultsFormView } from "@/components/mgr/views/production-defaults-form";
+import { labelVendorOptions, toProductionDefaultsValues } from "@/lib/mgr/settings-view";
 
 type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 function elements(node: ReactNode): Element[] {
@@ -88,7 +88,7 @@ describe("Oct 23 settings field validation (#1121)", () => {
     for (const value of ["20", "-1", "NaN", "Infinity"]) expect(waterPhError(value)).toBe("Enter a water pH from 0 to 14.");
     for (const value of ["", "0", "7.85", "7.855", "14"]) expect(waterPhError(value)).toBeUndefined();
     const html = renderToStaticMarkup(createElement(WaterProfileView, { fields: { ...toWaterProfileFields(), water_ph: "20" } }));
-    expectAssociatedError(html, "Water pH", "Enter a water pH from 0 to 14.");
+    expectAssociatedError(html, "Water pH · optional", "Enter a water pH from 0 to 14.");
   });
 
   it("keeps controlled fields quiet until blur or attempted submit, with blur handlers on the actual controls", () => {
@@ -124,8 +124,8 @@ describe("Oct 23 settings field validation (#1121)", () => {
 
   // The label prices are dollars per 1,000 to two decimals.
   it("draws a label price or break price the column cannot hold under its own field", () => {
-    const initial = toBrewerySettingsValues({ name: "Brewery", timezone: "America/New_York", ttb_registry_no: null, customer_phone: "", fermentation_reading_due_hours: 24, books_opened_on: null, days_to_package: 14, label_vendor: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
-    const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial: { ...initial, labelPrice: "-1", breakQty: "10000", breakPrice: "75.555" }, labelVendors: labelVendorOptions([], null) }));
+    const initial = toProductionDefaultsValues({ name: "Brewery", timezone: "America/New_York", ttb_registry_no: null, customer_phone: "", fermentation_reading_due_hours: 24, books_opened_on: null, days_to_package: 14, label_vendor: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null });
+    const html = renderToStaticMarkup(createElement(ProductionDefaultsFormView, { initial: { ...initial, labelPrice: "-1", breakQty: "10000", breakPrice: "75.555" }, labelVendors: labelVendorOptions([], null) }));
     expectAssociatedError(html, "Label price per 1,000 ($)", "Enter an amount of zero or more.");
     expectAssociatedError(html, "Break price per 1,000 ($)", "Enter dollars and cents, with at most two decimal places.");
   });

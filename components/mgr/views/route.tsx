@@ -49,7 +49,7 @@ export function RouteView({ model, controls, busy = false, blocked = false, erro
         )}</div>;
       })}
       <CommandFormMessage error={error} />
-      {blocked && E.note("An earlier route change may have completed. Use Retry saved request before changing or departing this route.")}
+      {blocked && E.note("An earlier attempt may have gone through. Use Retry saved request before changing anything here.")}
       {!model.readOnly && E.pin(<>
         {E.submit("Save route plan", { submitting: busy, reason: blocked ? "Resolve the saved request first." : reason, variant: model.saved ? "outline" : "default" })}
         {model.saved && <Button type="button" disabled={disabled || Boolean(departReason) || model.edited} onClick={onDepart}>Depart route</Button>}
