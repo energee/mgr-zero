@@ -95,7 +95,8 @@ If the link expired, start again from **Home**. An Admin can check **Linked peop
 1. **Open the thread.** MGR doesn’t answer by DM or with a new channel post. An eyes or check mark reaction is an acknowledgment, not proof that anything was saved. A check mark with no reply is normal when MGR has nothing to ask.
 2. **Give it a moment.** Automatic processing waits for 10 seconds of quiet after the last message in the thread, then Claude needs time to start and respond. A burst can get one reply. MGR allows one reply per thread every 30 seconds.
 3. **Check before repeating a request.** A proposal can be waiting even if the reply failed. Ask the connecting Admin to check their queue too. If needed, test with the [listening check](#try-it) in a new thread.
-4. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
+4. **“I couldn’t start on that. Ask again later, or do it in MGR.”** Claude refused to start, so nothing was done. Reply in the same thread later, or make the change in MGR yourself.
+5. **Ask an Admin to check the connection.** Confirm MGR was invited to the right channel and the saved channel ID matches Slack’s channel details. Check the switches below and look for permission prompts or usage limits in Claude’s task history.
 
 ## Admin controls and activity [#admin]
 
@@ -103,6 +104,7 @@ In **Settings → AI and agents**, check **Allow outside agents**. Choose a chan
 
 - **Automatic Claude agent** starts work on new messages. Turn it off to cancel queued work and stop further automatic actions. A Claude session already running may stay open. Manual access remains available.
 - **Bot replies and reactions** controls posting, including manual replies. The automatic agent also needs it on to propose changes; while it is off, a request for a change stays unhandled for someone to answer. Turning it off does not stop message collection or reading. Turn both switches on for automatic replies.
+- **Claude did not answer** lists requests from the last 7 days that got no reply and no check mark. Open the thread. Ask again there, or do the work in MGR. Check [Changes to approve](/proposals) first, because a proposal can exist without a reply. A request leaves the list when MGR answers in that thread, when an agent marks it handled, or after 7 days. It also leaves if you change the channel, disconnect the bot, or turn off **Automatic Claude agent** while the request is waiting or Claude is still working on it. An empty list then does not mean the request was answered. If more keep appearing, check the task and its usage limits in Claude.
 - **Disconnect MGR bot** stops the channel connection. It doesn’t uninstall the Slack app or erase the audit history.
 
 If you use a Claude Code routine, give it only the **MGR Slack** connector. MGR starts the routine with a specific thread to work on. **Run now** and an hourly watch don’t supply that assignment. Use the regular **MGR** connector for manual requests in Claude, not the routine connector.
