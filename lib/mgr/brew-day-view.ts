@@ -5,6 +5,9 @@ import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-in
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate } from "@/lib/commands/registry";
 // lib/mgr/brew-day-view.ts — view-model for Brew day.
+/** What turning on Ingredients pending does, under its switch on both brew-day forms. */
+export const INGREDIENTS_PENDING = "Nothing comes off stock until you reconcile the ingredients here. Packages closed before then stay uncosted.";
+
 export type BrewDayLotView = { key: string; title: string; detail: string };
 /** `holding` is set on a vessel with beer in it now: the batch there ("Pils · B-0409"), or "" when it has no name. */
 export type BrewDayVessel = { id: string; name: string; kind: string; capacity_bbl: number; holding?: string };

@@ -41,8 +41,8 @@ materials, production, compliance, stock transfers, routes, `pos_menus`, raw
 - Quantities on hand come from definer projections that return totals only
   (`taproom_on_hand_rows`, `keg_bin_on_hand_rows`). They never widen the ledger
   policies. A taproom user has no movement history and no lot history.
-- Tapping a keg posts nothing. The weekly count posts its own `depletion` rows
-  (§16.15).
+- Tapping a keg posts nothing. Closing an own keg at Empty posts one `depletion` row
+  through `kick_keg` or `swap_keg`. The weekly count posts its own (§16.15).
 - A taproom-only member may mute reasons and pick one of their own verified, active
   personal destinations. They cannot set quiet hours or snooze, link an outside
   identity through that choice, or change a shared channel. No choice (NULL) keeps

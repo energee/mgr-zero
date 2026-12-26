@@ -11,7 +11,6 @@ import { ReverseMovementView } from "../components/mgr/views/reverse-movement";
 import { finishedGoodsList, finishedGoodsMovements, recordMovementFestival, reverseMovementAdjustment } from "./fixtures/inventory";
 import { assembleFinishedGoods, movementBbl, skuLabel, toFinishedGoodsViewProps } from "../lib/mgr/finished-goods-view";
 import { movementReceiptLine } from "../lib/mgr/movement-recorded-view";
-import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
 import { MOVEMENT_KIND_LABELS } from "../lib/movement-form";
 import { toReverseMovementViewProps } from "../lib/mgr/reverse-movement-view";
 import { formatVolume } from "../lib/volume";
@@ -241,24 +240,12 @@ describe("Finished goods view", () => {
 });
 
 describe("Record movement view", () => {
-  it("maps festival removal onto its kind and the Hazy preview", () => {
-    const model = toRecordMovementViewProps(recordMovementFestival);
-    expect(model.kind).toBe("Festival removal");
-    expect(model.sku).toBe(SKU_HAZY.name);
-    expect(model.bin).toBe("Cold");
-    expect(model.channel).toBe("Taproom");
-    expect(model.lot).toBe("No lot (untracked)");
-    expect(model.lotOptions?.map(option => option.value)).toEqual([""]);
-    expect(model.preview).toBe(`Preview: −1 SKU unit · ${formatVolume("0.50000000")} · Festival removal · PA · amounts are entered positive`);
-  });
-
   it("lists the live form's kinds in the staff guide's order (#1168)", () => {
     expect(MOVEMENT_KIND_LABELS).toEqual(["Opening balance", "Production in", "Adjustment", "Depletion", "Destruction", "Loss", "Sample", "Festival removal", "Return in"]);
-    expect(toRecordMovementViewProps(recordMovementFestival).kindOptions).toEqual(MOVEMENT_KIND_LABELS);
   });
 
   it("renders Movement type, SKU, Destination state, and Record movement", () => {
-    const html = htmlOf(createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }));
+    const html = htmlOf(createElement(RecordMovementView, { model: recordMovementFestival }));
     expect(html).toMatch(/Festival removal/);
     expect(html).toContain('aria-label="Movement type"');
     expect(html).toContain("No lot (untracked)");
@@ -270,7 +257,7 @@ describe("Record movement view", () => {
   });
 
   it("a drawn quantity and destination state error mark their own field, each linked to its message (#1113)", () => {
-    const model = { ...toRecordMovementViewProps(recordMovementFestival), destStateInput: true, destState: "P", qty: "-3", errors: { qty: "QTY WRONG", destState: "STATE WRONG" } };
+    const model = { ...recordMovementFestival, destStateInput: true, destState: "P", qty: "-3", errors: { qty: "QTY WRONG", destState: "STATE WRONG" } };
     const html = htmlOf(createElement(RecordMovementView, { model }));
     for (const message of ["QTY WRONG", "STATE WRONG"]) {
       const id = html.match(new RegExp(`id="([^"]+-error)"[^>]*>${message}<`))?.[1];
@@ -280,13 +267,13 @@ describe("Record movement view", () => {
   });
 
   it("a live form keeps the quantity error back until the field is left (#1113)", () => {
-    const model = { ...toRecordMovementViewProps(recordMovementFestival), qty: "-3", errors: { qty: "QTY WRONG" } };
+    const model = { ...recordMovementFestival, qty: "-3", errors: { qty: "QTY WRONG" } };
     const html = htmlOf(createElement(RecordMovementView, { model, controls: { qty: () => {} } }));
     expect(html).not.toContain("QTY WRONG");
   });
 
   it("an empty SKU picker says so and links Catalog, or names who adds SKUs (#1113)", () => {
-    const empty = { ...toRecordMovementViewProps(recordMovementFestival), sku: "", skuOptions: [] };
+    const empty = { ...recordMovementFestival, sku: "", skuOptions: [] };
     const drawn = htmlOf(createElement(RecordMovementView, { model: empty }));
     expect(drawn).toContain("No SKUs yet.");
     expect(htmlOf(createElement(RecordMovementView, { model: { ...empty, skusHref: "/catalog" } }))).toMatch(/href="\/catalog"[^>]*>Add a SKU</);

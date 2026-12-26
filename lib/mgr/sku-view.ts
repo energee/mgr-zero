@@ -23,7 +23,7 @@ export type SkuViewModel = {
 };
 
 export const VOLUME_INFO =
-  "Volume and packaging come from the Format. Create another Format when either differs.";
+  "Volume and packaging come from the format. To sell in a different one, create another SKU.";
 
 export type SkuSnapshot = {
   sku?: {

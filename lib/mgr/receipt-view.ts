@@ -112,7 +112,8 @@ export function toPostedReceiptViewProps(po: PostedReceiptSnapshot, receiptId: s
           variance === 0 ? "as expected" : formatVariance(variance, count.purchase_uom)].filter(Boolean).join(" · "),
       ];
     }),
-    info: `Received ${formatDate(receipt.received_on)}.${receipt.corrected_by_receipt_id ? " This receipt is superseded; its original facts are retained." : " Only counted quantities posted."}${receipt.correction_reason ? ` Correction reason: ${receipt.correction_reason}.` : ""} Still owed reflects effective receipts on this purchase order.`,
+    info: [receipt.corrected_by_receipt_id && "A newer correction replaced this receipt.",
+      receipt.correction_reason && `Correction reason: ${receipt.correction_reason}.`].filter(Boolean).join(" "),
     correction: receiptCorrectionIssue(po.status, receipt) ? undefined : { href: backHref && correctReceiptHref(backHref, receipt.id) },
     revisions: [
       ...(receipt.corrects_receipt_id ? [{ label: "Original receipt", href: backHref && receiptHref(backHref, receipt.corrects_receipt_id) }] : []),
