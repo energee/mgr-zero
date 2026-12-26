@@ -2,7 +2,7 @@ import { rawDatabase } from "./raw-database";
 import { assert } from "vitest";
 import { Client } from "pg";
 import { expect, it } from "vitest";
-import { DB, admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
+import { DB, admin, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -312,4 +312,153 @@ it("keeps the verified account email beside editable tap-history names", async (
     expect(renamedInterval[field]).toContain(email);
     expect(renamedInterval[field]).not.toContain("Dana Brewer");
   }
+});
+
+/** Names the location's first bin as its taproom bin; its other bin stands in for the warehouse. */
+async function warehouseBeside(f: F) {
+  const other = await admin.from("bins").select("id").eq("location_id", f.location.id).neq("id", f.location.binId).limit(1).single();
+  expect((await admin.from("bins").update({ for_taproom: true }).eq("id", f.location.binId)).error).toBeNull();
+  return other.data!.id;
+}
+async function lot(f: F, code: string, packaged_on: string) {
+  const run = await ins("packaging_runs", { brewery_id: f.brewery.id, brand_id: f.cat.brandId, planned_on: packaged_on, created_by: f.ctx.userId });
+  return (await ins("lots", { brewery_id: f.brewery.id, packaging_run_id: run.id, brand_id: f.cat.brandId, code, packaged_on })).id;
+}
+const stock = (f: F, qty: number, at: { bin?: string; lot?: string } = {}) => ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: f.cat.skuId,
+  location_id: f.location.id, bin_id: at.bin ?? f.location.binId, lot_id: at.lot ?? null, qty, type: "opening_balance", created_by: f.ctx.userId });
+/** What left stock, oldest first. */
+const removals = async (f: F) => (await admin.from("inventory_movements").select("qty,bin_id,lot_id").eq("brewery_id", f.brewery.id).neq("type", "opening_balance").order("created_at")).data;
+async function kick(f: F, id: string, fill = 0) {
+  const r = await f.ctx.db.rpc("kick_keg", { ...close(f, id), p_closing_fill: fill });
+  expect(r.error).toBeNull(); assert(r.data !== null);
+  return r.data;
+}
+
+it("a kick at Empty removes one keg as a taproom sale, once, and Admin can reverse it", async () => {
+  const f = await fixture(); await stock(f, 2);
+  const tapped = await f.ctx.db.rpc("tap_keg", { ...input(f), p_tap_number: "2" });
+  assert(tapped.data !== null);
+  const request = close(f, tapped.data.id);
+  const kicked = await f.ctx.db.rpc("kick_keg", request);
+  expect(kicked.error).toBeNull(); assert(kicked.data !== null);
+  expect((await f.ctx.db.rpc("kick_keg", request)).data).toEqual(kicked.data);
+  const written = await admin.from("inventory_movements").select("id,qty,bbl,type,tax_treatment,ref,note,created_by,sale_channels(system_code)").eq("brewery_id", f.brewery.id).neq("type", "opening_balance");
+  expect(written.data).toEqual([{ id: kicked.data.movement_id, qty: -1, bbl: -.5, type: "depletion", tax_treatment: "taxable", ref: null,
+    note: "Kicked, Tap 2", created_by: f.ctx.userId, sale_channels: { system_code: "taproom" } }]);
+
+  const owner = await makeStaffCtx(f.brewery.id, "admin");
+  await runCommand("reverse_inventory_movement", { movementId: kicked.data.movement_id!, note: "Wrong tap" }, owner);
+  expect((await removals(f))!.map(row => row.qty)).toEqual([-1, 1]);
+});
+
+it("a keg pulled at Quarter or Half, and any guest keg, leaves stock alone", async () => {
+  const f = await fixture(); await stock(f, 2);
+  for (const fill of [.25, .5]) {
+    const tapped = await open(f); assert(tapped !== null);
+    expect(await kick(f, tapped.id, fill)).toMatchObject({ closing_fill: fill, movement_id: null });
+  }
+  const guest = await f.ctx.db.rpc("tap_keg", { ...input(f), p_sku: null, p_label: "Guest cider", p_nominal_bbl: .5 });
+  expect(await kick(f, guest.data!.id)).toMatchObject({ movement_id: null });
+  expect(await removals(f)).toEqual([]);
+});
+
+it("a kick takes the taproom bin's oldest lot, and an older lot in the warehouse stays", async () => {
+  const f = await fixture(), warehouse = await warehouseBeside(f);
+  const [oldest, older, newer] = [await lot(f, "A", "2026-01-01"), await lot(f, "B", "2026-02-01"), await lot(f, "C", "2026-03-01")];
+  await stock(f, 1, { bin: warehouse, lot: oldest }); await stock(f, 1, { lot: newer }); await stock(f, 1, { lot: older });
+  const kegs = [await open(f), await open(f), await open(f)];
+  for (const keg of kegs) await kick(f, keg!.id);
+  // The third kick finds the taproom bin empty: nobody logged that keg's move, so it comes from the warehouse.
+  expect(await removals(f)).toEqual([
+    { qty: -1, bin_id: f.location.binId, lot_id: older }, { qty: -1, bin_id: f.location.binId, lot_id: newer }, { qty: -1, bin_id: warehouse, lot_id: oldest },
+  ]);
+});
+
+it("a kick with no such keg in stock closes the tap, removes nothing and says so", async () => {
+  const f = await fixture(), empty = await open(f);
+  assert(empty !== null);
+  expect(await kick(f, empty.id)).toMatchObject({ closing_fill: 0, movement_id: null });
+  expect(await removals(f)).toEqual([]);
+});
+
+it("a kick never takes a keg picked for a transfer or an order", async () => {
+  const f = await fixture(), warehouse = await warehouseBeside(f), staff = await makeStaffCtx(f.brewery.id, "admin");
+  await stock(f, 1);
+  const second = await seedLocation(f.brewery.id, { name: "Second taproom", uses: ["taproom"] });
+  const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: f.location.id, toLocationId: second.id,
+    lines: [{ skuId: f.cat.skuId, qty: 1, fromBinId: f.location.binId, toBinId: second.binId }] }, staff) as { transferId: string };
+  const line = (await admin.from("stock_transfer_lines").select("id").eq("transfer_id", transferId).single()).data!;
+  await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: line.id, qty: 1 }] }, staff);
+  expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
+
+  await stock(f, 1, { bin: warehouse });
+  const customer = await seedCustomer(f.brewery.id), other = await seedCatalog(f.brewery.id, { product: "Helles", sku: "Helles case" });
+  for (const cat of [f.cat, other]) await priceSku(f.brewery.id, { ...cat, saleChannelId: customer.saleChannelId, cents: 1000 });
+  const { order_id: orderId } = await runCommand("create_order", { kind: "wholesale", fromLocationId: f.location.id, customerId: customer.customerId,
+    shipToId: customer.shipToId, lines: [{ skuId: f.cat.skuId, qty: 1 }, { skuId: other.skuId, qty: 1 }] }, staff) as { order_id: string };
+  await runCommand("submit_order", { orderId }, staff); await runCommand("confirm_order", { orderId }, staff);
+  // The first pick leaves the order confirmed, as adding a line to a picked order does. The keg is pulled either way.
+  for (const [skuId, status] of [[f.cat.skuId, "confirmed"], [other.skuId, "picked"]] as const) {
+    const orderLine = (await admin.from("order_lines").select("id").eq("order_id", orderId).eq("sku_id", skuId).single()).data!;
+    await runCommand("record_pick", { orderId, picks: [{ lineId: orderLine.id, qty: 1 }] }, staff);
+    expect((await admin.from("orders").select("status").eq("id", orderId).single()).data).toEqual({ status });
+    expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
+  }
+  // Asking for more clears the line's count until it is picked again. The keg already pulled is still held.
+  await runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reason: "One more keg", reasonCode: "customer_request",
+    lines: [{ skuId: f.cat.skuId, qty: 2 }, { skuId: other.skuId, qty: 1 }] }, staff);
+  expect((await admin.from("order_lines").select("qty_picked").eq("order_id", orderId).eq("sku_id", f.cat.skuId).single()).data).toEqual({ qty_picked: null });
+  expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: null });
+  expect(await removals(f)).toEqual([]);
+
+  // On the truck, the taproom bin's keg is still held. The free one is in the warehouse.
+  expect((await admin.from("stock_transfers").update({ status: "in_transit" }).eq("id", transferId)).error).toBeNull();
+  await stock(f, 1, { bin: warehouse });
+  await kick(f, (await open(f))!.id);
+  expect(await removals(f)).toEqual([{ qty: -1, bin_id: warehouse, lot_id: null }]);
+
+  // A cancelled order needs its keg no more, even before anyone puts it back.
+  await runCommand("cancel_order", { orderId, reason: "Bar closed" }, staff);
+  expect((await admin.from("orders").select("needs_restock").eq("id", orderId).single()).data).toEqual({ needs_restock: true });
+  expect(await kick(f, (await open(f))!.id)).toMatchObject({ movement_id: expect.any(String) });
+});
+
+it("two kegs of one beer kicked at once never remove the same stock twice", async () => {
+  const f = await fixture(); await stock(f, 1);
+  const first = await open(f), other = await open(f), client = new Client({ connectionString: DB });
+  assert(first !== null); assert(other !== null);
+  await client.connect(); let pending: PromiseLike<unknown> | undefined;
+  try {
+    await client.query("begin");
+    await client.query("select set_config('request.jwt.claim.sub',$1,true)", [f.ctx.userId]);
+    await client.query("set local role authenticated");
+    await client.query("select public.kick_keg($1,$2,0,'Empty',$3)", [f.brewery.id, first.id, crypto.randomUUID()]);
+    const rival = kick(f, other.id); pending = rival;
+    // The second kick waits on this brewery's ledger lock (private.lock_ledger's key).
+    await expect.poll(() => sql(`select 1 from pg_locks where locktype='advisory' and objsubid=1 and not granted
+      and ((classid::bigint<<32)|objid::bigint)=hashtextextended('ledger:inventory_movements:${f.brewery.id}',0)`).length, { timeout: 10_000 }).toBe(1);
+    await client.query("commit");
+    expect(await rival).toMatchObject({ closing_fill: 0, movement_id: null });
+    expect((await removals(f))!.map(row => row.qty)).toEqual([-1]);
+  } finally { await client.query("rollback"); await client.end(); if (pending) await pending; }
+});
+
+it("a swap at Empty removes the keg coming off, and its replacement knows none is left", async () => {
+  const f = await fixture(); await stock(f, 1);
+  const outgoing = await open(f); assert(outgoing !== null);
+  expect(outgoing.not_in_inventory).toBe(false);
+  const swapped = await f.ctx.db.rpc("swap_keg", swap(f, outgoing.id));
+  expect(swapped.error).toBeNull(); assert(swapped.data !== null);
+  expect(swapped.data.outgoing.movement_id).not.toBeNull();
+  expect(swapped.data.incoming.not_in_inventory).toBe(true);
+  expect((await removals(f))!.map(row => row.qty)).toEqual([-1]);
+});
+
+it("a kick that must remove a keg fails whole when the Taproom channel is missing", async () => {
+  const f = await fixture(); await stock(f, 1);
+  const tapped = await open(f); assert(tapped !== null);
+  expect((await admin.from("sale_channels").delete().eq("brewery_id", f.brewery.id).eq("system_code", "taproom")).error).toBeNull();
+  const refused = await f.ctx.db.rpc("kick_keg", close(f, tapped.id));
+  expect(refused.error?.message).toMatch(/restore the Taproom sale channel/);
+  expect((await admin.from("tap_intervals").select("closed_at").eq("id", tapped.id).single()).data?.closed_at).toBeNull();
 });

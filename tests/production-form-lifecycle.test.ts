@@ -6,6 +6,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
+import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { CancelRun } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
@@ -208,20 +209,176 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   const initial = hazyCloseFields;
   const close = () => render(() => CloseRunForm({
     runId: "run", outputs: initial.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
-    locations: initial.locations, bins: initial.bins, today: initial.packagedOn, initialPlan: initial.plan,
+    locations: initial.locations, bins: initial.bins, today: initial.packagedOn, initialPlan: initial.plan, packages: [],
   }));
   close().props.onField("lotCode", "LOT");
   const response = Promise.withResolvers<unknown>();
-  vi.mocked(command).mockReturnValueOnce(response.promise);
+  vi.mocked(command).mockReturnValueOnce(response.promise).mockResolvedValueOnce({ outputs: initial.outputs.map(row => ({ sku_id: row.id })) });
   const submit = close().props.onSubmit;
   submit(); submit();
-  expect(command).toHaveBeenCalledOnce();
+  expect(command).toHaveBeenCalledTimes(2); // One read each of the plan and the packages.
   response.resolve({ ...initial.plan, sources: initial.plan.sources.map(source => ({ ...source, qty: 0 })) });
-  await response.promise;
-  await Promise.resolve();
+  await vi.waitFor(() => expect(action.setError).toHaveBeenLastCalledWith(expect.any(String)));
   expect(action.run).not.toHaveBeenCalled();
   expect(close().props.model.plan.sources.every((source: { qty: number }) => source.qty === 0)).toBe(true);
   expect(action.setError).toHaveBeenCalledWith("The available material stock changed. Check the current sources and actuals, then close again.");
+});
+
+const closeRun = (extra: Partial<Parameters<typeof CloseRunForm>[0]> = {}) => render(() => CloseRunForm({
+  runId: "run", outputs: hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
+  locations: hazyCloseFields.locations, bins: hazyCloseFields.bins, today: hazyCloseFields.packagedOn, initialPlan: hazyCloseFields.plan, packages: [], ...extra,
+}));
+
+it("adds an unplanned package by sending every saved line, and keeps the counts already typed", async () => {
+  const packages = [...hazyCloseFields.outputs.map(row => ({ id: row.id, name: row.name })), { id: "extra", name: "Hazy sixtel" }];
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
+  const form = () => closeRun({ packages });
+  expect(form().props.addable).toEqual([{ value: "extra", label: "Hazy sixtel" }]);
+  const [first] = hazyCloseFields.outputs;
+  form().props.onOutput(first.id, "7");
+  // Another tab changed a plan line since this page loaded; the saved lines are what goes back.
+  const saved = hazyCloseFields.outputs.map((row, index) => ({ sku_id: row.id, qty_planned: 40 + index }));
+  const current = { ...hazyCloseFields.plan, revision: "next", planned: [...hazyCloseFields.plan.planned, tray] };
+  vi.mocked(command).mockResolvedValueOnce({ outputs: saved }).mockResolvedValueOnce(current);
+  action.run.mockResolvedValueOnce(true);
+  await form().props.onAddPackage("extra");
+  expect(action.run).toHaveBeenCalledWith("update_packaging_run", {
+    runId: "run", outputs: [...saved.map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned })), { skuId: "extra", qtyPlanned: 0 }],
+  });
+  expect(form().props.model.plan).toEqual(current);
+  // Its count is not known yet, so neither is what it used: both start blank.
+  expect(form().props.model.actuals.at(-1)).toMatchObject({ materialId: "tray", used: "" });
+  expect(action.setError).toHaveBeenLastCalledWith(null);
+  const outputs = [...hazyCloseFields.outputs.map(row => ({ id: row.id, sku_id: row.id, sku_name: row.name, qty_planned: Number(row.qty), qty_actual: null, whole: false, bbl_per_unit: 0.1 })),
+    { id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }];
+  const after = closeRun({ packages, outputs }).props;
+  expect(after.addable).toEqual([]);
+  expect(after.model.outputs.map((row: { qty: string }) => row.qty)).toEqual(["7", ...hazyCloseFields.outputs.slice(1).map(row => String(Number(row.qty))), ""]);
+});
+
+it("works out barrels drawn and materials from the counts until someone changes them", () => {
+  const form = () => closeRun().props;
+  const shown = () => [form().model.bblDrawn, form().model.actuals[0].used];
+  expect(shown()).toEqual(["11.8", "2832"]);
+  form().onOutput("cases", "90");
+  expect(shown()).toEqual(["9", "2160"]);
+  form().onActual(form().model.actuals[0].key, { used: "2170" });
+  form().onOutput("cases", "80");
+  expect(shown()).toEqual(["8", "2170"]);
+  form().onField("bblDrawn", "8.5");
+  form().onOutput("cases", "70");
+  expect(shown()).toEqual(["8.5", "2170"]);
+});
+
+it("closes with the materials and barrels the counts need", async () => {
+  const form = () => closeRun().props;
+  form().onField("lotCode", "LOT");
+  form().onOutput("cases", "90");
+  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
+  form().onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
+    bblDrawn: 9, outputs: [{ skuId: "cases", qtyActual: 90 }], actuals: [expect.objectContaining({ materialId: "cans", used: 2160 })],
+  })));
+});
+
+it("keeps the sources it sent when the close is refused, even if a different lot would now be suggested", async () => {
+  const form = () => closeRun().props;
+  form().onField("lotCode", "LOT");
+  const shown = form().model.actuals;
+  const [source, ...others] = hazyCloseFields.plan.sources;
+  const newer = { ...source, lotId: "earlier", lotCode: "EARLIER" };
+  vi.mocked(command).mockResolvedValueOnce({ ...hazyCloseFields.plan, sources: [newer, source, ...others] })
+    .mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
+  action.run.mockResolvedValueOnce(false);
+  form().onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledOnce());
+  expect(form().model.actuals).toEqual(shown);
+});
+
+it.each([
+  ["says so when new stock changes a row already on the form", { lotId: "earlier", lotCode: "EARLIER" }, true],
+  ["says nothing when only the amount in stock grew", { qty: 9000 }, false],
+])("shows current stock when a package is added, and %s", async (_, received, announced) => {
+  const form = () => closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props;
+  const shown = form().model.actuals;
+  const [source, ...others] = hazyCloseFields.plan.sources;
+  const sources = [{ ...source, ...received }, ...(announced ? [source] : []), ...others];
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] }).mockResolvedValueOnce({ ...hazyCloseFields.plan, sources });
+  action.run.mockResolvedValueOnce(true);
+  await form().onAddPackage("extra");
+  expect(form().model.plan.sources).toEqual(sources);
+  if (announced) expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material stock changed"));
+  else expect(action.setError).toHaveBeenLastCalledWith(null);
+  expect(JSON.stringify(form().model.actuals) === JSON.stringify(shown)).toBe(!announced);
+});
+
+it("leaves the materials alone when adding a package is refused", async () => {
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] });
+  action.run.mockResolvedValueOnce(false);
+  await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
+  expect(command).toHaveBeenCalledOnce();
+  expect(closeRun().props.model.plan).toEqual(hazyCloseFields.plan);
+});
+
+it("asks for a count instead of closing when a package was added since the form opened", async () => {
+  const saved = [...hazyCloseFields.outputs.map(row => ({ sku_id: row.id })), { sku_id: "extra" }];
+  closeRun().props.onField("lotCode", "LOT");
+  // The revision stays the same here, as it does for a package with no materials, so the packages alone show the change.
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
+  vi.mocked(command).mockResolvedValueOnce({ ...hazyCloseFields.plan, planned: [...hazyCloseFields.plan.planned, tray] }).mockResolvedValueOnce({ outputs: saved });
+  closeRun().props.onSubmit();
+  await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledOnce());
+  expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("packages on this run changed"));
+  expect(closeRun().props.model.actuals.at(-1)).toMatchObject({ materialId: "tray", used: "" });
+  expect(action.run).not.toHaveBeenCalled();
+});
+
+it("closes when the run's packages are the ones the form shows, sending the finished goods bin for a material with nothing used", async () => {
+  const [material] = hazyCloseFields.plan.planned;
+  const plan = { ...hazyCloseFields.plan, planned: [material], sources: [] };
+  const form = () => closeRun({ initialPlan: plan });
+  form().props.onField("lotCode", "LOT");
+  const [row] = form().props.model.actuals;
+  expect(row).toMatchObject({ locationId: "", binId: "" });
+  form().props.onActual(row.key, { used: "0" });
+  vi.mocked(command).mockResolvedValueOnce(plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(output => ({ sku_id: output.id })) });
+  form().props.onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
+    runId: "run", actuals: [expect.objectContaining({ materialId: material.materialId, locationId: "warehouse", binId: "dry", used: 0 })],
+  })));
+});
+
+it.each([
+  ["a new amount for a planned material", ([material, ...rest]: typeof hazyCloseFields.plan.planned) => [{ ...material, qty: material.qty * 2 }, ...rest]],
+  ["a material newly on a planned package", (planned: typeof hazyCloseFields.plan.planned) => [...planned, { materialId: "tray", name: "Tray", unit: "each", lotTracked: false, qty: 100 }]],
+  ["a planned material that is gone", (planned: typeof hazyCloseFields.plan.planned) => planned.slice(1)],
+])("says the material plan changed when adding a package brings in %s", async (_, change) => {
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] })
+    .mockResolvedValueOnce({ ...hazyCloseFields.plan, revision: "next", planned: change(hazyCloseFields.plan.planned) });
+  action.run.mockResolvedValueOnce(true);
+  await closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props.onAddPackage("extra");
+  expect(action.setError).toHaveBeenLastCalledWith(expect.stringContaining("material plan changed"));
+});
+
+it("does not count an untouched Add source row as nothing used", () => {
+  const [material] = hazyCloseFields.plan.planned;
+  const form = () => closeRun({ initialPlan: { ...hazyCloseFields.plan, planned: [material] } });
+  form().props.onField("lotCode", "LOT");
+  for (const row of form().props.model.actuals) form().props.onRemove(row.key);
+  form().props.onAdd(material.materialId);
+  expect(packagingCloseReason(form().props.model)).toContain("complete material actuals");
+  form().props.onActual(form().props.model.actuals[0].key, { used: "0" });
+  expect(packagingCloseReason(form().props.model)).toBeNull();
+});
+
+it("starts a package saved at 0 planned with no count and no material use, so a reopened form still asks for both", () => {
+  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
+  const { model } = closeRun({
+    outputs: [{ id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }],
+    initialPlan: { ...hazyCloseFields.plan, planned: [cap], sources: [] },
+  }).props;
+  expect(model.outputs[0].qty).toBe("");
+  expect(model.actuals).toMatchObject([{ materialId: "cap", used: "" }]);
 });
 
 it("holds Cancel run behind an unresolved close of the same run", () => {

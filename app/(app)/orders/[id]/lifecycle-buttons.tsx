@@ -60,7 +60,7 @@ export function LifecycleButtons({
 
   return (
     <>
-      {canSell && orderAllows("submit_order", status) && E.btn("Submit", busy ? "p disabled" : "p", undefined, () => void action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`)))}
+      {canSell && orderAllows("submit_order", status) && E.btn("Submit", busy ? "p disabled" : "p", undefined, () => void action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`), { target: orderId }))}
       {canFulfill && orderAllows("ship_order", status) && E.btn(transfer ? "Complete transfer" : "Ship", fulfil, `/orders/${orderId}/${transfer ? "complete" : "ship"}`)}
       {canFulfill && orderAllows("record_pick", status) && E.btn("Record pick", status === "confirmed" ? fulfil : "g", `/orders/${orderId}/pick`)}
       {error ? <div className="basis-full"><CommandFormMessage error={error} /></div> : null}

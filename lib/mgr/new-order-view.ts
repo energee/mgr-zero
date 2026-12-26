@@ -31,5 +31,5 @@ export type NewOrderViewModel = {
 
 /** A past Requested ship date still saves; the sheet says so rather than saving it silently (#1489). */
 export function pastShipDateWarning(date: string, today?: string): string | undefined {
-  return isPastDay(date, today) ? "This requested ship date is in the past for your brewery. You can still save the order." : undefined;
+  return isPastDay(date, today) ? "This date is in the past. You can still save the order." : undefined;
 }

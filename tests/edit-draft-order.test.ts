@@ -44,7 +44,7 @@ describe("staff draft editing", () => {
   });
   it("warns about a past requested ship date, as New order does", () => {
     const html = (today?: string) => renderToStaticMarkup(createElement(EditDraftOrderView, { model: { ...editDraftOrder, today } }));
-    expect(html("2026-10-13")).toContain("This requested ship date is in the past for your brewery.");
+    expect(html("2026-10-13")).toContain("This date is in the past. You can still save the order.");
     expect(html("2026-10-12")).not.toContain("in the past");
   });
   it.each(["create_order", "update_draft_order", "create_replenishment_order"])("%s refuses a SKU on two lines, in either letter case", name => {

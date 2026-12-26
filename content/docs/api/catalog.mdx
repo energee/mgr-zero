@@ -3,50 +3,41 @@ title: "Catalog & pricing"
 description: "Brands, formats, SKUs, sale channels, price groups and prices."
 ---
 
-A brand is the beer's sellable identity — name, style, ABV. A
-format is the physical package (keg, can, bottle); it owns `unitsPerCase` and
-`bblPerUnit`. A poured format (a pint, a taster) never holds stock: it is a
-ratio back to the keg it pours from, belongs to a price group rather than a
-brand, and never becomes a SKU. A SKU is one brand × one packaged format,
-with an optional UPC. A keg SKU may also name a keg pool (`kegPoolId`, read
-from `list_keg_pools`), whose per-keg deposit wholesale orders charge. The pool
-must be in service and the format a keg with a keg size, or the request fails;
-the pool's kind sets the SKU's container source, so you never send one. A SKU
-already linked to a pool that is later taken out of service keeps the link.
+A brand is the beer's sellable identity. A format is the physical package (keg,
+can, bottle) and owns `unitsPerCase` and `bblPerUnit`. A poured format (a pint, a
+taster) never holds stock: it is a ratio back to the keg it pours from, belongs to
+a price group rather than a brand, and never becomes a SKU. A SKU is one brand ×
+one packaged format.
 
-`update_sku.batchShare` is the default fraction of a batch's planned beer
-volume packaged into that SKU, from 0.0001 to 1. Omit it to keep
-the share; send `null` to clear it. All SKU shares for a brand, including
-inactive SKUs, total at most 1. Only active SKUs with a share project batch
-packaging demand. New SKUs start without a share; configure one with
-`update_sku` after creation. The brewery's `days_to_package` starts at 14;
-`set_brewery_operating_defaults.daysToPackage` accepts whole days from 1 to
-120 and omission preserves the existing estimate.
+A keg SKU may name a keg pool (`kegPoolId`, from `list_keg_pools`), whose per-keg
+deposit wholesale orders charge. The pool must be in service and the format a keg
+with a keg size, or the request fails. The pool's kind sets the SKU's container
+source, so you never send one. A SKU already linked to a pool that is later taken
+out of service keeps the link.
 
-Prices live on a grid, not on SKUs. A price group is a row of that grid and a
-brand sits on one; it also owns the poured formats that become columns on the
-grid, shared by every brand on it. A sale channel is the column and a
-customer sits on one.
-`set_channel_price` fills one cell — sale channel × price group × format —
-with an integer `unitPriceCents`, and every SKU of that group and format sells
-at it on that channel. `clear_channel_price` empties the cell, which unprices
-those SKUs on that channel. There is no per-SKU exception.
+`update_sku.batchShare` is the default fraction of a batch's planned beer volume
+packaged into that SKU. The brand's shares total at most 1, counting inactive
+SKUs, but only active SKUs with a share project batch packaging demand. New SKUs
+start without a share; set one with `update_sku` after creation.
+`set_brewery_operating_defaults.daysToPackage` takes whole days from 1 to 120 and
+starts at 14.
 
-A sale channel's name is unique within its brewery. Names are compared after
-trimming whitespace and ignoring case, so `dtc` cannot be added beside `DTC`.
-`upsert_sale_channel` returns `409 duplicate_channel_name` for a clash and
-changes nothing.
+Prices live on a grid, not on SKUs. Each brand sits on one price group and each
+customer on one sale channel. `set_channel_price` fills one cell, sale channel ×
+price group × format, and every SKU of that group and format sells at it on that
+channel. There is no per-SKU exception. `clear_channel_price` empties the cell,
+which leaves those SKUs unpriced on that channel. A price group also owns the
+poured formats that every brand on it shares.
+
+A sale channel's name is unique within its brewery after trimming whitespace and
+ignoring case. `upsert_sale_channel` returns `409 duplicate_channel_name` for a
+clash and changes nothing.
 
 Portal buyers order a SKU from packaged stock while `update_sku.portalFromStock`
-is on (the default), or from a release. `release_sku` offers SKUs from one
-planned batch (`batchId`; prefill from `list_release_batches`) or, without it,
-from packaged stock, writing one release per line; a stock quantity above what
-is free to promise is refused. `list_releases` reports each release's
-`confirmed`, `preordered` (submitted, not yet confirmed) and `remaining` units
-and whether buyers can still order (`open`; pass `open` to keep only open or
-only closed releases). Only a portal buyer's own order lines may name a
-release; staff order paths refuse `release_id`. `update_release` never goes below
-`confirmed`; `withdraw_release` stops new orders and keeps the row.
+is on (the default), or from a release. `release_sku` writes one release per line,
+from one planned batch (`batchId`; prefill from `list_release_batches`) or, without
+it, from packaged stock. Only a portal buyer's own order lines may name a release;
+staff order paths refuse `release_id`.
 
 {/* ops:catalog */}
 
@@ -313,13 +304,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package
+SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `saleChannelId` | uuid | no |
 | `active` | boolean | no |
 | `packageType` | keg or can or bottle | no |
+| `brandId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

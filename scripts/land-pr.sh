@@ -84,8 +84,10 @@ fi
 
 git fetch -q origin
 # The remote may have moved (another session, GitHub's Update branch): merge it, never reset.
-git merge --no-edit -q "origin/$b" >/dev/null 2>&1 || { echo "CONFLICT with origin/$b"; exit 2; }
-if ! git merge --no-edit -q "$target" >/dev/null 2>&1; then
+# rerere is off for both merges: every worktree shares its records, so it can replay another
+# branch's one-sided resolution, already staged and with no conflict markers.
+git -c rerere.enabled=false merge --no-edit -q "origin/$b" >/dev/null 2>&1 || { echo "CONFLICT with origin/$b"; exit 2; }
+if ! git -c rerere.enabled=false merge --no-edit -q "$target" >/dev/null 2>&1; then
   if [ "$(git diff --name-only --diff-filter=U)" = "supabase/migrations.lock.json" ]; then
     git checkout --theirs supabase/migrations.lock.json && bun run migrations:lock >/dev/null \
       && git add supabase/migrations.lock.json && git commit -q --no-edit || exit 3

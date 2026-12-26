@@ -25,7 +25,7 @@ export function LicensesView({
         </Fragment>
       ))}
       {model.licenses.length === 0
-        ? E.blank("No licenses yet. Record your state licenses here so their numbers and expiry dates are in one place.", undefined, addAction)
+        ? E.blank("No licenses yet", undefined, addAction)
         : addAction}
     </>
   );
