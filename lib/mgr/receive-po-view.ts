@@ -85,7 +85,7 @@ export function receiptLineBalance(due: number, count: string): { remaining: num
 }
 
 /** What a receipt correction does. */
-export const CORRECTION_INFO = "The original receipt remains in history. Its stock is compensated and the corrected count posts in the selected receiving bin. Used stock can be corrected if balances stay nonnegative; used lot identities and shared lot facts stay fixed.";
+export const CORRECTION_INFO = "The original receipt stays in history. Its stock is taken back and this count posts in the chosen bin.";
 
 /** The one mode a Receive PO state puts the form in: mark a draft sent,
  *  count a new receipt, correct a posted one, or only show the order. */

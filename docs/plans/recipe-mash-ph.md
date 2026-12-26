@@ -1,6 +1,6 @@
 # Recipe mash pH estimate
 
-Status: plan, awaiting approval. Nothing is built. It depends on
+Status: deferred until after v1 (owner, 2026-12-26). Nothing is built. It depends on
 `docs/plans/recipe-srm.md`, also unbuilt.
 
 The Water sheet takes a **Target mash pH**, which is a wish. The brewer wants the
@@ -90,6 +90,3 @@ alter table public.materials
 4. **Data entry.** About 5 salts and a few dozen malts need their new fields set
    on dev and Production before any recipe shows a figure. Does the owner set them,
    or approve a one-off fill?
-5. **Release scope.** D8 of the v1 completeness audit (2026-09-27) defers live salt
-   suggestions to post-v1 and keeps acids and mash-pH prediction out of scope. This
-   plan builds all three. Does it wait until after v1?

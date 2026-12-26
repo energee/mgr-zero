@@ -59,12 +59,13 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
   return { state: po.status, actions, ...(po.status === "partially_received" ? { attention: ["outstanding_materials"] } : {}) };
 }
 
-type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label">;
+type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label" | "drafts">;
 
 /** Planning and automatic drafting use the database's resolved vendor and buy-by verdict.
- *  A label is never drafted here: labels are ordered from the packaging schedule. */
+ *  A label is never drafted here: labels are ordered from the packaging schedule.
+ *  A material already on a draft is not offered again: change that draft instead. */
 export function canDraftMaterialRequirement(row: Requirement): boolean {
-  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label;
+  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label && !row.drafts?.length;
 }
 
 /** Available commitment is already net of received and on-order amounts. */
@@ -153,7 +154,7 @@ function kegFleetWorkflow(fleet: KegFleet): WorkflowDecision {
   };
 }
 
-export const KEG_DEPOSIT_RECOVERY = "Review the deposit refund and returned-shell records separately; recording one does not record the other.";
+export const KEG_DEPOSIT_RECOVERY = "Check the deposit refund and the returned kegs: recording one does not record the other.";
 export const canReturnKegs = (kegsOut: number) => kegsOut > 0;
 export const KEG_RETURN_POOL_RECOVERY = "This keg pool is out of service. Put it back in service on Keg fleet before recording a return.";
 
@@ -189,9 +190,9 @@ function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "c
   };
 }
 
-const TAP_INTERVAL_RECOVERY = "Tap, kick and swap record keg intervals without moving inventory. Count physical stock separately.";
+const TAP_INTERVAL_RECOVERY = "Kicking or swapping off our own empty keg removes one keg from stock as a taproom sale; reverse a mistaken one with reverse_inventory_movement. Tapping a keg, and closing a partly full or guest keg, change no stock.";
 
-/** Tap intervals are observations, never a stock movement or an estimate of guest yield. */
+/** An open tap is an observation, never a stock movement or an estimate of guest yield; only closing it empty moves stock. */
 export function tapIntervalWorkflow(tap: Pick<TapInterval, "not_in_inventory" | "sku_id">): WorkflowDecision {
   return {
     state: tap.not_in_inventory ? "tap_stock_missing" : "tap_open",

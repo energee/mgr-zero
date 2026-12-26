@@ -22,7 +22,10 @@ export function TransferDetailView({
         <div key={line.key}>{E.row(line.title, line.detail, line.qty, model.received ? "ok" : "")}</div>
       ))}
       {model.received
-        ? E.info("Received: the paired movements are on the ledger. No invoice: this is an internal move.")
+        ? <>
+          {E.info("Received: the paired movements are on the ledger. No invoice: this is an internal move.")}
+          {model.receivedShort && E.note("Received short. What was not received never left the source bin's record. If it is not there, record the loss.")}
+        </>
         : model.nextVerb
           ? (
             <>

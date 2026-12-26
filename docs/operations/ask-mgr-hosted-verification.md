@@ -8,6 +8,11 @@ Status: **open, owner action required**. Owner: Ted. Tracks
 **Deferred past the pilot** by the owner: 2026-10-11 on #311, kept on 2026-10-16 and
 2026-10-26 on #329. Run it when Ask MGR is brought into scope, not before.
 
+**Before staff can use it** (owner, 2026-12-26), both must be in place:
+
+- MGR sends chats only to AI providers that keep none of the data. The code does not ask for this yet.
+- The Vercel account that pays for the AI has a monthly budget. The owner sets the amount. Whether one is set has not been checked.
+
 Ask MGR answers only super admins: a platform-wide flag in the user's auth
 `app_metadata`, which only the service role can write (brewery admins cannot
 grant it). `/api/chat` refuses everyone else with 403, and the header hides the

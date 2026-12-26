@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { IRREVERSIBLE, IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { SubmitButton } from "@/components/mgr/submit-button";
+import { E } from "@/components/mgr/e";
 
 export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy = false, reason, error, onDelete, size, tone = "destructive", dismissLabel = "Cancel", busyLabel = "Deleting…" }: {
   /** Sheet title, confirm label, and the trigger's accessible name, e.g. "Delete customer". */
@@ -65,13 +66,10 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
 }
 
 /** A record's removal in its own section below its form, apart from Save, so neither is hit for the other (#1481).
- *  `rule` is one line on what may be removed or what follows. */
+ *  `rule`, behind the heading's ⓘ, is one line on what may be removed or what follows. */
 export function DeleteSection({ title, rule, children }: { title: string; rule: string; children: ReactNode }) {
   return <section aria-label={title} className="mt-2 flex flex-col gap-4 border-t pt-5 @min-[48rem]:flex-row @min-[48rem]:items-center @min-[48rem]:justify-between">
-    <div>
-      <h2 className="text-sm font-medium">{title}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">{rule}</p>
-    </div>
+    <div className="flex items-center gap-1"><h2 className="text-sm font-medium">{title}</h2>{E.help(rule, `About ${title}`)}</div>
     <div className="shrink-0 self-start">{children}</div>
   </section>;
 }

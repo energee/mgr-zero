@@ -28,9 +28,12 @@ export type ChannelViewModel = {
   oneWayKegFee: string;
   /** Whether the channel's orders ship on pallets; false turns pallet advice off for its portal buyers. */
   pallets: boolean;
+  /** Whether the channel is already saved, so orders may be on it. */
+  saved: boolean;
 };
 
 export type ChannelSnapshot = {
+  /** Empty for a channel being added. */
   id: string;
   name: string;
   tax_treatment: string;
@@ -40,7 +43,7 @@ export type ChannelSnapshot = {
 };
 
 /** Map one list_sale_channels row onto ChannelView. */
-export function toChannelViewProps({ name, tax_treatment, one_way_keg_fee_cents, pallets = true }: ChannelSnapshot): ChannelViewModel {
+export function toChannelViewProps({ id, name, tax_treatment, one_way_keg_fee_cents, pallets = true }: ChannelSnapshot): ChannelViewModel {
   const label = sentenceCase(tax_treatment);
   const taxIndex = CHANNEL_TAX_TREATMENTS.indexOf(label);
   return {
@@ -50,6 +53,7 @@ export function toChannelViewProps({ name, tax_treatment, one_way_keg_fee_cents,
     taxHint: TAX_TREATMENT_HINTS[tax_treatment as TaxTreatment],
     oneWayKegFee: dollarsInput(one_way_keg_fee_cents),
     pallets,
+    saved: id !== "",
   };
 }
 
