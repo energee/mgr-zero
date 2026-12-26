@@ -37,7 +37,9 @@ found that Preview still pointed at the deleted project. Separate secret records
 do not establish that the underlying values differ.
 
 **Migration hold:** the [owner accepted running without backups for now](https://github.com/energee/mgr-zero/issues/1615#issuecomment-6845003886).
-A PR with a migration needs explicit owner approval to merge. B1–B3 remain open.
+A PR with a migration needs no owner approval to merge into `dev` (owner decision, 2026-12-25):
+that merge never reaches the hosted database. The release PR into `main` applies
+migrations to Production, and only a human administrator merges it. B1–B3 remain open.
 
 ## Pilot blockers
 

@@ -176,8 +176,8 @@ what a user is allowed to see.
    (`.agents/skills/browse/SKILL.md`): `bunx agent-browser --session <name> open
    http://localhost:<port>/...` (the port `next dev` printed) then `snapshot` /
    `get text` / `screenshot`, and
-   `close` the same session when done. `<name>` is the branch with `/` → `-`;
-   the skill has the exact incantation and why the session matters.
+   `close` the same session when done. The skill says how to form `<name>` and why
+   the session matters.
    A test failing on a missing column or relation usually means a stale
    test schema: run `MGR_TEST_DB_RESET=1 scripts/test-db.sh` before changing
    code (without the variable it resets only when the migrations changed).
