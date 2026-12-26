@@ -2834,16 +2834,28 @@ These are the exact CSV column keys (optional fields follow the semicolon). The 
 
 Reference cells accept an existing record's name or UUID in the same ID column, including `formatId`. Names must match exactly, ignoring capitals and spaces at either end. Missing or ambiguous names block the row; use the UUID when several records share a name. A bin name is looked up within the row's location, and a channel-price pour format within the row's price group. Create missing reference records first: an import does not infer or create them. Rows import in parallel, except that rows with the same customer name, the same product, or the same price cell are applied in file order. For the same customer name or product, the earlier row wins. For the same price cell, the last row sets that cell's price. A Products / SKUs file with any UPC is applied entirely in file order, and so is a Channel prices file when a reference column mixes names and UUIDs.
 
-**Review** shows a table: **Row**, **Record**, **Problem** (the row's errors, or **Validated**) and **Status** (**Ready** or **Blocked**). A blank name cell reads **(no name)**. Expand **Edit row** to correct that row's fields, or go **Back to matching columns**. The import kind is fixed after upload; go **Back to upload** to choose another. For customers, a later row with the same name as an earlier ready row is blocked as a duplicate. Names match exactly, including capitals, after whitespace at either end is removed; changing the type or alias does not make the name distinct. Fixing a row recalculates which rows are ready.
+**Review** shows a table: **Row**, **Record**, **Problem** (the row's errors, or **Validated**) and **Status** (**Ready** or **Blocked**). Check **Record** before you import, because it shows what each row adds:
+
+| Kind | Record shows | Example |
+| --- | --- | --- |
+| Customers | Name | Ridgeline Tavern |
+| Ship-tos | Customer and address label | Ridgeline Tavern · Loading dock |
+| Products / SKUs | Brand | Night Ferry Stout |
+| Channel prices | Sale channel, price group, format, and price in dollars | Wholesale · Demo Core · Sixtel keg · $1.85 |
+| Opening balances | SKU, location / bin, and quantity | Night Ferry Stout · Sixtel keg · Demo Warehouse / Cold · 500 |
+
+An ID in the file reads as its record's name. An ID that is not found, or a price that is not a whole number of cents, reads as typed. A blank customer or brand name reads **(no name)**; any other blank cell is left out of **Record**.
+
+Expand **Edit row** to correct that row's fields, or go **Back to matching columns**. The import kind is fixed after upload; go **Back to upload** to choose another. For customers, a later row with the same name as an earlier ready row is blocked as a duplicate. Names match exactly, including capitals, after whitespace at either end is removed; changing the type or alias does not make the name distinct. Fixing a row recalculates which rows are ready.
 
 **Import N rows** (or **Post opening balances**) sends only the ready rows, and stays disabled if every row is invalid. Fix blocked rows first or import them later. Each sent row commits independently. A row the server refuses comes back blocked with its error, and a failed product/SKU row leaves none of its new dependent records behind.
 
-**Results** read **N imported · N blocked**. Each row shows its review number, so skipped rows leave gaps, then the record's name and **Imported** or **Blocked** with its error. An imported customer's name opens that customer, a ship-to's opens its customer, and a product/SKU's opens its brand at **Sells as**. Channel prices and opening balances have no record page. The batch's request ID sits under **Batch request**.
+**Results** read **N imported · N blocked**. Each row shows its review number, so skipped rows leave gaps, then the same **Record** as in Review, and **Imported** or **Blocked** with its error. An imported customer's **Record** opens that customer, a ship-to's opens its customer, and a product/SKU's opens its brand at **Sells as**. Channel prices and opening balances have no record page. The batch's request ID sits under **Batch request**.
 
 **If the connection fails**, some rows may have committed. Keep the page open until results are recovered.
 
 - **Retry same batch**, shown until results come back, returns the original committed and blocked outcomes without posting opening stock twice, even if lookup data changed. MGR never retries by itself.
-- Reloading this browser tab restores the unresolved batch and its original row numbers, but not the record names, because the file is no longer staged. Closing the tab clears its recovery data.
+- Reloading this browser tab restores the unresolved batch and its original row numbers, but leaves **Record** blank, because the file is no longer staged. Closing the tab clears its recovery data.
 - If the batch cannot be recovered, check which records were saved, then select **Discard saved request** and **Confirm discard**. MGR drops the saved batch without sending it and returns to **Review**, or to **Upload** after a reload.
 - Never upload committed opening balances as a new batch; that would add the stock again.
 
