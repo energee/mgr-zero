@@ -86,10 +86,12 @@ export function PackagingCountCorrection({ model, disabled, retry, onField, onOu
  *  unchanged close needs no reason, since its saved request is resent as it was. Choosing a location fills its only bin.
  *  The live form re-reads the material plan when the verb is pressed, so there is no separate review button (#1508).
  *  Each output is one row with its actual on the right; the run's other fields share a two-column grid when the
- *  form is wide enough, and the materials follow as one row per source (PackagingMaterialActuals). */
-export function PackagingCloseFields({ model, disabled, retry, onField, onOutput, onActual, onAdd, onRemove, onSubmit, messages }: {
+ *  form is wide enough, and the materials follow as one row per source (PackagingMaterialActuals).
+ *  `addable` are the beer's packages this run did not plan; picking one adds its row at once. */
+export function PackagingCloseFields({ model, disabled, retry, addable = [], onAddPackage, onField, onOutput, onActual, onAdd, onRemove, onSubmit, messages }: {
   model: PackagingCloseFieldsModel; disabled?: boolean; retry?: boolean;
   onField?: (field: "bblDrawn" | "lotCode" | "packagedOn" | "bestBy" | "locationId" | "binId", value: string) => void;
+  addable?: { value: string; label: string }[]; onAddPackage?: (skuId: string) => void;
   onOutput?: (id: string, value: string) => void; onActual?: (key: string, patch: Partial<PackagingActualDraft>) => void;
   onAdd?: (materialId?: string) => void; onRemove?: (key: string) => void; onSubmit?: () => void; messages?: ReactNode;
 }) {
@@ -97,6 +99,7 @@ export function PackagingCloseFields({ model, disabled, retry, onField, onOutput
   return <div className="@container flex min-w-0 flex-col gap-3">
     {E.ttl("Outputs")}
     <OutputCounts outputs={model.outputs} disabled={disabled} onOutput={onOutput} />
+    {addable.length ? <div className="md:max-w-xs">{E.pick("Add package", "", addable, { hideLabel: true, placeholder: "Add package", disabled, onChange: onAddPackage })}</div> : null}
     <div className="grid gap-4 @min-[24rem]:grid-cols-2">
       {E.edit("Barrels drawn", model.bblDrawn, "number", undefined, { min: 0, step: "any", disabled, required: true, onChange: value => onField?.("bblDrawn", value) })}
       {E.edit("Lot code", model.lotCode, "text", undefined, { disabled, required: true, onChange: value => onField?.("lotCode", value) })}

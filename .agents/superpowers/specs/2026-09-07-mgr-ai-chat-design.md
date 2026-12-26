@@ -70,9 +70,9 @@ No test covers them yet. See the plan.
 - Transport is the AI SDK through Vercel AI Gateway. The owner chose it over a direct Anthropic or OpenAI client.
 - How the model is chosen: `docs/operations/ask-mgr-hosted-verification.md`.
 - `app/api/chat/route.ts` and `lib/chat/agent.ts` hold the token, step, body, row and character limits. Retries are off, so a credit or access denial is shown and not repeated.
-- Admission is per person, shared with `/api/command`. There is no per-brewery rate or spend cap.
+- Admission is per person, shared with `/api/command`. There is no per-brewery rate or spend cap. Before staff can use Ask MGR, set one monthly budget on the Vercel account that pays for it (owner, 2026-12-26; the amount is not chosen). Add a per-brewery cap when a second brewery uses it.
 - Never log prompts, results or tenant data.
-- This design requires zero-data-retention provider terms. Nothing in the code requests them, and an Admin can pick any Gateway model. Settle this before using real customer data.
+- Ask MGR must use only AI providers that keep none of its data (owner, 2026-12-26). Nothing in the code asks for that yet, and an Admin can pick any Gateway model. Build it before staff can use Ask MGR.
 
 ## 7. Surfaces
 

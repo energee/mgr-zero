@@ -43,8 +43,9 @@ export type PackagingMaterialRecord = {
 /** False for a run closed with no planned materials and no actuals: nothing to show or correct. */
 export const hasPackagingMaterials = (record: PackagingMaterialRecord) => record.planned.length > 0 || record.actuals.length > 0;
 
-/** A blank source row the person fills in; `materialId` starts it on a planned material (Add source). */
-export const emptyPackagingActual = (materialId = ""): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId, locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" });
+/** A blank source row the person fills in; `materialId` starts it on a planned material (Add source).
+ *  Used starts blank, so an untouched row is never read as a 0 somebody entered. */
+export const emptyPackagingActual = (materialId = ""): PackagingActualDraft => ({ key: crypto.randomUUID(), materialId, locationId: "", binId: "", lotId: null, used: "", loss: "0", unused: "0" });
 
 /** A material quantity for reading, up to four decimals; "—" when it is not known. */
 export const materialQty = (value: number | undefined) => value === undefined ? "—" : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -78,6 +79,11 @@ export function materialRowDetail(requirement: PackagingRequirement | undefined,
 export const unsourcedRequirements = (planned: PackagingRequirement[], rows: PackagingActualDraft[]) =>
   planned.filter(requirement => !rows.some(row => row.materialId === requirement.materialId));
 
+/** Gives `rows` with no source picked and nothing used, lost or returned the finished goods bin. The close record needs
+ *  a bin on every row, and a zero row moves no stock, so there is no source to ask for. */
+export const zeroRowsAt = (rows: PackagingActualDraft[], locationId: string, binId: string) => rows.map(row =>
+  !row.binId && [row.used, row.loss, row.unused].every(value => isNumber(value) && Number(value) === 0) ? { ...row, locationId, binId } : row);
+
 /** Draft rows in the command's wire shape. */
 export const packagingActualPayload = (rows: PackagingActualDraft[]) => rows.map(row => ({
   materialId: row.materialId, locationId: row.locationId, binId: row.binId, lotId: row.lotId,
@@ -96,16 +102,18 @@ export function packagingCorrectionReason(reason: string, rows: PackagingActualD
   ]);
 }
 
-/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. */
+/** Suggest FEFO sources, retaining unmet planned quantity visibly for review. A material planned at 0 belongs to a package
+ *  added to a started run, so nothing is known about its use and Used starts blank. */
 export function suggestedPackagingActuals(plan: Pick<PackagingClosePlan, "planned" | "sources">): PackagingActualDraft[] {
   return plan.planned.flatMap(material => {
+    const startingUse = (ticks: number) => material.qty === 0 ? "" : String(fromTicks(ticks));
     let remaining = toTicks(material.qty);
     const sources = plan.sources.filter(source => source.materialId === material.materialId);
-    if (!sources.length) return [{ key: material.materialId, materialId: material.materialId, locationId: "", binId: "", lotId: null, used: String(fromTicks(remaining)), loss: "0", unused: "0" }];
+    if (!sources.length) return [{ key: material.materialId, materialId: material.materialId, locationId: "", binId: "", lotId: null, used: startingUse(remaining), loss: "0", unused: "0" }];
     const rows: PackagingActualDraft[] = [];
     for (const [index, source] of sources.entries()) {
       const used = index === sources.length - 1 ? remaining : Math.min(remaining, toTicks(source.qty));
-      rows.push({ key: `${material.materialId}-${index}`, materialId: material.materialId, locationId: source.locationId, binId: source.binId, lotId: source.lotId, used: String(fromTicks(used)), loss: "0", unused: "0" });
+      rows.push({ key: `${material.materialId}-${index}`, materialId: material.materialId, locationId: source.locationId, binId: source.binId, lotId: source.lotId, used: startingUse(used), loss: "0", unused: "0" });
       remaining -= used;
       if (remaining <= 0) break;
     }

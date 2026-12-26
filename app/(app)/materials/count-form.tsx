@@ -93,8 +93,9 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewable, locationId, binId, linesKey]);
   const reviewed = plan !== null;
-  const recordReason = action.pending === undefined ? "Checking saved count requests." : action.pending ? null : previewReason
-    ?? (phase === "previewing" ? "Wait for the count preview." : !reviewed ? "Preview the current quantities before recording." : null);
+  // While a field is missing, the line beside Preview count says so for both buttons.
+  const recordReason = action.pending === undefined ? "Checking saved count requests." : action.pending || previewReason ? null
+    : phase === "previewing" ? "Wait for the count preview." : !reviewed ? "Preview the current quantities before recording." : null;
 
   async function submit(event: FormEvent) {
     event.preventDefault(); event.stopPropagation();

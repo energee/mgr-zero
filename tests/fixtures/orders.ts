@@ -204,13 +204,14 @@ export const ordersWorkList: OrdersListSnapshot = {
       customers: { name: TERESA.name },
     },
     {
-      // No customer join and no number yet: the transfer and "Order" fallbacks.
+      // A transfer has no customer; no number yet reads "Order".
       id: ORDER_TRANSFER,
       order_no: null,
       status: "confirmed",
       requested_ship_date: null,
       needs_restock: false,
       customers: null,
+      to_location: { name: "Main Taproom" },
     },
     {
       // A long customer name wraps in full on the phone.

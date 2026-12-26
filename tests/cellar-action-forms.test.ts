@@ -24,13 +24,13 @@ const { materials, lotsByMaterial } = cellarAdditionCitra;
 
 describe("cellar action triggers (#1115)", () => {
   it("turns Transfer off when the map says no tank holds beer", () => {
-    expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies: [], vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", disabled: true }))).toMatch(off("Transfer"));
-    expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", disabled: false }))).not.toMatch(off("Transfer"));
+    expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies: [], vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, disabled: true }))).toMatch(off("Transfer"));
+    expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, disabled: false }))).not.toMatch(off("Transfer"));
   });
 
   it("offers tank actions before any transfer, but not for an empty tank", () => {
     const render = (fromId?: string, rows = occupancies) => renderToStaticMarkup(createElement(CellarTransferForm, {
-      occupancies: rows, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", fromId,
+      occupancies: rows, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, fromId,
     }));
     expect(render()).toContain("More transfer actions");
     expect(render(occupancies[0].occupancy_id)).toContain("More transfer actions");
@@ -45,7 +45,7 @@ describe("cellar action triggers (#1115)", () => {
     }));
     expect(markup).toContain("10.125 bbl");
     expect(markup).toContain("physically empty");
-    expect(markup).toContain("does not record loss or add packaged inventory");
+    expect(markup).toContain("without recording a loss or packaged beer");
     expect(markup).toContain("before completing the batch or filing a report covering this date");
     expect(markup).toContain('href="/packaging#pending-reconciliation"');
     expect(markup).toContain("Emptied on");
