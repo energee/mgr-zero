@@ -70,7 +70,7 @@ Required fields precede the semicolon:
 | `channel_prices` | `saleChannelId`, `priceGroupId`, `formatId`, `unitPriceCents` |
 | `opening_balances` | `skuId`, `locationId`, `binId`, `qty`; `note` |
 
-- An unknown column does not block a row. It is named in the `error` of a row that is blocked for another reason.
+- An unknown column blocks the row, even when its value is blank. The row's `error` names the column.
 - Reference ID fields accept an existing UUID or a trimmed, case-insensitive exact record name. A missing or ambiguous
   name blocks the row. Bin names resolve within the row's location; pour formats resolve within its price group. Create
   missing references before importing. Replacing a name with its UUID is changed input, not a retry.
