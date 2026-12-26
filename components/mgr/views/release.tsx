@@ -36,8 +36,8 @@ export function ReleaseView({ form, sources, controls = {}, messages, footer }: 
       ? E.pick("Release from", form.key, sources.map((s) => ({ value: s.key, label: s.source })), { onChange: controls.source })
       : E.fld("Release from", form.source)}
     {pool ? <>
-      {E.edit("Open to wholesale (bbl)", form.wholesaleBbl ?? "", "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: form.plannedBbl, step: 0.01, required: true })}
-      <p className="text-sm text-muted-foreground">Of {bbl(form.plannedBbl ?? 0)} bbl planned. Every package below draws from these barrels; the rest covers the taprooms and a short yield.</p>
+      {E.edit("Open to wholesale (bbl)", form.wholesaleBbl ?? "", "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: form.plannedBbl, step: 0.01, required: true, help: "Every package below draws from these barrels. The rest covers the taprooms and a short yield." })}
+      <p className="text-sm text-muted-foreground">Of {bbl(form.plannedBbl ?? 0)} bbl planned</p>
     </> : null}
     {form.lines.map((line, index) => <Fragment key={line.skuId}>
       {/* A batch releases every package of its beer; untick one to leave it out. A lone batch package is named so the sheet says what opens. */}
@@ -66,11 +66,11 @@ export function EditReleaseView({ qty, ordersCloseOn, confirmed, pool, controls 
 }) {
   return <>
     {pool ? <>
-      {E.edit("Open to wholesale (bbl)", pool.wholesaleBbl, "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: pool.plannedBbl ?? undefined, step: 0.01, required: true })}
-      <p className="text-sm text-muted-foreground">Shared by every package of this batch{pool.plannedBbl != null ? `, of ${bbl(pool.plannedBbl)} bbl planned` : ""}.</p>
+      {E.edit("Open to wholesale (bbl)", pool.wholesaleBbl, "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: pool.plannedBbl ?? undefined, step: 0.01, required: true, help: "Shared by every package of this batch." })}
+      {pool.plannedBbl != null ? <p className="text-sm text-muted-foreground">Of {bbl(pool.plannedBbl)} bbl planned</p> : null}
     </> : null}
     {E.edit(pool ? "Package limit · optional" : "Quantity", qty, "number", undefined, { onChange: controls.qty, min: Math.max(confirmed, 1), step: 1, required: !pool })}
-    {confirmed ? <p className="text-sm text-muted-foreground">{confirmed} already confirmed: the lowest it can go. Pre-orders above a lower quantity are flagged on Confirm order.</p> : null}
+    <p className="text-sm text-muted-foreground">{confirmed ? `${confirmed} already confirmed: the lowest it can go. ` : ""}Pre-orders above a lower quantity are flagged on Confirm order.</p>
     {E.edit("Order by · optional", ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
     {messages}
     {footer !== undefined ? footer : E.btn("Save release")}

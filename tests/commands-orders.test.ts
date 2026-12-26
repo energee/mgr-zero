@@ -307,6 +307,16 @@ describe("adjustment reasons", () => {
   });
 });
 
+it("names the destination taproom on the order, the Orders list and the pick sheet", async () => {
+  const tap = await seedLocation(b.id, { name: "Tap destination", uses: ["taproom"] });
+  const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId, qty: 1 }] }, adminCtx) as { order_id: string };
+  type Named = { id: string; to_location: { name: string } | null };
+  const { order } = await runCommand("get_order", { orderId }, adminCtx) as { order: Named };
+  const { rows } = await runCommand("list_orders", { limit: 200 }, adminCtx) as { rows: Named[] };
+  const sheet = await runCommand("daily_pick_sheet", {}, adminCtx) as Named[];
+  for (const named of [order, ...[rows, sheet].map(list => list.find(row => row.id === orderId))]) expect(named?.to_location).toEqual({ name: "Tap destination" });
+});
+
 describe("taproom pars", () => {
   it("par 0 removes the replenishment target (#472)", async () => {
     const tap = await seedLocation(b.id, { name: "Tap par", uses: ["taproom"] });

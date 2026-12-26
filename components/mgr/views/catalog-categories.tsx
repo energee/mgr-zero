@@ -52,7 +52,7 @@ export function CatalogCategoriesControl({ categories, busy = false, error, onSa
   return <CommandForm title="Manage categories" open={open} onOpenChange={next => { if (!busy) { setOpen(next); setName(""); } }}
     trigger={<Button type="button" variant="link" size="sm" className="h-auto self-start px-0 text-sm font-normal text-muted-foreground underline">Manage categories</Button>}>
     <div className="flex flex-col gap-5">
-      <p className="text-sm text-muted-foreground">Categories are shared by this brewery. Renaming updates every brand using that category. Only unused categories can be deleted.</p>
+      <p className="text-sm text-muted-foreground">Renaming one changes it on every brand. Only an unused category can be deleted.</p>
       <CommandFormMessage error={error} />
       <form className="flex items-start gap-2" onSubmit={async event => {
         event.preventDefault(); event.stopPropagation();
@@ -61,7 +61,7 @@ export function CatalogCategoriesControl({ categories, busy = false, error, onSa
         <div className="min-w-0 flex-1">{E.edit("New category", name, "text", undefined, { id: newId, onChange: setName, required: true, disabled: busy, hideLabel: true, placeholder: "New category", error: duplicate })}</div>
         <Button type="submit" disabled={busy || !name.trim() || Boolean(duplicate)}>Add</Button>
       </form>
-      {categories.length ? <div className="flex flex-col gap-2">{categories.map(value => <CategoryRow key={value} name={value} busy={busy} error={error} onSave={save} onDelete={remove} />)}</div> : <p className="text-sm text-muted-foreground">No categories yet. Add the first one above.</p>}
+      {categories.length ? <div className="flex flex-col gap-2">{categories.map(value => <CategoryRow key={value} name={value} busy={busy} error={error} onSave={save} onDelete={remove} />)}</div> : <p className="text-sm text-muted-foreground">No categories yet.</p>}
     </div>
   </CommandForm>;
 }

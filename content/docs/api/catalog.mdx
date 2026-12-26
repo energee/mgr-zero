@@ -304,13 +304,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package
+SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `saleChannelId` | uuid | no |
 | `active` | boolean | no |
 | `packageType` | keg or can or bottle | no |
+| `brandId` | uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

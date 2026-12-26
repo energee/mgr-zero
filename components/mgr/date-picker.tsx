@@ -24,9 +24,9 @@ function formatISODate(date: Date) {
   return `${part(date.getFullYear(), 4)}-${part(date.getMonth() + 1)}-${part(date.getDate())}`;
 }
 
-/** `aria-describedby` names the help text the caller composes beside the field.
+/** `aria-describedby` names the help text the caller composes beside the field; `help` is the ⓘ beside its label.
  *  `max` (yyyy-mm-dd) disables the calendar's later days and caps the form input. */
-export function DatePicker({ label, defaultValue = "", value, onChange, disabled, required, name, max, invalid, "aria-describedby": describedBy }: { label: string; defaultValue?: string; value?: string; onChange?: (value: string) => void; disabled?: boolean; required?: boolean; name?: string; max?: string; invalid?: React.AriaAttributes["aria-invalid"]; "aria-describedby"?: string }) {
+export function DatePicker({ label, help, defaultValue = "", value, onChange, disabled, required, name, max, invalid, "aria-describedby": describedBy }: { label: string; help?: React.ReactNode; defaultValue?: string; value?: string; onChange?: (value: string) => void; disabled?: boolean; required?: boolean; name?: string; max?: string; invalid?: React.AriaAttributes["aria-invalid"]; "aria-describedby"?: string }) {
   const [internalDate, setInternalDate] = React.useState<Date | undefined>(() => parseISODate(defaultValue));
   const controlled = value !== undefined;
   const date = controlled ? parseISODate(value) : internalDate;
@@ -48,7 +48,7 @@ export function DatePicker({ label, defaultValue = "", value, onChange, disabled
 
   return (
     <Field data-invalid={invalid} data-disabled={disabled}>
-      <FieldLabel id={labelId} className="whitespace-nowrap">{label}</FieldLabel>
+      <div data-help className="flex items-center gap-1"><FieldLabel id={labelId} className="whitespace-nowrap">{label}</FieldLabel>{help}</div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
