@@ -25,6 +25,7 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
   const [saved, setSaved] = useState(settings);
   const [channel, setChannel] = useState(settings.channel ?? defaultChannel);
   const connected = saved.channel !== null;
+  const unanswered = settings.unanswered.length;
   const validChannel = /^[CG][A-Z0-9]{7,20}(?![\s\S])/.test(channel);
   const save = (next: { connected: boolean; channel: string; repliesEnabled: boolean; agentEnabled: boolean }) =>
     action.run("set_slack_bot_settings", next, data => {
@@ -54,8 +55,10 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
           warning={configured ? "To undo, connect the bot again. Its switches start off, and it will not read messages sent while it was disconnected." : "The bot is not configured for this brewery, so it cannot be connected again here."} />}
       </div>
     </>}
-    {settings.channel && settings.unanswered.length > 0 && <>
-      {E.note(`Claude did not answer ${plural(settings.unanswered.length, "request")} in the last 7 days. Check Changes to approve first. Then ask again in the thread, or do the work in MGR.`, "alert")}
+    {settings.channel && unanswered > 0 && <>
+      {E.note(saved.repliesEnabled
+        ? `Claude did not answer ${plural(unanswered, "request")} in the last 7 days. Check Changes to approve first. Then ask again in the thread, or do the work in MGR.`
+        : `Bot replies are off. ${plural(unanswered, "request")} from the last 7 days ${unanswered === 1 ? "has" : "have"} no answer. Open each thread, then do the work in MGR.`, "alert")}
       {settings.unanswered.map(({ thread, askedAt }) => <Fragment key={thread}>
         {E.row(`Asked ${formatDateTime(askedAt, timeZone)}`, <a href={slackThreadHref(settings.channel!, thread)} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
       </Fragment>)}
