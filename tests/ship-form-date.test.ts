@@ -1,4 +1,5 @@
-// Ship order's Shipped on: only a day someone picked is sent, and the calendar follows the brewery's current day.
+// Ship order's form. Shipped on: only a day someone picked is sent, and the calendar follows the brewery's current day.
+// Enter in a box never ships (#2459).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
@@ -63,4 +64,18 @@ it("withholds Ship order when the picked day is cleared", () => {
   expect(view.reason).toContain("a shipped date");
   submit();
   expect(harness.run).not.toHaveBeenCalled();
+});
+
+it.each(["wholesale", "taproom_transfer"])("does not submit a %s order when Enter is pressed in a box (#2459)", kind => {
+  harness.next = 0;
+  const form = ShipForm({ snapshot: { ...snapshot, order: { ...snapshot.order, kind } }, available, timeZone: "America/New_York" }) as ReactElement<{ onKeyDown?: (event: unknown) => void }>;
+  /** Whether the form stops the browser's own response to a key, which for Enter in a box is to submit. */
+  const stops = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    form.props.onKeyDown?.({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(stops("Enter", "INPUT")).toBe(true);
+  expect(stops("Enter", "BUTTON")).toBe(false);
+  expect(stops("Tab", "INPUT")).toBe(false);
 });
