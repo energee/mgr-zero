@@ -126,6 +126,12 @@ describe.each([
     expect(html.indexOf('id="main"')).toBeGreaterThan(html.indexOf("</header>"));
   });
 
+  // Without it a hidden date input or select low on the page stretches the clipped frame around the scroll,
+  // and jumping to it moves the header off screen (#2469).
+  it("holds a field's hidden control inside the page scroll", () => {
+    expect(html).toMatch(/<div[^>]*id="main"[^>]*class="relative /);
+  });
+
   it("exposes the header as a banner and the sidebar menu as primary navigation", () => {
     expect(html).toMatch(/<header[^>]*role="banner"/);
     const primaryNavigation = html.match(/<nav aria-label="Primary">[\s\S]*?<\/nav>/)?.[0];

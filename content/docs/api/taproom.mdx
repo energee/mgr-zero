@@ -5,7 +5,8 @@ description: "Taproom counts, taps, kegs and replenishment."
 
 ### Physical counts
 
-1. **Prepare.** `get_taproom_count_snapshot` returns every bin, SKU and lot bucket with a `revision`.
+1. **Prepare.** `get_taproom_count_snapshot` returns every bin, SKU and lot bucket
+   whose recorded stock is not zero, with a `revision`.
    `lotId: null` names untracked stock, never automatic allocation.
 2. **Print, if needed.** `get_taproom_print_labels` takes that exact `revision`, refuses a changed one,
    and returns only current positive Taproom stock. Each bucket keeps its row number from the complete
@@ -44,8 +45,8 @@ response.
 A taproom holds stock like any other location, with two additions: a par level per SKU, and standing
 allocations that reserve stock against a recurring need. Setting a standing allocation to zero releases it.
 
-Replenishment reads the gap between par and on-hand and suggests a transfer
-quantity. `create_replenishment_order` turns those quantities into an
+Replenishment suggests a transfer quantity: par less what is on hand and what
+open taproom orders already bring. `create_replenishment_order` turns those quantities into an
 already-confirmed taproom transfer, skipping the draft and submit steps.
 
 ### Kegs
@@ -193,7 +194,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, taproom
 
-Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; includes zero buckets, safe brand/package-volume labels, prior count and revision, without POS or lot-label access
+Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -410,7 +411,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap: par − on-hand, suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
+Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
 
 | Field | Type | Required |
 | --- | --- | --- |

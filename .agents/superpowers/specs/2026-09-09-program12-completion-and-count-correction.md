@@ -150,14 +150,14 @@ threshold  = greatest(0.05 BBL, baseline * 0.005)
 
 - `figures.removals` is the additive filing total. `figures.cellarRemovals` explains the
   cellar part by class. Never add the two.
-- Signed reclassification legs net the old class down and the new class up in the period where the correction is posted. Total removals across all time are unchanged.
+- Signed reclassification legs net the old class down and the new class up on the root loss's day. Once a report is filed for a period ending on or after that day, they count when the correction is posted. Total removals across all time are unchanged.
 - Filed `report_filings.figures` never change.
 - Direct cellar Taproom volume files as a removal under its frozen Taproom tax treatment
   (2026-10-13, #816). The earlier `externalMappingRequired` filing block is gone.
 
 ### Precision contract
 
-First reds must prove a completion with baseline `1.00000000`, packaged `0.94258065`, and residual `0.05741935` returns and stores exactly `0.05741935` in the receipt, root, review, and report. Allocate `0.02000000` and `0.03741935`; remaining must be exactly zero, each reverse/replacement pair must net exactly zero, and the full signed reclassification must leave the all-class total unchanged. Also prove a tiny negative residual refuses at full precision, and caller `NaN`, infinities, and a ninth fractional digit refuse rather than round. Retain reds for target-specific frozen tax/state, editable Taproom channel name using `system_code`, missing system channel, excess/concurrent allocation, wrong source/tenant/role, invalid nonphysical-row structure, exact replay/conflict, direct DML denial, no occupancy-volume effect, no double addition between `removals` and `cellarRemovals`, signed corrections landing in the actual correction period, immutable prior filing snapshots, and refusal to file a period with unresolved cellar-Taproom mapping.
+First reds must prove a completion with baseline `1.00000000`, packaged `0.94258065`, and residual `0.05741935` returns and stores exactly `0.05741935` in the receipt, root, review, and report. Allocate `0.02000000` and `0.03741935`; remaining must be exactly zero, each reverse/replacement pair must net exactly zero, and the full signed reclassification must leave the all-class total unchanged. Also prove a tiny negative residual refuses at full precision, and caller `NaN`, infinities, and a ninth fractional digit refuse rather than round. Retain reds for target-specific frozen tax/state, editable Taproom channel name using `system_code`, missing system channel, excess/concurrent allocation, wrong source/tenant/role, invalid nonphysical-row structure, exact replay/conflict, direct DML denial, no occupancy-volume effect, no double addition between `removals` and `cellarRemovals`, signed corrections landing on the root loss's day, or in the actual correction period once a report is filed for a period ending on or after that day, immutable prior filing snapshots, and refusal to file a period with unresolved cellar-Taproom mapping.
 
 The last item in that paragraph, refusing to file, was retired by #816.
 

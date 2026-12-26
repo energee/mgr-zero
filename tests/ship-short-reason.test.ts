@@ -1,5 +1,5 @@
-// tests/ship-short-reason.test.ts — #624: a wholesale line shipped below its
-// picked quantity needs a reason, saved on order_lines.short_reason in the
+// tests/ship-short-reason.test.ts — #624, #2528: a wholesale line shipped below its
+// ordered quantity needs a reason, saved on order_lines.short_reason in the
 // ship transaction, so staff (get_order) and the buyer (portal_order) read it.
 import { describe, it, expect, beforeAll } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, makeCustomerUser, asUser, seedCatalog, seedLocation, seedCustomer, priceSku } from "./helpers";
@@ -66,6 +66,13 @@ describe("ship_order short reason", () => {
     }
     const { data: o } = await admin.from("orders").select("status").eq("id", orderId).single();
     expect(o!.status).toBe("picked");
+  });
+
+  it("refuses a short pick shipped in full without a reason, and saves the reason given (#2528)", async () => {
+    const { orderId, lineId } = await pickedOrder(6, 4);
+    await expect(runCommand("ship_order", { orderId, ship: [{ lineId, qty: 4 }] }, ctx)).rejects.toThrow(/reason is required when shipping less than ordered/);
+    await runCommand("ship_order", { orderId, ship: [{ lineId, qty: 4, shortReason: "only four in the cooler" }] }, ctx);
+    expect(await reasonOf(lineId)).toBe("only four in the cooler");
   });
 
   it("a full ship needs no reason and keeps the short-pick reason", async () => {

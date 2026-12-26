@@ -197,7 +197,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
         <div className="basis-full empty:hidden">
           {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID and every quantity are frozen. Retry this unchanged count to recover its original result.</CommandFormMessage>}
           {state.attempt.kind === "stale" && <CommandFormMessage error={state.attempt.message}>This count is out of date. Start a fresh recount. A bucket keeps your count unless its recorded stock changed; a newer saved count or a new day clears them all.</CommandFormMessage>}
-          {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+          {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
           {state.attempt.kind === "idle" && state.cleared && <CommandFormMessage tone="warning">The day, the recorded stock or the last saved count changed, so some counts were cleared. Count the blank buckets again.</CommandFormMessage>}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
@@ -246,7 +246,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
         <Textarea id={`correction-reason-${state.countId}`} value={state.reason} disabled={locked} onChange={event => { const value = event.target.value; if (onReason) onReason(value); else setInternalState(current => updateCorrectionReason(current, value)); }} required />
       </div>
       {state.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request ID, reason, and corrected quantities are frozen. Retry unchanged to recover the original result.</CommandFormMessage>}
-      {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
+      {(state.attempt.kind === "error" || state.attempt.kind === "unknown") && <CommandFormMessage error={state.attempt.message} />}
     </form>
   </CommandForm>;
 }

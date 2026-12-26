@@ -42,6 +42,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   return <>
     {E.back("Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
     {model.status && E.fld("Status", model.status)}
+    {model.total && E.fld("PO total", model.total)}
+    {model.expected && E.fld("Expected", model.expected)}
     {model.note && E.fld("Note", model.note)}
     {mode !== "draft" && email}
     <div className={receiving ? "grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]" : undefined}>
@@ -55,7 +57,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           {correcting ? E.fld("Received on", model.receivedOn ?? "—") : <DatePicker label="Received on" value={model.receivedOn ?? ""} onChange={controls.receivedOn} />}
         </>}
         {(model.lines ?? []).map((line, index) => {
-          if (!receiving) return <Fragment key={line.key}>{E.row(line.title, line.detail, String(line.qty))}</Fragment>;
+          if (!receiving) return <Fragment key={line.key}>{E.row(line.title, line.detail, line.total)}</Fragment>;
           const count = String(line.qty);
           const requirement = count.trim() ? countRequirement(count) : null;
           const lotRequired = line.lot !== undefined && !requirement && Number(count) > 0;
