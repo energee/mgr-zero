@@ -203,8 +203,6 @@ export const E = {
   },
   /** A group heading, larger than `ttl`: the beer over its formats on Confirm order, the ship date on Pick sheet, the one Gravity unit section on Units. Both render h2, so the `ttl`s after it sit beside it in the outline. */
   group: (t: React.ReactNode) => <h2 className="mt-3 text-base font-semibold">{t}</h2>,
-  /** The same beer name in a table's first column (Pick), at the row's text size so its row is no taller than a format row; a long name and alias wraps on a phone. */
-  brand: (t: React.ReactNode) => <span className="inline-block max-w-28 whitespace-normal font-semibold md:max-w-none">{t}</span>,
   /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. */
   ttl: (t: React.ReactNode, id?: string) => <h2 id={id} className={cn("mt-2 text-sm font-medium text-muted-foreground", id && "scroll-m-20")}>{t}</h2>,
   /** `icon` says which kind of thing a row is — only in lists that mix kinds
@@ -537,10 +535,9 @@ export const E = {
   ),
   /** A small fixed table whose headers sort its rows and remember the last
    *  sort per browser (components/mgr/sort-table.tsx). `{ sortable: false }`
-   *  keeps the given row order, for rows whose position carries meaning;
-   *  `{ dense: true }` tightens the rows of a read-only list. */
-  tbl: (hd: React.ReactNode[], rows: React.ReactNode[][], align?: ("l" | "r")[], opts?: { sortable?: false; dense?: true }) => (
-    <SortTable headers={hd} rows={rows} align={align} sortable={opts?.sortable} dense={opts?.dense} />
+   *  keeps the given row order, for rows whose position carries meaning. */
+  tbl: (hd: React.ReactNode[], rows: React.ReactNode[][], align?: ("l" | "r")[], opts?: { sortable?: false }) => (
+    <SortTable headers={hd} rows={rows} align={align} sortable={opts?.sortable} />
   ),
   /** A blank list: one line saying so, and the list's create action centered
    *  under it, not at the page's foot. No helper sentence (lib/mgr/empty-state.ts). */
