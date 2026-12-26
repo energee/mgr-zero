@@ -5,7 +5,8 @@ description: "Taproom counts, taps, kegs and replenishment."
 
 ### Physical counts
 
-1. **Prepare.** `get_taproom_count_snapshot` returns every bin, SKU and lot bucket with a `revision`.
+1. **Prepare.** `get_taproom_count_snapshot` returns every bin, SKU and lot bucket
+   whose recorded stock is not zero, with a `revision`.
    `lotId: null` names untracked stock, never automatic allocation.
 2. **Print, if needed.** `get_taproom_print_labels` takes that exact `revision`, refuses a changed one,
    and returns only current positive Taproom stock. Each bucket keeps its row number from the complete
