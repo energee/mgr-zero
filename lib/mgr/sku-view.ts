@@ -25,6 +25,11 @@ export type SkuViewModel = {
 export const VOLUME_INFO =
   "Volume and packaging come from the format. To sell in a different one, create another SKU.";
 
+/** The warning on a SKU's row for a keg with no pool: its kegs go out with no deposit. */
+export function kegPoolWarning(packageType: string | null | undefined, kegPoolId: string | null | undefined): string | undefined {
+  return packageType === "keg" && !kegPoolId ? "No keg pool, no deposit" : undefined;
+}
+
 export type SkuSnapshot = {
   sku?: {
     id: string;
