@@ -59,10 +59,10 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
       </dl></details>}
       {unsaved && <>
         {E.edit("Emptied on", emptiedOn, "date", undefined, { max: unsaved.today, required: true, disabled: frozen, onChange: onEmptiedOn })}
-        <p className="text-xs text-muted-foreground">Completing closes every open occupancy on that day. A residual at or above the threshold becomes one automatic loss reconciliation, reported on that day.</p>
+        {E.info("Closes this batch’s tanks and reports any loss on this day. This cannot be undone.")}
       </>}
       {acknowledgement && <div className="flex items-center justify-between gap-3"><span>{acknowledgement}</span><fieldset disabled={frozen}>{E.sw(confirmInTank, acknowledgement, onConfirmInTank)}</fieldset></div>}
-      {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The batch and request are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
+      {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
       <div role="status">{E.polite(phase === "saved" ? "Batch completed and saved." : null)}</div>
       <CommandFormMessage error={error} />
       <CommandFormFooter><IrreversibleSubmit label={phase === "unknown" ? "Retry unchanged completion" : phase === "saved" ? "Batch completed" : "Complete batch"}
