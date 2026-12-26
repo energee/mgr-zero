@@ -9,7 +9,7 @@ import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 import { TodayView } from "@/components/mgr/views/today";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { optionalPageQuery, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import type { TodayItem } from "@/lib/commands/today";
 import { todayActions, toTodayViewProps } from "@/lib/mgr/today-view";
 import "@/lib/commands/all";
@@ -27,16 +27,18 @@ import { OrderSheetFromAddress } from "./orders/order-sheet";
 
 export const metadata = { title: navTitle("/") };
 
-/** Pushing to QuickBooks is manual, so Today says what waits for the people who push. */
+/** Pushing to QuickBooks is manual, so Today says what waits for the people who push. A failed read leaves the row out. */
 async function quickBooksNotice(ctx: Ctx) {
   if (!hasAnyRole(ctx.roles, ["admin", "sales"])) return null;
-  const health = await runCommand("get_qbo_connection", {}, ctx) as QboHealth;
-  if (health.state === "recovery_required") return hasAnyRole(ctx.roles, ["admin"])
+  const [health, unsent] = await Promise.all([
+    optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx),
+    optionalPageQuery<{ total: number }>("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx),
+  ]);
+  if (health?.state === "recovery_required") return hasAnyRole(ctx.roles, ["admin"])
     ? E.nav("Reconnect QuickBooks", "Nothing is sent until you reconnect", "w", undefined, "/settings/accounting")
     : E.row("QuickBooks needs reconnecting", "Nothing is sent until an Admin reconnects it", "", "w");
-  if (!health.connected) return null;
-  const { total } = await runCommand("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx) as { total: number };
-  return total > 0 ? E.nav(`${plural(total, "invoice")} not sent to QuickBooks`, "Credit memos included", "", undefined, "/invoices?status=unsent") : null;
+  if (!health?.connected || !unsent?.total) return null;
+  return E.nav(`${plural(unsent.total, "invoice")} not sent to QuickBooks`, "Credit memos included", "", undefined, "/invoices?status=unsent");
 }
 
 export default async function TodayPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -78,12 +80,11 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     runCommand("list_agent_proposals", {}, ctx) as Promise<unknown[]>,
     quickBooksNotice(ctx),
   ]);
-  const proposals = proposalNotice(waiting);
   const sheet = sheetId((await searchParams)[ORDER_SHEET_PARAM]);
   return (
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
-        notice={(proposals || quickBooks) && <>{proposals}{quickBooks}</>} />
+        notice={proposalNotice(waiting)} quickBooks={quickBooks} />
       {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );
