@@ -37,7 +37,7 @@ const ALLOWED: Record<string, number> = {
   "orders.ts": 7,
   "packaging.ts": 8,
   "portal.ts": 5,
-  "production.ts": 7,
+  "production.ts": 6,
 };
 
 describe("unpagedReads", () => {

@@ -84,6 +84,24 @@ describe("staff deep-link sign-in (#1399)", () => {
   });
 });
 
+describe("a failed emailed link", () => {
+  const follow = async (query: Record<string, string>) =>
+    (await GET(new NextRequest(`http://localhost:3000/auth/confirm?${new URLSearchParams(query)}`))).headers.get("location");
+
+  // Auth answers a used or timed-out link with no code, and refuses a code from a link another browser asked for.
+  it.each([
+    ["used or timed out", {}], ["opened in another browser", { code: "elsewhere" }],
+  ])("keeps a buyer in the portal's reset page when it is %s", async (_why, query) => {
+    exchangeCodeForSession.mockResolvedValue({ data: { user: null }, error: { code: "pkce_code_verifier_not_found" } });
+    for (const next of ["/password?portal=1", "/portal", "/portal/orders?page=2"]) {
+      expect(await follow({ ...query, next })).toBe("http://localhost:3000/reset?expired=1&portal=1");
+    }
+    for (const next of ["/password", "/", "https://evil.example/portal"]) {
+      expect(await follow({ ...query, next })).toBe("http://localhost:3000/reset?expired=1");
+    }
+  });
+});
+
 describe("wrong-audience invite link", () => {
   it("ends the verified session locally when Auth cannot revoke it", async () => {
     verifyOtp.mockResolvedValue({ data: { user: { user_metadata: { mgr_invite_kind: "staff" } } }, error: null });

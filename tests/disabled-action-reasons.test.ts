@@ -10,6 +10,7 @@ import { toBrandViewProps } from "../lib/mgr/brand-view";
 import type { IngredientFields } from "../components/mgr/views/ingredient";
 import { ingredientReason, lineReady, timingOutOfRange, toIngredientFields } from "../lib/mgr/recipe-process-view";
 import { ShipForm, type ShippingSnapshot } from "../app/(app)/orders/[id]/ship-form";
+import { BreweryProvider } from "../lib/brewery-provider";
 import { BrewTimelineView } from "../components/mgr/views/brew-timeline";
 import { BrewPrepView } from "../components/mgr/views/brew-prep";
 import { PackagingCloseFields } from "../components/mgr/views/close-packaging-run";
@@ -114,7 +115,7 @@ describe("remaining named disabled-action reasons (#1122)", () => {
 });
 
 describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
-  const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(createElement("div", null, node));
+  const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, node));
 
   it("Ship order names the line still without a source", () => {
     const skuName = "Hazy IPA case";
@@ -136,6 +137,16 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
     } as ShippingSnapshot;
     const reason = describedButton(html(createElement(ShipForm, { timeZone: "UTC", snapshot, available: { bins: [], destinationBins: [], stock: [] } })), "Complete transfer");
     expect(reason).toContain(skuName);
+  });
+
+  it("Complete transfer asks no reason for a line picked short: a transfer has no Reason field (#2528)", () => {
+    const form = (kind: string) => html(createElement(ShipForm, { timeZone: "UTC", available: { bins: [], destinationBins: [], stock: [] }, snapshot: {
+      order: { id: "o", order_no: 8, kind, from_location_id: "w", to_location_id: "t" },
+      lines: [{ id: "a", sku_id: "sku-a", qty_ordered: 5, qty_picked: 3, qty_shipped: null, skus: { name: "Pils keg" } }],
+      locations: [{ id: "w", name: "Warehouse" }, { id: "t", name: "Taproom" }],
+    } as ShippingSnapshot }));
+    expect(describedButton(form("wholesale"), "Ship order")).toContain("a reason for shipping Pils keg short");
+    expect(describedButton(form("taproom_transfer"), "Complete transfer")).not.toContain("a reason");
   });
 
   it("Record brew day names what is still open, even after every row is confirmed", () => {

@@ -42,7 +42,6 @@ import {
 } from "./fixtures/today";
 import { workWarehouse } from "./fixtures/work";
 import { taproomBeerView, toBeerViewProps } from "../lib/mgr/beer-view";
-import { toMoreViewProps } from "../lib/mgr/more-view";
 import { canOpen, navAbout, STAFF_NAV } from "../lib/mgr/nav";
 import { searchEmptyMessage } from "../lib/mgr/search-palette-state";
 import { todayActions, toTodayViewProps } from "../lib/mgr/today-view";
@@ -364,25 +363,10 @@ describe("Work view", () => {
 });
 
 describe("More view", () => {
-  it("maps the designed More list under every area, each card in one", () => {
-    const model = toMoreViewProps(moreNavs);
-    expect(model.groups.map((g) => g.group)).toEqual(["Sales", "Production", "Setup", "Menu"]);
-    expect(model.groups[0]?.items[0]?.title).toBe("Invoices");
-    expect(model.groups.flatMap((g) => g.items)).toHaveLength(moreNavs.length);
-  });
-
-  it("hides an area heading when the role has no card under it (#1159)", () => {
-    // The live page's mapping, for warehouse: Vendors and Planning, then Menu.
-    const model = toMoreViewProps([
-      { key: "/vendors", title: "Vendors", group: "Production" },
-      { key: "/planning", title: "Planning", group: "Production" },
-      { key: "/menu", title: "Menu", group: "Menu" },
-    ]);
-    expect(model.groups.map((g) => [g.group, g.items.map((r) => r.title)])).toEqual([["Production", ["Vendors", "Planning"]], ["Menu", ["Menu"]]]);
-    const html = renderToStaticMarkup(createElement(MoreView, { model }));
-    expect(html).toContain(">Production</h2>");
-    expect(html).not.toContain(">Setup</h2>");
-    expect(html).not.toContain(">Sales</h2>");
+  it("lists every page under the one More heading", () => {
+    const html = renderToStaticMarkup(createElement(MoreView, { rows: moreNavs }));
+    for (const row of moreNavs) expect.soft(html).toContain(row.title);
+    expect(html.match(/<h[1-6]\b/g)).toHaveLength(1);
   });
 
   it("the live More page mounts MoreView with no second E.* tree", () => {
@@ -390,8 +374,6 @@ describe("More view", () => {
     expect(page).toMatch(/from "@\/components\/mgr\/views\/more"/);
     expect(page).toMatch(/<MoreView\b/);
     expect(page).not.toMatch(/from "@\/components\/mgr\/e"/);
-    // Each card carries its nav entry's area for grouping.
-    expect(page).toContain("group: c.group");
   });
 });
 
@@ -433,22 +415,21 @@ describe("Settings view", () => {
     expect(htmlOf(createElement(SettingsView, { model: settingsDemo }))).toContain(">Settings<");
   });
 
-  it("the live Settings page mounts SettingsView and slots the forms", () => {
-    const page = src("app/(app)/settings/page.tsx");
-    const settingsForm = src("app/(app)/settings/settings-form.tsx");
-    const sharedView = src("components/mgr/views/settings.tsx");
-    expect(page).toMatch(/from "@\/components\/mgr\/views\/settings"/);
-    expect(page).toMatch(/<SettingsView\b/);
-    expect(page).toMatch(/<SettingsForm\b/);
-    expect(page).toMatch(/<PortalFulfillmentForm\b/);
-    expect(settingsForm).toMatch(/<BrewerySettingsFormView\b/);
-    expect(sharedView).toMatch(/<BrewerySettingsFormView\b/);
+  it.each([
+    ["brewery", ["SettingsForm", "ReportingBasisForm"]],
+    ["production", ["ProductionDefaultsForm", "GravityUnitForm"]],
+    ["releases", ["ReleaseSettingsForm"]],
+    ["fulfillment", ["PortalFulfillmentForm", "PalletRulesForm"]],
+    ["ai", ["AiModelSettingsForm", "AgentsSettingsForm", "SuggestionSettingsForm"]],
+  ])("the live %s settings page mounts its forms, Admin only", (page, forms) => {
+    const source = src(`app/(app)/settings/${page}/page.tsx`);
+    for (const form of forms) expect.soft(source).toContain(`<${form} `);
+    expect(source).toContain("await requireAdminContext(");
   });
 
   it("uses the shared inline warehouse form", () => {
     const fulfillmentForm = src("app/(app)/settings/portal-fulfillment-form.tsx");
     expect(fulfillmentForm).toContain("<PortalFulfillmentView");
-    expect(src("components/mgr/views/settings.tsx")).toContain("<PortalFulfillmentView");
     expect(fulfillmentForm).not.toMatch(/<select\b/);
   });
 

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { CustomerView } from "../components/mgr/views/customer";
 import { CustomersView } from "../components/mgr/views/customers";
 import { ShipToView } from "../components/mgr/views/ship-to";
@@ -107,6 +109,25 @@ describe("Customer detail", () => {
     expect(markup).toMatch(/Ship-tos/);
   });
 
+  it("draws an invited buyer once, as an invitation that says whether it still works", () => {
+    const sentAt = "2026-12-02T02:00:00Z"; // still Dec 1 in New York
+    const invited = customerRidgeline.portalUsers![0]!;
+    const model = toCustomerViewProps({ ...customerRidgeline, timeZone: "America/New_York", invitations: [
+      { userId: invited.userId, inviteId: null, email: invited.email, sentAt, expired: false },
+      { userId: null, inviteId: "i1", email: "has-login@example.test", sentAt, expired: false },
+      { userId: null, inviteId: "i2", email: "late@example.test", sentAt, expired: true },
+    ] });
+    expect(model.portalUsers.map(u => u.email)).toEqual(["orders@ridgelinetap.com"]);
+    expect(model.invitations).toEqual([
+      { key: invited.userId, email: invited.email, detail: "Invited by email · sent Dec 1, 2026", expired: false },
+      { key: "i1", email: "has-login@example.test", detail: "Invited Dec 1, 2026 · accepts after signing in, no email sent", expired: false },
+      { key: "i2", email: "late@example.test", detail: "Invitation expired · sent Dec 1, 2026", expired: true },
+    ]);
+    const markup = html(createElement(CustomerView, { model: { ...model, portalUsers: [] }, detail: { invitationActions: { i2: "Resend it" } } }));
+    expect(markup).toMatch(/late@example\.test[\s\S]*Invitation expired · sent Dec 1, 2026[\s\S]*Resend it/);
+    expect(markup).not.toContain("No portal users yet");
+  });
+
   it("the live customer page and sheet share one body, which mounts CustomerView with no second E.* tree", () => {
     expect(readFileSync("app/(app)/customers/[id]/page.tsx", "utf8")).toMatch(/<CustomerDetail\b/);
     expect(readFileSync("app/(app)/customers/customer-sheet.tsx", "utf8")).toMatch(/<CustomerDetail\b/);
@@ -158,8 +179,7 @@ it("distinguishes a resolved missing-email review from an empty customer book", 
   const model = toCustomersViewProps({ customers: [], missingPortalEmail: true });
   expect(model.empty?.title).toBe("All customers have a portal login email");
   const markup = html(createElement(CustomersView, { model, createAction: null, search: null }));
-  expect(markup).toContain("Invite");
-  expect(markup).toContain("presence");
+  expect(markup).toContain("use Invite to add a buyer");
   expect(markup).not.toContain("No customers yet");
 });
 
@@ -197,11 +217,9 @@ describe("country and alias", () => {
     const usState = usMarkup.match(/<button[^>]*aria-label="State"[^>]*>/)?.[0];
     expect(usState).toContain('aria-required="true"');
     expect(usState).not.toContain('disabled=""');
-    // The alias says what it is in a note that stays while typing, not a placeholder (#1131).
+    // What the alias is for stays one tap away while typing; a placeholder would be gone (#1131).
     expect(usMarkup).not.toContain('placeholder="Staff only"');
-    const aliasHelp = usMarkup.match(/<input[^>]*aria-describedby="([^"]+-alias-help)"/)?.[1];
-    expect(aliasHelp).toBeDefined();
-    expect(usMarkup).toContain(`id="${aliasHelp}"`);
+    expect(usMarkup).toContain('aria-label="About Alias"');
     const foreign = toCustomerViewProps(jp);
     expect(foreign.editValues).toMatchObject({ country: "JP", state: "", alias: "Tokyo" });
     const jpMarkup = html(createElement(CustomerView, { model: foreign }));
@@ -220,11 +238,12 @@ describe("country and alias", () => {
   it("explains the channel abbreviation and separates export pricing from export tax (#1261)", () => {
     const model = toCustomerViewProps(customerRidgeline);
     model.editValues.saleChannelId = model.channelOptions.find(channel => channel.name === "DTC")!.id;
+    const help = vi.spyOn(E, "help");
     const markup = html(createElement(CustomerView, { model }));
     expect(markup).toContain("Direct to consumer (DTC)");
-    expect(markup).toMatch(/sale channel sets prices and the default tax treatment/);
-    expect(markup).toMatch(/Export channel does not override a customer’s tax treatment/);
-    expect(markup).toMatch(/Export tax treatment means shipment outside the US without payment of tax/);
+    expect(help).toHaveBeenCalledWith("Sets prices and the default tax treatment. An Export channel does not override a customer’s own tax treatment.", "About Sale channel");
+    expect(help).toHaveBeenCalledWith(expect.stringContaining("Export means shipped outside the US without payment of tax."), "About Tax treatment");
+    help.mockRestore();
   });
 
   it("the save input sends country and alias, a state only for US, and drops a blank alias", async () => {
@@ -290,8 +309,8 @@ describe("Release delay (days)", () => {
   });
 
   it("draws the field with its help under Trading terms", () => {
-    const html = renderToStaticMarkup(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) }));
-    expect(html).toMatch(/Release delay \(days\)/);
-    expect(html).toMatch(/Releases appear for this customer this many days after they open\. 0 = right away\./);
+    const view = createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) });
+    expect(renderToStaticMarkup(view)).toMatch(/Release delay \(days\)/);
+    expect(helpTexts(view)["Release delay (days)"]).toBe("Releases appear for this customer this many days after they open. 0 = right away.");
   });
 });

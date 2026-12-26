@@ -45,6 +45,13 @@ describe("compliance period status (#1310)", () => {
     expect(filed).not.toContain("Save filed snapshot");
   });
 
+  it("says when a reattribution counts, for an unfiled and a filed period", () => {
+    const html = (snapshot: typeof monthlyComplianceAugust) => htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) }));
+    expect(html(monthlyComplianceAugust)).toContain("A reattribution counts on the day of the loss, so the figures below change.");
+    expect(html(monthlyComplianceAmended)).toContain("A reattribution saved now counts on the day you save it.");
+    expect(html(monthlyComplianceAmended)).not.toContain("the figures below change");
+  });
+
   it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
@@ -74,10 +81,10 @@ describe("Monthly compliance view", () => {
     expect(beforeBooksState("2026-10-15", true, "2026-10-20")).toEqual({
       title: "Books opened Oct 15, 2026",
       detail: BEFORE_BOOKS_REASON,
-      action: { label: "Open Settings", href: "/settings" },
+      action: { label: "Open Settings", href: "/settings/brewery" },
     });
     const admin = htmlOf(createElement(PeriodBeforeBooksView, { title: "October 2026", state: beforeBooksState("2026-10-15", true, "2026-10-20"), backHref: "/compliance" }));
-    expect(admin).toMatch(/href="\/settings"[^>]*>Open Settings/);
+    expect(admin).toMatch(/href="\/settings\/brewery"[^>]*>Open Settings/);
     expect(admin).toMatch(/Oct 15, 2026/);
   });
 

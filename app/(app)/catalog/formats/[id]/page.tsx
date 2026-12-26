@@ -45,7 +45,7 @@ export default async function FormatPage({ params }: { params: Promise<{ id: str
   const writable = ctx.roles.includes("admin") || ctx.roles.includes("sales");
   if (data.format.basis === "poured") {
     const f = data.format;
-    return <>{E.back("Catalog", title, writable && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.info(`${f.ounces} oz · poured · never held as stock`)}</>;
+    return <>{E.back("Catalog", title, writable && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.polite(`${f.ounces} oz · poured · never held as stock`)}</>;
   }
   const children = eligibleChildren(id, data.formats);
   const volume = data.formats.find(format => format.id === id)?.bbl_per_unit;
@@ -69,15 +69,14 @@ export default async function FormatPage({ params }: { params: Promise<{ id: str
     /> : undefined, "/catalog")}
     <p className="text-sm text-muted-foreground">Shared format · {volume == null ? "No beer volume yet — add package contents" : `${formatVolume(volume)} of beer per package`}</p>
     {composable || components.length > 0 ? <section className="flex flex-col gap-3 border-t pt-5">
-      {E.group("Package contents")}
-      <p className="text-xs text-muted-foreground">Smaller packages inside this one, such as six four-packs in a case · managed in Edit format</p>
+      {E.group("Package contents", E.help("Smaller packages inside this one, such as six four-packs in a case. Change them in Edit format.", "About Package contents"))}
       {components.length ? E.tbl(["Package", "Quantity"], components.map((c) => [data.formats.find((f) => f.id === c.id)?.name ?? c.id, c.qty]), ["l", "r"]) : E.blank("Add the packages inside to calculate the total volume")}
     </section> : null}
     <PackageBomView
       model={bomModel}
-      createAction={<>{E.group("Packaging materials")}<p className="text-xs text-muted-foreground">Optional · managed in Edit format</p></>}
+      createAction={E.group("Packaging materials · optional")}
       footer={null}
     />
-    {!writable ? E.info("Admin or Sales can replace components and packaging materials.") : null}
+    {!writable ? E.polite("Admin and Sales can edit this format.") : null}
   </>;
 }

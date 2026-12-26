@@ -9,10 +9,11 @@ import { describe, expect, it, vi } from "vitest";
 const route = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
+import type { StaffRole } from "@/lib/commands/registry";
 import { navFor, STAFF_NAV } from "@/lib/mgr/nav";
 
-const shell = (sidebarOpen: boolean) => {
-  const props: AppShellProps = { brand: "Demo Brewing", items: navFor(STAFF_NAV, ["admin"]), sidebarOpen, children: "body" };
+const shell = (sidebarOpen: boolean, role: StaffRole = "admin") => {
+  const props: AppShellProps = { brand: "Demo Brewing", items: navFor(STAFF_NAV, [role]), sidebarOpen, children: "body" };
   return renderToStaticMarkup(createElement(AppShell, props));
 };
 
@@ -31,9 +32,43 @@ describe("desktop rail", () => {
     }
   });
 
-  it("heads More's sub-items with their areas (#1159)", () => {
-    const html = shell(true);
-    for (const area of ["Sales", "Production", "Setup", "Menu"]) expect.soft(html).toContain(`>${area}</li>`);
+  const openLists = (pathname: string, role?: StaffRole) => {
+    route.pathname = pathname;
+    const html = shell(true, role);
+    route.pathname = "/";
+    return html.match(/<ul[^>]*data-sidebar="menu-sub"[^>]*>.*?<\/ul>/g) ?? [];
+  };
+
+  it("opens only the section holding the current page", () => {
+    expect(openLists("/")).toHaveLength(0);
+    for (const [pathname, sibling] of [["/beer", "/kegs"], ["/orders/abc", "/transfers"], ["/more", "/settings"]]) {
+      const lists = openLists(pathname);
+      expect.soft(lists, pathname).toHaveLength(1);
+      expect.soft(lists[0], pathname).toContain(`href="${sibling}"`);
+    }
+  });
+
+  it("keeps More open and Settings lit on Locations, a Settings page at its own address", () => {
+    for (const pathname of ["/locations", "/locations/abc"]) {
+      const lists = openLists(pathname);
+      expect.soft(lists, pathname).toHaveLength(1);
+      expect.soft(lists[0], pathname).toMatch(/<a(?=[^>]*href="\/settings")(?=[^>]*aria-current="page")/);
+    }
+  });
+
+  it("opens the section of a page the role can read but has no link to, listing only the role's links", () => {
+    const hrefs = (pathname: string, role: StaffRole) =>
+      openLists(pathname, role).map((list) => [...list.matchAll(/href="([^"]+)"/g)].map((m) => m[1]));
+    expect(hrefs("/transfers", "sales")).toEqual([["/orders", "/replenishment"]]);
+    expect(hrefs("/routes", "sales")).toEqual([["/orders", "/replenishment"]]);
+    expect(hrefs("/invoices/abc", "warehouse")).toEqual([["/menu", "/vendors", "/planning"]]);
+    expect(hrefs("/settings/chat", "taproom")).toEqual([]); // Taproom has no More.
+  });
+
+  it("draws only links under a tab, with no headings between them", () => {
+    const more = openLists("/more")[0] ?? "";
+    expect(more).not.toBe("");
+    expect(more.match(/<li\b/g)?.length).toBe(more.match(/<a\b/g)?.length);
   });
 
   it("wraps the label so the collapsed width can hide it", () => {

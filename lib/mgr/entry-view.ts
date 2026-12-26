@@ -75,7 +75,7 @@ export const portalStaffOnlyModel: EntryViewModel = {
 };
 export const expiredResetModel: EntryViewModel = {
   title: "Reset link expired", inputs: [],
-  note: "This reset link is no longer valid.", primary: "Request a new link",
+  note: "This link was used, has timed out, or was opened in a different browser from the one that asked for it. Request a new link and open it in the same browser.", primary: "Request a new link",
 };
 
 export const pageNotFoundModel: EntryViewModel = {

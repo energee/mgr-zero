@@ -27,175 +27,190 @@ token: GitHub cannot distinguish its requests from the administrator's.
    `gh pr create --base dev`. Bots, Actions and `scripts/land-pr.sh` target
    `dev` only. `--merge` squashes the tested commit into `dev`. The
    [deployment rules](../../vercel.json) leave the last preview in place.
-2. **Preview on demand.** The former Preview Supabase project was removed
-   (#1616). First confirm separate Preview credentials and a non-production
-   database at the intended schema. Preview builds skip migrations. With
-   [deployment approval](release-checklist.md), open Vercel **Deployments →
-   Create Deployment**, enter `dev`, and confirm **Preview**. Record the SHA
-   and URL so reviewers know which changes they tested.
+2. **Check changes on a local stack.** There is no Preview database and none will
+   be recreated (owner, 2026-11-12, #1616). A Vercel Preview would first need its own
+   credentials and a non-production database at the intended schema. Preview builds
+   skip migrations.
 3. **Open the release PR.** Run `gh pr create --base main --head dev`.
    On explicit user request, a local agent may open this PR and must stop there.
    Agents must never push to `main`, merge into it or enable auto-merge.
-4. **Release manually as a human administrator.** Check the final SHA against
-   any preview and follow the [release checklist](release-checklist.md).
+4. **Release manually as a human administrator.** Check the final SHA and
+   follow the [release checklist](release-checklist.md).
    Merge with a merge commit and keep `dev` for the next batch. The production
-   build runs migrations. Do not promote the preview in its place.
+   build runs migrations.
 
 ## Runtime and Auth settings
 
-`vercel.json` pins functions to `iad1` (Virginia), alongside the production
-Supabase project `uogrvqmrbmolvtftotsf` in `us-east-1`. Recheck this pairing if the database moves:
-sequential Auth and Data API requests otherwise pay cross-region latency.
+`vercel.json` pins functions to `iad1` (Virginia), next to the production
+Supabase project `uogrvqmrbmolvtftotsf` in `us-east-1`. Recheck this pairing if the
+database moves: sequential Auth and Data API requests otherwise pay cross-region latency.
+
+`vercel env rm NAME preview` deletes the whole record when it also targets
+Production. Add the environment-specific value first. (It removed four production
+variables on 2026-09-18.)
+
+The app reads only the names in `.env.example`. On 2026-09-18 Production also held
+unused integration defaults: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`,
+`SUPABASE_JWT_SECRET` and `POSTGRES_*`. Remove them, but keep
+`POSTGRES_URL_NON_POOLING`: `scripts/vercel-build.sh` needs it for migrations.
 
 QuickBooks setup uses server-only `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`,
 `QBO_REDIRECT_URI`, and `QBO_API_BASE`. The example API base is Intuit sandbox;
 production must use `https://quickbooks.api.intuit.com`. The redirect must
-exactly match the callback registered with Intuit.
+exactly match the callback registered with Intuit. Before connecting Production,
+follow the [start date steps](../plans/qbo-beer-sales.md#start-date-on-production-2027-01-01).
 
 A QuickBooks token refresh interrupted after Intuit answered (crash, deploy, or
-the 20-second token timeout) can leave a retired token stored, so the next
-refresh marks the connection for recovery and an Admin must reconnect; this is
-an accepted risk (#1073).
+the 20-second token timeout) can leave a retired token stored. The next refresh
+then marks the connection for recovery, and an Admin must reconnect. This is an
+accepted risk (#1073).
 
-`MGR_DEDICATED=1` hides the hosted-web **Create brewery** page and makes brewery
-creation refuse (403) for every caller, web or API. The database function is
-service-role only, so signed-in accounts cannot bypass the server through
-PostgREST (#467). Omit it for the hosted web entry.
+`MGR_DEDICATED=1` hides the hosted-web **Create brewery** page and refuses brewery
+creation (403) for every caller, web or API. The database function is service-role
+only, so signed-in accounts cannot bypass the server through PostgREST (#467).
+Omit it for the hosted web entry.
 
-Accounts are invitation-only: local Auth sets `enable_signup = false`, and the
-invite path (`inviteUserByEmail`) and admin-created accounts still work. Hosted
-Supabase Auth keeps its own signup setting; turn off **Allow new users to sign
-up** in the hosted project separately.
+### Accounts and passwords
+
+Accounts are invitation-only. Local Auth sets `enable_signup = false`; invites
+(`inviteUserByEmail`) and admin-created accounts still work. Hosted Supabase Auth
+keeps its own setting: turn off **Allow new users to sign up** there separately.
 
 Hosted Auth requires the current password to change a password
 (`security_update_password_require_current_password: true`, enabled 2026-10-26,
 #1319). A direct `PUT /auth/v1/user` without `current_password` gets
-`current_password_required` (400). The app's Change password sends it. A
-reset-link session and a first password set while accepting an invitation do
-not need it. Leave `security_update_password_require_reauthentication` off: that
-is the recent-login nonce, not the same control.
+`current_password_required` (400). A reset-link session and a first password set
+while accepting an invitation do not need it. Leave
+`security_update_password_require_reauthentication` off: that is the recent-login
+nonce, not the same control.
 
-Local Auth configs allow password-recovery callbacks on localhost and 127.0.0.1,
-ports 3000 and 3002, under `/auth/confirm`. Restart the relevant local Supabase
-stack after changing its redirect allowlist. Hosted Auth needs its own approved
-origin and invitation template when deployment is configured.
+Auth captcha was off on 2026-09-18, and no decision to turn it on is recorded.
 
-Hosted Auth does not read `supabase/templates/`. Copy each file into its
-hosted template by hand: `invite.html` to `mailer_templates_invite_content`,
-`recovery.html` to `mailer_templates_recovery_content`, and `magic_link.html`
-to `mailer_templates_magic_link_content`. The three share one layout; only
-the copy between the `<!-- copy -->` markers differs. Each shows the MGR
-mark from `{{ .SiteURL }}/email/mgr-mark.png` (`public/email/`, a PNG of
-`app/icon.svg`, because mail clients do not render SVG), so deploy the app
-before copying a template that uses it. The stock invite
-template links to `{{ .ConfirmationURL }}`, which signs the person in through
-a URL fragment the server never sees. The person then lands on `/login`
-instead of `/accept`, and never sets a password. Keep the hosted Site URL
-free of a trailing slash: the template appends `/auth/confirm` to it. Both
-were set on 2026-11-23 after staff reported that invites did not let them in.
+### Email templates and links
 
-Emailed links last 24 hours: `otp_expiry` in `supabase/config.toml` and
-`mailer_otp_exp` on hosted Auth are both 86400. The reset and sign-in emails
-state that limit, so change the setting and the wording together. An invite
-uses the same limit; at one hour, invites opened the next day had expired.
+Hosted Auth does not read `supabase/templates/`. Copy each file into its hosted
+template by hand:
 
-Passwordless and password-recovery emails use the configured `APP_URL`, never
-the incoming request's Origin. Hosted Auth's Site URL and redirect allowlist
-must use the approved exact origin and `/auth/confirm` callback, without wildcard
-hosts or paths. Inspect `site_url` and `uri_allow_list` through the read-only
-Management API before release; a local allowlist is not evidence of hosted
-configuration. Changing hosted settings remains owner-authorized work.
+| File | Hosted setting |
+| --- | --- |
+| `invite.html` | `mailer_templates_invite_content` |
+| `recovery.html` | `mailer_templates_recovery_content` |
+| `magic_link.html` | `mailer_templates_magic_link_content` |
 
-`APP_URL` is that one public origin, and Slack links and portal payment
-redirects use it too. The `/api/command` and `/api/chat` Origin check accepts
-the origin the request was sent to as well as `APP_URL`, so a Vercel preview
-host passes it without an `APP_URL` of its own.
+- The three share one layout. Only the copy between the `<!-- copy -->` markers differs.
+- Each shows `{{ .SiteURL }}/email/mgr-mark.png` from `public/email/`, a PNG because
+  mail clients do not render SVG. Deploy the app before copying a template that uses it.
+- Do not use the stock invite template. Its `{{ .ConfirmationURL }}` signs the
+  person in through a URL fragment the server never sees, so they land on `/login`
+  instead of `/accept` and never set a password.
+- Keep the hosted Site URL free of a trailing slash: the invite template appends
+  `/auth/confirm` to it. Both were set on 2026-11-23.
+- Keep `{{ .ConfirmationURL }}` in `recovery.html`. The app exchanges its code with
+  the secret kept in the browser that asked, so the link works only in that
+  browser. A `token_hash` link would open anywhere, but Auth then records the
+  session as `otp`, not `recovery` (checked on local Auth v2.199.0, 2026-12-24).
+  `hasRecentRecovery` and the current-password rule above both need `recovery`, so
+  the person would be asked for the password they forgot.
+- Emailed links last 24 hours: `otp_expiry` in `supabase/config.toml` and
+  `mailer_otp_exp` on hosted Auth are both 86400. The reset and sign-in emails state
+  that limit, so change the setting and the wording together. At one hour, invites
+  opened the next day had expired.
 
-Read-only inspection on 2026-10-30 for #1659 used
-`supabase config diff --remote=uogrvqmrbmolvtftotsf --output-format json`.
-The remote Site URL was `https://mgr-zero-mgr8.vercel.app/`.
-The repository variable `MGR_URL` points at `mgr-zero.vercel.app` instead.
-Which host is canonical is not yet confirmed (#1617).
-The remote redirect allowlist contained exact root and `/auth/confirm` URLs,
-but also `https://mgr-zero-mgr8.vercel.app/**`,
-`https://mgr-*-zero-mgr8.vercel.app`, and
-`https://mgr-*-zero-mgr8.vercel.app/**`. The no-wildcard acceptance remains
-open: the owner must approve the required exact callback origins and remove
-the wildcard entries. This inspection changed no hosted settings.
+### Public origin and redirects
 
+`APP_URL` is the one public origin. Passwordless and password-recovery emails use
+it, never the incoming request's Origin. Slack links and portal payment redirects
+use it too. The `/api/command` and `/api/chat` Origin check also accepts the origin
+the request was sent to, so a Vercel preview host passes without an `APP_URL` of its own.
+
+Hosted Auth's Site URL and redirect allowlist must use the approved exact origin
+and `/auth/confirm` callback, without wildcard hosts or paths. Before a release,
+inspect `site_url` and `uri_allow_list` through the read-only Management API, or run
+`supabase config diff --remote=uogrvqmrbmolvtftotsf --output-format json`. A local
+allowlist is not evidence of hosted configuration. Changing a hosted setting is
+owner-authorized work.
+
+The official address is `https://mgr-zero.vercel.app` (owner, 2026-12-26). `APP_URL`
+and the hosted Site URL both use it. Auth accepts any path on the Site URL's own host,
+so its callback needs no allowlist entry. The owner approved removing three wildcard
+entries on 2026-12-25 (#1659). The allowlist now holds only
+`https://mgr-zero-mgr8.vercel.app/` and `https://mgr-zero-mgr8.vercel.app/auth/confirm`,
+an alias of the same deployment.
+
+To change one hosted setting and leave the others alone, put only that property in a
+`supabase/config.toml` in an empty folder. Preview with
+`supabase config diff --remote=<ref> --workdir <folder>`, then run
+`supabase config push` with the same flags. The preview lists properties the file does
+not name as `remote-only`, and the push skips them.
+
+To test an address without sending email, open
+`https://<ref>.supabase.co/auth/v1/verify?token=x&type=recovery&redirect_to=<encoded URL>`.
+Auth redirects to an allowed address, and to the Site URL otherwise. A change can take
+up to a minute to apply.
+
+Restart the local Supabase stack after changing its redirect allowlist.
 
 ## Browser security headers
 
-`proxy.ts` creates a fresh script nonce for each HTML request and supplies the
-same CSP to Next's renderer and the browser. Framework scripts and the theme
-boot script carry that nonce. Production does not allow inline scripts without
-a nonce or `eval`; development permits `eval` for Next's debugger only.
-`frame-ancestors 'self'` preserves same-origin documentation embeds.
+`proxy.ts` creates a fresh script nonce for each HTML request and gives Next's
+renderer and the browser the same CSP. Production allows no inline script without a
+nonce and no `eval`; development permits `eval` for Next's debugger only.
+`frame-ancestors 'self'` preserves same-origin documentation embeds. `next.config.ts`
+sets the remaining headers.
 
-Public guides and screen frames still perform no session refresh. Their HTML
-now renders per request because a prerendered script nonce would be reused.
-Next's renderer keeps dynamic HTML private and non-cacheable; the proxy does
-not override route-owned caching. The published menu feed retains its public
-200/304 cache policy. MDX content and valid documentation/frame paths are still
-compiled and enumerated at build time.
-
-Document requests receive a nonce even when an unknown URL ends in a static
-file suffix. Browser script, style, image and font requests skip the proxy,
-as do the exact search, command, image-optimizer and icon endpoints.
-
-`next.config.ts` denies unused camera, microphone, geolocation, payment, USB,
-display-capture, accelerometer, gyroscope, and magnetometer browser features
-through `Permissions-Policy`. It retains the global frame, MIME-sniffing, and
-referrer protections.
+- Public guides render per request, because a prerendered script nonce would be
+  reused. They perform no session refresh.
+- A document request gets a nonce even when an unknown URL ends in a static file
+  suffix. The proxy skips browser script, style, image and font requests, and the
+  exact search, command, image-optimizer and icon endpoints.
+- The proxy does not override route-owned caching. The published menu feed keeps its
+  public 200/304 cache policy.
 
 After an owner-approved deployment, inspect `/login`, `/portal/login`, `/docs`,
 and `/docs/integrations`. Confirm each document has a matching CSP and
 script nonce, two loads use different nonces, inline scripts without a nonce
 are blocked, and login, theme switching, docs search, and guide images still
-work without CSP violations. Local proof does not establish hosted enforcement;
-deployment and this read-only hosted check remain owner-controlled.
+work without CSP violations. Local proof does not establish hosted enforcement.
+The owner controls this read-only hosted check.
 
 ## Integration failure diagnostics
 
-QuickBooks, Square, and Slack OAuth failures keep their existing generic browser
-errors. Server diagnostics record only `{ name, status, stage }`. `status` is an
-integer provider HTTP status (including Slack SDK `statusCode`) or an existing
-local command status. Failures without either use `null`. `stage` identifies
-the local operation, such as `oauth_config`, `oauth_claim`, `oauth_exchange`,
-`oauth_verify_realm`, `oauth_store`, or `invoice_sync_read_retry`. A plain
-database claim error has no HTTP status.
+QuickBooks, Square, and Slack OAuth failures show only generic browser errors.
+The server logs `{ name, status, stage }`. `status` is the provider's HTTP status or
+a local command status, or `null` when there is neither, as with a plain database
+claim error. `stage` names the local operation, such as `oauth_config`,
+`oauth_claim`, `oauth_exchange`, `oauth_verify_realm`, `oauth_store`, or
+`invoice_sync_read_retry`.
 
-Search for `qbo_oauth_failed`, `qbo_oauth_callback_failed`,
-`square_oauth_failed`, `square_oauth_callback_failed`, or
-`slack_oauth_callback_failed` when a connection cannot finish. QuickBooks
-sanitization emits `qbo_unavailable`; Square transport and validation failures
-emit `square_provider_failed` or `square_unavailable`. A callback can emit both
-its specific operation failure and its final redirect failure.
-Bill provider and failure-record diagnostics use `qbo_receipt_bill_failed` and
-`qbo_receipt_bill_failure_record_failed`; quote tax diagnostics use
-`portal_quote_tax_unauthorized` and `portal_quote_tax_failed`. Their stages
-distinguish the initial read, credential refresh, retry, and failure recording.
+| Search for | When |
+| --- | --- |
+| `qbo_oauth_failed`, `qbo_oauth_callback_failed` | A QuickBooks connection cannot finish |
+| `square_oauth_failed`, `square_oauth_callback_failed` | A Square connection cannot finish |
+| `slack_oauth_callback_failed` | A Slack connection cannot finish |
+| `qbo_unavailable` | A QuickBooks call failed and its error was sanitized |
+| `square_provider_failed`, `square_unavailable` | A Square transport or validation failure |
+| `qbo_receipt_bill_failed`, `qbo_receipt_bill_failure_record_failed` | A receipt's bill failed, or recording that failure did |
+| `portal_quote_tax_unauthorized`, `portal_quote_tax_failed` | A portal quote's tax lookup failed |
+
+A callback can log both its specific failure and its final redirect failure.
+Bill and quote-tax stages distinguish the initial read, credential refresh, retry,
+and failure recording.
 
 Messages, response bodies, stacks, callback URLs, OAuth codes and state, tokens,
 and bearer payment links are not included. Do not add them to support logs.
 
 ## Invitation delivery diagnostics
 
-Auth invitation sending uses the hosted Supabase project's SMTP settings, not
-the app's buyer-confirmation transport. An Auth `email_address_invalid`
-refusal can reject example/test domains; `email_address_not_authorized` means
-the default SMTP service restricts recipients and a custom SMTP provider is
-needed. Email/request rate limits require waiting, not repeated submissions.
+Auth sends invitations through the hosted Supabase project's SMTP settings, not the
+app's buyer-confirmation transport. Until custom SMTP is set (gates E1 and E2 in the
+[pilot gate status](pilot-gate-status.md)), the default sender allows 2 emails an hour.
+
+- `email_address_invalid`: Auth refused the address. Example and test domains can
+  be refused; that was the cause in #1318.
+- `email_address_not_authorized`: the default SMTP service restricts recipients. A
+  custom SMTP provider is needed.
+- An email or request rate limit needs waiting, not repeated submissions.
+
 Check the invitation request's durable ledger and bounded Auth `/invite` logs
 before assuming an email was sent. Never log provider response bodies, email
 addresses, invitation tokens, SMTP passwords, or service credentials.
-
-Read-only Production inspection for [#1318](https://github.com/energee/mgr-zero/issues/1318)
-on 2026-10-24 found the reported request in `failed` with no bound Auth identity.
-The corresponding 03:53:05Z and 03:53:20Z Auth events refused `/invite` with
-`email_address_invalid` (400). Current SMTP host, sender, and password were
-unset, and the email-send limit was 2. These observations establish the
-reported test-domain refusal and the remaining configuration gate; they do not
-prove actual delivery. The sending domain, custom SMTP, and approved real-inbox
-acceptance remain owner work under [#311](https://github.com/energee/mgr-zero/issues/311).
-No provider send or hosted setting change was performed for this inspection.

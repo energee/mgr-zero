@@ -11,7 +11,7 @@ const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
 const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles, timeZone: "America/New_York" }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: state.roles }) }));
@@ -38,6 +38,10 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
     case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
+    case "list_customer_invitations": return [
+      { userId: "invited", inviteId: null, email: "new@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: true },
+      { userId: null, inviteId: "invite", email: "known@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: false },
+    ];
     // One unpaid pushed invoice with a QuickBooks balance: Open balance reads $250.00 (#1585).
     case "list_invoices": return { rows: [{ id: "inv", kind: "invoice", qbo_invoice_id: "qbo", paid_at: null, qbo_balance_cents: 25000, has_pending_qbo_push: false, was_pushed_to_qbo: true, local_paid_cents: 0, local_credit_cents: 0, total_cents: 25000 }], nextCursor: null };
     case "list_customers": state.customerInput = input ?? {}; return [customer];
@@ -58,7 +62,10 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
       { id: "done", name: "Mill route", delivery_date: "2026-09-09", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-09T14:00:00Z", returned_at: null, stops: [{ id: "s2", stop_no: 1, delivered_at: "2026-09-09T15:00:00Z" }] },
       { id: "nobody", name: "River run", delivery_date: "2026-09-12", driver_user_id: null, driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "former", name: "Lake loop", delivery_date: "2026-09-13", driver_user_id: "driver-2", driver_email: null, vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
-    ], anyReturned: false, unassigned: [], drivers: [], today: "2026-09-10" };
+    ], anyReturned: false, unassigned: [
+      { id: "deferred", kind: "shipment", label: "ORD-0012 · Ridgeline", not_invoiced: true },
+      { id: "billed", kind: "shipment", label: "ORD-0013 · Ridgeline", not_invoiced: false },
+    ], drivers: [], today: "2026-09-10" };
     default: throw new Error(name);
   }
 }
@@ -193,13 +200,23 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(page.props.detail.shipTos[0].remove).toBeNull();
   expect(page.props.detail.shipTos[1].remove.props).toMatchObject({ command: "delete_ship_to", input: { shipToId: "back" }, redirect: "/customers/buyer" });
   expect(page.props.detail.revokePortalUser.user.props).toMatchObject({ command: "revoke_customer_user", input: { customerId: "buyer", userId: "user" } });
+  expect(page.props.detail.invitationActions.invited.props).toEqual({ customerId: "buyer", userId: "invited", email: "new@buyer.test", canResend: true });
+  expect(page.props.detail.invitationActions.invite.props).toEqual({ inviteId: "invite", email: "known@buyer.test", canResend: true });
   const html = render(page);
+  expect(html).toContain("Resend");
+  // Resend is an Admin command; Sales can still cancel.
+  state.roles = ["sales"];
+  const sales = render(await CustomerDetail({ id: "buyer" }));
+  expect(sales).toContain("new@buyer.test");
+  expect(sales).toContain(">Cancel<");
+  expect(sales).not.toContain("Resend");
   for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete ship-to", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
   state.roles = ["warehouse"]; state.calls = [];
   const readonly = render(await CustomerDetail({ id: "buyer" }));
   expect(state.calls).not.toContain("list_customer_users");
+  expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
-  expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
+  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });
@@ -335,6 +352,11 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · sam@example.test");
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
+});
+it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
+  const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");
+  expect(text).toMatch(/ORD-0012 · Ridgeline\s+Not invoiced · no route yet/);
+  expect(text).toMatch(/ORD-0013 · Ridgeline\s+No route yet/);
 });
 it("encodes a Catalog category with a space and an ampersand in its scope link", async () => {
   const page = await CatalogPage({ searchParams: Promise.resolve({ q: "hazy", sort: "abv" }) });

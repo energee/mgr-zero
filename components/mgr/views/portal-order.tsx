@@ -40,6 +40,12 @@ export function PortalOrderView({
           {E.row(line.name, line.detail, line.amount, line.warning ? "w" : "")}
         </Fragment>
       ))}
+      {model.totals.length ? (
+        <section aria-label="Order total" className="flex flex-col border-t py-3">
+          <h2 className="text-sm font-medium">Order total</h2>
+          {model.totals.map(([label, value], index) => <Fragment key={index}>{E.fld(label, value)}</Fragment>)}
+        </section>
+      ) : null}
       {model.adjusted ? E.info(model.adjusted) : null}
       {model.changes.map((change, index) => <Fragment key={index}>{E.info(change)}</Fragment>)}
       {model.shortageExplanation ? E.info(model.shortageExplanation) : null}

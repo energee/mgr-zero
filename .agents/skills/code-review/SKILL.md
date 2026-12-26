@@ -31,34 +31,31 @@ Find and report every verifiable defect this change introduces.
 5. Domain logic outside a registered command (iron rule 1). Verify: route handlers and pages call `defineCommand`/`defineQuery` handlers, not tables.
 6. A mutation that is not one idempotent `security definer` RPC with `search_path = ''` and database-derived actor, tenant, and role checks (iron rule 5). Verify: read the RPC body and its grants.
 7. A new tenant table without `brewery_id`, RLS, composite tenant FKs, and an index leading with `brewery_id`; a policy calling bare `auth.uid()` or a definer helper per row (iron rule 3, schema conventions). Verify: read the migration.
-8. A new view without `security_invoker = true`. Verify: read the `create view`.
-9. `createAdminClient()` outside its allowed files (iron rule 4). Verify: grep the diff.
-10. An `UPDATE` or `DELETE` on `inventory_movements`, or a caller-supplied `bbl` (iron rule 2). Verify: grep the diff.
+8. `createAdminClient()` outside its allowed files (iron rule 4). Verify: grep the diff; lint misses relative and dynamic imports.
+9. An `UPDATE` or `DELETE` on `inventory_movements`, or a caller-supplied `bbl` (iron rule 2). Verify: grep the diff.
 
 **Migrations**
-11. A committed migration edited, renamed, or deleted. Verify: `git diff --name-status` against the base for `supabase/migrations/`.
-12. A new migration that does not sort after the PR base's newest, or `supabase/migrations.lock.json` not regenerated. Verify: compare timestamps; check the lock lists the new file.
-13. A redefined function that drops later work. Verify: diff the new body against the latest earlier definition, not the first one.
+10. A redefined function that drops later work. Verify: diff the new body against the latest earlier definition, not the first one.
 
 **Concurrency and state**
-14. Concurrency: two requests interleave and break an invariant. Verify: name the competing writer and the lock or constraint that orders them.
-15. A state transition the guard misses. Verify: list each status the row can have and check the command refuses the ones it must.
-16. Authorization: a new command, query, or policy admits only the roles that should see the data. Verify: compare the role list with similar commands.
+11. Concurrency: two requests interleave and break an invariant. Verify: name the competing writer and the lock or constraint that orders them.
+12. A state transition the guard misses. Verify: list each status the row can have and check the command refuses the ones it must.
+13. Authorization: a new command, query, or policy admits only the roles that should see the data. Verify: compare the role list with similar commands.
 
 **Truth of text**
-17. A comment, command description, API doc, guide, or spec that the code now contradicts. Verify: read every sentence the diff adds or leaves next to changed behavior, and check it against the code path.
-18. A customer-visible change without an update to `content/docs/staff-guide.mdx` or `content/docs/portal-guide.mdx`. Verify: the diff touches the guide that covers the screen.
+14. Text the code now contradicts, anywhere in the repo. Verify: read every sentence the diff adds or leaves next to changed behavior, and check it against the code path. Then list each label, limit, rule, path, and name the diff changes, and grep the old wording in `content/docs/` (guides and `api/`), `docs/`, `.agents/`, command descriptions, comments, and tests. Report every stale place in one finding.
+15. A customer-visible change without an update to `content/docs/staff-guide.mdx` or `content/docs/portal-guide.mdx`. Verify: the diff touches the guide that covers the screen.
 
 **Scripts and CI**
-19. A check chained with `git commit` or `git push` in one command (Negative 17). Verify: read each changed shell line.
-20. A pipeline whose status comes from `| tail`, `| grep`, or the last command, hiding an earlier failure. Verify: check `set -o pipefail` or per-command exit handling.
+16. A check chained with `git commit` or `git push` in one command (Negative 17). Verify: read each changed shell line.
+17. A pipeline whose status comes from `| tail`, `| grep`, or the last command, hiding an earlier failure. Verify: check `set -o pipefail` or per-command exit handling.
 
 **Tests and screens**
-21. A logic change without a test that fails without it. Verify: the diff's test exercises the changed branch, through the real code path and not a copy of it.
-22. A live form or dialog that bypasses shared controls, fabricates values or loses role restrictions, validation, error recovery or responsive behavior. Verify the mounted route and command contract against AGENTS.md “Live UI development”.
+18. A logic change without a test that fails without it. Verify: the diff's test exercises the changed branch, through the real code path and not a copy of it.
+19. A live form or dialog that bypasses shared controls, fabricates values or loses role restrictions, validation, error recovery or responsive behavior. Verify the mounted route and command contract against AGENTS.md “Live UI development”.
 
 **Plain correctness**
-23. Wrong results, broken error paths, null and empty inputs, off-by-one, units (bbl, cents), time zones, and data written by older code. Verify: trace one concrete input through the changed path.
+20. Wrong results, broken error paths, null and empty inputs, off-by-one, units (bbl, cents), time zones, and data written by older code. Verify: trace one concrete input through the changed path.
 
 ## Verify each candidate
 
@@ -66,6 +63,7 @@ Find and report every verifiable defect this change introduces.
 - It has a concrete trigger: an input, an interleaving, or a state.
 - You traced the path and read the nearby guards, callers, and tests.
 - Discard it only if disproven, pre-existing, pure style, or already caught by `tsc` or lint.
+- CI already rejects a view without `security_invoker`, an edited or out-of-order migration, and a stale migration lock. Do not check these, but question a PR that loosens the check itself.
 
 ## Report
 
