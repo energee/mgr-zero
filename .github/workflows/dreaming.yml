@@ -56,6 +56,8 @@ jobs:
           dream=$(gh pr list --head dreaming/main --base dev --state merged --limit 1 --json commits --jq '.[0].commits[0].oid')
           base=$(gh api "repos/$GITHUB_REPOSITORY/commits/$dream" --jq '.parents[0].sha')
           head=$(git rev-parse origin/dev)
+          # Assigned on its own line so an empty or unknown base fails the step instead of reading as an empty window.
+          unread=$(git rev-list --invert-grep --grep='^dream:' "${base:?no dev head found for the last dream}..$head")
           {
             echo "base=$base"
             echo "head=$head"
@@ -63,7 +65,7 @@ jobs:
           if [ -n "$checked" ] && [ "$checked" = "$head" ]; then
             echo "Nothing new since last dream check $checked — skipping."
             echo "new=false" >> "$GITHUB_OUTPUT"
-          elif [ -z "$(git rev-list --invert-grep --grep='^dream:' "$base..$head")" ]; then
+          elif [ -z "$unread" ]; then
             echo "Only dreams since the last accepted one read dev — nothing to curate."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else

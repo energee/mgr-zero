@@ -128,10 +128,11 @@ function runPublication(overrides: Record<string, string | undefined> = {}, scri
   }
 }
 
-/** Runs the window step on a dev where a dream PR was squash-merged after the commits in `mergedWhileOpen`. */
-function dreamWindow(mergedWhileOpen: string[]) {
+/** Runs the window step on a dev where a dream PR was squash-merged after the commits in `mergedWhileOpen`. `lookup` replaces the head GitHub reports the dream read. */
+function dreamWindow(mergedWhileOpen: string[], lookup?: string) {
   const root = mkdtempSync(join(tmpdir(), "dream-window-"));
   const output = join(root, "output");
+  writeFileSync(output, ""); // The runner creates it too, so a step that fails early leaves it empty.
   try {
     const repo = join(root, "repo");
     mkdirSync(repo);
@@ -148,7 +149,7 @@ function dreamWindow(mergedWhileOpen: string[]) {
       gh() {
         case "$1 $2" in
           "pr list") echo '[{"commits":[{"oid":"dream-commit"},{"oid":"later-commit"}]}]' | jq -r "\${@: -1}" ;;
-          "api repos/test/repo/commits/dream-commit") echo '{"parents":[{"sha":"${dreamed}"}]}' | jq -r "\${@: -1}" ;;
+          "api repos/test/repo/commits/dream-commit") echo '{"parents":[{"sha":"${lookup ?? dreamed}"}]}' | jq -r "\${@: -1}" ;;
           *) return 2 ;;
         esac
       }
@@ -156,8 +157,7 @@ function dreamWindow(mergedWhileOpen: string[]) {
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", stubs + windowStep], {
       cwd: repo, env: { ...env, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "test/repo" }, encoding: "utf8",
     });
-    expect(result.status, result.stderr).toBe(0);
-    return { dreamed, head, output: Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("="))) };
+    return { result, dreamed, head, output: Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("="))) };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -314,12 +314,19 @@ describe("dreaming workflow", () => {
   });
 
   it("dreams the PRs that merged while the last dream was open", () => {
-    const { dreamed, head, output } = dreamWindow(["Merged while the dream PR was open (#43)"]);
+    const { result, dreamed, head, output } = dreamWindow(["Merged while the dream PR was open (#43)"]);
+    expect(result.status, result.stderr).toBe(0);
     expect(output).toEqual({ base: dreamed, head, new: "true" });
   });
 
   it("does not re-dream a window that holds only the dream itself", () => {
     expect(dreamWindow([]).output.new).toBe("false");
+  });
+
+  it.each(["", "f".repeat(40)])("fails instead of reporting an empty window when the dreamed head is unusable: %j", (lookup) => {
+    const { result, output } = dreamWindow(["Unread (#43)"], lookup);
+    expect(result.status).not.toBe(0);
+    expect(output.new).toBeUndefined();
   });
 
   it("does not swallow bot identity lookups", () => {
