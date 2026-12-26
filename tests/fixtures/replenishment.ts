@@ -34,9 +34,9 @@ export const replenishmentDemo: ReplenishmentViewModel = {
     { id: "meadow-warehouse", name: "Meadow warehouse" },
   ],
   suggestions: [
-    { ...pils, par: 8, onHand: 2, suggested: 6 },
-    { skuId: "meadow-pale-keg", sku: "Meadow Pale · ½ bbl keg", par: 4, onHand: 1, suggested: 3 },
-    { skuId: "nightfall-stout-sixth", sku: "Nightfall Stout · ⅙ bbl keg", par: 2, onHand: 3, suggested: 0 },
+    { ...pils, par: 8, onHand: 2, onOrder: 0, suggested: 6 },
+    { skuId: "meadow-pale-keg", sku: "Meadow Pale · ½ bbl keg", par: 4, onHand: 1, onOrder: 0, suggested: 3 },
+    { skuId: "nightfall-stout-sixth", sku: "Nightfall Stout · ⅙ bbl keg", par: 2, onHand: 3, onOrder: 0, suggested: 0 },
   ],
   allocations: [{ id: "lantern-standing", skuId: pils.skuId, sku: pils.sku, qty: 6 }],
   shortfalls: [{ skuId: pils.skuId, onHand: 22, allocated: 28, atp: -6, detail }],

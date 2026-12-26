@@ -205,8 +205,8 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    Each entry has `lineId`, `qty` and, for selected stock, `sources` as an
    array of `{ binId, lotId, qty }`. Use `lotId: null` for untracked stock.
    Distinct bin and lot quantities must sum to the line's shipped quantity.
-   Never exceed the picked count. If shipping less, include `shortReason`
-   on that line. Add `carrier` and `tracking` to the order request if known.
+   Never exceed the picked count. If a wholesale line ships less than was
+   ordered, include `shortReason` on that line. Add `carrier` and `tracking` to the order request if known.
 
 By default, `invoiceTiming: "now"` invoices the shipped quantities in the
 same transaction. Pickups require this timing. An all-zero shipment creates
@@ -247,10 +247,10 @@ pick, except [record_historical_order](#record_historical_order). That operation
 records its lines as already shipped, so it accepts a fraction, kegs included,
 whatever the setting is.
 
-A line that already holds a fraction keeps that exact quantity. Saving a draft,
-adjusting, or picking at that same quantity still passes. A new fraction is
-refused. `reorder_refused_delivery` keeps exactly the quantity that was refused,
-fraction included.
+After fractions are turned off, a line that already holds a fraction keeps that
+exact quantity. Saving a draft, adjusting, or picking at that same quantity
+still passes. A new fraction is refused. `reorder_refused_delivery` keeps exactly
+the quantity that was refused, fraction included.
 
 Errors for the setting: a caller without the Admin role gets
 `403 permission_denied`. An `enabled` value that is not a boolean gets
@@ -586,7 +586,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Orders newest-first with each one's delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
+Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -868,7 +868,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
+Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below ordered needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day
 
 | Field | Type | Required |
 | --- | --- | --- |

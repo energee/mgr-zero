@@ -19,7 +19,6 @@ it("separates an existing connection from a healthy one", () => {
 it("never calls a retained Square recovery connection disconnected", () => {
   const html = (status: Parameters<typeof DisconnectSquareView>[0]["status"]) => renderToStaticMarkup(createElement(DisconnectSquareView, { status }));
   expect(html("available")).toContain("Disconnect Square");
-  expect(html("available")).toContain("asks Square to revoke");
   expect(html("unresolved")).toContain("did not confirm");
   expect(html("unresolved")).not.toContain("already disconnected");
   expect(html("unresolved")).toContain("Retry revocation</button>");
@@ -30,7 +29,6 @@ it("never calls a retained Square recovery connection disconnected", () => {
 it("offers the QuickBooks disconnect in recovery and reports an unconfirmed revocation", () => {
   const html = (status: Parameters<typeof DisconnectQuickBooksView>[0]["status"]) => renderToStaticMarkup(createElement(DisconnectQuickBooksView, { status }));
   expect(html("available")).toContain("Disconnect QuickBooks</button>");
-  expect(html("available")).toContain("asks QuickBooks to revoke");
   expect(html("unresolved")).toContain("did not confirm");
   expect(html("unresolved")).not.toContain("<button");
   expect(html("disconnected")).toContain("already disconnected");

@@ -117,7 +117,8 @@ legal sign and type rules, and report semantics, first. See
 **`allocations.ref`** is an `order_line_id` or a `location_id`. A trigger checks the row exists in
 the same brewery.
 
-**Taproom counts** store the occurrence and every bucket, matching ones included. Shortages post
+**Taproom counts** store the occurrence and every bucket whose recorded stock is not zero,
+matching ones included. Shortages post
 exact-lot depletion whether or not Square is connected (§16.15). Each short bucket has one
 disposition, sold (the default) or destroyed (#814). A sold disposition is omitted at the command
 boundary so legacy requests keep their replay hash. Destruction carries no channel, tax or state.
@@ -241,8 +242,10 @@ Mash and fermentation schedules, `mash_temp_f`, `water_profiles` and `recipe_wat
 
 The removal reports date a row by `occurred_on`, or by the day it was recorded when that is null.
 `complete_batch` and `record_cellar_loss` set `occurred_on` when the completion or
-remaining transfer loss is dated on an earlier day. Existing negative loss and dump rows map
-to loss and destruction. Signed gain and measurement rows stay unclassified. A sample needs a state.
+remaining transfer loss is dated on an earlier day. `reattribute_loss` sets it on both rows to the
+loss's day, unless a report is filed for a period ending on or after that day. Existing negative
+loss and dump rows map to loss and destruction. Signed gain and measurement rows stay unclassified.
+A sample needs a state.
 A Taproom removal freezes its tax treatment from the channel whose immutable
 `system_code = 'taproom'`. Loss and destruction carry neither.
 

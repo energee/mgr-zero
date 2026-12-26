@@ -41,8 +41,7 @@ export function OfflineOutboxView({ rows, busy = false, notice, onDismissNotice,
   const retryable = rows.filter((row) => row.retryable);
   return (
     <section aria-label="Pending readings" className="rounded-md border bg-card p-3 shadow-sm">
-      <h2 className="font-medium">Pending readings</h2>
-      <p className="mt-1 text-xs text-muted-foreground">Only exact fermentation readings can wait here. Inventory movements, picks, and transfers require a live connection.</p>
+      <div className="flex items-center gap-1"><h2 className="font-medium">Pending readings</h2>{E.help("Only fermentation readings can wait here. Movements, picks and transfers need a live connection.", "About Pending readings")}</div>
       {notice && <div role="alert" className="mt-3">{E.note(<>{notice} {onDismissNotice && <Button type="button" size="sm" variant="ghost" onClick={onDismissNotice}>Dismiss</Button>}</>)}</div>}
       {rows.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">No queued readings.</p> : (
         <div className="mt-3 flex flex-col gap-2">{rows.map((row) => (
@@ -96,7 +95,6 @@ export function ComposerProposalView({ query, effects, warnings, openHref, onOpe
         </div>
       ))}</div>
       {warnings.map((warning) => <Alert key={warning} className="mt-2"><AlertDescription>{warning}</AlertDescription></Alert>)}
-      <p className="mt-2 text-xs text-muted-foreground">The server assigns document numbers on commit. Editing any field requires a fresh preview.</p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
         {openHref && (locked ? <Button type="button" variant="outline" disabled>Open as form <DirectionIcon label="Open" /></Button> : <Button asChild variant="outline"><Link href={openHref} onClick={onOpen}>Open as form <DirectionIcon label="Open" /></Link></Button>)}
         <Button type="button" variant="ghost" onClick={onDismiss} disabled={locked}>Dismiss</Button>
