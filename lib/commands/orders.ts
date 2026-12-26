@@ -335,13 +335,16 @@ defineCommand({
 
 // ---- queries ----
 
+/** Who an order is for, as orderParty names it. */
+const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
+
 defineQuery({
-  name: "list_orders", description: "Orders newest-first with each one's delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
+  name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
   roles: [...readRoles],
   input: numberedHistorySchema({ customerId: z.string().uuid().optional(), status: z.enum(ORDER_FILTERS).optional().describe("Only orders in this status; delivered means shipped with the stop closed delivered or partly delivered") }),
   handler: async (ctx, i) => {
     // Delivered is not an orders.status; it is a shipped order whose stop closed delivered or partial (#1483).
-    let q = ctx.db.from("orders").select(i.status === "delivered" ? "*, customers(name), shipments!inner(deliveries!inner(outcome))" : "*, customers(name), shipments(deliveries(outcome))", { count: i.page === undefined ? undefined : "exact" })
+    let q = ctx.db.from("orders").select(i.status === "delivered" ? `*, ${ORDER_PARTY}, shipments!inner(deliveries!inner(outcome))` : `*, ${ORDER_PARTY}, shipments(deliveries(outcome))`, { count: i.page === undefined ? undefined : "exact" })
       .eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.status === "delivered") q = q.eq("status", "shipped").in("shipments.deliveries.outcome", ["delivered", "partial"]);
     else if (i.status) q = q.eq("status", i.status);
@@ -391,7 +394,7 @@ defineQuery({
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [order, lines, events, shipment, deposits] = await Promise.all([
-      unwrap(ctx.db.from("orders").select("*, customers(name), sale_channels(name), ship_tos(label, country, city, state)")
+      unwrap(ctx.db.from("orders").select(`*, ${ORDER_PARTY}, sale_channels(name), ship_tos(label, country, city, state)`)
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
       completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit), format_volume:format_volumes(bbl_per_unit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
@@ -495,7 +498,7 @@ defineQuery({
   // confirmed/picked order. id breaks ship-date ties so pages never overlap.
   handler: (ctx, i) => completeRows("Pick sheet", start => {
     let q = ctx.db.from("orders")
-      .select("*, customers(name), order_lines(*, skus(name, brands(name, alias), formats(name)))", { count: "exact" })
+      .select(`*, ${ORDER_PARTY}, order_lines(*, skus(name, brands(name, alias), formats(name)))`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("status", ["confirmed", "picked"]);
     if (i.date) q = q.eq("requested_ship_date", i.date);
     return q.order("requested_ship_date", { ascending: true }).order("id").range(start, start + PAGE_SIZE - 1);
