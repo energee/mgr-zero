@@ -43,8 +43,10 @@ export type AppShellProps = {
 
 export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
-  // Locations is a Settings page at its own address, so it keeps Settings lit and More open.
-  const navPath = isUnder(pathname, "/locations") ? "/settings" : pathname;
+  // Locations is at its own address, so it lights the page that links to it: Settings, or Beer without Settings.
+  const hasSettings = items.some((tab) => tab.children?.some((child) => child.href === "/settings"));
+  const locationsParent = hasSettings ? "/settings" : "/beer";
+  const navPath = isUnder(pathname, "/locations") ? locationsParent : pathname;
   // Matched against every staff entry, not only this role's: Sales can read a
   // transfer without a link to it, and Work should still open with Sales' links.
   const current = activeTab([...items, ...STAFF_NAV], navPath)?.label;
@@ -74,7 +76,7 @@ export function AppShell({ brand, items, headerRight, banner, composer, sidebarO
                 {items.map((tab) => {
                   const leaf = !tab.children?.length;
                   const isCurrent = tab.label === current;
-                  const tabActive = isCurrent && (leaf || isUnder(pathname, tab.href));
+                  const tabActive = isCurrent && (leaf || isUnder(navPath, tab.href));
                   const child = activeChild(tab, navPath);
                   // The collapsed rail hides sub-items, so on a child page (Settings under More) the
                   // tab itself wears the active fill there; expanded, the lit sub-item is enough.
