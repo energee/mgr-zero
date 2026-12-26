@@ -121,7 +121,7 @@ describe("a note said twice is said once (#1518)", () => {
 describe("shown only where it applies (#1518)", () => {
   it("Sale channels: the tax-change rule moves from the list to the channel sheet", () => {
     const list = text(createElement(SaleChannelsView, { model: toSaleChannelsViewProps(saleChannelsList) }));
-    expect(list).not.toContain("new sales only");
+    expect(list).not.toContain("A tax change applies");
     const help = vi.spyOn(E, "help");
     text(createElement(ChannelView, { model: toChannelViewProps(channelExport) }));
     expect(help).toHaveBeenCalledWith(expect.stringContaining("Filed months stay as they were."), "About Tax treatment");
