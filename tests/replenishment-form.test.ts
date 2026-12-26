@@ -13,7 +13,7 @@ const props: ReplenishmentViewProps = {
     locationName: "Lantern taproom",
     locations: [{ value: "taproom", label: "Lantern taproom" }],
     sources: [{ id: "warehouse", name: "Lantern warehouse" }],
-    suggestions: [{ skuId: "a", sku: "Lantern pale · keg", par: 8, onHand: 3, suggested: 5 }],
+    suggestions: [{ skuId: "a", sku: "Lantern pale · keg", par: 8, onHand: 3, onOrder: 0, suggested: 5 }],
     allocations: [{ id: "standing", skuId: "a", sku: "Lantern pale · keg", qty: 2 }],
     shortfalls: [],
     canEdit: false,
@@ -76,6 +76,19 @@ it.each([
     on_hand: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, qty: onHand }],
   })) as { skuId: string; suggested: number }[];
   expect(suggestions[0]!.suggested).toBe(suggested);
+});
+
+it("subtracts what is on order as exactly as what is on hand", async () => {
+  const line = (id: string, qty_ordered: number, qty_picked: number | null, status: string) => ({ id, brewery_id: brewery, sku_id: sku, qty_ordered, qty_picked, orders: { status },
+    "orders.kind": "taproom_transfer", "orders.to_location_id": taproom, "orders.status": status });
+  const [row] = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
+    breweries: [{ id: brewery, fractional_order_quantities: false }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.7, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    order_lines: [line("a", .7, null, "confirmed"), line("b", 2, .7, "picked"), line("c", 9, 9, "shipped"),
+      // Lowered after its pick: the extra goes back to the shelf, not to the taproom.
+      line("d", .3, .5, "picked")],
+  })) as { onOrder: number; suggested: number }[];
+  expect(row).toMatchObject({ onOrder: 1.7, suggested: 3 });
 });
 
 it("totals two-decimal on-hand and reserved shortfall quantities exactly", async () => {
