@@ -30,7 +30,7 @@ it("names a release's Edit with its batch, so two releases of one SKU read apart
 it("locks an unanswered edit on the batch, whose pool every release of it shares", () => {
   targets.length = 0;
   for (const row of [release, { ...release, id: "r2" }, { ...release, id: "r3", batch_id: null, batch_no: null }]) renderToStaticMarkup(createElement(EditReleaseForm, { release: row }));
-  expect(targets).toEqual(["b1", "b1", "r3"]);
+  expect(targets).toEqual(["batch-releases:b1", "batch-releases:b1", "r3"]);
 });
 
 describe("release form view-model", () => {
