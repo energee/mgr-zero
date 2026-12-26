@@ -66,9 +66,22 @@ export const inviteCustomerUser = (ctx: Ctx, input: { email: string; customerId:
  *  list_team_members scopes the lookup to this brewery and to members who never signed in. */
 export async function resendStaffInvite(ctx: Ctx, userId: string) {
   const rows = (await unwrap(ctx.db.rpc("list_team_members", { p_brewery: ctx.breweryId })))!;
-  const member = rows.find((row) => row.user_id === userId && row.invited);
-  if (!member) throw new CommandError("This person has no pending invitation. They may have signed in already.", 409, "no_pending_invite");
-  const { error } = await createAdminClient().auth.admin.inviteUserByEmail(member.email);
+  return resendInviteEmail(userId, rows.find((row) => row.user_id === userId && row.invited)?.email);
+}
+
+/** The buyer version: list_customer_invitations scopes the lookup to this brewery's customer and to
+ *  buyers who never signed in, so no other account can be emailed. */
+export async function resendCustomerInvite(ctx: Ctx, { customerId, userId }: { customerId: string; userId: string }) {
+  const rows = (await unwrap(ctx.db.rpc("list_customer_invitations", { p_brewery: ctx.breweryId, p_customer: customerId })))!;
+  return resendInviteEmail(userId, rows.find((row) => row.user_id === userId)?.email);
+}
+
+/** `email` comes from the caller's scoped lookup; undefined means that lookup found no open invitation. */
+async function resendInviteEmail(userId: string, email: string | undefined) {
+  if (!email) throw new CommandError("This person has no pending invitation. They may have signed in already.", 409, "no_pending_invite");
+  const { error } = await createAdminClient().auth.admin.inviteUserByEmail(email);
+  // Auth invites only an address nobody has confirmed. A reset link that was opened but not finished confirms it.
+  if (error?.code === "email_exists") throw new CommandError("This person confirmed their email but has not signed in, so no invitation can be sent. Ask them to select Forgot password? on the sign-in page and set a password.", 409, "invite_email_confirmed");
   if (error) throw inviteAuthFailure(error);
   return { userId };
 }

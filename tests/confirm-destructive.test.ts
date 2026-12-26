@@ -151,9 +151,19 @@ describe("each connection removal confirms, and says what is lost and how to und
   });
 
   it("disconnects the MGR bot only from the sheet", () => {
-    const settings = { channel: "C0123456789", repliesEnabled: true, agentEnabled: true };
-    const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, createElement(SlackBotControls, { settings, configured: true, agentConfigured: true, defaultChannel: "" })));
+    const settings = { channel: "C0123456789", repliesEnabled: true, agentEnabled: true, unanswered: [] };
+    const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, createElement(SlackBotControls, { settings, configured: true, agentConfigured: true, defaultChannel: "", timeZone: "UTC" })));
     expect(confirmTrigger(html, "Disconnect MGR bot")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("lists the Slack requests Claude did not answer, with a link to each thread", () => {
+    const render = (unanswered: { thread: string; askedAt: string }[]) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
+      createElement(SlackBotControls, { settings: { channel: "C0123456789", repliesEnabled: true, agentEnabled: true, unanswered }, configured: true, agentConfigured: true, defaultChannel: "", timeZone: "America/New_York" })));
+    const html = render([{ thread: "1800000000.000001", askedAt: "2026-12-11T20:14:00Z" }]);
+    expect(html).toContain("Claude did not answer 1 request in the last 7 days.");
+    expect(html).toContain("Asked Dec 11, 2026, 3:14 PM");
+    expect(html).toContain('href="https://slack.com/archives/C0123456789/p1800000000000001"');
+    expect(render([])).not.toContain("Claude did not answer");
   });
 
   it("deletes a catalog category only from the sheet", () => {

@@ -74,10 +74,10 @@ describe("Monthly compliance view", () => {
     expect(beforeBooksState("2026-10-15", true, "2026-10-20")).toEqual({
       title: "Books opened Oct 15, 2026",
       detail: BEFORE_BOOKS_REASON,
-      action: { label: "Open Settings", href: "/settings" },
+      action: { label: "Open Settings", href: "/settings/brewery" },
     });
     const admin = htmlOf(createElement(PeriodBeforeBooksView, { title: "October 2026", state: beforeBooksState("2026-10-15", true, "2026-10-20"), backHref: "/compliance" }));
-    expect(admin).toMatch(/href="\/settings"[^>]*>Open Settings/);
+    expect(admin).toMatch(/href="\/settings\/brewery"[^>]*>Open Settings/);
     expect(admin).toMatch(/Oct 15, 2026/);
   });
 

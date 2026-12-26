@@ -83,8 +83,7 @@ describe("AI composer", () => {
 
   it("offers the browser's full timezone index in a searchable control", () => {
     const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, {
-      initial: { name: "Demo", timezone: "America/New_York", ttb: "", phone: "", hours: "24", daysToPackage: "14", booksOpenedOn: "", labelVendorId: "", labelPrice: "", breakQty: "", breakPrice: "" },
-      labelVendors: [],
+      initial: { name: "Demo", timezone: "America/New_York", ttb: "", phone: "", booksOpenedOn: "" },
     }));
     expect(Intl.supportedValuesOf("timeZone").length).toBeGreaterThan(400);
     expect(html).toContain('placeholder="Search timezones…"');
@@ -95,7 +94,7 @@ describe("AI composer", () => {
   it("confirms successful Settings changes with top-right toasts", () => {
     expect(readFileSync("app/(app)/layout.tsx", "utf8")).toContain("<Toaster />");
     expect(readFileSync("components/ui/sonner.tsx", "utf8")).toContain('position="top-right"');
-    for (const file of ["settings-form.tsx", "ai-model-settings-form.tsx", "portal-fulfillment-form.tsx"]) {
+    for (const file of ["settings-form.tsx", "production-defaults-form.tsx", "ai-model-settings-form.tsx", "portal-fulfillment-form.tsx"]) {
       expect(readFileSync(`app/(app)/settings/${file}`, "utf8"), file).toContain("toast.success");
     }
   });

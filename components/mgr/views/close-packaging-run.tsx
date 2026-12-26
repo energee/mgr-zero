@@ -38,7 +38,7 @@ export function ClosePackagingRunView({
   return (
     <>
       {header}
-      {model.cancelled ? <PlanCancelled /> : <>
+      {model.cancelled ? <PlanCancelled startedOn={model.startedOn} /> : <>
         {planActions}
         {action}
       </>}

@@ -125,6 +125,9 @@ describe("saved password outcome with the installed SDK sign-out", () => {
     savedCookies.clear();
     boundary.db = createSSR("https://password-outcome.supabase.co", "synthetic-publishable-key", { cookies: { getAll: () => [], setAll: () => {} } });
     await expect(PasswordPage({ searchParams: Promise.resolve({ saved: "1" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1"));
+    await expect(PasswordPage({ searchParams: Promise.resolve({ portal: "1" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1&portal=1"));
+    // Change password in the portal, and a refused save, name only the page to return to.
+    await expect(PasswordPage({ searchParams: Promise.resolve({ next: "/portal/account" }) })).rejects.toThrow(new Error("redirect:/reset?expired=1&portal=1"));
   });
 
   it("sends a buyer's saved outcome to the portal sign-in", async () => {
@@ -139,7 +142,7 @@ describe("saved password outcome with the installed SDK sign-out", () => {
 describe("Sign out when Auth cannot revoke the session", () => {
   it("still clears this browser's session and lands on sign-in", async () => {
     const { db, removed } = await signedInBoundary("global");
-    await expect(logout()).rejects.toThrow("redirect:/login");
+    await expect(logout(new FormData())).rejects.toThrow("redirect:/login");
     expect(removed.some(name => name.includes("auth-token"))).toBe(true);
     expect((await db.auth.getSession()).data.session).toBeNull();
   });

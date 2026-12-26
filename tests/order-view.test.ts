@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
-import { changedDateAndPo, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -61,6 +61,8 @@ describe("Order view loop", () => {
       .toMatchObject({ event: "Details changed", detail: "Requested ship date Nov 2, 2026 to Nov 9, 2026" });
     expect(detail({ before: { requested_ship_date: "2026-11-02", po_number: null }, requested_ship_date: null, po_number: "PO-2" }).detail)
       .toBe("Requested ship date Nov 2, 2026 to Not scheduled; Customer PO Not specified to PO-2");
+    const kept = { requested_ship_date: "2026-11-02", po_number: "PO-1" };
+    expect(detail({ before: { ...kept, ship_to: "Dock" }, ...kept, ship_to: "Cellar" }).detail).toBe("Ship-to Dock to Cellar");
   });
 
   it("draws the date and PO edit beside Order details only when supplied", () => {
@@ -656,14 +658,15 @@ describe("Order page quantity correction", () => {
   });
 });
 
-describe("changedDateAndPo", () => {
-  const opened = { date: "2030-01-10", po: "PO-1", openedDate: "2030-01-10", openedPo: "PO-1" };
+describe("changedOrderDetails", () => {
+  const opened = { date: "2030-01-10", po: "PO-1", shipTo: "dock", openedDate: "2030-01-10", openedPo: "PO-1", openedShipTo: "dock" };
   it("sends only the field that was changed, so the other keeps what is saved", () => {
-    expect(changedDateAndPo({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
-    expect(changedDateAndPo({ ...opened, po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
-    expect(changedDateAndPo(opened)).toEqual({ requestedShipDate: undefined, poNumber: undefined });
+    expect(changedOrderDetails({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17" });
+    expect(changedOrderDetails({ ...opened, po: "PO-2" })).toEqual({ poNumber: "PO-2" });
+    expect(changedOrderDetails({ ...opened, shipTo: "cellar" })).toEqual({ shipToId: "cellar" });
+    expect(changedOrderDetails(opened)).toEqual({});
   });
   it("clears a field that was emptied", () => {
-    expect(changedDateAndPo({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
+    expect(changedOrderDetails({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
   });
 });

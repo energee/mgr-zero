@@ -68,6 +68,27 @@ defineQuery({
   },
 });
 
+/** One buyer invitation not yet taken up. A new sign-in has a userId (it is on the customer already, without
+ *  having signed in); an existing sign-in has an inviteId to accept. */
+export type CustomerInvitation = { userId: string | null; inviteId: string | null; email: string; sentAt: string; expired: boolean };
+
+defineQuery({
+  name: "list_customer_invitations", description: "One customer's open buyer invitations: email, when sent and whether expired. A new sign-in has userId (see resend_customer_invite); an existing sign-in has inviteId (see resend_account_invitation)",
+  input: z.object({ customerId: z.string().uuid() }), roles: ["admin", "sales"],
+  handler: async (ctx, i): Promise<CustomerInvitation[]> => {
+    const rows = (await unwrap(ctx.db.rpc("list_customer_invitations", { p_brewery: ctx.breweryId, p_customer: i.customerId })))!;
+    return rows.map((r) => ({ userId: r.user_id, inviteId: r.invite_id, email: r.email, sentAt: r.sent_at, expired: r.expired }));
+  },
+});
+
+defineCommand({
+  name: "resend_customer_invite", agentHidden: true,
+  description: "Email a new-account buyer invitation again (admin), for a buyer of this customer who has not signed in yet; existing-account invitations use resend_account_invitation",
+  compensation: "Nothing to reverse; the earlier email's link stops working. Use revoke_customer_user to withdraw access.",
+  input: z.object({ customerId: z.string().uuid(), userId: z.string().uuid() }), roles: ["admin"],
+  handler: async (ctx, input) => (await import("@/lib/supabase/invites")).resendCustomerInvite(ctx, input),
+});
+
 defineCommand({
   name: "revoke_customer_user", agentHidden: true, description: "End one buyer's portal access to a customer (admin or sales); the sign-in account remains",
   compensation: "Reverse by inviting the buyer again with invite_customer_user.",
