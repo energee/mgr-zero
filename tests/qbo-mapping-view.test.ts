@@ -40,7 +40,7 @@ it("shows Sales the missing Beer Sales guidance without a company-wide mapping c
 it("keeps fixture mapping controls safe and does not invent ambiguity", () => {
   const html = renderToStaticMarkup(createElement(QboMappingView, { kind: "deposit", defaultValue: "307", label: "Keg deposit" }));
   expect(html).toContain("Keg deposit");
-  expect(html).toContain("never chooses automatically");
+  expect(html).toContain("never guesses from a name");
   expect(html).not.toContain("Two QuickBooks customers");
   expect(html).not.toContain('href="/');
 });
@@ -49,18 +49,18 @@ it("uses exact vendor and brewery-wide purchase account IDs for receipt Bills", 
   const vendor = renderToStaticMarkup(createElement(QboMappingView, { kind: "vendor", value: "00512" }));
   expect(vendor).toContain("QuickBooks vendor ID");
   expect(vendor).toContain('value="00512"');
-  expect(vendor).toContain("never chooses automatically");
+  expect(vendor).toContain("never guesses from a name");
   const account = renderToStaticMarkup(createElement(QboMappingView, { kind: "purchase_account", value: "84" }));
   expect(account).toContain("QuickBooks account ID");
-  expect(account).toContain("One brewery-wide purchase account");
-  expect(account).toContain("Payments are managed only in QuickBooks");
+  expect(account).toContain("Every receipt Bill uses this one purchase account.");
+  expect(account).toContain("Pay Bills in QuickBooks.");
 });
 
 it("says the never-by-name rule once, in the dialog, not again on the page (#1515)", () => {
   const page = renderToStaticMarkup(createElement(QboMappingsView, { title: "QuickBooks mappings", backLabel: "Accounting", company: "Demo Brewing LLC", sections: [] }));
   expect(page).toContain("Verify each record in Demo Brewing LLC.");
-  expect(page).not.toContain("never chooses automatically");
-  expect(renderToStaticMarkup(createElement(QboMappingView, { kind: "customer" })).match(/never chooses automatically/g)).toHaveLength(1);
+  expect(page).not.toContain("never guesses from a name");
+  expect(renderToStaticMarkup(createElement(QboMappingView, { kind: "customer" })).match(/never guesses from a name/g)).toHaveLength(1);
 });
 
 it("scopes the page to unmapped rows through the URL, with the count (#1515)", () => {
@@ -105,7 +105,7 @@ describe("QuickBooks picker (#1515)", () => {
     expect(html).toContain("Demo Brewing · Company ID 9341");
     expect(html).toContain("QuickBooks item 19");
     expect(html).toContain("active non-inventory");
-    expect(html).toContain("QuickBooks customer settings");
+    expect(html).toContain("QuickBooks works out the tax");
     expect(html).toContain("Review Beer Sales mapping");
     expect(html).not.toContain('role="switch"');
   });
@@ -115,10 +115,10 @@ describe("QuickBooks picker (#1515)", () => {
       kind: "beer_sales", company: "Demo Brewing", currentId: "19", value: "19",
       picker: { options: [], loading: false, error: "QuickBooks is unavailable" },
     }));
-    expect(html).toContain("QuickBooks is unavailable");
     expect(html).toContain("QuickBooks item 19");
-    expect(html).toContain("saved mapping is unchanged");
-    expect(html).not.toContain("Enter the ID instead");
+    // The error comes last: a server failure ends with a reference people copy.
+    expect(html).toMatch(/saved mapping is unchanged\.[^<]*QuickBooks is unavailable</);
+    expect(html).not.toContain("Enter the QuickBooks ID yourself");
     expect(html).not.toContain("QuickBooks item ID");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Review Beer Sales mapping/);
   });

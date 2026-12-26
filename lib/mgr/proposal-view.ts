@@ -6,6 +6,7 @@ import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { dollarsInput, money, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
+import { slackThreadHref } from "@/lib/mgr/slack-thread";
 import { proposalWorkflow, type ProposalBlock } from "@/lib/mgr/administration-workflow";
 
 /** `unit` is the field's vocabulary unit: only a cents unit shows as dollars, so only it drops "cents". */
@@ -155,7 +156,7 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
     agentName, description,
     ...(slackRequesterName && { requesterName: slackRequesterName }),
     ...(proposed && { proposed: formatDateTime(proposed.at, proposed.timeZone) }),
-    ...(slackChannel && slackThreadTs && { slackThreadHref: `https://slack.com/archives/${slackChannel}/p${slackThreadTs.replace(".", "")}` }),
+    ...(slackChannel && slackThreadTs && { slackThreadHref: slackThreadHref(slackChannel, slackThreadTs) }),
     // compensation text is written for agents, so it names commands like delete_bin.
     undo: undo.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, name => name.replaceAll("_", " ")),
     rows: viewRows,

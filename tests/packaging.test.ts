@@ -857,15 +857,15 @@ describe("closing the run", () => {
   });
 
   it("refuses to empty a tank a started run draws from, and the run still closes (#466)", async () => {
-    // Emptying the tank would end the occupancy under the run, and a started
-    // run can then be neither closed nor cancelled. The transfer that would
+    // Emptying the tank would end the occupancy under the run, which could
+    // then not be closed. The transfer that would
     // empty it is refused; a partial one is not.
     const { runId, occupancyId } = await startedRun("FV-KEEPS-RUN", 12, "2026-12-06");
     const brite = (await runCommand("upsert_vessel",
       { name: "BT-KEEPS-RUN", kind: "brite", capacityBbl: 60 }, owner)) as { id: string };
     await expect(runCommand("record_cellar_transfer",
       { fromOccupancyId: occupancyId, toVesselId: brite.id, volumeBbl: 12 }, ctx))
-      .rejects.toThrow(/a started packaging run still draws from this tank; close the run before transferring the heel out/);
+      .rejects.toThrow(/a started packaging run still draws from this tank; close or cancel the run before transferring the heel out/);
     const open = await admin.from("vessel_occupancies").select("ended_at").eq("id", occupancyId).single();
     expect(open.data?.ended_at).toBeNull();
 

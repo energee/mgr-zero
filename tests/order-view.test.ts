@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
-import { changedDateAndPo, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -19,7 +20,9 @@ describe("Order pallet fit", () => {
     // 4 + 3 sixtels across two brands; the third line's format has no fit.
     const model = toOrderViewProps(withFits);
     expect(model.palletFit.map((g) => [g.label, g.text])).toEqual([["⅙ bbl kegs", "7 of 20"]]);
-    const html = renderToStaticMarkup(createElement(OrderView, { model }));
+    const view = createElement(OrderView, { model });
+    expect(helpTexts(view).Layers).toBe("How full each layer is, the way the brewery loads. A guide only.");
+    const html = renderToStaticMarkup(view);
     expect(html).toContain("Layers");
     expect(html).toContain("7 of 20");
   });
@@ -41,7 +44,7 @@ describe("Order view loop", () => {
     expect(editable).toContain('aria-checked="true"');
     expect(editable).toContain("disabled");
     expect(editable).toContain("Order is shipped");
-    expect(editable).toContain("The customer collects it, so it is invoiced when shipped and never goes on a route");
+    expect(editable).toContain("Invoiced when shipped, and never on a route");
   });
 
   it.each([true, false])("describes a pickup change to %s in order history", pickup => {
@@ -61,6 +64,8 @@ describe("Order view loop", () => {
       .toMatchObject({ event: "Details changed", detail: "Requested ship date Nov 2, 2026 to Nov 9, 2026" });
     expect(detail({ before: { requested_ship_date: "2026-11-02", po_number: null }, requested_ship_date: null, po_number: "PO-2" }).detail)
       .toBe("Requested ship date Nov 2, 2026 to Not scheduled; Customer PO Not specified to PO-2");
+    const kept = { requested_ship_date: "2026-11-02", po_number: "PO-1" };
+    expect(detail({ before: { ...kept, ship_to: "Dock" }, ...kept, ship_to: "Cellar" }).detail).toBe("Ship-to Dock to Cellar");
   });
 
   it("draws the date and PO edit beside Order details only when supplied", () => {
@@ -102,6 +107,23 @@ describe("Order view loop", () => {
     expect(html).toContain("Confirmation email");
     expect(html).toContain("2 × Retry pending");
     expect(html).toContain("Blocked: retry window expired");
+  });
+
+  it("warns on an open order when MGR gave up on a confirmation email, not when the customer has no portal buyer", () => {
+    type Email = NonNullable<OrderSnapshot["emailStatuses"]>[number];
+    const html = (last_error: string, status: "confirmed" | "picked" | "shipped" | "cancelled" = "confirmed", state: Email["state"] = "blocked") =>
+      renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps({ ...orderConfirmedWholesale,
+        order: { ...orderConfirmedWholesale.order, status }, emailStatuses: [{ state: "accepted", last_error: null }, { state, last_error }] }) }));
+    const warning = "then tell the buyer the order is confirmed";
+    for (const reason of ["provider_rejected", "retry_window_expired"]) {
+      expect(html(reason)).toContain(warning);
+      expect(html(reason, "picked")).toContain(warning);
+      expect(html(reason, "shipped")).not.toContain(warning);
+      expect(html(reason, "cancelled")).not.toContain(warning);
+    }
+    expect(html("no_recipient")).not.toContain(warning);
+    expect(html("provider_uncertain", "confirmed", "pending")).not.toContain(warning);
+    expect(html("recipient_changed", "confirmed", "suppressed")).not.toContain(warning);
   });
 
   it("distinguishes no recorded confirmation from unauthorized diagnostics and internal transfers", () => {
@@ -482,7 +504,7 @@ describe("Order view loop", () => {
         { label: "One-way keg fees", value: "$24.00" },
       ]);
       expect(model.summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(model.summary.note).toMatch(/Not an invoice or balance due/);
+      expect(model.summary.note).toBe("Not an invoice. The invoiced amount can differ.");
       expect(html(orderConfirmedWholesale).match(/\$1,172\.00/g)).toHaveLength(1);
     });
 
@@ -503,6 +525,7 @@ describe("Order view loop", () => {
       const { summary } = toOrderViewProps(draft);
       expect(summary.total).toEqual({ label: "Items estimate", value: "$1,028.00" });
       expect(summary.rows).toEqual([{ label: "Keg deposits and fees", value: "Not finalized until submission" }]);
+      expect(summary.note).toBe("Prices and one-way keg fees are from the last save.");
       expect(html(draft)).not.toContain("Order amount");
     });
 
@@ -521,7 +544,8 @@ describe("Order view loop", () => {
       const shipped = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "shipped" as const } };
       const { summary } = toOrderViewProps(shipped);
       expect(summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/^Ordered quantities; not final invoiced amount\./);
+      // The invoice bills what shipped. One written at delivery leaves out refused beer; one issued at shipment bills it until Return and credit.
+      expect(summary.note).toBe("What was ordered. The invoiced amount can differ.");
     });
 
     it("submitted and picked orders carry the same before-tax total", () => {
@@ -561,7 +585,7 @@ describe("Order view loop", () => {
       const cancelled = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "cancelled" as const } };
       const { summary } = toOrderViewProps(cancelled);
       expect(summary.total).toEqual({ label: "Cancelled order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/not an amount to collect/);
+      expect(summary.note).toBe("Not an amount to collect.");
     });
 
     it("a taproom transfer is not a customer charge", () => {
@@ -639,14 +663,15 @@ describe("Order page quantity correction", () => {
   });
 });
 
-describe("changedDateAndPo", () => {
-  const opened = { date: "2030-01-10", po: "PO-1", openedDate: "2030-01-10", openedPo: "PO-1" };
+describe("changedOrderDetails", () => {
+  const opened = { date: "2030-01-10", po: "PO-1", shipTo: "dock", openedDate: "2030-01-10", openedPo: "PO-1", openedShipTo: "dock" };
   it("sends only the field that was changed, so the other keeps what is saved", () => {
-    expect(changedDateAndPo({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17", poNumber: undefined });
-    expect(changedDateAndPo({ ...opened, po: "PO-2" })).toEqual({ requestedShipDate: undefined, poNumber: "PO-2" });
-    expect(changedDateAndPo(opened)).toEqual({ requestedShipDate: undefined, poNumber: undefined });
+    expect(changedOrderDetails({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17" });
+    expect(changedOrderDetails({ ...opened, po: "PO-2" })).toEqual({ poNumber: "PO-2" });
+    expect(changedOrderDetails({ ...opened, shipTo: "cellar" })).toEqual({ shipToId: "cellar" });
+    expect(changedOrderDetails(opened)).toEqual({});
   });
   it("clears a field that was emptied", () => {
-    expect(changedDateAndPo({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
+    expect(changedOrderDetails({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
   });
 });

@@ -1,5 +1,6 @@
 import { breweryDate, formatDate } from "@/lib/date-format";
 import { sentenceCase } from "./labels";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type InventoryMovement = {
   id: string; sku_id: string; location_id: string; bin_id: string; lot_id: string | null;
@@ -9,19 +10,28 @@ export type InventoryMovement = {
   /** Which table `ref` names (movementReferences); null when no visible document resolved. */
   ref_kind?: string | null;
   sale_channel_id: string | null; tax_treatment: string | null; dest_state: string | null;
-  locations: { name: string } | null; bins: { name: string } | null; lots: { code: string } | null;
+  locations: { name: string; uses: string[] } | null; bins: { name: string } | null; lots: { code: string } | null;
 };
+/** Whether an entry typed on Record movement, or a kicked keg's depletion, can be
+ *  reversed: reverse_inventory_movement's own rule. A document's or a count's
+ *  entry carries its ref and is corrected there. */
 export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "source_movement_id" | "compensates_id" | "reversed_by">) {
-  return ["adjustment", "loss"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
+  return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }
 /** The staff page of the document a movement came from, by list_movements'
- *  ref_kind. A weekly count has no page of its own, so it links nowhere. */
+ *  ref_kind. A weekly count is not a document page: movementCountHref opens it. */
 const SOURCE_PATHS: Record<string, string> = {
   order: "/orders/", run: "/packaging/", transfer: "/transfers/", invoice: "/invoices/", delivery: "/work/deliveries/",
 };
 export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind">): string | undefined {
   const path = m.ref && m.ref_kind ? SOURCE_PATHS[m.ref_kind] : undefined;
   return path && path + m.ref;
+}
+/** The saved taproom count a movement came from, on Weekly count, where a wrong count is corrected.
+ *  None once the location is no longer a taproom: Weekly count opens taprooms only. */
+export function movementCountHref(m: Pick<InventoryMovement, "ref" | "ref_kind" | "location_id" | "locations">): string | undefined {
+  if (!m.ref || m.ref_kind !== "count" || !m.locations?.uses.includes("taproom")) return undefined;
+  return `/taproom?location=${m.location_id}&count=${m.ref}#saved-count`;
 }
 /** Whether SKU detail's action for this movement is the link to its source
  *  document. That link already names the ref, so the meta line leaves it out.
@@ -47,8 +57,8 @@ export function toInventoryDetailViewProps(input: {
   /** breweries.timezone: movement times print in it (#442). */
   timeZone: string;
 }) {
-  const onHand = input.onHand.reduce((total, row) => total + Number(row.qty), 0);
+  const onHand = fromTicks(input.onHand.reduce((total, row) => total + toTicks(Number(row.qty)), 0));
   const atp = input.atp[0] ? Number(input.atp[0].qty) : onHand;
-  return { ...input, onHandTotal: onHand, available: atp, allocated: onHand - atp };
+  return { ...input, onHandTotal: onHand, available: atp, allocated: fromTicks(toTicks(onHand) - toTicks(atp)) };
 }
 export type InventoryDetailViewModel = ReturnType<typeof toInventoryDetailViewProps>;
