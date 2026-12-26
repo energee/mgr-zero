@@ -23,7 +23,7 @@ begin
     where transfer.brewery_id = p_brewery and (transfer.status = 'in_transit' or transfer.status = 'picked'
         and not exists (select 1 from public.deliveries stop where stop.stock_transfer_id = transfer.id))
       and p_bin in (moving.from_bin_id, moving.to_bin_id) and moving.sku_id = p_sku and moving.qty_picked > 0) then
-    raise exception '% is on a transfer that is not received yet. Receive it first, or leave this beer blank.', p_name;
+    raise exception '% is on a transfer that is not finished. Receive it if it arrived, cancel it if it came back, or leave this beer blank.', p_name;
   end if;
   -- Checking in or crediting a refused delivery adds its beer, to a bin chosen then.
   if exists (select 1 from public.refused_delivery_returns

@@ -36,8 +36,9 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
     <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
       {E.edit("Counted on", day, "date", undefined, { onChange: setPickedDay, max: today, required: true })}
-      {day < today && E.info("Leave a beer blank if any of it moved after you counted, even later that same day.")}
-      <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order or transfer that has not left. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
+      {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.
+        {day < today && " Leave a beer blank if any of it moved after you counted, even later that same day."}</>)}
+      <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
         {E.row(line.name, line.detail, E.edit("Counted", line.typed, "number", undefined, {
           "aria-label": `Counted · ${line.name} · ${line.detail.split(" · ")[0]}`, min: 0, step: "1", inputMode: "numeric", placeholder: "Blank",
           // The first count typed fixes the day, so a sheet left open past midnight keeps the day it was counted.

@@ -1228,11 +1228,12 @@ Count a whole bin at once and MGR works out the differences. Admin and Warehouse
 
 1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
    - Close or cancel open packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses those beers, because finishing the paperwork adds their packages.
-   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is in transit, or picked with no route, in the bin it leaves and the bin it is going to.
+   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is in transit, or picked with no route, in the bin it leaves and the bin it is going to. If a transfer came back, cancel it.
    - Record the return of beer refused at a [delivery](#check-in-refused-beer). MGR refuses that beer, because the return adds it back.
+   - Record any other beer that came in or went out, such as a loss, a sample or a return.
    - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).
 2. Check **Counted on**. It starts on today, and the first count you type keeps that day.
-3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order or transfer that has not left. Enter 0 for none. Each row shows what MGR has and the difference.
+3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. Leave out beer on an order already shipped in MGR, even if it is still waiting for its truck or came back to go out on a later route: **Ship order** already took it out of stock. Enter 0 for none. Each row shows what MGR has and the difference.
 4. Leave a row blank to skip it. Its stock stays as it is.
 5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
 
