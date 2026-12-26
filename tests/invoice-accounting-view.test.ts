@@ -87,9 +87,9 @@ describe("Write off invoice", () => {
   });
 
   it.each([
-    [38900, "Writes off the $389.00 still owed on INV-0005. This cannot be undone. QuickBooks does not change."],
+    [38900, "Writes off the $389.00 still owed on INV-0005 in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit."],
     // Voided or deleted in QuickBooks: MGR knows of no balance, so it names none.
-    [null, "Writes off INV-0005. This cannot be undone. QuickBooks does not change."],
+    [null, "Writes off INV-0005 in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit."],
   ])("names the invoice, what is still owed (%s) and that it is final", (owedCents, sentence) => {
     expect(htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents }))).toContain(sentence);
   });

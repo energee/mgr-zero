@@ -673,6 +673,10 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
+      command: "set_taproom_bin", rpc: "set_taproom_bin", allowed: ["admin"],
+      input: async () => ({ command: { locationId: taproomId, binId: null }, rpc: { p_brewery: brewery.id, p_location: taproomId, p_bin: null } }),
+    },
+    {
       command: "correct_taproom_count", rpc: "correct_taproom_count", allowed: ["admin"],
       input: async () => {
         const loc = await seedLocation(brewery.id, { name: `Correct count ${crypto.randomUUID()}`, uses: ["taproom"] });

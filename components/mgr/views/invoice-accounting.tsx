@@ -38,7 +38,7 @@ export function WriteOffInvoiceView({ invoiceLabel, owedCents, reason: controlle
   const [draft, setDraft] = useState("");
   const reason = controlledReason ?? draft;
   return <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && reason.trim()) onSubmit?.(event); }}>
-    <p className="text-sm text-muted-foreground">{`Writes off ${owedCents === null ? "" : `the ${money(owedCents)} still owed on `}${invoiceLabel}. This cannot be undone. QuickBooks does not change.`}</p>
+    <p className="text-sm text-muted-foreground">{`Writes off ${owedCents === null ? "" : `the ${money(owedCents)} still owed on `}${invoiceLabel} in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit.`}</p>
     {E.edit("Reason", reason, "text", undefined, { id: "qbo-write-off-reason", onChange: onReasonChange ?? setDraft, required: true, maxLength: 500, disabled: busy })}
     <CommandFormMessage error={error} />
     <CommandFormFooter>{E.submit("Confirm write-off", { variant: "destructive", submitting: busy, busy: "Writing off…", reason: submitReason(reason.trim() ? [] : ["a reason"]) })}</CommandFormFooter>

@@ -267,14 +267,14 @@ isOneToOne: false
                   ]
                 },"bins": {
                   Row: {
-                    "brewery_id": string,"created_at": string,"id": string,"location_id": string,"name": string
+                    "brewery_id": string,"created_at": string,"for_taproom": boolean,"id": string,"location_id": string,"name": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brewery_id": string,"created_at"?: string,"id"?: string,"location_id": string,"name": string
+                    "brewery_id": string,"created_at"?: string,"for_taproom"?: boolean,"id"?: string,"location_id": string,"name": string
                   }
                   Update: {
-                    "brewery_id"?: string,"created_at"?: string,"id"?: string,"location_id"?: string,"name"?: string
+                    "brewery_id"?: string,"created_at"?: string,"for_taproom"?: boolean,"id"?: string,"location_id"?: string,"name"?: string
                   }
                   Relationships: [
                     {
@@ -6589,6 +6589,9 @@ isOneToOne: false
                            },
 "set_standing_allocation":
 { Args: { "p_location": string,"p_qty": number,"p_request_id": string,"p_sku": string }; Returns: Json
+                           },
+"set_taproom_bin":
+{ Args: { "p_bin": string,"p_brewery": string,"p_location": string,"p_request_id": string }; Returns: Json
                            },
 "set_taproom_par":
 { Args: { "p_brewery": string,"p_location": string,"p_par_qty": number,"p_request_id": string,"p_sku": string }; Returns: Json

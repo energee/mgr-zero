@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { CustomerView } from "../components/mgr/views/customer";
 import { CustomersView } from "../components/mgr/views/customers";
 import { ShipToView } from "../components/mgr/views/ship-to";
@@ -177,8 +179,7 @@ it("distinguishes a resolved missing-email review from an empty customer book", 
   const model = toCustomersViewProps({ customers: [], missingPortalEmail: true });
   expect(model.empty?.title).toBe("All customers have a portal login email");
   const markup = html(createElement(CustomersView, { model, createAction: null, search: null }));
-  expect(markup).toContain("Invite");
-  expect(markup).toContain("presence");
+  expect(markup).toContain("use Invite to add a buyer");
   expect(markup).not.toContain("No customers yet");
 });
 
@@ -216,11 +217,9 @@ describe("country and alias", () => {
     const usState = usMarkup.match(/<button[^>]*aria-label="State"[^>]*>/)?.[0];
     expect(usState).toContain('aria-required="true"');
     expect(usState).not.toContain('disabled=""');
-    // The alias says what it is in a note that stays while typing, not a placeholder (#1131).
+    // What the alias is for stays one tap away while typing; a placeholder would be gone (#1131).
     expect(usMarkup).not.toContain('placeholder="Staff only"');
-    const aliasHelp = usMarkup.match(/<input[^>]*aria-describedby="([^"]+-alias-help)"/)?.[1];
-    expect(aliasHelp).toBeDefined();
-    expect(usMarkup).toContain(`id="${aliasHelp}"`);
+    expect(usMarkup).toContain('aria-label="About Alias"');
     const foreign = toCustomerViewProps(jp);
     expect(foreign.editValues).toMatchObject({ country: "JP", state: "", alias: "Tokyo" });
     const jpMarkup = html(createElement(CustomerView, { model: foreign }));
@@ -239,11 +238,12 @@ describe("country and alias", () => {
   it("explains the channel abbreviation and separates export pricing from export tax (#1261)", () => {
     const model = toCustomerViewProps(customerRidgeline);
     model.editValues.saleChannelId = model.channelOptions.find(channel => channel.name === "DTC")!.id;
+    const help = vi.spyOn(E, "help");
     const markup = html(createElement(CustomerView, { model }));
     expect(markup).toContain("Direct to consumer (DTC)");
-    expect(markup).toMatch(/sale channel sets prices and the default tax treatment/);
-    expect(markup).toMatch(/Export channel does not override a customer’s tax treatment/);
-    expect(markup).toMatch(/Export tax treatment means shipment outside the US without payment of tax/);
+    expect(help).toHaveBeenCalledWith("Sets prices and the default tax treatment. An Export channel does not override a customer’s own tax treatment.", "About Sale channel");
+    expect(help).toHaveBeenCalledWith(expect.stringContaining("Export means shipped outside the US without payment of tax."), "About Tax treatment");
+    help.mockRestore();
   });
 
   it("the save input sends country and alias, a state only for US, and drops a blank alias", async () => {
@@ -309,8 +309,8 @@ describe("Release delay (days)", () => {
   });
 
   it("draws the field with its help under Trading terms", () => {
-    const html = renderToStaticMarkup(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) }));
-    expect(html).toMatch(/Release delay \(days\)/);
-    expect(html).toMatch(/Releases appear for this customer this many days after they open\. 0 = right away\./);
+    const view = createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) });
+    expect(renderToStaticMarkup(view)).toMatch(/Release delay \(days\)/);
+    expect(helpTexts(view)["Release delay (days)"]).toBe("Releases appear for this customer this many days after they open. 0 = right away.");
   });
 });

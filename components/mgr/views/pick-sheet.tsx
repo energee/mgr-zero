@@ -37,9 +37,6 @@ export function PickSheetView({
     <>
       {E.back("Work", navTitle("/pick"), printAction, backHref)}
       <WorkKindTabs chips={WORK_CHIPS} current="pick" hrefs={workHrefs} />
-      <p className="text-sm text-muted-foreground">
-        Stage beer by ship date, then open an order to record its pick.
-      </p>
       {filters !== undefined ? filters : E.chips(DATE_CHIPS, 1)}
       {model.empty
         ? E.blank(model.empty, undefined, E.act("Orders to confirm", "primary", ordersHref))
@@ -71,8 +68,8 @@ export function PickSheetView({
                 ))}
               </div>
               <div className="min-w-0 self-start rounded-lg bg-muted/30 p-4 print:bg-transparent print:p-0">
-                <h3 className="text-sm font-medium">Totals</h3>
-                <p className="mb-3 mt-1 text-xs text-muted-foreground">All ordered quantities, including picked orders. Not quantities left to pick.</p>
+                <h3 className="text-sm font-medium">Ordered totals</h3>
+                <p className="mb-3 mt-1 text-xs text-muted-foreground">Includes orders already picked.</p>
                 {E.tbl(["Format", "Product", "Qty"], group.totals.map((t, i) => [startsGroup(group.totals, i) ? E.brand(t.group) : "", <BrandedName key="name" name={t.name} alias={t.alias} />, t.qty]), ["l", "l", "r"], { sortable: false, dense: true })}
               </div>
             </div>
