@@ -319,11 +319,6 @@ describe("Product views and shared controls", () => {
     expect(skuHtml).toContain(toSkuViewProps(skuHazyHalf).upc);
   });
 
-  it("lets a recipe parent suggest a price group without pricing a version", () => {
-    expect(plain(recipeHtml)).toContain("Default price group");
-    expect(plain(recipeHtml)).toMatch(/pre-fill/i);
-  });
-
   it("gives a price group a position and a cost ceiling, and no prices of its own", () => {
     const drawn = plain(markup(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) })));
     expect(drawn).toContain("Position");

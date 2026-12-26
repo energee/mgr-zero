@@ -211,12 +211,6 @@ describe("Recipe creation", () => {
       expect(draw({ model: versioned, readOnly: true })).not.toContain("Schedule batch");
     });
 
-    it("a live page draws no Default price group; the inventory keeps its picker", () => {
-      expect(draw({ readOnly: true, model: versioned })).not.toMatch(/Default price group/);
-      expect(draft()).not.toMatch(/Default price group/);
-      expect(draw({ model: recipeHazyV4 })).toMatch(/Default price group/);
-    });
-
     it("says what the draft lacks and disables the submit", () => {
       const html = draft("Add a mash step.");
       expect(html).toMatch(/<div role="status">[^]*Add a mash step\.[^]*<\/div>/);

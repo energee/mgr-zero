@@ -805,14 +805,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "alias": string | null,"bill_address1": string | null,"bill_address2": string | null,"bill_city": string | null,"bill_state": string | null,"bill_zip": string | null,"billing_email": string | null,"brewery_id": string,"country": string,"created_at": string,"id": string,"license_no": string | null,"name": string,"payment_terms": string,"phone": string | null,"qbo_customer_id": string | null,"qbo_realm_id": string | null,"qbo_sync_state": string | null,"qbo_sync_token": string | null,"release_delay_days": number,"release_share_pct": number | null,"sale_channel_id": string,"state": string | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null,"type": Database["public"]['Enums']["customer_type"]
+                    "alias": string | null,"brewery_id": string,"country": string,"created_at": string,"id": string,"license_no": string | null,"name": string,"payment_terms": string,"qbo_customer_id": string | null,"qbo_realm_id": string | null,"release_delay_days": number,"release_share_pct": number | null,"sale_channel_id": string,"state": string | null,"tax_treatment": Database["public"]['Enums']["tax_treatment"] | null,"type": Database["public"]['Enums']["customer_type"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "alias"?: string | null,"bill_address1"?: string | null,"bill_address2"?: string | null,"bill_city"?: string | null,"bill_state"?: string | null,"bill_zip"?: string | null,"billing_email"?: string | null,"brewery_id": string,"country"?: string,"created_at"?: string,"id"?: string,"license_no"?: string | null,"name": string,"payment_terms"?: string,"phone"?: string | null,"qbo_customer_id"?: string | null,"qbo_realm_id"?: string | null,"qbo_sync_state"?: string | null,"qbo_sync_token"?: string | null,"release_delay_days"?: number,"release_share_pct"?: number | null,"sale_channel_id": string,"state"?: string | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null,"type"?: Database["public"]['Enums']["customer_type"]
+                    "alias"?: string | null,"brewery_id": string,"country"?: string,"created_at"?: string,"id"?: string,"license_no"?: string | null,"name": string,"payment_terms"?: string,"qbo_customer_id"?: string | null,"qbo_realm_id"?: string | null,"release_delay_days"?: number,"release_share_pct"?: number | null,"sale_channel_id": string,"state"?: string | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null,"type"?: Database["public"]['Enums']["customer_type"]
                   }
                   Update: {
-                    "alias"?: string | null,"bill_address1"?: string | null,"bill_address2"?: string | null,"bill_city"?: string | null,"bill_state"?: string | null,"bill_zip"?: string | null,"billing_email"?: string | null,"brewery_id"?: string,"country"?: string,"created_at"?: string,"id"?: string,"license_no"?: string | null,"name"?: string,"payment_terms"?: string,"phone"?: string | null,"qbo_customer_id"?: string | null,"qbo_realm_id"?: string | null,"qbo_sync_state"?: string | null,"qbo_sync_token"?: string | null,"release_delay_days"?: number,"release_share_pct"?: number | null,"sale_channel_id"?: string,"state"?: string | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null,"type"?: Database["public"]['Enums']["customer_type"]
+                    "alias"?: string | null,"brewery_id"?: string,"country"?: string,"created_at"?: string,"id"?: string,"license_no"?: string | null,"name"?: string,"payment_terms"?: string,"qbo_customer_id"?: string | null,"qbo_realm_id"?: string | null,"release_delay_days"?: number,"release_share_pct"?: number | null,"sale_channel_id"?: string,"state"?: string | null,"tax_treatment"?: Database["public"]['Enums']["tax_treatment"] | null,"type"?: Database["public"]['Enums']["customer_type"]
                   }
                   Relationships: [
                     {
@@ -2999,58 +2999,6 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
-                },"qbo_customer_decisions": {
-                  Row: {
-                    "brewery_id": string,"customer_id": string | null,"decided_at": string,"decided_by": string,"decision": string,"id": string,"qbo_customer_id": string,"realm_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "brewery_id": string,"customer_id"?: string | null,"decided_at"?: string,"decided_by": string,"decision": string,"id"?: string,"qbo_customer_id": string,"realm_id": string
-                  }
-                  Update: {
-                    "brewery_id"?: string,"customer_id"?: string | null,"decided_at"?: string,"decided_by"?: string,"decision"?: string,"id"?: string,"qbo_customer_id"?: string,"realm_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "qbo_customer_decisions_brewery_id_fkey"
-      columns: ["brewery_id"]
-isOneToOne: false
-      referencedRelation: "breweries"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "qbo_customer_decisions_brewery_id_realm_id_qbo_customer_id_fkey"
-      columns: ["brewery_id","realm_id","qbo_customer_id"]
-isOneToOne: false
-      referencedRelation: "qbo_customer_snapshots"
-      referencedColumns: ["brewery_id","realm_id","qbo_customer_id"]
-    },{
-      foreignKeyName: "qbo_customer_decisions_customer_id_brewery_id_fkey"
-      columns: ["customer_id","brewery_id"]
-isOneToOne: false
-      referencedRelation: "customers"
-      referencedColumns: ["id","brewery_id"]
-    }
-                  ]
-                },"qbo_customer_snapshots": {
-                  Row: {
-                    "active": boolean,"bill_address1": string | null,"bill_address2": string | null,"bill_city": string | null,"bill_state": string | null,"bill_zip": string | null,"brewery_id": string,"company_name": string | null,"display_name": string,"email": string | null,"phone": string | null,"qbo_customer_id": string,"qbo_updated_at": string,"read_at": string,"realm_id": string,"sync_token": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "active": boolean,"bill_address1"?: string | null,"bill_address2"?: string | null,"bill_city"?: string | null,"bill_state"?: string | null,"bill_zip"?: string | null,"brewery_id": string,"company_name"?: string | null,"display_name": string,"email"?: string | null,"phone"?: string | null,"qbo_customer_id": string,"qbo_updated_at": string,"read_at": string,"realm_id": string,"sync_token": string
-                  }
-                  Update: {
-                    "active"?: boolean,"bill_address1"?: string | null,"bill_address2"?: string | null,"bill_city"?: string | null,"bill_state"?: string | null,"bill_zip"?: string | null,"brewery_id"?: string,"company_name"?: string | null,"display_name"?: string,"email"?: string | null,"phone"?: string | null,"qbo_customer_id"?: string,"qbo_updated_at"?: string,"read_at"?: string,"realm_id"?: string,"sync_token"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "qbo_customer_snapshots_brewery_id_fkey"
-      columns: ["brewery_id"]
-isOneToOne: false
-      referencedRelation: "breweries"
-      referencedColumns: ["id"]
-    }
-                  ]
                 },"qbo_pushes": {
                   Row: {
                     "attempt_reason": string,"brewery_id": string,"connection_id": string,"created_at": string,"entity_type": string,"error": string | null,"finish_request_id": string,"finished_at": string | null,"id": string,"invoice_id": string,"local_snapshot": NonNullable<Json>,"provider_request_id": string,"qbo_entity_id": string | null,"realm_id": string,"request_body": string,"response": Json | null,"status": Database["public"]['Enums']["qbo_sync_status"],"supersedes_push_id": string | null
@@ -3317,14 +3265,14 @@ isOneToOne: false
                   ]
                 },"recipes": {
                   Row: {
-                    "base_recipe_id": string | null,"brand_id": string | null,"brewery_id": string,"created_at": string,"default_price_group_id": string | null,"id": string,"name": string | null,"note": string | null
+                    "base_recipe_id": string | null,"brand_id": string | null,"brewery_id": string,"created_at": string,"id": string,"name": string | null,"note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
+                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id": string,"created_at"?: string,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Update: {
-                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"default_price_group_id"?: string | null,"id"?: string,"name"?: string | null,"note"?: string | null
+                    "base_recipe_id"?: string | null,"brand_id"?: string | null,"brewery_id"?: string,"created_at"?: string,"id"?: string,"name"?: string | null,"note"?: string | null
                   }
                   Relationships: [
                     {
@@ -3351,12 +3299,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "breweries"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "recipes_default_price_group_id_brewery_id_fkey"
-      columns: ["default_price_group_id","brewery_id"]
-isOneToOne: false
-      referencedRelation: "price_groups"
-      referencedColumns: ["id","brewery_id"]
     }
                   ]
                 },"releases": {
@@ -5662,12 +5604,6 @@ isOneToOne: false
 "customers_missing_portal_email":
 { Args: { "p_brewery": string }; Returns: {
               "alias": string | null,
-"bill_address1": string | null,
-"bill_address2": string | null,
-"bill_city": string | null,
-"bill_state": string | null,
-"bill_zip": string | null,
-"billing_email": string | null,
 "brewery_id": string,
 "country": string,
 "created_at": string,
@@ -5675,11 +5611,8 @@ isOneToOne: false
 "license_no": string | null,
 "name": string,
 "payment_terms": string,
-"phone": string | null,
 "qbo_customer_id": string | null,
 "qbo_realm_id": string | null,
-"qbo_sync_state": string | null,
-"qbo_sync_token": string | null,
 "release_delay_days": number,
 "release_share_pct": number | null,
 "sale_channel_id": string,
