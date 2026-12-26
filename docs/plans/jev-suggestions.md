@@ -25,9 +25,8 @@ material's category is `hop`. A hop saved as `other` silently drops out of the I
   unsaved input.
 
 Reuse for the next suggestion: `acceptedSuggestion` (`lib/mgr/suggestion-key.ts`), the
-`suggestion` control on `E.pick`, `confidentChoice` and `resolveDecisionModel`
-(`lib/mgr/material-category-suggestion.ts`), and the experiment script's shape. Add a new
-question module and query. A free-text field (`E.edit`) has no muted Tab suggestion yet.
+`suggestion` control on `E.pick`, and `confidentChoice` and `resolveDecisionModel`
+(`lib/mgr/material-category-suggestion.ts`). Add a new question module and query. A free-text field (`E.edit`) has no muted Tab suggestion yet.
 
 ## Model access
 
@@ -51,7 +50,8 @@ skipped for this case.
 - Saving a key first asks TypeSafe one fixed made-up name ("Citra T-90"). A 401 or 403
   refuses the key. Any other failure answers 502 and saves nothing. Before this check, a
   mistyped key saved and every suggestion failed silently.
-- `TYPESAFE_API_KEY` in the environment is read only by the experiment scripts.
+- `TYPESAFE_API_KEY` in the environment is read only by
+  `scripts/experiment-production-attention.ts`.
 
 ## Outcomes
 
@@ -89,7 +89,7 @@ a keyword lookup. All names are made up. If the script is gone from the tree, fi
 | Keyword lookup first, then Jev at 0.9 | 95.2% / 95.9% | 97.5% / 100% |
 
 - **The first case set overstated accuracy (97.5%).** Thirteen of its 40 names appear in
-  the kind descriptions Jev reads. A test keeps both holdouts free of such names.
+  the kind descriptions Jev reads. Both holdouts were kept free of such names.
 - **The clean holdout's keyword scores are optimistic.** The keyword lists were written
   after reading it. They were written before the messy names existed.
 - **Yeast lab codes, brand names, nutrients and enzymes are the weak spots.** The chemical

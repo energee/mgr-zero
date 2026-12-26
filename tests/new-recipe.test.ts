@@ -17,6 +17,7 @@ import { EMPTY_WATER, INGREDIENT_STAGES } from "../lib/mgr/recipe-process-view";
 import { RecipeView } from "../components/mgr/views/recipe";
 import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
 import { recipeHazyV4 } from "./fixtures/production";
+import { helpTexts } from "./help-texts";
 
 const src = (f: string) => readFileSync(f, "utf8");
 
@@ -45,8 +46,9 @@ describe("Recipe creation", () => {
 
   it("offers Starts from among the parent fields only when there are bases to start from", () => {
     const bases = [{ value: "r-base", label: "House sour" }];
-    const fields = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [], bases, values: { name: "", brandId: "", note: "", baseId: "r-base" }, onChange: () => {} }));
-    expect(fields).toMatch(/Starts from · optional/);
+    const view = createElement(NewRecipeFieldsView, { brands: [], bases, values: { name: "", brandId: "", note: "", baseId: "r-base" }, onChange: () => {} });
+    expect(helpTexts(view)["Starts from · optional"]).toBe("For a beer split from another recipe's batch. It has no brew day of its own, so list only what goes in after the split.");
+    const fields = renderToStaticMarkup(view);
     expect(fields).toContain("House sour");
     expect(renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [] }))).not.toMatch(/Starts from/);
   });
@@ -295,11 +297,11 @@ describe("Recipe creation", () => {
 describe("recipe form copy (#1139)", () => {
   const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
 
-  it("the brand note says what to do, in brewer words", () => {
-    const fields = html(createElement(NewRecipeFieldsView, { brands: [] }));
-    expect(fields).toContain("The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.");
-    // Schedule batch starts at Not decided whatever recipe is picked, so the note promises no pre-fill.
-    expect(fields).not.toMatch(/intent only|identity is required|New batches start/);
+  it("the Brand ⓘ says what to do, in brewer words", () => {
+    const brand = helpTexts(createElement(NewRecipeFieldsView, { brands: [] }))["Brand · optional"];
+    expect(brand).toContain("The recipe is called by the brand it brews. Not decided yet? Name the recipe yourself");
+    // Schedule batch starts at Not decided whatever recipe is picked, so the ⓘ promises no pre-fill.
+    expect(brand).not.toMatch(/intent only|identity is required|New batches start/);
   });
 
   it("each column's add-ingredient action reads like every other create action", () => {

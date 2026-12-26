@@ -9,6 +9,7 @@ import { ContractView } from "../components/mgr/views/contract";
 import { ContractsView } from "../components/mgr/views/contracts";
 import { CycleCountView, CycleCountFooter } from "../components/mgr/views/cycle-count";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { NONE } from "../components/ui/select";
 import { MaterialView } from "../components/mgr/views/material";
 import { MaterialsOnHandView } from "../components/mgr/views/materials-on-hand";
@@ -330,7 +331,7 @@ describe("Purchase orders", () => {
   it("draft receiving keeps counts read-only and only offers the send attestation", () => {
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, state: "draft" } }));
     expect(html).toContain("Mark sent");
-    expect(html).toContain("nothing is emailed");
+    expect(html).toContain("MGR does not email the vendor.");
     expect(html).not.toContain("Receive purchase order");
     expect(html).not.toContain('type="number"');
     const receiving = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { title: "Actual PO", lines: [{ key: "line-id", title: "Actual material", detail: "expected 4", qty: "5.5", lot: "" }] } }));
@@ -440,9 +441,21 @@ describe("receipt Bill presentation", () => {
     expect(bill.mappingHref).toBeUndefined();
     const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
     expect(html).toContain("Posting result unknown");
+    // The receipt's own note is drawn only when there is one.
+    const notes = (info: string) => htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, info } })).match(/role="note"/g)?.length ?? 0;
+    expect(notes("Quantities were corrected.")).toBe(notes("") + 1);
     expect(html).toContain("Retry exact Bill");
-    expect(html).toContain("original provider request ID");
+    expect(html).toContain("sends the same Bill only if it is missing");
     expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  it("says before posting how a Bill is worked out, and that it is paid and corrected in QuickBooks", () => {
+    const bill = receiptBillPresentation(receipt, admin);
+    expect(bill.action).toBe("post");
+    const note = vi.spyOn(E, "note");
+    htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
+    expect(note.mock.calls.flat()).toContain("Creates one Bill for this receipt, at each line's unit cost × counted quantity. Pay it and make later corrections in QuickBooks.");
+    note.mockRestore();
   });
 
   it("makes a rejected Bill an explicit corrected attempt against the latest receipt, not an unknown retry", () => {
@@ -489,9 +502,10 @@ describe("receipt Bill presentation", () => {
     const bill = receiptBillPresentation({ ...receipt, qbo_bill_status: "pushed", qbo_bill_id: "731", qbo_bill_receipt_id: "original" }, admin);
     expect(bill.action).toBeUndefined();
     expect(bill.receiptId).toBe("original");
-    const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill } }));
+    const view = createElement(ReceiptView, { model: { ...receiptPoPartial, bill } });
+    const html = htmlOf(view);
     expect(html).toContain("Bill posted, adjust in QuickBooks");
-    expect(html).toContain("Bill payments are managed only in QuickBooks");
+    expect(helpTexts(view)["QuickBooks Bill"]).toBe("Pay the Bill in QuickBooks. MGR does not record or sync Bill payments.");
     expect(html).not.toContain("Post Bill to QuickBooks");
     expect(html).toContain("Correct receipt");
   });
@@ -616,13 +630,16 @@ describe("Materials", () => {
   it("MaterialView names each unit field and explains them in plain words", () => {
     const pick = vi.spyOn(E, "pick");
     const edit = vi.spyOn(E, "edit");
+    const help = vi.spyOn(E, "help");
     const html = htmlOf(createElement(MaterialView, { model: materialCitra }));
     expect(pick).toHaveBeenCalledWith("Base unit", "lb", expect.anything(), expect.anything());
     expect(pick).toHaveBeenCalledWith("Purchase unit", "each", expect.anything(), expect.anything());
     expect(edit).toHaveBeenCalledWith("Base units per purchase unit", "44", "number", undefined, expect.anything());
+    expect(help).toHaveBeenCalledWith(expect.stringContaining("For hops in 44 lb boxes: base unit lb, purchase unit each, 44 base units per purchase unit, sold by Box."), "About Base unit");
+    expect(help.mock.calls.join(" ")).not.toMatch(/schema/i);
     pick.mockRestore();
     edit.mockRestore();
-    expect(html).toContain("For hops bought in 44 lb boxes, set Base unit to lb, Purchase unit to each, Base units per purchase unit to 44, and Sold by to Box, so a recipe can read 23 boxes.");
+    help.mockRestore();
     expect(html).not.toMatch(/schema/i);
   });
 
@@ -706,7 +723,7 @@ describe("Materials", () => {
       expect(call[1]).toBe(NONE);
       expect(call[2]).toEqual([{ value: NONE, label: "None" }, ...words]);
       // One row: the pack size, then the word for it.
-      const row = html.slice(html.indexOf("Base units per purchase unit"), html.indexOf("Base unit is what recipes"));
+      const row = html.slice(html.indexOf("Base units per purchase unit"), html.indexOf("Price per purchase unit"));
       expect(row).toMatch(/<label[^>]*>Sold by<\/label>/);
       expect(html).not.toContain("can be changed but not cleared");
       expect(html).not.toContain("23 bags");
@@ -791,7 +808,7 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
-    expect(html).toContain("When Planning lists a material short and it resolves to this vendor, its buy-by date is the needed-by date less this many business days (Monday to Friday). Received orders show a separate observed average, in calendar days.");
+    expect(helpTexts(createElement(VendorView, { model: vendorEdit }))["Lead time (business days)"]).toBe("Planning's buy-by date is the needed-by date less this many business days (Monday to Friday).");
   });
 
   it("the live vendor form mounts the shared controlled body", () => {
@@ -1058,8 +1075,8 @@ it("receipt history uses frozen units and names and exposes explicit revision li
   const model = toPostedReceiptViewProps(snapshot, "old", "/purchase-orders/po")!;
   expect(model.tape[0][0]).toBe("+15 lb Original malt · receipt");
   expect(model.tape[0][1]).toContain("MALT-A · best by Jan 1, 2027");
-  expect(model.info).toMatch(/^Received Sep 20, 2026\./);
-  expect(model.info).toContain("superseded");
+  expect(model.title).toContain("receipt Sep 20, 2026");
+  expect(model.info).toBe("A newer correction replaced this receipt.");
 });
 
 // Labels are priced per thousand, so a purchase price may carry four decimals of a cent (8.25 cents).
@@ -1143,7 +1160,7 @@ describe("a purchase price with a fraction of a cent", () => {
 describe("past PO Expected date (#1489)", () => {
   const html = (expected: string) => htmlOf(createElement(NewPoView, { controls: draftControls(), model: { ...newPoDraft, expected, today: "2026-10-23" } }));
   it("warns before the brewery's today without blocking Save draft", () => {
-    expect(html("2026-10-03")).toContain("This expected date is in the past for your brewery. You can still save the PO.");
+    expect(html("2026-10-03")).toContain("This date is in the past. You can still save the PO.");
     expect(html("2026-10-24")).not.toContain("in the past");
     expect(html("")).not.toContain("in the past");
   });

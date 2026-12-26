@@ -81,7 +81,7 @@ describe("Ask MGR failure recovery (#1294)", () => {
     const html = renderToStaticMarkup(createElement(ComposerConversationView, {
       messages: [{ id: "failed-turn", role: "user", content: "Check inventory" }],
     }));
-    expect(html).toContain("No MGR response was saved for this message. Send it again to retry; if Ask MGR still cannot answer, it says why here.");
+    expect(html).toContain("No MGR response was saved for this message. Send it again.");
     expect(html).not.toContain("fermentation readings");
   });
 

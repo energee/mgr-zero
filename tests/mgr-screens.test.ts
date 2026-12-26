@@ -10,6 +10,7 @@ import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { recipeIbu } from "../lib/recipe-ibu";
 import { figureStrip, outcomeSummary, outcomeTable, recipeHistory, type RecipeOutcome } from "../lib/mgr/recipe-view";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { AppShell } from "../components/mgr/app-shell";
 import { DatePicker } from "../components/mgr/date-picker";
 import { RecipeView } from "../components/mgr/views/recipe";
@@ -95,7 +96,6 @@ import { toSkuViewProps } from "../lib/mgr/sku-view";
 import { toPriceGroupViewProps } from "../lib/mgr/price-group-view";
 import { toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
 import { toShopViewProps } from "../lib/mgr/shop-view";
-import { toReviewOrderViewProps } from "../lib/mgr/review-order-view";
 import { toPortalOrderViewProps } from "../lib/mgr/portal-order-view";
 import { toPortalOrdersViewProps } from "../lib/mgr/portal-orders-view";
 import { toPortalInvoicesViewProps } from "../lib/mgr/portal-invoices-view";
@@ -121,7 +121,6 @@ import { toShipViewProps } from "../lib/mgr/ship-view";
 import { toReturnCreditViewProps } from "../lib/mgr/return-credit-view";
 import { toAcceptInviteViewProps } from "../lib/mgr/entry-view";
 import { toLocationsViewProps } from "../lib/mgr/locations-view";
-import { toRecordMovementViewProps } from "../lib/mgr/record-movement-view";
 import { recipeHazyV4, recipesList, MASH_STEPS, FERM_STAGES, WATER_HAZY, batchesBrewer, brewDayTurnsHazy, scheduleBatchHazy, cellarTransferPlannedBatch, cellarAdditionCitra, cellarMapBrewer, hazyCloseFields } from "./fixtures/production";
 import { weeklyCount, tapBoard, tapBoardSkus, taproomVariance } from "./fixtures/taproom";
 import { waterProfiles, catalogBrands, skuHazyHalf, formatsInventory, formatCan } from "./fixtures/catalog";
@@ -130,7 +129,7 @@ import { materialCitra, cycleCountCans, newPoDraft, receivePoSent, purchaseOrder
 import { priceGroupTwo, pricingGrid } from "./fixtures/pricing";
 import { searchPalette } from "./fixtures/search";
 import { schedulePackagingRun, repackCase, packagingRuns } from "./fixtures/packaging";
-import { ridgelineShop, ridgelineReviewOrder } from "./fixtures/portal";
+import { ridgelineReviewModel, ridgelineShop } from "./fixtures/portal";
 import { portalOrdersList, portalOrderChangedAfterConfirm } from "./fixtures/portal-orders";
 import { portalInvoicesRidgeline, portalInvoiceUnpaid } from "./fixtures/portal-invoices";
 import { invoiceLocalPartlyPaid } from "./fixtures/invoice";
@@ -263,8 +262,22 @@ describe("Product views and shared controls", () => {
     expect(ingredientHtml).toMatch(/<input[^>]*aria-label="Quantity per bbl \(lb\)"[^>]*value="45"/);
   });
 
+  it("says when a material's own price is used", () => {
+    expect(helpTexts(createElement(MaterialView, { model: materialCitra }))["Price per purchase unit ($) · optional"]).toBe("Recipes cost this material at its last receipt. Until it has one, they use this price.");
+  });
+
   it("asks for alpha acid when editing a hop", () => {
     expect(plain(markup(createElement(MaterialView, { model: materialCitra })))).toContain("Alpha acid % · optional");
+  });
+
+  it("steps extract potential and mash pH by their own small step, because one jumps across the range", () => {
+    const edit = vi.spyOn(E, "edit");
+    markup(createElement(MaterialView, { model: { ...materialCitra, kind: "Malt" } }));
+    markup(createElement(WaterView, { water: WATER_HAZY, profiles: [], materials: [] }));
+    const controls = Object.fromEntries(edit.mock.calls.map(call => [call[0], call[4]]));
+    edit.mockRestore();
+    expect(controls["Extract potential · optional"]).toMatchObject({ step: 0.001, fineStep: true });
+    expect(controls["Target mash pH"]).toMatchObject({ step: "0.01", fineStep: true });
   });
 
   it("draws the recipe's IBU beside its prediction, and states what a gap reads", () => {
@@ -320,10 +333,11 @@ describe("Product views and shared controls", () => {
   });
 
   it("gives a price group a position and a cost ceiling, and no prices of its own", () => {
-    const drawn = plain(markup(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) })));
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) });
+    const drawn = plain(markup(view));
     expect(drawn).toContain("Position");
     expect(drawn).toContain("Cost ceiling");
-    expect(drawn).toMatch(/suggest/i);
+    expect(helpTexts(view)["Cost ceiling ($/bbl) · optional"]).toBe("A brand’s page suggests the first group, from the top row down, whose ceiling is at or above the brand’s recipe cost.");
     expect(drawn).toContain("none");
     expect(drawn).toContain("UPC · case · 24×16oz");
   });
@@ -625,7 +639,7 @@ describe("Product views and shared controls", () => {
     const html = renderToStaticMarkup(createElement(BrewDayView, { model: { ...planned, cancelled: true } }));
     expect(html).toMatch(/>Cancelled<\/[^>]+>[\s\S]*0\.5 bbl · Oct 15, 2026/);
     expect(html).not.toMatch(/>Planned</);
-    expect(html).toContain("This plan remains in history");
+    expect(html).toContain("Cancelled. It no longer creates demand.");
     expect(html).not.toContain("Record brew day");
     expect(html).not.toContain("Confirm actual ingredients");
   });
@@ -783,9 +797,8 @@ describe("Product views and shared controls", () => {
 
   it("lets buyers edit quantities both in the shop and in review", () => {
     const shop = markup(createElement(ShopView, { model: toShopViewProps(ridgelineShop) }));
-    const reviewModel = toReviewOrderViewProps(ridgelineReviewOrder);
-    const review = markup(createElement(ReviewOrderView, { model: reviewModel }))
-      + markup(E.pin(createElement(ReviewOrderFooter, { label: reviewModel.placeVerb })));
+    const review = markup(createElement(ReviewOrderView, { model: ridgelineReviewModel }))
+      + markup(E.pin(createElement(ReviewOrderFooter, { label: ridgelineReviewModel.placeVerb })));
     expect(shop.match(/<input[^>]*type="number"/g)!.length).toBeGreaterThanOrEqual(3);
     for (const value of [4, 6, 0]) expect(shop).toContain(`value="${value}"`);
     expect(review.match(/<input[^>]*type="number"/g)).toHaveLength(2);
@@ -843,7 +856,7 @@ describe("Product views and shared controls", () => {
 
   it("keeps decimal entry and the pinned commit on quantity forms", () => {
     for (const [node, verb] of [
-      [createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }), "Record movement"],
+      [createElement(RecordMovementView, { model: recordMovementFestival }), "Record movement"],
       [createElement(CellarAdditionView, { model: cellarAdditionCitra }), "Record addition"],
       [createElement(CellarTransferView, { model: cellarTransferPlannedBatch }), "Record transfer"],
       [createElement(CycleCountView, { model: cycleCountCans }), "Record count"],
@@ -951,6 +964,10 @@ describe("Product views and shared controls", () => {
     expect(firstRun).toContain(">Add location<");
   });
 
+  it("says Work is a short list, without naming tabs a wide window hides", () => {
+    expect(helpTexts(createElement(WorkView, { model: toWorkViewProps(workWarehouse) })).Queue).toBe("Only what needs attention, not every record.");
+  });
+
   it("uses tabs for Work kinds, multiple toggles for staff roles and a link for password recovery", () => {
     for (const [node, title] of [
       [createElement(WorkView, { model: toWorkViewProps(workWarehouse) }), "Work"],
@@ -974,11 +991,10 @@ describe("Product views and shared controls", () => {
     const member = markup(createElement(TeamMemberView, { name: "Brewer <brewer@example.test>", savedRoles: ["brewer"] }));
     expect(member).toContain('aria-label="Roles"');
     expect(member).toContain('data-slot="toggle-group-item"');
-    expect(member).toContain("Choose one or more roles");
     expect(member).not.toContain('data-slot="select-trigger"');
     expect(member).not.toContain('role="switch"');
     expect(markup(createElement(EntryView, { model: signIn }))).toMatch(/<a [^>]*>Forgot password\?<\/a>/);
-    const move = markup(createElement(RecordMovementView, { model: toRecordMovementViewProps(recordMovementFestival) }));
+    const move = markup(createElement(RecordMovementView, { model: recordMovementFestival }));
     expect(move).toContain("md:hidden");
     expect(move).toContain("hidden md:block");
   });
@@ -1037,6 +1053,7 @@ describe("Product views and shared controls", () => {
       const html = markup(node);
       expect(html).toMatch(/<h1[^>]*>[^<]*<\/h1><button[^>]*aria-label="About this page"/);
       expect(html).not.toContain(intro);
+      expect(helpTexts(node)["this page"]).toContain(intro);
     }
   });
 
@@ -1090,6 +1107,7 @@ describe("Product views and shared controls", () => {
       deliveryOutcome: "delivered",
     });
     expect(markup(createElement(OrderView, { model: staff }))).toContain("Delivered");
+    expect(helpTexts(createElement(OrderView, { model: staff })).History).toBe(`Times are in brewery time, ${staff.timeZone}.`);
     expect(buyerStatus("shipped", "2026-09-10", "Sep 11, 2026")).toBe("Shipped Sep 11, 2026");
     expect(buyerStatus("cancelled", "2026-09-10")).toBe("Cancelled");
   });
