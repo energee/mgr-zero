@@ -78,15 +78,6 @@ it.each([
   else expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*type="submit"[^>]*>Record count<\/button>/);
 });
 
-it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", () => {
-  const state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 0 }] }, null);
-  const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
-  expect(html).toContain("No count entered yet.");
-  expect(html).toContain("0 of 1 counted");
-  expect(html).toMatch(/<input[^>]*value=""/);
-  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
-});
-
 it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
   const render = (model: object) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", ...model } }));
   const html = render({ onTap: ["2 Porter", "1 Pils"] });

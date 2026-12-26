@@ -264,6 +264,16 @@ describe("Ship view", () => {
     ]);
   });
 
+  it("treats a line picked below ordered as short, even when all of the pick ships (#2528)", () => {
+    const lines = orderShipOnDelivery.lines.map(line => line.id === "l-pils" ? { ...line, qty_picked: 8, qty_shipped: 8 } : line);
+    const model = toShipViewProps({ ...orderShipOnDelivery, lines });
+    expect(model.lines.map(line => [line.detail, line.tone])).toEqual([["ordered 4 · picked 4", "ok"], ["ordered 10 · picked 8", "w"]]);
+    expect(model.shortNote).toMatch(/Shipping 8 of 10 Pils: the remaining 2 is cancelled/);
+    // The whole pick ships, so nothing is staged to put back.
+    expect(model.tape.map(row => row[0]).join()).not.toMatch(/restock/);
+    expect(html(createElement(ShipView, { model }))).toContain('aria-label="Pils · 16 oz case shortage reason"');
+  });
+
   it("the invoice-now drawing still shows Reason required and Ship order", () => {
     const markup = html(createElement(ShipView, {
       model: toShipViewProps(orderShipInvoice),
