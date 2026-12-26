@@ -217,6 +217,9 @@ describe("production-readiness workflow contract", () => {
   // the other worktrees share.
   it("keeps the tracked pre-push gate to the checks worth a local minute", () => {
     expect(hook).toContain("scripts/pre-push.sh");
+    // Work branches start from dev. Compared with main, every branch carries
+    // dev's unreleased code and a docs-only push never skips the gate.
+    expect(prePush).toContain("git diff --name-only origin/dev...HEAD");
     for (const command of ["bun run lint", "bunx tsc --noEmit"]) {
       expect(prePush).toContain(command);
     }
