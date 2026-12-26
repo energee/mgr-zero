@@ -11,9 +11,9 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
-import { brewTargets, cellarPlanRows } from "@/lib/mgr/brew-prep-view";
+import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { CellarPlan } from "./brew-prep";
@@ -81,6 +81,17 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const value = onChange ? model : draft;
   const change = (patch: Partial<BrewDayViewModel>) => { setDraft({ ...value, ...patch }); onChange?.(patch); };
   const patchActual = (key: string, patch: Partial<BrewActualDraft>) => change({ actuals: (value.actuals ?? []).map(item => item.key === key ? { ...item, ...patch } : item), confirmEmpty: false });
+  /** A row's source pick. An added turn's recipe row is named for its ingredient and lists only that material. */
+  const sourcePick = (row: BrewActualDraft, number: number) => {
+    const line = turnLine(value, row), sources = value.sources ?? [];
+    const options = line ? sourceChoices(sources, line.material_id)
+      : sources.map(source => ({ value: brewSourceKey(source), label: `${source.material_name} · ${source.lot_code ?? "Untracked"} · ${source.location_name} / ${source.bin_name} · ${source.qty} ${source.unit} available` }));
+    return E.pick(line ? `${line.materialName} source` : `Material source ${number}`, row.source, options, {
+      id: `${id}-${row.key}-source`, required: true, forward: true, placeholder: "Choose exact source",
+      empty: line && { text: `No ${line.materialName} in stock.` },
+      onChange: source => patchActual(row.key, { source }),
+    });
+  };
   const vessel = value.vessels.find(item => item.id === value.vesselId);
   const ready = canRecordBrewDay(value);
   const errors = processErrors(value.process ?? {});
@@ -152,9 +163,9 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
           {E.ttl("Confirm actual ingredients")}
           {E.info("Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit.")}
           {(value.actuals ?? []).map((row, index) => <fieldset key={row.key} disabled={busy} className="flex flex-col gap-2 rounded border p-3">
-            {E.pick(`Material source ${index + 1}`, row.source, (value.sources ?? []).map(source => ({ value: brewSourceKey(source), label: `${source.material_name} · ${source.lot_code ?? "Untracked"} · ${source.location_name} / ${source.bin_name} · ${source.qty} ${source.unit} available` })), { required: true, forward: true, placeholder: "Choose exact source", onChange: source => patchActual(row.key, { source }) })}
+            {sourcePick(row, index + 1)}
             {E.pick("Stage", row.stage, INGREDIENT_STAGE_OPTIONS, { onChange: stage => patchActual(row.key, { stage: stage as IngredientStage }) })}
-            {E.edit("Actual quantity", row.qty, "number", undefined, { min: "0", step: "0.0001", required: true, onChange: qty => patchActual(row.key, { qty }) })}
+            {E.edit("Actual quantity", actualQty(value, row), "number", undefined, { min: "0", step: "0.0001", required: true, onChange: qty => patchActual(row.key, { qty }) })}
             {E.btn("Remove ingredient", busy ? "g disabled" : "g", undefined, () => change({ actuals: value.actuals!.filter(item => item.key !== row.key) }))}
           </fieldset>)}
           {E.btn("Add ingredient", busy ? "g disabled" : "g", undefined, () => change({ actuals: [...(value.actuals ?? []), { key: crypto.randomUUID(), source: "", stage: "other", qty: "" }], confirmEmpty: false }))}
