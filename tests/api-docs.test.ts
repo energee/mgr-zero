@@ -266,10 +266,11 @@ describe("HTTP API reference", () => {
 
   // The errors page is the caller's whole failure contract, so a code it does not explain is a dead end.
   it("explains every error code a command names", () => {
-    const files = ["app/api/command/route.ts", "lib/request-json.ts", "lib/supabase/invites.ts", "lib/qbo.ts", "lib/pos.ts",
+    const files = ["app/api/command/route.ts", "lib/request-json.ts", "lib/supabase/invites.ts", "lib/supabase/integration-tokens.ts", "lib/qbo.ts", "lib/pos.ts",
       ...readdirSync(resolve(root, "lib/commands")).filter((file) => file.endsWith(".ts")).map((file) => `lib/commands/${file}`)];
-    const raised = files.flatMap((file) => [...read(file).matchAll(/CommandError\((?:"[^"\n]*"|[^;"\n])*?,\s*\d{3},\s*"([a-z_]+)"/g)].map((match) => match[1]));
-    expect(raised).toContain("invite_failed");
+    const raised = files.flatMap((file) => [...read(file).matchAll(/(?:CommandError|super)\((?:"[^"\n]*"|[^;"])*?,\s*\d{3},\s*"([a-z_]+)"/g)].map((match) => match[1]));
+    // A throw on one line, one over several lines, and a CommandError subclass.
+    expect(raised).toEqual(expect.arrayContaining(["invite_failed", "square_order_invalid", "rate_limited"]));
     const documented = API_ERRORS.map((error) => error.code);
     expect([...new Set(raised)].filter((code) => !documented.includes(code))).toEqual([]);
   });
