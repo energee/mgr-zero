@@ -57,6 +57,9 @@ The Brewer's Report of Operations (TTB F 5130.9) is a monthly balance per tax cl
 - **Taproom sales are taxpaid removals**, in the same bucket as domestic sales, never samples.
 - Samples, donations, festival pours, destructions and losses are distinct removal types
   with distinct tax treatment. Classify at the ledger, not at report time.
+- MGR has no donation type. Record donated beer as a $0 order on a taxable **Donations** sale
+  channel, so it counts as a taxpaid removal (owner, 2026-12-26). Whoever files the TTB report
+  must confirm this treatment before the first one is recorded.
 - All report volumes are barrels at exactly 31 US gallons, whatever the display unit.
 - A removal belongs to the month the beer *left*, not the month it was ordered or allocated. Beginning and ending inventory key on the same date, so a later fulfilment never rewrites a filed month. Store the filed snapshot (`report_filings`).
 - Production into finished goods belongs to the Packaged-on month. Packaging cannot be dated into a filed month or after today.

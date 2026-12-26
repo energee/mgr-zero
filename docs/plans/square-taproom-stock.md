@@ -248,10 +248,12 @@ difference.
   on the shelf and no sale follows before the count, Admin or Warehouse records
   an adjustment first, because a count cannot be above recorded stock.
 
-**The count accepts cases plus loose 4-packs.** This must ship before the first
-4-pack is removed. Today the count refuses to run on part of a case. The count
-and the menu both round to the nearest whole 4-pack. The menu rounds down today,
-which would hide one.
+**The count accepts cases plus loose 4-packs.** Ask the owner again before building
+this: on 2026-12-26 they kept counts in whole cases, with an opened case counted as
+one (`docs/plans/square-packaged-menu.md`). It must ship before the first 4-pack is
+removed. Today the count refuses to run on part of a case. The count and the menu
+both round to the nearest whole 4-pack. The menu rounds down today, which would hide
+one.
 
 **Square shows 4-packs left.** Square subtracts its own sales. MGR sends each
 restock once, as an adjustment, and only if it came after the latest count. Each
