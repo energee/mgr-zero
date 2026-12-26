@@ -15,7 +15,7 @@ tenancy     breweries brewery_users customer_users brewery_counters
 catalog     brands styles formats format_components format_bom skus catalog_categories
             brand_approvals cola_label_images price_groups price_group_barcodes sale_channels
             channel_prices releases
-customers   customers ship_tos qbo_customer_decisions qbo_customer_snapshots
+customers   customers ship_tos
 stock       locations bins inventory_movements lots transfers stock_transfers stock_transfer_lines
 orders      orders order_lines order_deposit_lines order_events allocations shipments deliveries routes
             invoices invoice_lines invoice_questions invoice_payments invoice_payment_voids

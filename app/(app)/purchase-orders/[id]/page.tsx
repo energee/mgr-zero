@@ -2,8 +2,8 @@
 // (get_purchase_order): header with the PO total, lines with their cost and
 // ordered / received / still due (derived from receipts, never stored; a draft
 // gives only ordered), receipts so far, and the one next
-// action for its state (po-actions.tsx): Mark sent (with Edit draft, the
-// Email button, draftEmail, and the label break note, labelBreakNote) or Receive,
+// action for its state (po-actions.tsx): Mark sent (with Edit draft and the
+// label break note, labelBreakNote) or Receive, both with the Email button (draftEmail),
 // then reason-bearing cancellation before receipts or short closure after
 // receiving, folded below it.
 import { cache } from "react";

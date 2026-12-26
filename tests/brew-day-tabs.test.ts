@@ -14,7 +14,8 @@ vi.mock("react", async original => ({ ...await original<typeof React>(), useStat
   const index = hooks.cursor++;
   if (!(index in hooks.values)) hooks.values[index] = initial;
   return [hooks.values[index], (next: unknown) => { hooks.values[index] = typeof next === "function" ? next(hooks.values[index]) : next; }];
-} }));
+}, useEffect: () => {} }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 const id = "11111111-1111-4111-8111-111111111111";
 const answers = vi.hoisted(() => ({} as Record<string, unknown>));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
@@ -61,7 +62,8 @@ function draw(tab: "prep" | "brew-day", model = saved) {
   return PlannedBatchForms({ tab, batchId: id, tabHrefs: { Prep: "/p", "Brew day": "/b" }, prep: model, brewDay: model }) as ReactElement<Parameters<typeof PrepForm>[0] & Parameters<typeof RecordBrewTimelineForm>[0]>;
 }
 const typedPulls = saved.ingredients.map(row => ({ ...row, packs: "3" }));
-const html = (node: ReactNode) => { hooks.values = hooks.values.slice(0, 2); hooks.cursor = 2; return renderToStaticMarkup(createElement("div", null, node)); };
+/** Rendered markup; the drawn form's own state starts after PlannedBatchForms' three. */
+const html = (node: ReactNode) => { hooks.values = hooks.values.slice(0, 3); hooks.cursor = 3; return renderToStaticMarkup(createElement("div", null, node)); };
 
 it("keeps the Brew day values and Prep pulls typed before a look at the other tab", () => {
   draw("brew-day").props.onChange({ process: { knockoutTempF: "71" }, initialBbl: "8.5" });

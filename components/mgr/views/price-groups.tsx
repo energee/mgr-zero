@@ -28,13 +28,14 @@ const LINE = "max-md:items-center max-md:justify-between max-md:gap-3 max-md:bor
 // A folded column shows only while the grid's switch is on (E.sw is the one switch inside it).
 const FOLDED = "hidden group-has-[[role=switch][data-state=checked]]/grid:max-md:flex group-has-[[role=switch][data-state=checked]]/grid:md:table-cell";
 
-/** One price cell: "$" and a decimal field, "—" when unpriced. Enter or leaving the input commits (live only). */
-export function PriceCellInput({ label, value, onChange, onCommit, disabled, error, status }: {
+/** One price cell: "$" and a decimal field, "—" when unpriced. Enter or leaving the input commits, Escape reverts (live only). */
+export function PriceCellInput({ label, value, onChange, onCommit, onRevert, disabled, error, status }: {
   /** Names the cell for assistive tech: group · format on channel. */
   label: string;
   value: string;
   onChange?: (value: string) => void;
   onCommit?: () => void | Promise<void>;
+  onRevert?: () => void;
   disabled?: boolean;
   error?: string | null;
   status?: string | null;
@@ -54,6 +55,7 @@ export function PriceCellInput({ label, value, onChange, onCommit, disabled, err
             // Left-aligned, so the amount sits beside its $ instead of across the cell.
             className="tabular-nums"
             onBlur={onCommit ? () => void onCommit() : undefined}
+            onKeyDown={onRevert ? (event) => { if (event.key === "Escape") onRevert(); } : undefined}
             {...(onChange ? { value, onChange: (event) => onChange(event.target.value) } : { defaultValue: value })} />
         </InputGroup>
       </div>

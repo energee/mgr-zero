@@ -124,7 +124,6 @@ export const RECORD_LABELS = {
   // Integrations. Square and QuickBooks records are keyed by the outside system's id.
   qbo_connection: { table: "qbo_connections", select: "id, realm_id, realm_label", label: row => (row.realm_label ?? row.realm_id) as string },
   pos_connection: { table: "pos_connections", select: "id, merchant_id, merchant_label", label: row => (row.merchant_label ?? row.merchant_id) as string },
-  qbo_customer: { table: "qbo_customer_snapshots", select: "qbo_customer_id, display_name", key: "qbo_customer_id", label: row => row.display_name as string },
   pos_location: { table: "pos_locations", select: "external_location_id, external_name", key: "external_location_id", label: row => row.external_name as string },
   pos_item: { table: "pos_catalog_variations", select: "external_item_id, external_item_name", key: "external_item_id", label: row => row.external_item_name as string },
   pos_variation: {
