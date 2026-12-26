@@ -1,5 +1,6 @@
 // The email job has no user session. Its service access is limited to delivery
-// leases/results and to reading and queuing the weekly release digest.
+// leases/results, to adding the order link to confirmations not yet tried, and
+// to reading and queuing the weekly release digest.
 import "server-only";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -32,9 +33,14 @@ export async function runOrderEmailBatch() {
   let deliveryId: string | undefined;
   try {
     const env = readOrderEmailEnv();
+    const portalUrl = new URL(readAppUrl()).origin;
     const db = createAdminClient();
-    stage = "lease";
+    // Saves the order link in confirmations no run has tried yet, so a retry repeats the same words.
+    stage = "link";
     category = "database";
+    const linked = await db.rpc("link_order_emails", { p_origin: portalUrl });
+    if (linked.error) throw linked.error;
+    stage = "lease";
     // Command unwrap logs raw DB messages; this internal job must not use that sink.
     const leased = await db.rpc("lease_order_emails", { p_from: env.from });
     if (leased.error) throw leased.error;

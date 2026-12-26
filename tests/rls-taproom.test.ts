@@ -457,6 +457,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("list_compliance_active_months");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
   readNames.push("list_pending_invitations");
+  // A customer's open buyer invitations return no rows to a caller without Admin or Sales.
+  readNames.push("list_customer_invitations");
   // Every staff role reads the brewery's Slack state and quiet hours (#1208).
   readNames.push("get_staff_chat_installation");
   // Saved COLA images expose only their brewery permit to staff, including Taproom.
@@ -490,6 +492,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
+  readSignatures.push("list_customer_invitations(uuid,uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
@@ -536,7 +539,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
     lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null], count_undelivered_order_emails: [],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
-    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()],
+    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()], link_order_emails: ["https://mgr.test"],
     store_integration_tokens: [B,"square",pos,f.owner.id,"fixture-access","fixture-refresh"], read_integration_tokens: [B,"square",pos,f.owner.id],
     read_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id], finish_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id,R(),0],
     read_portal_quote_tax_tokens: [B,f.customer.customerId,R(),f.taproom.id],
@@ -572,6 +575,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     complete_chat_delivery: [delivery,now,"fixture-conversation","fixture-message"], retry_chat_delivery: [delivery,now,now,"network"], suppress_chat_delivery: [delivery,now,"suppressed","fixture"],
     record_chat_callback_receipt: ["slack",B,R(),"action",f.taproom.id,"fixture-hash"], chat_assert_job: [], list_chat_scan_targets: [],
     enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"], reserve_slack_outcome: [R(),"Done"],
+    reserve_slack_run_notice: [R(),"Not started"], count_unanswered_slack_requests: [B],
     prepare_slack_proposal: [B,f.taproom.id,"client",R(),null,"create_bin",["warehouse"]],
     claim_slack_run: [B,null], claim_slack_routine: [B,null], record_slack_run: [R(),{},null], lease_slack_grant: [B,"hash"], save_slack_grant: [B,R(),"a","r",3600],
     claim_chat_callback_receipts: [1,now], complete_chat_callback_receipt: [callback,"ignored",null], get_chat_home_items: [I,f.taproom.id], get_chat_delivery_context: [delivery,now],

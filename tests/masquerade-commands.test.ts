@@ -63,7 +63,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe("masquerade command permissions", () => {
   it.each([
-    "invite_staff", "invite_customer_user", "resend_staff_invite", "update_staff_role",
+    "invite_staff", "invite_customer_user", "resend_staff_invite", "resend_customer_invite", "update_staff_role",
     "revoke_staff", "revoke_customer_user", "resend_account_invitation", "revoke_account_invitation",
     "connect_qbo", "disconnect_qbo", "connect_square", "disconnect_square",
     "begin_chat_installation", "begin_chat_reauthorization", "disable_chat_installation",

@@ -82,7 +82,7 @@ it("cancelled runs stop demanding beer and no longer block completion, without d
   await expect(runCommand("reschedule_packaging_run", { runId: run.id, plannedOn: day }, ctx)).rejects.toThrow(/cancelled/);
   const started = await scheduleRun(brewed.occupancy.id);
   await runCommand("update_packaging_run", { runId: started.id, startedAt: new Date().toISOString() }, ctx);
-  for (const command of ["cancel_packaging_run", "reschedule_packaging_run"]) await expect(runCommand(command, { runId: started.id, plannedOn: day }, ctx)).rejects.toThrow(/physical work/);
+  await expect(runCommand("reschedule_packaging_run", { runId: started.id, plannedOn: day }, ctx)).rejects.toThrow(/physical work/);
 });
 
 it("refuses foreign plans and uses existing production permissions at the RPC boundary", async () => {

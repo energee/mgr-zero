@@ -414,6 +414,14 @@ describe("Lot trace", () => {
     expect(shipTo({ label: "main", country: "US", address1: "1 Sample St", city: "Sample", state: "PA", zip: "19100" })).toBe("main · 1 Sample St · Sample, PA 19100");
   });
 
+  it("labels a reversed sample as a correction, on the trail and the movements", () => {
+    const model = toLotTraceViewProps({ ...lotTraceHazy, movements: [
+      { ...lotTraceHazy.movements[1], id: "back", qty: 2, bbl: 0.13, compensates_id: "sample" },
+    ] }, DEMO_TIME_ZONE);
+    expect(model.movements?.[0].title).toBe("+2 · Correction · Sample · Hazy IPA · 16 oz case");
+    expect(model.tape[0].label).toContain("Correction · Sample");
+  });
+
   it("rounds each movement's barrels like the balance and names the brand when the lot holds several SKUs", () => {
     const model = toLotTraceViewProps({
       ...lotTraceHazy,

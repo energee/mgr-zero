@@ -107,6 +107,25 @@ describe("Customer detail", () => {
     expect(markup).toMatch(/Ship-tos/);
   });
 
+  it("draws an invited buyer once, as an invitation that says whether it still works", () => {
+    const sentAt = "2026-12-02T02:00:00Z"; // still Dec 1 in New York
+    const invited = customerRidgeline.portalUsers![0]!;
+    const model = toCustomerViewProps({ ...customerRidgeline, timeZone: "America/New_York", invitations: [
+      { userId: invited.userId, inviteId: null, email: invited.email, sentAt, expired: false },
+      { userId: null, inviteId: "i1", email: "has-login@example.test", sentAt, expired: false },
+      { userId: null, inviteId: "i2", email: "late@example.test", sentAt, expired: true },
+    ] });
+    expect(model.portalUsers.map(u => u.email)).toEqual(["orders@ridgelinetap.com"]);
+    expect(model.invitations).toEqual([
+      { key: invited.userId, email: invited.email, detail: "Invited by email · sent Dec 1, 2026", expired: false },
+      { key: "i1", email: "has-login@example.test", detail: "Invited Dec 1, 2026 · accepts after signing in, no email sent", expired: false },
+      { key: "i2", email: "late@example.test", detail: "Invitation expired · sent Dec 1, 2026", expired: true },
+    ]);
+    const markup = html(createElement(CustomerView, { model: { ...model, portalUsers: [] }, detail: { invitationActions: { i2: "Resend it" } } }));
+    expect(markup).toMatch(/late@example\.test[\s\S]*Invitation expired · sent Dec 1, 2026[\s\S]*Resend it/);
+    expect(markup).not.toContain("No portal users yet");
+  });
+
   it("the live customer page and sheet share one body, which mounts CustomerView with no second E.* tree", () => {
     expect(readFileSync("app/(app)/customers/[id]/page.tsx", "utf8")).toMatch(/<CustomerDetail\b/);
     expect(readFileSync("app/(app)/customers/customer-sheet.tsx", "utf8")).toMatch(/<CustomerDetail\b/);

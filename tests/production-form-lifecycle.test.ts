@@ -6,6 +6,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
+import { CancelRun } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
@@ -33,7 +34,8 @@ const action = vi.hoisted(() => ({ busy: false, blocked: false, pending: null, e
 const context = { actorId: "11111111-1111-4111-8111-111111111111", breweryId: "22222222-2222-4222-8222-222222222222" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => context.breweryId, useCommandContext: () => context }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
+const useCommandAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: (...args: unknown[]) => { useCommandAction(...args); return action; } }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: vi.fn() }));
 
 function render<T>(component: () => T): T { hooks.cursor = 0; return component(); }
@@ -220,6 +222,12 @@ it("refreshes source balances even when the packaging BOM revision is unchanged,
   expect(action.run).not.toHaveBeenCalled();
   expect(close().props.model.plan.sources.every((source: { qty: number }) => source.qty === 0)).toBe(true);
   expect(action.setError).toHaveBeenCalledWith("The available material stock changed. Check the current sources and actuals, then close again.");
+});
+
+it("holds Cancel run behind an unresolved close of the same run", () => {
+  render(() => CancelRun({ runId: "run" }));
+  // The shared target is what makes the second request on a run wait for the first (beginRecovery's exclusiveTarget).
+  expect(useCommandAction).toHaveBeenLastCalledWith("run");
 });
 
 it("starts Correct counts from what is recorded and sends every count to the original bin", () => {

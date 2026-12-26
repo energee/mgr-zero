@@ -86,6 +86,8 @@ export type CustomerDetailSlot = {
    *  (the model's portalUsers `key`). A map, not a callback, because this view
    *  is a client component and the page renders the verbs on the server. */
   revokePortalUser?: Record<string, ReactNode>;
+  /** Resend and Cancel per open invitation, keyed like the model's invitations. */
+  invitationActions?: Record<string, ReactNode>;
 };
 
 export function CustomerView({
@@ -157,9 +159,12 @@ export function CustomerView({
                 : E.act("Invite")}
             </div>
             <p className="text-sm text-muted-foreground">Buyer access to orders and invoices.</p>
-            {model.portalUsers.length ? <div className="flex flex-col gap-3">
+            {model.portalUsers.length || model.invitations.length ? <div className="flex flex-col gap-3">
               {model.portalUsers.map(u => <div key={u.key}>
                 {E.row(u.email, "", detail ? detail.revokePortalUser?.[u.key] : <RevokePortalUserControl name={u.email} />)}
+              </div>)}
+              {model.invitations.map(i => <div key={i.key}>
+                {E.row(i.email, i.detail, detail?.invitationActions?.[i.key], i.expired ? "w" : "")}
               </div>)}
             </div> : <p className="py-6 text-sm font-medium">No portal users yet</p>}
           </section>}

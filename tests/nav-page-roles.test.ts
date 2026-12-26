@@ -15,7 +15,7 @@ import { STAFF_NAV, navFor, shippedNav, type NavItem } from "../lib/mgr/nav";
 const PAGE_QUERIES: Record<string, readonly string[]> = {
   "/beer": ["get_beer_overview"],
   "/work": ["list_work"],
-  "/settings": ["get_brewery", "list_locations", "list_team_members"],
+  "/settings": ["get_brewery", "list_locations", "list_team_members", "get_qbo_connection", "get_pos_integration_health", "get_chat_integration_health"],
   "/recipes": ["list_recipes", "list_brands", "get_recipe", "get_recipe_outcomes", "list_materials", "get_gravity_unit"],
   "/batches": ["list_batches", "list_batch_history", "list_brands", "list_recipes", "list_vessels", "get_brew_day", "list_occupancies"],
   "/cellar": ["list_occupancies", "list_vessels", "get_gravity_unit"],

@@ -15,7 +15,7 @@ export type LocationViewModel = {
 
 export type LocationSnapshot = {
   location: { id: string; name: string; uses: LocationUse[] };
-  /** The brewery's IANA zone (Settings → Timezone); a location has none of its own. */
+  /** The brewery's IANA zone (Settings → Brewery details); a location has none of its own. */
   timezone: string;
   backHref?: string;
 };
