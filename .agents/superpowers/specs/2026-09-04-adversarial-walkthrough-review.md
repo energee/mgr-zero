@@ -62,7 +62,7 @@ The review also recommended deferring voice entry, demand forecasting, route opt
 | J06 · Live use | Lose a save response → reload and recover the action → discover a next-day mistake → apply a supported correction → reconcile exported records. | One original effect, a linked correction, stable historical amounts, a useful support reference and a complete export. |
 | J07 · Tap-board replacement | Change the beer on a tap or its availability, review the public name, sizes and prices, then publish. | Actual destination, successful publication, failed publication and retry, and correction of a mistaken update. |
 
-J07 is a proposed scenario. The real tap-board workflow had not been inspected for this review, so check it before setting acceptance. Do not assume TV displays, website menus or printing are required. Settle which values MGR owns, how changes made elsewhere are handled, and whether each taproom has its own board. Changing a board or tap must not itself deplete stock, because counts own depletion.
+J07 is a proposed scenario. The real tap-board workflow had not been inspected for this review, so check it before setting acceptance. Do not assume TV displays, website menus or printing are required. Settle which values MGR owns, how changes made elsewhere are handled, and whether each taproom has its own board. Tapping a keg must not itself deplete stock. Closing an own keg at Empty takes that one keg out (schema design §16.15).
 
 ## Review cases
 
