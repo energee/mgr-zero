@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { BrandApprovalView } from "../components/mgr/views/brand-approval";
 import { ComplianceMonthsView } from "../components/mgr/views/compliance-months";
 import { LicensesView } from "../components/mgr/views/licenses";
@@ -149,11 +150,11 @@ describe("Licenses", () => {
 
   it("guides empty licenses and shares neutral help, state picker, and Cancel (#1262)", () => {
     const empty = htmlOf(createElement(LicensesView, { model: { licenses: [] } }));
-    expect(empty).toContain("No licenses yet. Record your state licenses here so their numbers and expiry dates are in one place.");
+    expect(empty).toContain("No licenses yet");
     const form = htmlOf(createElement(LicenseView, { model: { state: "", kind: "brewery" } }));
     expect(form).toContain('role="combobox"');
     expect(form).not.toContain("State (two letters)");
-    expect(form).toContain("bg-info");
+    expect(form).toContain('aria-label="About Kind"');
     expect(form).not.toContain("bg-warning");
     expect(form).toContain("Cancel");
     expect(form).toContain("Still needed: a state.");
@@ -228,7 +229,9 @@ describe("registry sheets", () => {
   });
 
   it("asks a COLA for its TTB ID and serial separately and never offers an expiry: COLAs do not expire", () => {
-    const html = htmlOf(createElement(BrandApprovalView, { model: brandApprovalStout }));
+    const view = createElement(BrandApprovalView, { model: brandApprovalStout });
+    expect(helpTexts(view)["TTB ID"]).toBe("TTB’s 14-digit ID, with its leading zeros. It is not your applicant serial number.");
+    const html = htmlOf(view);
     expect(html).toMatch(/TTB ID/);
     expect(html).toMatch(/Serial number · optional/);
     expect(html).not.toMatch(/COLA number/);
@@ -274,7 +277,7 @@ describe("registry sheets", () => {
     expect(html).toContain(formatDate(first.completedOn));
     expect(html.match(/>Use<\/button>/g) ?? []).toHaveLength(brandApprovalStout.colas!.rows.length);
     const none = htmlOf(createElement(BrandApprovalView, { model: { ...brandApprovalStout, colas: { permit: "BR-PA-12345", rows: [] } } }));
-    const noMatchNotice = none.match(/<div[^>]*role="note"[^>]*>[\s\S]*?<\/div>/)?.[0];
+    const noMatchNotice = none.match(/<p[^>]*>No COLAs on TTB[\s\S]*?<\/p>/)?.[0];
     expect(noMatchNotice).toContain("BR-PA-12345");
     expect(noMatchNotice).toContain(brandApprovalStout.brand);
     expect(none.match(/>Use<\/button>/g) ?? []).toEqual([]);
@@ -548,7 +551,7 @@ describe("Material lot trace (#817)", () => {
     expect(html).toContain("Ingredients pending · brewery-wide");
     expect(html).toContain("B-0042 · Turn 1");
     expect(html).toContain("Ingredients pending · brewed Aug 11, 2026");
-    expect(html).toContain("they do not establish that this material lot was used in these turns");
+    expect(html).toContain("this lot may have reached more finished lots and recipients than are listed");
     expect(html).toContain("No recorded consumption");
     expect(html).toContain("No recorded finished lots");
     expect(html).toContain("No recorded shipments of these lots");

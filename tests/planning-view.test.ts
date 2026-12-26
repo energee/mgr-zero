@@ -69,6 +69,30 @@ describe("Planning view", () => {
     expect(model.groups.map((group) => group.draftIds)).toEqual([["ends"], []]);
   });
 
+  it("links the draft that already holds a vendor's shortage and offers only what no draft holds (#1516)", () => {
+    const draft = (qty: number) => ({ poId: "po-1", poNumber: "PO-0012", qty });
+    const requirements = [{ ...gap, drafts: [draft(2)] }, { ...gap, material_id: "trays", material_name: "Trays", drafts: [draft(1.5)] }];
+    const [group] = toPlanningViewProps({ requirements, roles: ["warehouse"] }).groups;
+    expect(group.draftOrders).toEqual([{ key: "po-1", title: "PO-0012", detail: "Draft, not sent · 2 case Ends, 1.5 case Trays", href: "/purchase-orders/po-1" }]);
+    expect(group.draftIds).toEqual([]);
+    // The draft is not supply: both rows still read short.
+    expect(group.rows.map((row) => row.quantity)).toEqual(["1 case", "1 case"]);
+
+    const partly = toPlanningViewProps({ requirements: [requirements[0], { ...gap, material_id: "trays" }], roles: ["warehouse"] });
+    expect(partly.groups[0].draftIds).toEqual(["trays"]);
+    const html = htmlOf(createElement(PlanningView, { model: partly }));
+    expect(html).toContain('href="/purchase-orders/po-1"');
+    // Every material on the draft is readable, however many it holds.
+    expect(html).toContain("item-description]]:line-clamp-none");
+    expect(html).toContain("Create purchase order");
+    // A row drafted in time and since late is on the draft, so it is not also "left off".
+    const [late, undrafted] = toPlanningViewProps({ requirements: [{ ...requirements[0], out_of_reach: true }, { ...gap, material_id: "trays", out_of_reach: true }] }).groups[0].rows;
+    expect(late.detail).toMatch(/past the buy-by date$/);
+    expect(undrafted.detail).toMatch(/past the buy-by date · left off the purchase order$/);
+    // Brewer reads Planning but cannot open Purchase orders.
+    expect(toPlanningViewProps({ requirements, roles: ["brewer"] }).groups[0].draftOrders[0].href).toBeUndefined();
+  });
+
   it("drafts no label: a label vendor's group has no draft ids and each row says where labels are ordered", () => {
     const model = toPlanningViewProps({ requirements: [
       { ...gap, material_id: "label-lantern", vendor_id: "print", vendor_name: "Harbor Print", label: true },

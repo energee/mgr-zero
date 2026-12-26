@@ -48,10 +48,10 @@ export function ReviewOrderView({ model, onQuantity, onChangeDetails, messages, 
       <section aria-label="Order total" className="flex flex-col border-t py-3">
         <h2 className="text-sm font-medium">Order total</h2>
         {E.fld("Items subtotal", model.subtotal)}
-        {model.deposits?.map(deposit => <Fragment key={deposit.key}>{E.fld(deposit.name, `${deposit.detail} · ${deposit.amount}`)}</Fragment>)}
-        {model.oneWayFees?.map(fee => <Fragment key={fee.key}>{E.fld(fee.name, `${fee.detail} · ${fee.amount}`)}</Fragment>)}
-        {model.depositDetail && model.depositAmount ? E.fld("Keg deposit", model.depositAmount) : null}
-        {model.amountBeforeTax ? E.fld("Before tax", model.amountBeforeTax) : null}
+        {model.deposits.map(deposit => <Fragment key={deposit.key}>{E.fld(deposit.name, `${deposit.detail} · ${deposit.amount}`)}</Fragment>)}
+        {model.oneWayFees.map(fee => <Fragment key={fee.key}>{E.fld(fee.name, `${fee.detail} · ${fee.amount}`)}</Fragment>)}
+        {E.fld("Keg deposit", model.depositAmount)}
+        {E.fld("Before tax", model.amountBeforeTax)}
         {E.fld("Tax", model.tax)}
         {model.estimatedTotal && E.fld("Estimated total", model.estimatedTotal)}
         {E.info(model.info)}

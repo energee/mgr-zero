@@ -52,12 +52,12 @@ export default async function InvoiceMappingPage({ params }: { params: Promise<{
     });
   }
   let empty = "No missing mappings for this document.";
-  if (snapshot.hasPendingPush) empty = "Reconcile the unknown push result first. Return to the document to retry the exact saved request; current mappings do not change that request.";
+  if (snapshot.hasPendingPush) empty = "MGR does not know whether the last push reached QuickBooks. Go back and retry it first.";
   if (!health.connected) empty = "Connect QuickBooks to review mappings for this document.";
   return <>
     <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(snapshot.invoice)} backHref={`/invoices/${id}`} context="invoice" connected={health.connected} company={qboCompanyName(health)} sections={[{ empty, rows }]} />
     {health.connected && !snapshot.hasPendingPush && snapshot.invoice.qbo_sync_status === "push_failed" && !requirements.length && <>
-      {E.info("A saved mapping can still be rejected by QuickBooks. Verify the customer above. Ask an Admin to review the saved Beer Sales, deposit or fee item in Accounting before confirming a corrected push.")}
+      {E.info("QuickBooks can still refuse a saved mapping. Check the customer above, and have an Admin check the saved items in Accounting, before you push again.")}
       {brewery.roles.includes("admin") && E.nav("Review saved item mappings", "Verify the items for this QuickBooks company", "", undefined, "/settings/accounting/mappings")}
     </>}
   </>;
