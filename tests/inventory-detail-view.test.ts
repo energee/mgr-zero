@@ -19,6 +19,12 @@ it("keeps zero-stock historical SKUs and never invents a location or live fixtur
   expect(INVENTORY_DETAIL.backHref).toBeUndefined();
 });
 
+it("adds fractional stock without float noise", () => {
+  const at = (location_id: string, qty: number) => ({ location_id, qty, locations: null });
+  const model = toInventoryDetailViewProps({ sku: { id: "s", name: "Keg", active: true }, onHand: [at("a", 0.1), at("b", 0.2)], atp: [{ qty: 0.1 }], movements: [], timeZone: "America/New_York" });
+  expect(model).toMatchObject({ onHandTotal: 0.3, available: 0.1, allocated: 0.2 });
+});
+
 it("shows source labels and lot codes rather than ledger identities (#1382)", () => {
   const id = "53e1d7c9-e862-4de1-908c-5f1134c729ab";
   const model = { ...INVENTORY_DETAIL, movements: [{ ...INVENTORY_DETAIL.movements[0], id, lot_id: id, lots: { code: "QA-TEST-LOT" }, ref: id, ref_label: "RUN-0001", source_movement_id: id }] };

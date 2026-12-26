@@ -29,6 +29,8 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import VesselPage from "@/app/(app)/cellar/vessels/[id]/page";
 import { BatchAdditions } from "@/components/mgr/views/batch-additions";
 import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
+import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
+import type { Ctx } from "@/lib/commands/registry";
 import RunPage from "@/app/(app)/packaging/[id]/page";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 
@@ -144,4 +146,11 @@ it("lists on a tank's page the additions of the batch now in it, and none once i
   expect(await drawn()).toMatch(/Additions[\s\S]*FV1[\s\S]*Citra/);
   state.answers.list_occupancies = [];
   expect(await drawn()).not.toContain("Additions");
+});
+
+// Without the link the empty To list showed everyone an Add a vessel link to "#".
+it.each([["admin", "/cellar/vessels/new"], ["brewer", null]])("gives a tank's own Transfer the %s answer when no other vessel exists", async (role, href) => {
+  const ctx = { roles: [role], breweryId: "brewery" } as unknown as Ctx;
+  const actions = elements(await OccupancyActions({ ctx, occupancyId: "stay", batch: { id, label: "B-0012 · Pils" } }));
+  expect(actions.find(element => element.type === CellarTransferForm)?.props.addVesselHref).toBe(href);
 });
