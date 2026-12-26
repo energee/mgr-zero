@@ -166,4 +166,4 @@ portal never reads `qbo_*` columns, snapshots or decisions.
 - Staff fix it with **Invite portal user** and **Remove access**. MGR never changes a user's
   sign-in email.
 - Invoices sent to QuickBooks use one portal login email as `BillEmail`, the first in
-  alphabetical order. Nothing uses `customers.billing_email` yet.
+  alphabetical order.

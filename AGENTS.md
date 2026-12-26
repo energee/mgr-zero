@@ -117,7 +117,7 @@ what a user is allowed to see.
 | --- | --- |
 | Any code change | `.agents/ARCHITECTURE.md` — ownership map and the five iron rules |
 | Finding where something lives | `.agents/codemaps/architecture.md` (request flow, HTTP routes, services, page pattern) and `.agents/codemaps/data.md` (tables, relationships, views) |
-| Setup, ports, dev login, env vars | `README.md`; operator runbooks (Slack, order email, hosted config, retention, page and save latency) in `docs/operations/` |
+| Setup, ports, dev login, env vars | `README.md`; operator runbooks (Slack, order email, hosted config and region, backup and restore, retention, page and save latency) in `docs/operations/` |
 | Any customer-visible screen, action, field, option, permission, result, error, or correction flow | `content/docs/index.mdx` (served at `/docs`), which links `staff-guide.mdx` and `portal-guide.mdx`; update the applicable guide with the behavior |
 | Schema / migration work | `.agents/ARCHITECTURE.md` conventions, then `.agents/superpowers/specs/2026-08-31-mgr-schema-design.md` (tables) and `2026-08-31-mgr-schema-decisions.md` (why) |
 | Brewing/TTB domain rules (units, loss, removals) | `.agents/superpowers/specs/brewing-domain.md` |
@@ -125,6 +125,7 @@ what a user is allowed to see.
 | Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md`; order decisions by number: `2026-08-31-mgr-slice1b-orders-design.md` beside it |
 | Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; public explainer: `content/docs/how-mgr-works.mdx` |
 | Plan for a shipped or in-flight feature | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
+| Older design detail (brew record, packaging, delivery, receiving, pricing, compliance) | `.agents/superpowers/specs/` and `plans/`, one dated file per topic |
 | UI layout, navigation, input model (chat + forms) | The live route in `app/`, its form and `components/mgr/views/`; `lib/mgr/nav.ts` owns navigation; why the layout is this way: `.agents/superpowers/specs/2026-08-31-mgr-ui-layout-plan.md`; cutover decisions: `docs/plans/screen-inventory-retirement.md` |
 | Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md` |
 | Dreaming audit kit, calibration, dashboard | `scripts/dreaming/README.md`; the dream that writes these logs: `.agents/superpowers/specs/2026-08-31-dreaming-design.md` |

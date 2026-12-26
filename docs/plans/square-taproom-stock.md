@@ -102,7 +102,8 @@ taproom. It names no bin, and all its stock counts as taproom stock.
 
 - The keg comes from the taproom bin, oldest lot first. If that bin has none, it
   comes from another bin at the location, because someone forgot to log the
-  move. It never takes a keg picked for an open order or transfer.
+  move. It never takes a keg picked for an open order or transfer, or one that
+  another tap holds.
 - If there is no such keg, the kick still closes the tap. It removes nothing and
   says so.
 - A guest keg never changes stock.
@@ -169,9 +170,16 @@ for an open order or transfer. If there is none, the tap says "not in taproom st
 as today.
 
 **A keg on tap is not available to wholesale.** Available becomes stock, minus
-open orders, minus our own kegs on tap. A keg tapped as "not in taproom stock" is
-not subtracted, because it was never in the number. Staff can still confirm an
-order that goes below zero, with the same warning as today.
+open orders and standing allocations, minus our own kegs on tap. A location's kegs on tap never take away
+more than it has in stock, so a keg tapped before its paperwork takes away
+nothing until that stock is recorded. Staff can still confirm an order that goes
+below zero, with the same warning as today.
+
+(The approved draft left out every keg marked "not in taproom stock". Then stock
+recorded late would put a keg that is on tap up for sale.)
+
+A location cannot stop being a taproom while a keg is on tap there. Otherwise that
+keg would stay out of what can be sold, on a tap board nobody can open.
 
 ### Tasks
 
@@ -185,9 +193,10 @@ order that goes below zero, with the same warning as today.
    task 1, which makes the "not in taproom stock" mark exact.
    Test: `tests/commands-orders.test.ts` and `tests/commands-portal.test.ts` —
    two kegs with one on tap reads as one available; the kick leaves it at one; a
-   keg marked "not in taproom stock" changes nothing.
-3. **Restock.** Taproom links to the location's Move stock form, for Admin and
-   Warehouse.
+   keg on tap at a location with no stock changes nothing until stock arrives.
+3. **Restock.** Tap board and Weekly count link to the location's Move stock form,
+   for Admin and Warehouse. Finished goods, SKU detail and Shortfalls say how many
+   kegs are on tap, so their figures still add up.
 4. **Docs**, as in Phase 1a.
 
 ## Phase 2 — Square
@@ -309,7 +318,7 @@ These read records from the earlier phases. They add no stock writes.
   later as a separate step, MGR may not move the new one. Move stock fixes it.
 - A keg that comes off tap partly full counts as available to wholesale again.
 - A keg tapped before MGR had any of that beer in stock still takes one out when
-  it kicks, if some was recorded since. That is right when the stock was only
+  it kicks, if one is free by then. That is right when the stock was only
   entered late. If that keg was never going to be in stock, reverse the kick.
 - A picked keg is free again once its order is cancelled or shipped without it,
   or its line is removed, even before Put back. Nothing needs it any more, and it

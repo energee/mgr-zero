@@ -175,12 +175,12 @@ export function BrandView({
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
               {model.sells.packages.map((row) => (
-                <div key={row.formatId}>{E.row(nameAndFacts(row.name, row.prices), "", (
+                <div key={row.formatId}>{E.row(nameAndFacts(row.name, [row.prices, row.on && row.warning].filter(Boolean).join(" · ")), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
                   </span>
-                ))}
+                ), row.on && row.warning ? "w" : "")}
                 {/* A release's detail ends with its order-by date, so the row's two-line clamp is lifted. */}
                 {row.releases.map((release) => <div key={release.key} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(release.title, release.detail,
                   releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</div>)}

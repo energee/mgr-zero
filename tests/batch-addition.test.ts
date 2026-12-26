@@ -3,9 +3,10 @@
 // open occupancy; the bin is the one holding the most of that material (and
 // lot); lot required when the material is lot-tracked; idempotent by request;
 // serialized with the other material writers so a bin never drains twice.
+// list_batch_additions (#2471) reads those rows back for the batch and tank pages.
 import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
-import { admin, DB, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement } from "./helpers";
+import { admin, DB, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -112,6 +113,33 @@ describe("record_batch_addition", () => {
   it("refuses a closed occupancy", async () => {
     await admin.from("vessel_occupancies").update({ ended_at: new Date().toISOString() }).eq("id", occupancyId);
     await expect(runCommand("record_batch_addition", { occupancyId, materialId: salt, stage: "other", qty: 1 }, ctx)).rejects.toThrow();
+  });
+});
+
+describe("list_batch_additions", () => {
+  it("lists additions newest first on the day they went in, without brew-day ingredients, and keeps them once the beer moves", async () => {
+    const [from, to] = await Promise.all(["FV-list", "BT-list"].map((name) => runCommand("upsert_vessel", { name, kind: "fermenter", capacityBbl: 30 }, owner))) as { id: string }[];
+    const hop = await seedMaterial(breweryId, { name: "Nelson", category: "hop", lotTracked: true });
+    const hopLot = (await ins("material_lots", { brewery_id: breweryId, material_id: hop, lot_code: "NS-1" })).id;
+    const malt = await seedMaterial(breweryId, { name: "Pale malt", category: "malt" });
+    const bin = { locationId: loc.id, binId: loc.binId };
+    await seedMovement(breweryId, { ...bin, materialId: hop, lotId: hopLot, qty: 10, createdBy: ctx.userId });
+    await seedMovement(breweryId, { ...bin, materialId: malt, qty: 100, createdBy: ctx.userId });
+    const batch = (await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 20 }, ctx)) as { id: string };
+    const day = (await runCommand("record_brew_day", { actuals: [{ ...bin, materialId: malt, stage: "mash", qty: 50 }], batchId: batch.id, vesselId: from.id, initialBbl: 20, brewedOn: "2026-09-01" }, ctx)) as { occupancy: { id: string } };
+    const list = () => runCommand("list_batch_additions", { batchId: batch.id }, ctx);
+    expect(await list()).toEqual([]);
+
+    const add = (input: object) => runCommand("record_batch_addition", { occupancyId: day.occupancy.id, ...input }, ctx);
+    await add({ materialId: malt, stage: "other", qty: 0.5, addedOn: "2026-09-05" });
+    await add({ materialId: hop, lotId: hopLot, stage: "dry_hop", qty: 4, addedOn: "2026-09-10" });
+    const additions = [
+      { id: expect.any(String), added_on: "2026-09-10", stage: "dry_hop", vessel_name: "FV-list", material_name: "Nelson", unit: "lb", lot_code: "NS-1", qty: 4 },
+      { id: expect.any(String), added_on: "2026-09-05", stage: "other", vessel_name: "FV-list", material_name: "Pale malt", unit: "lb", lot_code: null, qty: 0.5 },
+    ];
+    expect(await list()).toEqual(additions);
+    await runCommand("record_cellar_transfer", { fromOccupancyId: day.occupancy.id, toVesselId: to.id, volumeBbl: 20 }, ctx);
+    expect(await list()).toEqual(additions);
   });
 });
 

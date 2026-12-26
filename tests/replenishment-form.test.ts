@@ -102,6 +102,14 @@ it("totals two-decimal on-hand and reserved shortfall quantities exactly", async
   expect(shortfall).toMatchObject({ onHand: 0.3, allocated: 3.3 });
 });
 
+it("get_shortfalls says how many of a short beer's kegs are on tap", async () => {
+  const [shortfall] = await runCommand("get_shortfalls", {}, warehouse({
+    atp: [{ brewery_id: brewery, sku_id: sku, qty: -1, on_tap: 1 }], on_hand: [], allocations: [],
+    skus: [{ id: sku, brewery_id: brewery, name: "Porter keg" }],
+  })) as { atp: number; onTap: number }[];
+  expect(shortfall).toMatchObject({ atp: -1, onTap: 1 });
+});
+
 it("marks the row whose transfer quantity has a third decimal", () => {
   const model = { ...props.model, canEdit: true };
   const html = (qty: string) => renderToStaticMarkup(createElement(ReplenishmentView, { ...props, model, qtys: { a: qty } }));
