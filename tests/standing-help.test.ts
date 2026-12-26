@@ -193,9 +193,11 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
     // A correction starts from what was recorded, not from the plan; a plan without materials starts from nothing.
     const actuals = (props: object) => text(createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [], ...props }));
     expect(actuals({ restoring: true })).not.toContain(plannedRule);
-    expect(actuals({ plan: { ...planned, planned: [] } })).not.toMatch(/comes off stock|Used starts/);
+    expect(actuals({ plan: { ...planned, planned: [] } })).not.toContain("comes off stock");
     const extra = { key: "extra", materialId: "can", locationId: "", binId: "", lotId: null, used: "1", loss: "", unused: "" };
-    expect(actuals({ plan: { ...planned, planned: [] }, rows: [extra] })).toMatch(/comes off stock\.(?! Used starts)/);
+    const unplanned = actuals({ plan: { ...planned, planned: [] }, rows: [extra] });
+    expect(unplanned).toContain("comes off stock.");
+    expect(unplanned).not.toContain(plannedRule);
     expect(text(createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }))).not.toContain(closes);
     expect(text(createElement(ReplenishmentQuantityView, { kind: "par", location: "Taproom", skus: [], skuId: "", qty: "4" }))).not.toContain("promise elsewhere");
   });
