@@ -3,7 +3,7 @@
 import { formatDateTime } from "@/lib/date-format";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
-import { dollarsInput, money, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { dollarsInput, optionalMoneyError, PRICE_DECIMALS, priceText, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
 import { plural } from "@/lib/mgr/plural";
@@ -28,8 +28,7 @@ function fieldValue(value: unknown, unit?: string) {
   if (unit?.startsWith("cents")) {
     // Words in place of an amount, "Contract price, if it has one", are not cents.
     if (typeof value !== "number") return String(value);
-    const dollars = Number.isInteger(value) ? money(value) : `$${dollarsInput(value)}`;
-    return `${dollars}${unit.slice("cents".length)}`;
+    return `${priceText(value)}${unit.slice("cents".length)}`;
   }
   return unit ? `${String(value)} ${unit}` : String(value);
 }
