@@ -155,9 +155,13 @@ it("lists on a tank's page the additions of the batch now in it, and none once i
   state.roles = ["brewer"];
   state.answers = {
     list_vessels: [{ id: "tank", name: "BT1", kind: "brite", capacity_bbl: 15, active: true }], get_gravity_unit: { effective: "plato" },
-    list_occupancies: [{ occupancy_id: "stay", vessel_id: "tank", batch_id: id, batch_no: 12, brand_name: "Pils", bbl: 10 }], list_batch_additions: additionsOf(id),
+    list_occupancies: [{ occupancy_id: "stay", vessel_id: "tank", batch_id: id, batch_no: 12, brand_name: "Pils", bbl: 10 }], list_batch_additions: additionsOf(id), get_brew_day: { startedFrom: null },
   };
   expect(await drawn()).toMatch(/Additions[\s\S]*FV1[\s\S]*Citra/);
+  expect(await drawn()).not.toContain("earlier additions");
+  // Split off another batch: its own list is empty, so the page says where the earlier hops are.
+  state.answers = { ...state.answers, list_batch_additions: [], get_brew_day: { startedFrom: { batch_id: "source", batch_no: 9, brand_name: "Pils" } } };
+  expect(await drawn()).toMatch(/Any earlier additions are on <a[^>]*href="\/batches\/source"[^>]*>B-0009 · Pils<\/a>/);
   state.answers.list_occupancies = [];
   expect(await drawn()).not.toContain("Additions");
 });

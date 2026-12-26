@@ -26,6 +26,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Vessel = { id: string; name: string; kind: string; capacity_bbl: number; active: boolean };
 type Occupancy = { occupancy_id: string; vessel_id: string; batch_id: string; batch_no: number | null; brand_name: string | null; bbl: number };
+/** The batch this one was split off from (get_brew_day's startedFrom). */
+type SourceBatch = { batch_id: string; batch_no: number | null; brand_name: string | null };
 
 const getVesselPageData = cache(async function getVesselPageData(id: string) {
   const brewery = await getActiveBrewery();
@@ -47,11 +49,12 @@ export default async function VesselPage({ params }: { params: Promise<{ id: str
     runPageQuery("list_occupancies", {}, ctx), runPageQuery("get_gravity_unit", {}, ctx),
   ]) as [Occupancy[], { effective: GravityUnit }];
   const occupancy = occupancies.find(occupancy => occupancy.vessel_id === id);
-  const [readings, overdueSince, additions]: [LoggedReading[], string | null, BatchAddition[]] = occupancy ? await Promise.all([
+  const [readings, overdueSince, additions, source]: [LoggedReading[], string | null, BatchAddition[], SourceBatch | null] = occupancy ? await Promise.all([
     runPageQuery("list_fermentation_readings", { occupancyId: occupancy.occupancy_id, voided: true }, ctx) as Promise<LoggedReading[]>,
     getReadingOverdueSince(brewery.id, occupancy.occupancy_id),
     runPageQuery("list_batch_additions", { batchId: occupancy.batch_id }, ctx) as Promise<BatchAddition[]>,
-  ]) : [[], null, []];
+    runPageQuery("get_brew_day", { batchId: occupancy.batch_id }, ctx).then(day => (day as { startedFrom: SourceBatch | null }).startedFrom),
+  ]) : [[], null, [], null];
   const model = {
     title: vessel.name, backHref: "/cellar", name: vessel.name, type: sentenceCase(vessel.kind), typeOptions: VESSEL_TYPES, capacity: String(vessel.capacity_bbl), retired: !vessel.active,
     occupancy: occupancy ? { title: `${occupancy.brand_name ?? "No brand yet"} · ${batNo(occupancy.batch_no)}`, detail: `${occupancy.bbl} / ${vessel.capacity_bbl} bbl`, href: `/batches/${occupancy.batch_id}` } : undefined,
@@ -59,6 +62,7 @@ export default async function VesselPage({ params }: { params: Promise<{ id: str
     readingOverdueSince: overdueSince ? formatDateTime(overdueSince, brewery.timeZone) : null,
     readings: { history: readingRows(readings, { unit: unit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id) }) },
     additions,
+    startedFrom: source ? { label: batchLabel(source.batch_no, source.brand_name), href: `/batches/${source.batch_id}` } : undefined,
   };
   const actions = occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.occupancy_id} batch={{ id: occupancy.batch_id, label: batchLabel(occupancy.batch_no, occupancy.brand_name) }} separateCompletion />;
   return canRun(ctx, "upsert_vessel") ? <VesselForm key={id} vesselId={id} model={model} actions={actions} /> : <VesselDetailView model={model} editable={false} actions={actions} />;

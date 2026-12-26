@@ -50,6 +50,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
         {model.readingHref && E.btn("Add reading", "p", model.readingHref)}
       </>}
       {model.additions && <BatchAdditions additions={model.additions} />}
+      {model.startedFrom && E.polite(<>Any earlier additions are on {E.link(model.startedFrom.label, model.startedFrom.href)}.</>)}
       {model.readings.history.length ? <ReadingHistory rows={model.readings.history} /> : !model.occupancy ? E.blank("No readings yet") : null}
       {actions && <>{E.group("Cellar work")}{actions}</>}
     </>}

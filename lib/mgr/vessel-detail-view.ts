@@ -37,6 +37,8 @@ export type VesselDetailViewModel = {
   readings?: { history: ReadingRow[] };
   /** Every addition to the batch in the tank now, whichever tank each went into. */
   additions?: BatchAddition[];
+  /** The batch the beer was split off from. Additions made before that are on its page, not in `additions`. */
+  startedFrom?: { label: string; href: string };
   name: string;
   type: string;
   typeOptions: string[];
