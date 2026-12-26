@@ -154,6 +154,8 @@ Kick every empty keg on the [Tap board](#tap-intervals) before you count. A kick
 
 If Admin has named a [taproom bin](#taproom-bin), the worksheet lists only the stock in that bin. Otherwise it lists every bin at the location.
 
+If a keg on tap has no row, or MGR says your count is more than the recorded stock, the keg may still be recorded in another bin. Ask Admin or Warehouse to [move it into the taproom bin](#taproom-bin).
+
 **Weekly count** shows expected consumption first, then the checked print action and one remaining-package stepper per stock bucket. When expected consumption is unavailable, that card moves below the count, after **Record count**, so the first bucket is in view; a changed baseline warning still shows first. Buckets sit under one heading per brand, listed by SKU, then bin. Each row shows its bin and recorded stock. Stock from a lot also shows **Lot** and its code for Admin and Warehouse; Taproom sees **Worksheet row** and the number on its printed label. When every bucket is in the same bin, the note above the rows names it once and the rows leave it out. On a phone the quantity controls sit on their own line under the row. A blank physical count is unfinished. Type a whole quantity, use minus/plus, or select **Same as recorded: 12** if you counted all 12. If none remain, choose **None: 0**. These choices fill the field without submitting the count. A count below the recorded stock shows how many are short, such as **−3**, beside the field, and a pick under the row labeled **Missing 3** and the package asks whether they were **Sold** or **Destroyed**. A bucket you have counted shows its name in a lighter weight, so the ones left stand out. Turn on **Hide counted** above the rows to leave out the buckets counted so far; one you count after that stays where it is until you switch it off and on again. The bar at the bottom of the worksheet stays in view and holds **Record count**. While buckets remain it says how many, such as **Still needed: a count for 4 of 24 buckets.**; select that sentence to go to the next uncounted bucket. A brand with no expected amount has no comparison row. **Record count** stays unavailable until every bucket has a whole quantity from zero through its recorded stock; invalid quantities have an explanation beside the field. A saved count shows its authoritative receipt, not an unfinished draft comparison. The receipt lists each bucket with **Recorded**, **Counted**, and **Result** columns, and names its bin only when the count covered more than one. Selecting a count under **Recent saved counts** opens it and moves the page up to it. Each row there says how many buckets were counted and what the count found, such as **12 counted · all matched** or **12 counted · 3 sold · 1 destroyed**. **Tap board** and **Variance by brand** are links beside the page title. A brewery with one taproom sees its name under the title, not a **Location** pick. **Count worksheet** returns to the current worksheet. **Correct count** opens the same correction sheet from an eligible Admin receipt; its reason and quantities lock during an uncertain retry.
 
 If a count, correction or tap change loses its response, use **Retry saved request** in **Unresolved requests** before starting another change. Reloading does not cancel an earlier submission.
@@ -1165,6 +1167,11 @@ A location used as a **Taproom** shows its **Taproom bin** on its page. Admin pi
 - **A bin**: use this when one building holds both warehouse and taproom beer. [Weekly count](#taproom-counts) lists only that bin, and a [kicked keg](#kick-stock) leaves from it first.
 - **Every bin here**: use this when all the beer at the location belongs to the taproom. This is the setting until Admin picks a bin.
 
+**Record the kegs on tap in that bin.** Weekly count asks for every keg on tap, but lists only that bin. Admin or Warehouse use [Move stock](#move-bin-stock):
+
+1. Before Admin picks the bin, move every keg already on tap into it.
+2. After that, move each keg you bring from another bin to tap. Tapping a keg does not move it.
+
 ### Add or rename a bin
 
 Every new location starts with **Cold**, **Dry** and **Walk-in**. For Admin and Warehouse, each bin shows how many kinds of stock it holds (for example *3 kinds of stock*), or **Empty**. Each SKU or material lot, untracked stock, and keg size counts once, whatever its quantity. **Contents** under a bin lists each with its quantity. Other staff see the bins without counts or contents. When nothing is stored in any bin, the section says *Nothing is stored in these bins yet*, and **Record movement** opens Inventory's movement form with this location chosen.
@@ -1208,7 +1215,7 @@ If you see **Not enough stock in the selected bin and lot**, check the quantity 
 
 Receipt records both sides of the move together. Stock changes location without counting as a removal, and the keg fleet total stays the same. For samples, losses and other lot-specific changes, see [Record a movement](#inventory).
 
-### Move stock within one location
+### Move stock within one location [#move-bin-stock]
 
 To move between bins at one location, open it from **Locations** and use **Move stock** under its bins. With stock in a lone bin, **Move stock** is unavailable and says to add a bin first.
 
