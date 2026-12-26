@@ -29,10 +29,13 @@ import { shortPickNeeds, toShortPickViewProps } from "../lib/mgr/short-pick-view
 
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 
-it("leaves unspecified return-source quantities blank", () => {
-  const markup = html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources: [{ id: "source", label: "Shelf", shipped: 5 }] }] }));
-  expect(markup).toContain('value=""');
-  expect(markup).not.toContain('value="0"');
+it("asks for source quantities only where a line shipped from several sources (#2463)", () => {
+  const source = (id: string) => ({ id, label: `Lot ${id}`, shipped: 5 });
+  const draw = (sources: ReturnType<typeof source>[]) => html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources }] }));
+  expect(draw([source("A")])).toBe("");
+  const split = draw([source("A"), source("B")]);
+  expect(split.match(/<input[^>]*value=""/g)).toHaveLength(2);
+  expect(split).not.toContain('value="0"');
 });
 
 describe("Short pick view", () => {
@@ -580,6 +583,20 @@ describe("Return shipment names what it waits for (#1485)", () => {
     expect(returnCreditReason({ lines, quantities: { keg: "1" }, reason: "", locationId: "", binMissing: true })).toBeNull();
     expect(returnCreditReason({ lines, quantities: { keg: "1" }, reason: "", locationId: "", binMissing: true, returnEmptyKegs: true }))
       .toBe("Still needed: a return location and a return bin.");
+  });
+
+  it("waits for shipped sources to add up to the line, and names the beer (#2463)", () => {
+    const sent = (qty: number, ...sources: number[]) => [{ invoiceLineId: "beer", qty, sources: sources.map(n => ({ qty: n })) }];
+    const needs = "Still needed: shipped source quantities that add up to 3 for Hazy IPA.";
+    for (const sources of [[], [2], [2, 2], [4, NaN]]) expect(returnCreditReason({ ...ready, quantities: { beer: "3" }, returning: sent(3, ...sources) })).toBe(needs);
+    expect(returnCreditReason({ ...ready, quantities: { beer: "3" }, returning: sent(3, 2, 1) })).toBeNull();
+    // 0.1 + 0.2 is not 0.3 in floating point, but it is 0.3 of a case.
+    expect(returnCreditReason({ ...ready, quantities: { beer: "0.3" }, returning: sent(0.3, 0.1, 0.2) })).toBeNull();
+    expect(returnCreditReason({ ...ready, quantities: { beer: "0.3" }, returning: sent(0.3, 0.1, 0.19) })).toBe("Still needed: shipped source quantities that add up to 0.3 for Hazy IPA.");
+    // Last in form order, and silent while the line's own quantity is wrong.
+    expect(returnCreditReason({ ...ready, binMissing: true, quantities: { beer: "3" }, returning: sent(3) }))
+      .toBe("Still needed: a return bin and shipped source quantities that add up to 3 for Hazy IPA.");
+    expect(returnCreditReason({ ...ready, quantities: { beer: "5" }, returning: sent(5) })).toBe("Still needed: a valid quantity for Hazy IPA.");
   });
 
   it("prints the reason beside the withheld button and a bad quantity under its field", () => {
