@@ -232,7 +232,7 @@ export type RecipeControls = {
   error?: string | null;
   /** The sheet differs from what is saved, or the recipe is still being created; the save bar is drawn only then. */
   dirty: boolean;
-  /** Puts the sheet back to what is saved. Without it the bar has no Discard: a recipe being created has nothing to go back to. */
+  /** Puts the sheet back to what is saved. Without it the bar has no Discard, as on a new recipe with nothing filled in. */
   onDiscard?: () => void;
   /** Set while the unchanged sheet would predict other figures from current Materials (materialsNowGive): the line
    *  saying so, and the save that freezes them. */
