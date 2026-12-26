@@ -198,9 +198,9 @@ describe("packaging views", () => {
   });
 
   describe("Close packaging run materials: one row per source", () => {
-    const can = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0 };
-    const label = { materialId: "label", name: "Label roll", unit: "each", lotTracked: true, qty: 3264, onHand: 4000, onOrder: 480, short: 264 };
-    const tray = { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 136, onHand: 200, onOrder: 0, short: 0 };
+    const can = { materialId: "can", name: "16oz can", unit: "each", lotTracked: false, qty: 3264, onHand: 9000, onOrder: 0, short: 0, bom: [] };
+    const label = { materialId: "label", name: "Label roll", unit: "each", lotTracked: true, qty: 3264, onHand: 4000, onOrder: 480, short: 264, bom: [] };
+    const tray = { materialId: "tray", name: "Case tray", unit: "each", lotTracked: false, qty: 136, onHand: 200, onOrder: 0, short: 0, bom: [] };
     const plan = {
       revision: "r", planned: [can, label, tray], lots: [{ id: "lot-1", materialId: "label", code: "L-0790" }],
       materials: [can, label, tray].map(({ materialId, name, unit, lotTracked }) => ({ id: materialId, name, unit, lotTracked })),

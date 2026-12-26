@@ -245,7 +245,7 @@ describe("per-form reasons", () => {
     expect(packagingCloseReason(filled)).toBeNull();
     expect(packagingCloseReason({ ...filled, bblDrawn: "", outputs: [{ ...output, qty: "" }], lotCode: " ", packagedOn: "", locationId: "", binId: "" }))
       .toBe("Still needed: barrels drawn above zero, an actual count for every output, a lot code, a packaged-on date, a finished goods location, and a finished goods bin.");
-    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240 }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
+    const planned = { ...plan, planned: [{ materialId: "cans", name: "Cans", unit: "each", lotTracked: false, qty: 240, bom: [] }], materials: [{ id: "cans", name: "Cans", unit: "each", lotTracked: false }] };
     expect(packagingCloseReason({ ...filled, plan: planned })).toBe("Still needed: complete material actuals within source stock for every planned material.");
   });
 

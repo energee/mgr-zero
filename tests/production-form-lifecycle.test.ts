@@ -231,7 +231,7 @@ const closeRun = (extra: Partial<Parameters<typeof CloseRunForm>[0]> = {}) => re
 
 it("adds an unplanned package by sending every saved line, and keeps the counts already typed", async () => {
   const packages = [...hazyCloseFields.outputs.map(row => ({ id: row.id, name: row.name })), { id: "extra", name: "Hazy sixtel" }];
-  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
   const form = () => closeRun({ packages });
   expect(form().props.addable).toEqual([{ value: "extra", label: "Hazy sixtel" }]);
   const [first] = hazyCloseFields.outputs;
@@ -256,6 +256,31 @@ it("adds an unplanned package by sending every saved line, and keeps the counts 
   expect(after.model.outputs.map((row: { qty: string }) => row.qty)).toEqual(["7", ...hazyCloseFields.outputs.slice(1).map(row => String(Number(row.qty))), ""]);
 });
 
+it("works out barrels drawn and materials from the counts until someone changes them", () => {
+  const form = () => closeRun().props;
+  const shown = () => [form().model.bblDrawn, form().model.actuals[0].used];
+  expect(shown()).toEqual(["11.8", "2832"]);
+  form().onOutput("cases", "90");
+  expect(shown()).toEqual(["9", "2160"]);
+  form().onActual(form().model.actuals[0].key, { used: "2170" });
+  form().onOutput("cases", "80");
+  expect(shown()).toEqual(["8", "2170"]);
+  form().onField("bblDrawn", "8.5");
+  form().onOutput("cases", "70");
+  expect(shown()).toEqual(["8.5", "2170"]);
+});
+
+it("closes with the materials and barrels the counts need", async () => {
+  const form = () => closeRun().props;
+  form().onField("lotCode", "LOT");
+  form().onOutput("cases", "90");
+  vi.mocked(command).mockResolvedValueOnce(hazyCloseFields.plan).mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
+  form().onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
+    bblDrawn: 9, outputs: [{ skuId: "cases", qtyActual: 90 }], actuals: [expect.objectContaining({ materialId: "cans", used: 2160 })],
+  })));
+});
+
 it("leaves the materials alone when adding a package is refused", async () => {
   vi.mocked(command).mockResolvedValueOnce({ outputs: [] });
   action.run.mockResolvedValueOnce(false);
@@ -268,7 +293,7 @@ it("asks for a count instead of closing when a package was added since the form 
   const saved = [...hazyCloseFields.outputs.map(row => ({ sku_id: row.id })), { sku_id: "extra" }];
   closeRun().props.onField("lotCode", "LOT");
   // The revision stays the same here, as it does for a package with no materials, so the packages alone show the change.
-  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  const tray = { materialId: "tray", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
   vi.mocked(command).mockResolvedValueOnce({ ...hazyCloseFields.plan, planned: [...hazyCloseFields.plan.planned, tray] }).mockResolvedValueOnce({ outputs: saved });
   closeRun().props.onSubmit();
   await vi.waitFor(() => expect(router.refresh).toHaveBeenCalledOnce());
@@ -316,7 +341,7 @@ it("does not count an untouched Add source row as nothing used", () => {
 });
 
 it("starts a package saved at 0 planned with no count and no material use, so a reopened form still asks for both", () => {
-  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0 };
+  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
   const { model } = closeRun({
     outputs: [{ id: "o", sku_id: "extra", sku_name: "Hazy sixtel", qty_planned: 0, qty_actual: null, whole: true, bbl_per_unit: 0.1 }],
     initialPlan: { ...hazyCloseFields.plan, planned: [cap], sources: [] },
