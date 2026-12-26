@@ -9,7 +9,7 @@ type Page = { rows: { id: string }[]; nextCursor: string | null; total?: number 
 let sales: Ctx, warehouse: Ctx;
 const id = () => crypto.randomUUID();
 const unsent = { neverPushed: id(), rejected: id(), paymentVoided: id(), creditMemo: id() };
-const left = { pushed: id(), historical: id(), writtenOff: id(), paidInMgr: id(), creditOfPaidSale: id() };
+const left = { pushed: id(), historical: id(), writtenOff: id(), paidInMgr: id(), creditOfPaidSale: id(), beforeStart: id(), creditOfEarlierSale: id() };
 
 beforeAll(async () => {
   const brewery = await makeBrewery();
@@ -17,6 +17,7 @@ beforeAll(async () => {
   warehouse = await makeStaffCtx(brewery.id, "warehouse");
   const { customerId } = await seedCustomer(brewery.id);
   const { skuId } = await seedCatalog(brewery.id);
+  await admin.from("qbo_connections").insert({ brewery_id: brewery.id, realm_id: id(), state: "connected", start_on: "2026-10-01" }).throwOnError();
   // Seconds apart, newest first in this order, so paging has a stable shape.
   const rows: Record<string, unknown>[] = [
     { id: left.pushed, qbo_sync_status: "pushed", qbo_invoice_id: "remote" },
@@ -27,18 +28,20 @@ beforeAll(async () => {
     { id: unsent.paymentVoided },
     { id: left.paidInMgr },
     { id: left.creditOfPaidSale, kind: "credit_memo" },
+    { id: left.beforeStart, issued_on: "2026-09-30" },
+    { id: left.creditOfEarlierSale, kind: "credit_memo" },
     { id: unsent.creditMemo, kind: "credit_memo" },
   ];
   await admin.from("invoices").insert(rows.map((row, i) => ({
-    brewery_id: brewery.id, customer_id: customerId, kind: "invoice",
+    brewery_id: brewery.id, customer_id: customerId, kind: "invoice", issued_on: "2026-10-01",
     created_at: new Date(Date.UTC(2026, 9, 20, 12, 0, 59 - i)).toISOString(), ...row,
   })), { defaultToNull: false }).throwOnError(); // a column one row leaves out keeps its default
   const sale = async (invoiceId: string) => (await admin.from("invoice_lines").insert({
     brewery_id: brewery.id, invoice_id: invoiceId, sku_id: skuId, description: "Beer", qty: 2, unit_price_cents: 5000,
   }).select("id").single().throwOnError()).data!.id;
-  const paidLine = await sale(left.paidInMgr), unpaidLine = await sale(unsent.neverPushed);
+  const paidLine = await sale(left.paidInMgr), unpaidLine = await sale(unsent.neverPushed), earlierLine = await sale(left.beforeStart);
   await sale(unsent.paymentVoided);
-  await admin.from("invoice_lines").insert([[left.creditOfPaidSale, paidLine], [unsent.creditMemo, unpaidLine]].map(([invoice_id, credited_invoice_line_id]) => ({
+  await admin.from("invoice_lines").insert([[left.creditOfPaidSale, paidLine], [unsent.creditMemo, unpaidLine], [left.creditOfEarlierSale, earlierLine]].map(([invoice_id, credited_invoice_line_id]) => ({
     brewery_id: brewery.id, invoice_id, credited_invoice_line_id, sku_id: skuId, description: "Return", qty: -1, unit_price_cents: 5000,
   }))).throwOnError();
   // Payments are written only by the payment commands, so the service role cannot insert them.

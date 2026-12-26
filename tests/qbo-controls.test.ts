@@ -4,12 +4,12 @@ import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toInvoiceListRow } from "@/lib/mgr/invoices-view";
 import { QboMappingView } from "@/components/mgr/views/qbo-mapping";
-import { QboInvoiceActions } from "@/app/(app)/settings/accounting/qbo-controls";
+import { QboInvoiceActions, QboStartDateForm } from "@/app/(app)/settings/accounting/qbo-controls";
 import type { QboPushResult } from "@/lib/mgr/qbo-ui";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn(), run: vi.fn(), warning: vi.fn(), refresh: vi.fn() }));
+const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn(), run: vi.fn(), warning: vi.fn(), success: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: harness.refresh }) }));
-vi.mock("sonner", () => ({ toast: { warning: harness.warning } }));
+vi.mock("sonner", () => ({ toast: { warning: harness.warning, success: harness.success } }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({ run: harness.run, busy: false, error: null, setError: vi.fn() }),
   useCommandForm: () => ({ open: false, setOpen: vi.fn(), submit: vi.fn(), submitting: false, error: null }),
@@ -51,6 +51,17 @@ describe("QuickBooks control boundaries", () => {
     await vi.waitFor(() => expect(harness.setState).toHaveBeenCalledWith(null));
     expect(harness.warning).not.toHaveBeenCalled();
     expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
+  it("saves a picked QuickBooks start date at once, puts it back if that fails, and ignores a cleared day", async () => {
+    harness.run.mockResolvedValue(false);
+    const form = QboStartDateForm({ startOn: "2026-12-25" });
+    form.props.onChange("");
+    expect(harness.run).not.toHaveBeenCalled();
+    form.props.onChange("2027-01-01");
+    expect(harness.run).toHaveBeenCalledExactlyOnceWith("set_qbo_start_date", { startOn: "2027-01-01" });
+    await vi.waitFor(() => expect(harness.setState.mock.calls).toEqual([["2027-01-01"], ["2026-12-25"]]));
+    expect(harness.success).not.toHaveBeenCalled();
   });
 
   it("requires a separate company-wide confirmation before saving Beer Sales", () => {

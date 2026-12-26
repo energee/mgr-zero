@@ -237,6 +237,14 @@ it("reads a historical not_synced invoice as paid and not in QuickBooks, with no
   expect(row.needsCorrection).toBe(false);
 });
 
+it("says a document from before the QuickBooks start date is not sent, with nothing to correct", () => {
+  for (const qbo_sync_status of ["pending", "push_failed"] as const) {
+    const row = toInvoiceListRow({ ...invoice, qbo_sync_status, invoice_before_qbo_start: true }, ["sales"], true, "America/New_York");
+    expect(row.accounting).toBe("Before the QuickBooks start date");
+    expect(row.needsCorrection).toBe(false);
+  }
+});
+
 it("#1030 starts the Accounting cell at the left edge its header uses", () => {
   const voided = toInvoiceListRow({ ...invoice, qbo_remote_state: "voided" }, ["admin"], false, "UTC");
   const html = renderToStaticMarkup(createElement(InvoicesView, { rows: [voided], backHref: "/more" }));

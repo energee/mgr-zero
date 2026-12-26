@@ -2,6 +2,7 @@
 // row opens the order sheet (?order=, OrderSheetFromAddress) from anywhere else
 // on its line; the role's quick actions (todayActions) sit above the rows. An admin on a
 // brewery without both a location and a brand sees the First-run checklist (first-run.tsx) instead.
+// Admin and Sales also see a notice when QuickBooks needs reconnecting or invoices wait to be sent there.
 // Screens stay fixtures: nothing here imports SCREENS.
 import { E } from "@/components/mgr/e";
 import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
@@ -16,13 +17,27 @@ import { FirstRunChecklist, type FirstRun } from "./first-run";
 import { firstRunNeedsSetup } from "@/lib/mgr/administration-workflow";
 import { taproomTodayRows } from "@/lib/mgr/taproom-today";
 import type { TapInterval } from "@/lib/mgr/tap-board-state";
-import { onlyRoles } from "@/lib/mgr/roles";
+import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
+import type { QboHealth } from "@/lib/mgr/accounting-view";
+import type { Ctx } from "@/lib/commands/registry";
 import { navTitle } from "@/lib/mgr/nav";
 import { plural } from "@/lib/mgr/plural";
 import { ORDER_SHEET_PARAM, sheetId } from "@/lib/mgr/order-sheet";
 import { OrderSheetFromAddress } from "./orders/order-sheet";
 
 export const metadata = { title: navTitle("/") };
+
+/** Pushing to QuickBooks is manual, so Today says what waits for the people who push. */
+async function quickBooksNotice(ctx: Ctx) {
+  if (!hasAnyRole(ctx.roles, ["admin", "sales"])) return null;
+  const health = await runCommand("get_qbo_connection", {}, ctx) as QboHealth;
+  if (health.state === "recovery_required") return hasAnyRole(ctx.roles, ["admin"])
+    ? E.nav("Reconnect QuickBooks", "Nothing is sent until you reconnect", "w", undefined, "/settings/accounting")
+    : E.row("QuickBooks needs reconnecting", "Nothing is sent until an Admin reconnects it", "", "w");
+  if (!health.connected) return null;
+  const { total } = await runCommand("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx) as { total: number };
+  return total > 0 ? E.nav(`${plural(total, "invoice")} not sent to QuickBooks`, "Credit memos included", "", undefined, "/invoices?status=unsent") : null;
+}
 
 export default async function TodayPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const brewery = await getActiveBrewery();
@@ -58,15 +73,17 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       </>
     );
   }
-  const [items, waiting] = await Promise.all([
+  const [items, waiting, quickBooks] = await Promise.all([
     adminItems ?? runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
     runCommand("list_agent_proposals", {}, ctx) as Promise<unknown[]>,
+    quickBooksNotice(ctx),
   ]);
+  const proposals = proposalNotice(waiting);
   const sheet = sheetId((await searchParams)[ORDER_SHEET_PARAM]);
   return (
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
-        notice={proposalNotice(waiting)} />
+        notice={(proposals || quickBooks) && <>{proposals}{quickBooks}</>} />
       {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );

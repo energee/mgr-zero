@@ -663,7 +663,7 @@ export async function saveQboBeerSalesMapping(ctx: Ctx, connectionId: string, qb
 export async function getQboHealth(ctx: Ctx) {
   requireIntegrationRole(ctx);
   const data = await unwrap(ctx.db.from("qbo_connections")
-    .select("id,realm_id,realm_label,state,remote_revocation_state,last_error,access_expires_at,refresh_expires_at,refresh_hard_expires_at,qbo_beer_sales_item_id,qbo_deposit_item_id,qbo_one_way_fee_item_id,qbo_purchase_account_id,allow_online_ach_payment,allow_online_credit_card_payment")
+    .select("id,realm_id,realm_label,state,remote_revocation_state,last_error,access_expires_at,refresh_expires_at,refresh_hard_expires_at,qbo_beer_sales_item_id,qbo_deposit_item_id,qbo_one_way_fee_item_id,qbo_purchase_account_id,allow_online_ach_payment,allow_online_credit_card_payment,start_on")
     .eq("brewery_id", ctx.breweryId).maybeSingle());
   if (!data) return { connected: false, connectionId: null, beerSalesItemId: null, state: "disconnected" as const, realmLabel: null, lastError: null };
   return {
@@ -678,6 +678,7 @@ export async function getQboHealth(ctx: Ctx) {
     purchaseAccountId: data.qbo_purchase_account_id as string | null,
     allowAch: data.allow_online_ach_payment as boolean,
     allowCard: data.allow_online_credit_card_payment as boolean,
+    startOn: data.start_on as string | null,
   };
 }
 

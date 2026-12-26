@@ -281,6 +281,8 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   booksOpenedOn: { meaning: "The day compliance reports start counting the ledger; null counts everything." },
   expectedBooksOpenedOn: { meaning: "The books-opened date the caller last read; any other current date is refused." },
 
+  startOn: { meaning: "The first day whose sales MGR sends to QuickBooks." },
+
   // Brewery settings and people
   timezone: { meaning: "An IANA timezone name, such as America/New_York." },
   ttb: { meaning: "The brewery's TTB registry number." },

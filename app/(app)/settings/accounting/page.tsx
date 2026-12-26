@@ -5,7 +5,7 @@ import { requireAdminContext } from "@/lib/brewery";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { isQboConfigured, qboConfig } from "@/lib/qbo";
 import "@/lib/commands/all";
-import { QboConnectionAction, QboDefaultsForm, QboDisconnectAction, QboSyncButton } from "./qbo-controls";
+import { QboConnectionAction, QboDefaultsForm, QboDisconnectAction, QboStartDateForm, QboSyncButton } from "./qbo-controls";
 import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/settings/accounting") };
@@ -20,6 +20,7 @@ export default async function AccountingPage({ searchParams }: { searchParams: P
     sync={<QboSyncButton status={toQboSyncViewProps(syncStatus, brewery.timeZone)} disabled={!model.connected} />}
     connection={<QboConnectionAction configured={isQboConfigured()} reconnect={model.reconnect} />}
     disconnect={health.connectionId ? <QboDisconnectAction connectionId={health.connectionId} /> : undefined}
+    startDate={<QboStartDateForm key={health.startOn} startOn={health.startOn ?? null} />}
     defaults={model.connected && model.defaults ? <QboDefaultsForm {...model.defaults} /> : undefined}
     messages={<>{params.connected && E.info("QuickBooks authorization completed for the selected company.")}{params.error && E.note("QuickBooks authorization was cancelled or could not finish. The existing connection was not replaced.", "alert")}</>}
   />;

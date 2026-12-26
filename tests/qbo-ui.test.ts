@@ -52,6 +52,23 @@ describe("QuickBooks invoice presentation", () => {
       .toEqual({ detail: "voided in QuickBooks · not paid", actions: ["write_off"] });
   });
 
+  it.each([
+    ["invoice", "before the QuickBooks start date · not sent to QuickBooks"],
+    ["credit_memo", "credited sale is before the QuickBooks start date · enter this credit in QuickBooks by hand"],
+  ] as const)("offers no push for a %s from before the start date, connected or not", (kind, detail) => {
+    for (const connected of [true, false]) for (const syncStatus of ["pending", "push_failed"] as const) {
+      expect(qboInvoicePresentation({ kind, roles: ["admin"], connected, syncStatus, localPaidCents: 0, beforeStart: true, missingMappings: true }))
+        .toEqual({ detail, actions: [] });
+    }
+    expect(qboInvoicePresentation({ kind, roles: ["admin"], connected: true, syncStatus: "pushed", localPaidCents: 0, beforeStart: true }).detail)
+      .toBe("pushed to QuickBooks");
+  });
+
+  it("keeps write-off but no re-push for a deleted invoice from before the start date", () => {
+    expect(qboInvoicePresentation({ kind: "invoice", roles: ["admin"], connected: true, syncStatus: "pushed", localPaidCents: 0, remoteState: "deleted", beforeStart: true, missingMappings: true }))
+      .toEqual({ detail: "deleted in QuickBooks", actions: ["write_off"] });
+  });
+
   it("never offers invoice write-off for a credit memo", () => {
     expect(qboInvoicePresentation({ kind: "credit_memo", roles: ["admin"], connected: true, syncStatus: "pushed", localPaidCents: 0, remoteState: "deleted" }))
       .toEqual({ detail: "deleted in QuickBooks", actions: ["repush"] });

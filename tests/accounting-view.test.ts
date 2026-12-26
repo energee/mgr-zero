@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { qboCompanyName, qboEnvironment, toAccountingViewProps } from "../lib/mgr/accounting-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AccountingView, QboConnectionView, QboDefaultsView, DisconnectQuickBooksView } from "../components/mgr/views/accounting";
+import { AccountingView, QboConnectionView, QboDefaultsView, QboStartDateView, DisconnectQuickBooksView } from "../components/mgr/views/accounting";
 
 it("names the company once and hides the self-renewing token expiry (#1509)", () => {
   const model = toAccountingViewProps({ connected: true, state: "connected", connectionId: "c1", realmLabel: "Test Company", realmId: "9341", lastError: null, accessExpiresAt: "2026-09-15T02:00:00Z" });
@@ -138,4 +138,11 @@ it("names every mapping kind, and keeps portal logins out of Push defaults", () 
   expect(html).toContain("Customers, Beer Sales, vendors, receipt Bills and keg items");
   expect(html.indexOf(">Portal logins<")).toBeGreaterThan(html.indexOf(">Push defaults<"));
   expect(html.indexOf(">Portal logins<")).toBeLessThan(html.indexOf("Customers missing a portal login email"));
+});
+
+it("shows the start date with the rule it applies, and says when there is none", () => {
+  const draw = (startOn: string | null) => renderToStaticMarkup(createElement(QboStartDateView, { startOn, busy: false, error: null, onChange: () => {} }));
+  expect(draw("2027-01-01")).toContain("Jan 1, 2027");
+  expect(draw("2027-01-01")).toContain("Invoices issued before this day, and credits for them, are never sent from MGR.");
+  expect(draw(null)).toContain("With no date, any invoice can be sent to QuickBooks.");
 });

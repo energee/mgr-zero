@@ -65,6 +65,15 @@ export function QboDefaultsView({ allowAch, allowCard, busy = false, disabled = 
   </div>;
 }
 
+/** One date, saved on pick. No date sends everything, so the sentence says which rule applies. */
+export function QboStartDateView({ startOn, busy, error, onChange }: { startOn: string | null; busy: boolean; error: string | null; onChange: (startOn: string) => void }) {
+  return <div className="flex flex-col gap-2">
+    {E.edit("QuickBooks start date", startOn ?? "", "date", undefined, { onChange, disabled: busy })}
+    {E.polite(startOn ? "Invoices issued before this day, and credits for them, are never sent from MGR." : "With no date, any invoice can be sent to QuickBooks.")}
+    <CommandFormMessage error={error} />
+  </div>;
+}
+
 /** The portal's Pay button opens each invoice's QuickBooks payment link, so online
  *  payment needs the connection; new invoices get a link only for the push defaults
  *  that are on. Invoices pushed earlier keep the options they were pushed with. */
@@ -82,7 +91,7 @@ function missingEmailsDetail(count?: number) {
 }
 
 /** The page supplies the confirmation dialog for Disconnect (#1509). */
-export function AccountingView({ model, connection, disconnect, defaults, messages, sync, onDefaultsChange }: { model: AccountingViewModel; connection?: ReactNode; disconnect?: ReactNode; defaults?: ReactNode; messages?: ReactNode; sync?: ReactNode; onDefaultsChange?: (ach: boolean, card: boolean) => void }) {
+export function AccountingView({ model, connection, disconnect, startDate, defaults, messages, sync, onDefaultsChange }: { model: AccountingViewModel; connection?: ReactNode; disconnect?: ReactNode; startDate?: ReactNode; defaults?: ReactNode; messages?: ReactNode; sync?: ReactNode; onDefaultsChange?: (ach: boolean, card: boolean) => void }) {
   return <>
     {E.back("Settings", "Accounting", undefined, model.backHref)}
     {E.ttl("QuickBooks")}{messages}
@@ -90,7 +99,7 @@ export function AccountingView({ model, connection, disconnect, defaults, messag
     {model.error && E.note(`Last connection error: ${model.error}`, "alert")}
     {!model.connected && (connection !== undefined ? connection : <QboConnectionView reconnect={model.reconnect} />)}
     <OnlinePaymentsRow model={model} />
-    {model.connected && <>{model.companyId && E.fld("Company ID", model.companyId)}{E.nav("Mappings", "Customers, Beer Sales, vendors, receipt Bills and keg items", "", undefined, model.mappingsHref)}</>}
+    {model.connected && <>{model.companyId && E.fld("Company ID", model.companyId)}{E.nav("Mappings", "Customers, Beer Sales, vendors, receipt Bills and keg items", "", undefined, model.mappingsHref)}{startDate}</>}
     {(model.connected || model.reconnect) && (sync !== undefined ? sync : <QboSyncView status={model.syncStatus} disabled={!model.connected} />)}
     {E.ttl("Push defaults")}
     {defaults !== undefined ? defaults : model.defaults ? <QboDefaultsView {...model.defaults} disabled={!model.connected} onChange={onDefaultsChange} /> : E.gated("Bank transfer (ACH) and card", "Connect QuickBooks to read and save the company's payment options.")}

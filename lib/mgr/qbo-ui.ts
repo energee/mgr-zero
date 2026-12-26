@@ -49,7 +49,9 @@ export function qboMappingVersion(currentId?: string | null) {
  * localPaidCents is the unvoided sum of payments recorded in MGR; above zero,
  * start_qbo_push refuses the invoice, so no push action is offered (#1045).
  * creditedSalePaid means the sale a credit memo credits has such a payment;
- * start_qbo_push then refuses a new push of the memo. */
+ * start_qbo_push then refuses a new push of the memo.
+ * beforeStart is invoice_before_qbo_start: the invoice, or the sale a credit
+ * memo credits, is from before the QuickBooks start date, also refused. */
 export function qboInvoicePresentation(input: {
   kind: "invoice" | "credit_memo";
   roles: readonly StaffRole[];
@@ -57,6 +59,7 @@ export function qboInvoicePresentation(input: {
   syncStatus: "pending" | "pushed" | "push_failed" | "not_synced";
   localPaidCents: number;
   creditedSalePaid?: boolean;
+  beforeStart?: boolean;
   hasPendingPush?: boolean;
   syncError?: string | null;
   remoteState?: "live" | "voided" | "deleted";
@@ -82,18 +85,25 @@ export function qboInvoicePresentation(input: {
   if (input.hasPendingPush) return input.connected
     ? { detail: "push result unknown · retry uses the same request", actions: ["retry"] }
     : { detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] };
+  // After the pending check: a push that already started may still finish.
+  if (input.beforeStart && input.syncStatus !== "pushed" && input.remoteState !== "deleted") {
+    return { detail: input.kind === "credit_memo"
+      ? "credited sale is before the QuickBooks start date · enter this credit in QuickBooks by hand"
+      : "before the QuickBooks start date · not sent to QuickBooks", actions: [] };
+  }
   if (input.creditedSalePaid && (input.syncStatus !== "pushed" || input.remoteState === "deleted")) {
     return { detail: "Payments recorded in MGR for the credited sale · not sent to QuickBooks", actions: [] };
   }
   if (input.remoteState === "deleted") {
     const actions: QboInvoiceAction[] = [];
-    if (input.connected) {
+    const canRepush = input.connected && !input.beforeStart;
+    if (canRepush) {
       if (!input.missingMappings) actions.push("repush");
       else if (input.canFixMappings !== false) actions.push("fix_mapping");
     }
     if (canWriteOff) actions.push("write_off");
     return { detail: "deleted in QuickBooks", actions,
-      ...(input.connected && input.missingMappings ? { showMappings: true as const } : {}),
+      ...(canRepush && input.missingMappings ? { showMappings: true as const } : {}),
     };
   }
   if (input.remoteState === "voided") return { detail: "voided in QuickBooks · not paid", actions: canWriteOff ? ["write_off"] : [] };

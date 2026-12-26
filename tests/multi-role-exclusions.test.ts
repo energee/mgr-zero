@@ -25,6 +25,8 @@ import type * as PageQuery from "../lib/mgr/page-query";
 const pageState = vi.hoisted(() => ({
   roles: ["taproom"] as StaffRole[],
   calls: [] as string[],
+  quickBooks: { connected: false, state: "disconnected", realmLabel: null as string | null },
+  unsent: 0,
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: pageState.roles, timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }),
@@ -63,13 +65,14 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
       };
       case "list_invoice_questions": return [];
       case "list_agent_proposals": return [];
-      case "get_qbo_connection": return { connected: false, state: "disconnected", realmLabel: null };
+      case "get_qbo_connection": return pageState.quickBooks;
+      case "list_invoices": return { rows: [], nextCursor: null, total: pageState.unsent };
       default: throw new Error(`Unexpected page query: ${name}`);
     }
   },
 }));
 
-beforeEach(() => { pageState.roles = ["taproom"]; pageState.calls = []; });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -92,6 +95,33 @@ describe("live page exclusion decisions", () => {
     pageState.roles = ["taproom", "brewer"]; pageState.calls = [];
     await TodayPage({ searchParams: Promise.resolve({}) });
     expect(pageState.calls).toEqual(["get_today", "list_agent_proposals"]);
+  });
+
+  const todayHtml = async (roles: StaffRole[]) => {
+    pageState.roles = roles;
+    const { notice } = (await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0].props;
+    return notice ? renderToStaticMarkup(notice) : null;
+  };
+
+  it("counts the invoices waiting for QuickBooks on Today for Sales, and only while there are some", async () => {
+    pageState.quickBooks = { connected: true, state: "connected", realmLabel: "Books" };
+    expect(await todayHtml(["sales"])).toBeNull();
+    pageState.unsent = 3;
+    const html = await todayHtml(["sales"]);
+    expect(html).toContain("3 invoices not sent to QuickBooks");
+    expect(html).toContain('href="/invoices?status=unsent"');
+    pageState.quickBooks = { connected: false, state: "disconnected", realmLabel: null };
+    expect(await todayHtml(["sales"])).toBeNull();
+  });
+
+  it("says on Today that QuickBooks needs reconnecting, and links only an Admin to it", async () => {
+    pageState.quickBooks = { connected: false, state: "recovery_required", realmLabel: "Books" };
+    pageState.unsent = 3;
+    const sales = await todayHtml(["sales"]);
+    expect(sales).toContain("QuickBooks needs reconnecting");
+    expect(sales).not.toContain("href=");
+    expect(sales).not.toContain("not sent to QuickBooks");
+    expect(await todayHtml(["warehouse", "brewer"])).toBeNull();
   });
 
   it("passes quiet-hours permission through the live preferences adapter", async () => {

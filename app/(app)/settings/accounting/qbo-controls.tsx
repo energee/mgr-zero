@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandForm } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
-import { QboConnectionView, QboDefaultsView, DisconnectQuickBooksView, QboSyncView } from "@/components/mgr/views/accounting";
+import { QboConnectionView, QboDefaultsView, DisconnectQuickBooksView, QboStartDateView, QboSyncView } from "@/components/mgr/views/accounting";
 import { QboMappingView, QboMappingSheetView, type QboMappingKind, type QboPicker } from "@/components/mgr/views/qbo-mapping";
 import { InvoiceAccountingActionsView } from "@/components/mgr/views/invoice-accounting";
 import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-form";
@@ -36,6 +36,20 @@ export function QboDefaultsForm({ allowAch, allowCard }: { allowAch: boolean; al
     });
   };
   return <QboDefaultsView {...choice} busy={action.busy} error={action.error} onChange={save} />;
+}
+
+/** A picked day saves at once and returns to the stored day if the save fails.
+ *  Picking the selected day again reports no day; the date cannot be cleared, so that is ignored. */
+export function QboStartDateForm({ startOn }: { startOn: string | null }) {
+  const action = useCommandAction();
+  const [day, setDay] = useState(startOn);
+  const save = async (next: string) => {
+    if (!next) return;
+    setDay(next);
+    if (await action.run("set_qbo_start_date", { startOn: next })) toast.success("QuickBooks start date saved");
+    else setDay(startOn);
+  };
+  return <QboStartDateView startOn={day} busy={action.busy} error={action.error} onChange={next => void save(next)} />;
 }
 
 /** Accounting's Disconnect: a confirming dialog over the page (#1509). A
