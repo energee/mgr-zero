@@ -10,7 +10,7 @@ import { bbl, shiftDays } from "./release-view";
 /** One release_digest_rows row (numbers already parsed). */
 export type DigestRow = {
   /** digest_week is the Monday of the week, the key that keeps it to one digest a week; today is the brewery's date. */
-  brewery_id: string; brewery_name: string; customer_id: string; user_id: string; digest_week: string; today: string; lift_days: number;
+  brewery_id: string; brewery_name: string; customer_id: string; customer_name: string; user_id: string; digest_week: string; today: string; lift_days: number;
   brand: string; package: string; release_id: string; sku_id: string; ships_from: string; orders_close_on: string | null;
   new_this_week: boolean; badge: string; bbl_per_unit: number | null; limit_left_bbl: number | null; limit_lifts_on: string | null; suggested_qty: number | null;
 };
@@ -60,13 +60,15 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
     };
     const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines, ""] : []);
     const text = [
-      `Pre-orders from ${first.brewery_name}`, "",
+      `Pre-orders from ${first.brewery_name} for ${first.customer_name}`, "",
       ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[beer.usual, limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
       ...section("LIMITS LIFTING SOON", lifting.map((beer) => `${beer.brand} · ${beer.dates}: the limit lifts ${formatMonthDay(beer.liftsOn!)}. ${limit(beer)}`)),
       ...section("OPEN TO EVERYONE", open.map((beer) => `${beer.brand} · ${beer.dates}`)),
       `Review and submit: ${portalUrl}/portal/pre-order?suggested=1`,
     ].join("\n");
-    const subject = fresh.length ? `${first.brewery_name}: ${plural(fresh.length, "new beer")} to pre-order` : `${first.brewery_name}: pre-orders open this week`;
+    const news = fresh.length ? `${plural(fresh.length, "new beer")} to pre-order` : "pre-orders open this week";
+    // An email subject cannot hold a line break, which an imported name may.
+    const subject = `${first.brewery_name}: ${news} for ${first.customer_name}`.replace(/\s+/g, " ");
     return [{ breweryId: first.brewery_id, customerId: first.customer_id, userId: first.user_id, week: first.digest_week, subject, text }];
   });
 }

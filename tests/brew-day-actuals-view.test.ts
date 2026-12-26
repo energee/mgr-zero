@@ -139,6 +139,26 @@ describe("ingredients pending", () => {
     expect(html).not.toContain('aria-label="Ingredients pending"');
   });
 
+  it("starts reconciliation from the turn's frozen plan at its own knockout, for the brewer to check", () => {
+    const source = { material_id: "m", material_name: "Malt", unit: "lb", location_id: "l", location_name: "Brewery", bin_id: "b", bin_name: "Stock", lot_id: null, lot_code: null, qty: 500 };
+    const line = { material_id: "m", materialName: "Malt", unit: "lb", per_bbl_qty: 60 };
+    const record: BrewRecordView = { ...pending, plan_snapshot: { ingredients: [
+      { ...line, id: "malt", stage: "mash" }, { ...line, id: "hop", material_id: "h", materialName: "Hop", stage: "boil", per_bbl_qty: 1 },
+      { ...line, id: "dry", material_id: "h", materialName: "Hop", stage: "dry_hop", per_bbl_qty: 3 },
+    ] } };
+    const correction = brewCorrectionModel({ ...model, plannedBbl: 6, sources: [source], records: [record] }, record);
+    expect(correction.actuals).toEqual([
+      { key: "malt", recipeIngredientId: "malt", stage: "mash", qty: "120", source: "m/l/b/" },
+      { key: "hop", recipeIngredientId: "hop", stage: "boil", qty: "2", source: "" },
+    ]);
+    // Planned amounts never save by themselves: a reason and every exact source are still needed.
+    expect(canRecordBrewDay({ ...correction, correctionReason: "Checked brew sheet" })).toBe(false);
+    expect(canRecordBrewDay({ ...correction, actuals: [correction.actuals![0]] })).toBe(false);
+    expect(canRecordBrewDay({ ...correction, actuals: [correction.actuals![0]], correctionReason: "Checked brew sheet" })).toBe(true);
+    const html = renderToStaticMarkup(createElement(BrewDayView, { model: correction }));
+    expect(html).toContain("start at the recipe&#x27;s planned amounts");
+  });
+
   it("offers reconciliation only for current pending revisions, including completed batches", () => {
     const recorded = { ...model, recorded: true, ingredientsPending: false, records: [pending], completion: { on: "2026-10-03", writeOffBbl: null, packagedBbl: 2 } };
     const currentHtml = renderToStaticMarkup(createElement(BrewDayView, { model: recorded }));

@@ -3,7 +3,7 @@ import { assert } from "vitest";
 // tests/rls-command-boundary.test.ts — live PostgREST proof that staff writes use only role-scoped RPCs.
 // Every mutation RPC takes a p_request_id (request ledger); direct calls here mint a fresh one.
 import { beforeAll, describe, expect, it } from "vitest";
-import { orderLineBaseline, admin, ins, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, seedPriceGroup, seedPour, priceSku } from "./helpers"
+import { allowFractionalOrders, orderLineBaseline, admin, ins, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, seedPriceGroup, seedPour, priceSku } from "./helpers"
 import { runCommand, type Ctx, type StaffRole } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -27,6 +27,7 @@ let shipToId: string;
 
 beforeAll(async () => {
   brewery = await makeBrewery();
+  allowFractionalOrders(brewery.id);
   adminCtx = await makeStaffCtx(brewery.id, "admin");
   salesCtx = await makeStaffCtx(brewery.id, "sales");
   warehouseCtx = await makeStaffCtx(brewery.id, "warehouse");
@@ -620,6 +621,13 @@ describe("registered staff mutation role × RPC matrix", () => {
       input: async () => {
         const orderId = await submittedOrder();
         return { command: { orderId, pickup: true }, rpc: { p_order: orderId, p_pickup: true } };
+      },
+    },
+    {
+      command: "set_order_date_and_po", rpc: "set_order_date_and_po", allowed: ["admin", "sales"],
+      input: async () => {
+        const orderId = await submittedOrder();
+        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO", shipToId }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_clear_requested: false, p_po: "matrix PO", p_ship_to: shipToId } };
       },
     },
     {

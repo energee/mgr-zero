@@ -66,8 +66,8 @@ export const lotTraceHazy: LotTraceSnapshot = {
   ingredients: [{ material_id: "hops", material: "Citra hops", lot_id: "h77", code: "H-77", unit: "lb", source: "boil", qty: 8 }],
   transfers: [{ id: "blend", from_occupancy_id: "source", to_occupancy_id: "receiving", from_batch_id: "batch-40", to_batch_id: "batch-41", from_vessel: "FV-2", to_vessel: "FV-3", bbl: 10, at: "2026-08-30T12:00:00Z" }],
   movements: [
-    { id: "in", type: "production_in", qty: 120, bbl: 7.74, bin: "Cooler", ref: null, source_movement_id: null, created_at: "2026-08-31T12:00:00Z", sku: "16 oz case", location: "Warehouse" },
-    { id: "sample", type: "sample", qty: -2, bbl: -0.13, bin: "Cooler", ref: null, source_movement_id: null, created_at: "2026-09-02T12:00:00Z", sku: "16 oz case", location: "Warehouse" },
+    { id: "in", type: "production_in", qty: 120, bbl: 7.74, bin: "Cooler", ref: null, source_movement_id: null, compensates_id: null, created_at: "2026-08-31T12:00:00Z", occurred_on: "2026-08-31", sku: "16 oz case", location: "Warehouse" },
+    { id: "sample", type: "sample", qty: -2, bbl: -0.13, bin: "Cooler", ref: null, source_movement_id: null, compensates_id: null, created_at: "2026-09-02T12:00:00Z", occurred_on: "2026-09-02", sku: "16 oz case", location: "Warehouse" },
   ],
   on_hand_bbl: 7.61,
   balances: [

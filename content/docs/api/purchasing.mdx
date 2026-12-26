@@ -3,95 +3,85 @@ title: "Purchasing & materials"
 description: "Materials, vendors and purchase orders."
 ---
 
-Materials are what the brewery buys rather than sells: grain, hops, cans, crowns,
-labels. They carry their own on-hand and their own counts, separate from the
-finished-goods ledger, because a shortfall in either stops a run for different
-reasons.
+Materials are what the brewery buys: grain, hops, cans, crowns, labels. They carry their own
+on-hand and counts, separate from the finished-goods ledger.
 
-A purchase order is drafted (optionally from computed material requirements),
-sent to a vendor, then received. Receiving is what writes material stock, so an
-unreceived PO never inflates what a packaging run believes it has.
+A purchase order is drafted (optionally from computed material requirements), sent to a vendor,
+then received. Only receiving writes material stock.
 
-`receive_purchase_order` and `correct_purchase_receipt` require finite,
-nonnegative counts with at most four decimal places in purchase units.
-The count multiplied by the receipt's purchase-unit conversion must also fit
-four decimal places in base units. An overprecise count is refused atomically,
-not rounded independently in the receipt and material ledger. For the same
-reason `upsert_material` keeps `purchaseUomFactor` to four decimal places
-(the `materials` table checks it too), so a whole-unit count always converts
-exactly.
+### Receive and correct
 
-Each line of `receive_purchase_order` and `correct_purchase_receipt` accepts
-optional `unitCostCents`: cents per purchase unit from 0 to 2147483647, with at
-most four decimal places (8.25 for a label priced at $82.50 per thousand).
-Omitting it keeps the ordered price on receive or the frozen receipt price on
-correction. Supplying it records the actual receipt price and derives the
-movement's cost per base unit using the receipt conversion. It does not rewrite
-the sent PO or an original receipt. Correction still requires a reason and must
-preserve nonnegative stock and lot provenance; post the latest priced receipt's
-Bill after a missing cost is fixed.
+These rules apply to `receive_purchase_order` and `correct_purchase_receipt`:
 
-On a lot-tracked line counted above zero, `receive_purchase_order` also accepts an
-optional `cropYear`: a whole year from 1900 to 2100, recorded on the lot. Omit it to
-leave the lot's crop year as it is.
+- Counts are finite, nonnegative and take at most four decimals in purchase units. The count times
+  the receipt's conversion must also fit four decimals in base units. An overprecise count is
+  refused, never rounded. For the same reason `upsert_material` keeps `purchaseUomFactor` to four
+  decimals.
+- A line's optional `unitCostCents` is the actual receipt price, in cents per purchase unit from 0 to
+  2147483647 with at most four decimals. Omitting it keeps the ordered price on receive or the frozen
+  receipt price on correction. It does not rewrite the sent PO or an original receipt.
 
-An order that will not arrive in full is closed with a reason. A draft or sent
-order with no receipts is cancelled (`cancel_purchase_order`); one with at
-least one receipt is closed short (`close_purchase_order_short`), which keeps
-the received stock and releases only the unreceived remainder. Each call is
-refused for the other case, and the actor and time are recorded with the reason.
+A correction must preserve nonnegative stock and lot provenance. After you fix a missing cost, post the
+latest priced receipt's Bill.
 
-`get_material_requirements` returns one row per material. `required` includes
-firm demand and projected packaging; `projected` is the projected part in the
-material's base units. Order projection nets finished goods, open run outputs
-and projected batch packages against open order allocations. Standing
-allocations hold stock but never project alone. Order `needed_by` is the
-earliest open requested ship date, falling back to today. Batch projection
-uses each active SKU's default volume share and the brewery's days-to-package
-estimate. A non-cancelled run linked directly or through its source occupancy
-replaces the entire batch projection, even after the run closes. An unlinked
-tankless run cannot replace a particular batch. Projected shortfalls draft
-with the same vendor, lead-time and whole-purchase-unit rules as firm demand.
+On a lot-tracked line counted above zero, `receive_purchase_order` also accepts an optional `cropYear`,
+a whole year from 1900 to 2100, recorded on the lot. Omit it to leave the lot's crop year as it is.
 
-`set_qbo_vendor_mapping` accepts the vendor's exact QuickBooks ID and
-`set_qbo_purchase_account` sets one expense or inventory asset account for all
-materials. Both require Admin and a connected company. A different company
-clears these mappings. There is no vendor-name matching or per-material account.
+An order that will not arrive in full is closed with a reason. `cancel_purchase_order` takes a draft or
+sent order with no receipts. `close_purchase_order_short` takes one with at least one receipt, keeps the
+received stock and releases the rest. Each is refused for the other case.
 
-Admin calls `post_receipt_bill` with a saved `receiptId`. It creates one Bill
-for that receipt revision chain, never a QuickBooks purchase order. Positive
-receipt lines use the frozen movement's base quantity times `unit_cost_cents`,
-rounded to cents per line. Missing vendor/account mappings or recorded costs
-block the first attempt before a provider request is reserved.
+### Material requirements
 
-The first call persists the exact payload, company, and provider request ID
-before its single POST. Success returns `{ receiptId, status: "pushed", remoteId }`.
-Every retry first reconciles by the frozen document number and request marker.
-An exact match records the existing Bill; an empty query replays the identical
-payload and provider request ID, using Intuit's documented idempotence guarantee.
-An ambiguous identity or unsuccessful lookup never authorizes a POST.
-A definite rejection records `push_failed`; after fixing mappings, explicitly
-send `newAttemptReason: "corrected"` with a new command request ID to freeze a
-new attempt. A pending uncertain request cannot use that option.
-Mapping changes cannot rewrite a reserved request.
-`get_purchase_order` includes each receipt's `qbo_bill_id`, `qbo_bill_request_id`,
-`qbo_bill_status`, `qbo_bill_error`, and canonical `qbo_bill_receipt_id`.
-Its `vendor` carries `qbo_vendor_id` and `qbo_realm_id`, so a caller can check
-the vendor mapping without listing every vendor.
+`get_material_requirements` returns one row per material. `required` includes firm demand and projected
+packaging; `projected` is the projected part. Both are in base units.
 
-Correcting a receipt after an attempt preserves that payable identity and
-payload. Posted corrections must be adjusted in QuickBooks, not by another Bill
-or vendor credit. Bill payments are QuickBooks-only and are not included in
-`sync_qbo_payments`. Reconnecting another company cannot retarget a pending Bill; after a definitive
-rejection, `newAttemptReason: "corrected"` posts to the currently connected company.
+- Order projection nets finished goods, open run outputs and projected batch packages against open order
+  allocations. Standing allocations hold stock but never project alone. `needed_by` is the earliest open
+  requested ship date, falling back to today.
+- Batch projection uses each active SKU's default volume share and the brewery's days-to-package estimate.
+  A non-cancelled run linked directly or through its source occupancy replaces the entire batch projection,
+  even after the run closes. An unlinked tankless run cannot replace a particular batch.
+- Projected shortfalls draft with the same vendor, lead-time and whole-purchase-unit rules as firm demand.
 
-Each contract in `list_vendors_and_contracts` includes `material_name` and
-`purchase_uom` even when the material is inactive. Contract quantities use that purchase unit.
+A brew turn with ingredients pending keeps its recipe's mash, boil and
+whirlpool ingredients in `required`, at that turn's knockout barrels, until it
+is reconciled. It sets no `needed_by`, so a material required only by pending
+turns returns `null` there and in `buy_by`.
 
-With `vendorId`, `list_vendors_and_contracts` includes `lead_time_evidence`.
-It shows the marked-sent date and receipt dates for the ten most recent completed
-orders and up to ten partial orders. Only completed orders contribute to observed
-lead times. Dates before the marked-sent date remain visible.
+`list_vendors_and_contracts` states contract quantities in each contract's `purchase_uom`, and names the
+material even when it is inactive. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
+dates of the ten most recent completed orders and up to ten partial orders. Only completed orders count
+toward observed lead times. Dates before the marked-sent date stay visible.
+
+### QuickBooks Bills
+
+`set_qbo_vendor_mapping` and `set_qbo_purchase_account` need a connected company. One expense or inventory
+asset account serves all materials, and connecting a different company clears both mappings. There is no
+vendor-name matching or per-material account.
+
+`post_receipt_bill` takes a saved `receiptId` and creates one Bill for that receipt and its corrections,
+never a QuickBooks purchase order. Each positive receipt line is the frozen movement's base quantity times
+`unit_cost_cents`, rounded to cents. A missing vendor mapping, account mapping or recorded cost blocks the
+first attempt before QuickBooks is contacted.
+
+The first call saves the exact payload and company. Success returns
+`{ receiptId, status: "pushed", remoteId }`. What to do otherwise:
+
+- **Uncertain outcome.** Retry the identical request. MGR looks for the original Bill in QuickBooks first,
+  records it if it exists, and otherwise sends the same payload under the same provider request ID. An
+  ambiguous match or failed lookup never sends one. `newAttemptReason` is refused here, and mapping
+  changes cannot rewrite the saved request.
+- **Definite rejection (`push_failed`).** Fix the mappings and send `newAttemptReason: "corrected"` with a
+  new request ID. The new attempt posts to the currently connected company. Reconnecting another company
+  cannot redirect a pending Bill.
+- **Receipt corrected after an attempt.** The Bill keeps its original identity and payload. Adjust a posted
+  one in QuickBooks, not with another Bill or vendor credit.
+
+Bill payments are QuickBooks-only and are not part of `sync_qbo_payments`.
+
+`get_purchase_order` includes each receipt's `qbo_bill_id`, `qbo_bill_request_id`, `qbo_bill_status`,
+`qbo_bill_error` and canonical `qbo_bill_receipt_id`. Its `vendor` carries `qbo_vendor_id` and `qbo_realm_id`.
 
 {/* ops:purchasing */}
 
@@ -244,7 +234,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Preview exact base-unit lot adjustments and the stock revision required to record a material count
+Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -281,7 +271,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material gaps for Planning: required including projected order and batch packaging demand, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft
+Material gaps for Planning: required including projected order and batch packaging demand and the planned brew-day use of turns with ingredients pending, projected portion, on hand, on order, short (base units), whole purchase units short, needed-by and buy-by dates (buy-by is the vendor's lead time in business days before the need), and resolved vendor and contract, and whether the material is a brand's label; a null vendor, an out-of-reach buy-by, or a label cannot draft
 
 | Field | Type | Required |
 | --- | --- | --- |

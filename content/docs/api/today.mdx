@@ -3,56 +3,55 @@ title: "Today & notifications"
 description: "A member's work list, notifications, search and chat."
 ---
 
-Today is the one read a member starts from: work assigned to them, due now, or
-overdue, filtered by their roles. `get_today` takes an optional offset-aware ISO
-`now`, which is what makes the view testable at a fixed moment.
-Pass `occupancyId` to check just that tank occupancy. The result is empty if
-no reading is overdue or the caller cannot see it.
+`get_today` takes an optional offset-aware ISO `now`, so you can read the list as
+of a fixed moment. Pass `occupancyId` to check just that tank occupancy. The
+result is empty if no reading is overdue or the caller cannot see it.
 
-For Admin and Brewer, each outstanding brew turn emits `ingredients_pending`
-with `subjectType: brew_record`, the revision ID as `subjectId` and a batch
-`href`. These reminders stay on Today and Work until the turn is reconciled,
-including after batch completion. They are not sent to chat.
+These reasons appear on Today and Work and are never sent to chat:
 
-Confirmed orders without a requested ship date emit `pick_due` with `dueAt: null`
+| Reason | Who sees it | When |
+| --- | --- | --- |
+| `ingredients_pending` | Admin, Brewer | Each outstanding brew turn, until it is reconciled, even after batch completion. `subjectType` is `brew_record`, `subjectId` is the revision ID and `href` opens the batch. |
+| `packaging_overdue` | Admin, Brewer | A packaging run still open after its planned day. `subjectType` is `packaging_run`, `href` opens the run and `dueAt` is the start of the planned day. Work lists it under `runs`. |
+| `shipped_not_invoiced` | Admin, Sales, Warehouse | Beer shipped with invoice timing `on_delivery` that has no invoice and is on no route. `dueAt` is null. `href` adds the shipment to a new route, or opens the order for a caller who cannot plan routes. |
+| `refused_credit` | Admin, Sales | A refusal on an invoice-at-ship shipment, always due, even after the route returns, until those units are physically returned and credited. `href` opens the invoice return and carries `refusedDeliveryId`. Work lists it under Orders. |
+| `refused_return` | Admin, Warehouse | A refusal on an on-delivery shipment that still needs check-in. |
+
+A confirmed order with no requested ship date emits `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
-dated work. Work and chat read this same projection. An order item carries
-`amountCents`, the order amount before tax as the order page totals it; it is
-null for other subjects and for a taproom transfer, and chat never carries it.
+dated work.
 
-Outstanding refusals on invoice-at-ship shipments emit `refused_credit` for Admin
-and Sales, with a direct invoice-return `href` carrying `refusedDeliveryId`.
-The task is always due, survives route return, and clears only as those refused
-units are physically returned and credited. Work places it under Orders.
-On-delivery refusals retain the Warehouse/Admin `refused_return` check-in task.
-Both refusal reasons are Today/Work only; they do not add chat notifications. A `list_work` row whose subject is an order also carries `orderId`; other rows (an invoice question, a refused delivery, a purchase order, a route) leave it out. A row from Today that is for a customer also carries `customerName`.
-Purchase order rows also expose `poNumber` and `supplierName` separately from the display label.
-A route's own row carries `routeState`: `planned`, `in_progress` or `ready_to_return`. A `delivery_next` row does not.
+Some rows carry extra fields:
 
-The MGR channel bot is separate from Slack notifications. Admins can set
-`connected: true` with a public or private channel ID and the two independent
-switches `repliesEnabled` and `agentEnabled` (both default off). To disconnect,
-send `connected: false` and an empty `channel` with both switches off.
-The channel bot does not receive approvals.
+- An order carries `amountCents`, its amount before tax. It is null for other
+  subjects and for a taproom transfer, and chat never carries it.
+- On `list_work`, a row whose subject is an order carries `orderId`. Other rows,
+  such as an invoice question or a refused delivery, leave it out.
+- A row for a customer carries `customerName`.
+- A purchase order row carries `poNumber` and `supplierName`.
+- A route's own row carries `routeState`: `planned`, `in_progress` or
+  `ready_to_return`. A `delivery_next` row does not.
 
-For personal preferences and destinations, `reason` is `submitted_order`,
-`pick_due`, `restock_due`, `delivery_next`, `fermentation_reading_overdue`,
-or `invoice_question`. A preference enables or mutes one reason for the
-calling member. `operations_digest` goes only to the private operations
-channel. To set that channel as an admin, pass `installationId` and
-`externalDestinationId` without a reason.
+The MGR channel bot is separate from Slack notifications and does not receive
+approvals. To connect it, send `connected: true` with a public or private channel
+ID and the two independent switches, `repliesEnabled` and `agentEnabled` (both
+default off). To disconnect, send `connected: false`, an empty `channel` and both
+switches off.
 
-Personal quiet hours use `HH:MM` start and end with an optional
-timezone. Without a timezone, a personal window uses brewery time. An admin
-sets brewery quiet hours in brewery time. Set both personal times to `null`
-to follow the brewery window and its timezone instead, even if the request
-includes a personal timezone.
+A notification preference enables or mutes one `reason` for the calling member.
+`operations_digest` goes only to the private operations channel. To set that
+channel as an admin, pass `installationId` and `externalDestinationId` without a
+reason.
 
-`search_entities` takes at most one `kinds` entry per searchable kind: a longer
-array is rejected before any search reads, and repeats count toward that limit.
-A repeated kind is searched once. Omit `kinds` or pass an empty array to search
+Quiet hours use `HH:MM` start and end. A personal window takes an optional
+timezone and uses brewery time without one. Set both personal times to `null` to
+follow the brewery window and its timezone, even if the request includes a
+personal timezone. An admin sets brewery quiet hours in brewery time.
+
+`search_entities` takes at most one `kinds` entry per searchable kind. A longer
+array is rejected before any search reads, repeats count toward that limit, and a
+repeated kind is searched once. Omit `kinds` or pass an empty array to search
 every kind your roles can open.
-Exact document numbers rank before prefix matches. A name or alias can also match the beginning of a later word. Those matches come last and carry `wordMatch`. Each record appears once.
 
 {/* ops:today */}
 
@@ -293,7 +292,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin
 
-Read the MGR channel bot connection, replies and automatic agent settings; separate from Slack notifications
+Read the MGR channel bot connection, replies and automatic agent settings, and the threads Claude did not answer in the last 7 days; separate from Slack notifications
 
 Takes no input.
 
@@ -308,7 +307,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, packaging runs still open after their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -373,7 +372,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: packaging runs and stock transfers are in their own lists. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
+Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
 
 Takes no input.
 

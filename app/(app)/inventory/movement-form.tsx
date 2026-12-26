@@ -19,6 +19,7 @@ import type { BinMoveStock } from "@/lib/commands/inventory";
 import type { MovementKind } from "@/lib/commands/movement-input";
 import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, startingLotId } from "@/lib/movement-form";
 import { sentenceCase } from "@/lib/mgr/labels";
+import { breweryDate } from "@/lib/date-format";
 import { formatVolume } from "@/lib/volume";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -44,6 +45,7 @@ export function MovementForm({
   channels,
   onHand,
   skusHref,
+  timeZone,
 }: {
   initial?: Partial<MovementInput>;
   initialLot?: { id: string; code: string } | null;
@@ -55,6 +57,8 @@ export function MovementForm({
   onHand: { sku_id: string; location_id: string; bin_id: string; qty: number | string }[];
   /** Catalog, for a user who may create a SKU (create_sku); null otherwise. */
   skusHref: string | null;
+  /** breweries.timezone: Counted on starts on the brewery's today. */
+  timeZone: string;
 }) {
   const breweryId = useBrewery();
   const pathname = usePathname();
@@ -89,6 +93,11 @@ export function MovementForm({
   const defaultChannelId = (channels.find((c) => c.system_code === "taproom") ?? channels[0])?.id ?? "";
   const [saleChannelId, setSaleChannelId] = useState(initial?.saleChannelId ?? defaultChannelId);
   const [note, setNote] = useState(initial?.note ?? "");
+  // Counted on shows the brewery's today until someone picks a day. Only a
+  // picked day is sent, and only for an adjustment.
+  const [pickedDay, setPickedDay] = useState<string>();
+  const today = breweryDate(timeZone);
+  const countedOn = type === "adjustment" ? pickedDay : undefined;
   // A Finished goods row's Record movement soft-navigates into this mounted
   // form, whose fields seed only on mount: choose each new link's SKU (#1507).
   const linkedSkuId = movementOpen ? searchParams.get("skuId") : null;
@@ -109,8 +118,8 @@ export function MovementForm({
       }) });
       leave();
     },
-    build: () => ({ skuId, locationId, binId, lotId: lotId || undefined, ...movementFields(type, qty, direction, destState, saleChannelId), type, note: note || undefined }),
-    reset: () => { setStockError(null); setLotChoice(null); setStock([]); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setDestState(""); setDirection("add"); },
+    build: () => ({ skuId, locationId, binId, lotId: lotId || undefined, ...movementFields(type, qty, direction, destState, saleChannelId), type, note: note || undefined, countedOn }),
+    reset: () => { setStockError(null); setLotChoice(null); setStock([]); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setPickedDay(undefined); setDestState(""); setDirection("add"); },
   });
 
   useEffect(() => {
@@ -126,7 +135,7 @@ export function MovementForm({
   if (initialLot?.id === lotId && !lotChoices.some(lot => lot.id === initialLot.id)) {
     lotChoices.push({ id: initialLot.id, code: initialLot.code, label: initialLot.code });
   }
-  const reason = movementReason({ type, skuId, locationId, binId, saleChannelId, qty, destState })
+  const reason = movementReason({ type, skuId, locationId, binId, saleChannelId, qty, destState, countedOn })
     ?? (lotId && !lotChoices.some(lot => lot.id === lotId && lot.code) ? "Still needed: a readable lot. Choose an available lot or No lot (untracked)." : null);
   const fields = reason ? null : movementFields(type, qty, direction, destState, saleChannelId);
   const unitVolume = skus.find(s => s.id === skuId)?.bblPerUnit;
@@ -152,6 +161,7 @@ export function MovementForm({
     lot: lotId ? lotChoices.find(lot => lot.id === lotId)?.label ?? "—" : "No lot (untracked)",
     lotId, lotOptions,
     note,
+    countedOn: type === "adjustment" ? { day: pickedDay ?? today, today } : undefined,
   };
 
   function onTypeChange(next: MovementKind) {
@@ -212,6 +222,7 @@ export function MovementForm({
               direction: value => setDirection(value === "Remove stock" ? "remove" : "add"),
               lot: setLotChoice,
               qty: setQty,
+              countedOn: setPickedDay,
               note: setNote,
             }}
             messages={<><CommandFormMessage error={stockError} /><CommandFormMessage error={form.error} /></>}

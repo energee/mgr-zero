@@ -419,14 +419,14 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     correct_brew_record: [B,R(),"Test correction",1,[],{},true,R()],
     get_brew_day_plan: [B,plannedBatch.id], get_brew_record: [B,plannedBatch.id], record_cellar_transfer: [B,f.occupancy.id,emptyVessel.id,1,0,R(),null,null],
     record_batch_addition: [B,f.occupancy.id,MAT,"dry_hop",null,1,null,R(),null],
-    record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
+    record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], void_fermentation_reading: [B,sql(`select id from public.fermentation_readings where brewery_id='${B}'`,true)[0],"Fixture",null,null,null,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
     record_repack: [B,W,BIN,parentSku.id,1,SKU,6,R(),null], record_stock_transfer_pick: [submitted.id,[{line_id:transferLine.id,qty:1}],R()], record_submitted_order_occurrence: [f.order.id],
     cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], set_recipe_base: [B,f.recipe.id,null,R()], set_batch_recipe: [B,plannedBatch.id,f.recipe.id,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
     cancel_packaging_run: [B,readyRun.id,R()], reschedule_packaging_run: [B,readyRun.id,day,R()],
     split_batch: [B,f.occupancy.id,emptyVessel.id,1,0,BRAND,null,null,R()],
     schedule_batch: [B,BRAND,f.version.id,day,2,null,R()], schedule_packaging_run: [B,BRAND,day,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],R()], send_purchase_order: [B,draftPo.id,"external",R()], update_purchase_order: [B,draftPo.id,VENDOR,day,[{material_id:MAT,qty_ordered:1}],R()],
     similar_names: [B,"vendor","Fixture vendor",null],
-    set_brewery_agents_enabled: [B,true,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
+    set_brewery_agents_enabled: [B,true,R()], set_fractional_order_quantities: [B,false,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
     set_qbo_customer_mapping: [B,f.customer.customerId,"qbo-customer",R()],
     set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()],
     start_qbo_push: [B,f.invoice.id,null,R(),null,true], write_off_invoice: [B,f.invoice.id,"Fixture",R()],
@@ -448,13 +448,17 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
       and not exists(select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')`).map(row => JSON.parse(row) as {name:string;signature:string;args:string[]});
   const readNames = ["list_agent_sessions","get_beer_overview_aggregates","trace_lot_ingredients","trace_material_lot","trace_lot_sources","trace_batch_lots","get_material_count_preview","list_my_invitations","get_order_email_status","get_batch_completion_preview","get_loss_review","get_pos_menu","get_pos_menu_item","get_taproom_draft_projection","get_taproom_variance","list_open_taps","list_tap_history","get_taproom_count_snapshot","get_taproom_print_labels","get_taproom_count","list_taproom_counts","taproom_can","staff_brewery_rows","keg_bin_on_hand_rows","taproom_on_hand_rows","pos_order_versions","get_chat_integration_health","get_chat_link_intent","list_chat_user_links","generate_compliance_report","get_today_items","is_staff_of","my_brewery_ids","my_staff_brewery_ids","my_customer_ids","portal_availability","portal_brand_rows","portal_cola_label_image","portal_brewery_rows","portal_customer_rows","portal_invoice_rows","portal_keg_deposit_rows","portal_order_event_rows","portal_order_rows","portal_shipment_rows","portal_sku_price_rows","portal_schedule_rows","staff_roles","has_staff_role","today_live_reasons","list_team_members","list_customer_users","customers_missing_portal_email","list_chat_conversations","get_chat_history"];
   readNames.push("order_packaging_shortfall_rows");
+  // Late runs and uninvoiced shipments: rows only for the roles each reason names, never Taproom.
+  readNames.push("get_late_work_items");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
-  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_push_facts");
+  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
   readNames.push("list_pending_invitations");
+  // A customer's open buyer invitations return no rows to a caller without Admin or Sales.
+  readNames.push("list_customer_invitations");
   // Every staff role reads the brewery's Slack state and quiet hours (#1208).
   readNames.push("get_staff_chat_installation");
   // Saved COLA images expose only their brewery permit to staff, including Taproom.
@@ -483,10 +487,12 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const publicBefore = publicSnapshot();
   const readSignatures = ["list_agent_sessions(uuid,uuid)","get_beer_overview_aggregates(uuid)","trace_lot_ingredients(uuid,uuid)","trace_material_lot(uuid,uuid)","trace_lot_sources(uuid,uuid)","trace_batch_lots(uuid,uuid)","get_material_count_preview(uuid,uuid,uuid,jsonb)","list_my_invitations()","get_order_email_status(uuid,uuid)","get_batch_completion_preview(uuid,uuid)","get_loss_review(uuid,date,date)","get_pos_menu(uuid,text)","get_pos_menu_item(uuid,text,uuid,uuid)","get_taproom_draft_projection(uuid,uuid)","get_taproom_variance(uuid,uuid,integer)","list_open_taps(uuid,uuid)","list_tap_history(uuid,uuid)","get_taproom_count_snapshot(uuid,uuid)","get_taproom_print_labels(uuid,uuid,text)","get_taproom_count(uuid,uuid)","list_taproom_counts(uuid,uuid)","taproom_can(uuid,text)","staff_brewery_rows()","keg_bin_on_hand_rows()","taproom_on_hand_rows()","pos_order_versions()","get_chat_integration_health(uuid)","get_chat_link_intent(uuid,text)","list_chat_user_links(uuid)","generate_compliance_report(uuid,text,date,date)","get_today_items(uuid,timestamp with time zone)","is_staff_of(uuid)","my_brewery_ids()","my_staff_brewery_ids(staff_role[])","my_customer_ids()","portal_availability(uuid)","portal_brand_rows(uuid)","portal_cola_label_image(uuid,uuid)","portal_brewery_rows()","portal_customer_rows()","portal_invoice_rows()","portal_keg_deposit_rows()","portal_order_event_rows()","portal_order_rows(uuid)","portal_shipment_rows()","portal_sku_price_rows()","portal_schedule_rows()","staff_roles(uuid)","has_staff_role(uuid,staff_role[])","today_live_reasons()","list_team_members(uuid)","list_customer_users(uuid,uuid)","customers_missing_portal_email(uuid)","list_chat_conversations(uuid)","get_chat_history(uuid,uuid,integer)"];
   readSignatures.push("order_packaging_shortfall_rows()");
+  readSignatures.push("get_late_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_keg_report_aging(uuid)");
-  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_push_facts(uuid,uuid[])");
+  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
+  readSignatures.push("list_customer_invitations(uuid,uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
@@ -531,9 +537,9 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const serviceCases: Record<string, unknown[]> = {
     set_qbo_beer_sales_mapping: [B,R(),f.taproom.id,"beer",R(),true],
     freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
-    lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null],
+    lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null], count_undelivered_order_emails: [],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
-    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()],
+    record_qbo_invoice_sync_failure: [B,f.taproom.id,R()], link_order_emails: ["https://mgr.test"],
     store_integration_tokens: [B,"square",pos,f.owner.id,"fixture-access","fixture-refresh"], read_integration_tokens: [B,"square",pos,f.owner.id],
     read_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id], finish_portal_quote_tax: [B,f.customer.customerId,R(),f.taproom.id,R(),0],
     read_portal_quote_tax_tokens: [B,f.customer.customerId,R(),f.taproom.id],
@@ -568,7 +574,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     chat_fanout_deliveries: [B,now,f.occurrence.id], scan_chat_notification_occurrences: [B,now], lease_chat_deliveries: [1,60,now], chat_take_lease: [delivery,now],
     complete_chat_delivery: [delivery,now,"fixture-conversation","fixture-message"], retry_chat_delivery: [delivery,now,now,"network"], suppress_chat_delivery: [delivery,now,"suppressed","fixture"],
     record_chat_callback_receipt: ["slack",B,R(),"action",f.taproom.id,"fixture-hash"], chat_assert_job: [], list_chat_scan_targets: [],
-    enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"],
+    enqueue_slack_message: [B,"C12345678","1.000001","1.000001","U123","test","T1"], finish_slack_post: [R(),"1.000002"], reserve_slack_outcome: [R(),"Done"],
+    reserve_slack_run_notice: [R(),"Not started"], count_unanswered_slack_requests: [B],
     prepare_slack_proposal: [B,f.taproom.id,"client",R(),null,"create_bin",["warehouse"]],
     claim_slack_run: [B,null], claim_slack_routine: [B,null], record_slack_run: [R(),{},null], lease_slack_grant: [B,"hash"], save_slack_grant: [B,R(),"a","r",3600],
     claim_chat_callback_receipts: [1,now], complete_chat_callback_receipt: [callback,"ignored",null], get_chat_home_items: [I,f.taproom.id], get_chat_delivery_context: [delivery,now],

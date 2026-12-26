@@ -1,15 +1,15 @@
 import { expect, it } from "vitest";
-import { canReverseMovement, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, countsOn, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
 
-it("offers correction only for a structurally standalone unreversed adjustment or loss", () => {
+it("offers correction only for a hand-entered adjustment or removal that is not yet reversed", () => {
   const original = INVENTORY_DETAIL.movements[0];
   expect(canReverseMovement(original)).toBe(true);
-  expect(canReverseMovement({ ...original, type: "loss" })).toBe(true);
-  for (const type of ["depletion", "sale_removal", "production_in", "return_in", "repack", "location_transfer"]) expect(canReverseMovement({ ...original, type })).toBe(false);
+  for (const type of ["loss", "sample", "destruction", "festival_removal", "depletion"]) expect(canReverseMovement({ ...original, type })).toBe(true);
+  for (const type of ["opening_balance", "sale_removal", "production_in", "return_in", "repack", "location_transfer"]) expect(canReverseMovement({ ...original, type })).toBe(false);
   for (const field of ["ref", "source_movement_id", "compensates_id", "reversed_by"]) expect(canReverseMovement({ ...original, [field]: "id" })).toBe(false);
 });
 it("keeps zero-stock historical SKUs and never invents a location or live fixture path", () => {
@@ -29,6 +29,13 @@ it("shows source labels and lot codes rather than ledger identities (#1382)", ()
   expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27,}/i);
   const unresolved = renderToStaticMarkup(createElement(InventoryDetailView, { model: { ...model, movements: [{ ...model.movements[0], ref_label: null, lots: null }] } })).replace(/<[^>]*>/g, "");
   expect(unresolved).not.toMatch(/[0-9a-f]{8}-[0-9a-f-]{27,}/i);
+});
+it("names the day a movement counts on only when it is not the brewery's day it was recorded", () => {
+  const recorded = { created_at: "2027-01-02T03:00:00Z" };
+  expect(countsOn({ ...recorded, occurred_on: "2026-12-31" }, "America/New_York")).toBe(" · counts on Dec 31, 2026");
+  expect(countsOn({ ...recorded, occurred_on: "2027-01-01" }, "America/New_York")).toBe("");
+  const model = { ...INVENTORY_DETAIL, movements: [{ ...INVENTORY_DETAIL.movements[0], occurred_on: "2026-08-31" }] };
+  expect(renderToStaticMarkup(createElement(InventoryDetailView, { model }))).toContain("counts on Aug 31, 2026");
 });
 it("#1517 links a movement to the document it came from, when that document has a page", () => {
   expect(movementSourceHref({ ref: "r1", ref_kind: "run" })).toBe("/packaging/r1");

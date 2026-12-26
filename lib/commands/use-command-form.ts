@@ -39,7 +39,8 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
   const [failure, setFailure] = useState<CommandFailureDetail | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
-  const activeSends = useRef(0);
+  // What this form is sending now; it is busy while anything remains.
+  const sending = useRef<string[]>([]);
   const [succeeded, setSucceeded] = useState<string | null>(null);
   const clearFailure: Dispatch<SetStateAction<string | null>> = useCallback(next => {
     setError(next);
@@ -87,7 +88,10 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
   // `durable: false` skips the saved request for a read or a one-time secret.
   // `owner` marks a saved request that its own screen recovers (see recovery.ts).
   async function run(name: string, input: unknown, onSuccess?: (data: unknown) => void, { requestId, refresh = true, target = actionTarget, durable = true, owner, provenance, onSent, onFailure }: CommandRunOptions = {}) {
-    activeSends.current += 1;
+    // A double tap repeats a write whose answer is still coming, so it says nothing. A changed one still reports it was not sent.
+    const send = JSON.stringify([name, target, input]);
+    if (durable && sending.current.includes(send)) return false;
+    sending.current.push(send);
     setBusy(true);
     setError(null);
     setFailure(null);
@@ -122,15 +126,15 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
       // A refusal on retry says nothing about the original write. Do not
       // invite edits to fields that must stay frozen until recovery.
       const presentation = saved?.resumed
-        ? { error: `${detail.message} The original result is still unknown. Check the record before starting over.`, fieldErrors: {} }
+        ? { error: `The original result is still unknown. Check the record before starting over. ${detail.message}`, fieldErrors: {} }
         : inputErrorPresentation(detail, validationFields);
       setFieldErrors(presentation.fieldErrors);
       setError(presentation.error);
       onFailure?.(detail);
       return false;
     } finally {
-      activeSends.current -= 1;
-      setBusy(activeSends.current > 0);
+      sending.current.splice(sending.current.indexOf(send), 1);
+      setBusy(sending.current.length > 0);
     }
   }
 

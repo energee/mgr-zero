@@ -1,8 +1,9 @@
+import { breweryDate, formatDate } from "@/lib/date-format";
 import { sentenceCase } from "./labels";
 
 export type InventoryMovement = {
   id: string; sku_id: string; location_id: string; bin_id: string; lot_id: string | null;
-  qty: number; bbl: number; package_type: string; type: string; created_at: string; note: string | null;
+  qty: number; bbl: number; package_type: string; type: string; created_at: string; occurred_on: string; note: string | null;
   ref: string | null; source_movement_id: string | null; compensates_id: string | null; reversed_by: string | null;
   ref_label?: string | null;
   /** Which table `ref` names (movementReferences); null when no visible document resolved. */
@@ -10,8 +11,10 @@ export type InventoryMovement = {
   sale_channel_id: string | null; tax_treatment: string | null; dest_state: string | null;
   locations: { name: string } | null; bins: { name: string } | null; lots: { code: string } | null;
 };
+/** Whether an entry typed on Record movement can be reversed: reverse_inventory_movement's
+ *  own rule. A document's or a count's entry carries its ref and is corrected there. */
 export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "source_movement_id" | "compensates_id" | "reversed_by">) {
-  return ["adjustment", "loss"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
+  return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }
 /** The staff page of the document a movement came from, by list_movements'
  *  ref_kind. A weekly count has no page of its own, so it links nowhere. */
@@ -33,6 +36,11 @@ export function opensSource(m: Pick<InventoryMovement, "type" | "ref" | "ref_kin
  *  type for compliance, so only its label says it is a correction. */
 export function movementTypeLabel(m: Pick<InventoryMovement, "type" | "compensates_id">): string {
   return m.compensates_id ? `Correction · ${sentenceCase(m.type)}` : sentenceCase(m.type);
+}
+/** " · counts on Dec 31, 2026" when a movement is reported on another day than
+ *  the one it was recorded (Counted on, Packaged on, Shipped on), else "". */
+export function countsOn(m: Pick<InventoryMovement, "created_at" | "occurred_on">, timeZone: string): string {
+  return m.occurred_on === breweryDate(timeZone, new Date(m.created_at)) ? "" : ` · counts on ${formatDate(m.occurred_on)}`;
 }
 export function toInventoryDetailViewProps(input: {
   sku: { id: string; name: string; active: boolean };

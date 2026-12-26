@@ -108,6 +108,17 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
   });
 
+  it("previews the brewery's own day, and a completion dated then is recorded as of now", async () => {
+    const source = await brew(4);
+    const [today] = sql(`select (now() at time zone timezone)::date from breweries where id='${breweryId}'`, true);
+    const reviewed = await preview(source.batchId) as Completion & { today: string };
+    expect(reviewed.today).toBe(today);
+    const saved = await completeOn(source.batchId, reviewed.today, 4);
+    expect(sql(`select a.occurred_on is null and a.at = b.closed_at and b.closed_at <= now()
+      from batches b join volume_adjustments a on a.id=b.completion_adjustment_id where b.id='${source.batchId}'`, true)).toEqual(["t"]);
+    expect(saved.closedAt).not.toBeNull();
+  });
+
   it.each(["brew ingredients", "empty", "later cellar addition"])("checks the day of use for a late-entered brew: %s", async scenario => {
     const materialId = await seedMaterial(breweryId, { name: `Late entry malt ${scenario}`, category: "malt" });
     const source = { materialId, locationId: location.id, binId: location.binId };

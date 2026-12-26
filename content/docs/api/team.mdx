@@ -3,92 +3,64 @@ title: "Team & brewery settings"
 description: "Staff, invitations, brewery setup, operating defaults, imports and integrations."
 ---
 
-Staff roles are `admin`, `sales`, `warehouse`, `brewer` and `taproom`. A member
-can hold several roles and receives every permission allowed by any of them.
-Every operation in this reference lists the roles allowed to call it. Staff
-roles never grant customer-portal membership. Revoking a brewery membership
-ends its access without deleting the history that member wrote.
+### Members
 
-`list_team_members` returns `{ userId, name, email, roles, createdAt, invited }` for each
-member. `name` is the saved Auth profile full name with the account email beside
-it, as `Profile name <email>`, or the full email address alone when no nonblank
-name is saved. Profile names are display-only and never grant permissions.
-`invited` is `true` for a member sent a new-account invitation who has not signed
-in yet, and `false` from their first sign-in on.
-`update_staff_role` replaces a member's roles with the nonempty `roles` array
-in its input; duplicate values are removed and the response uses enum order.
-Removing `admin` is a demotion even when other roles remain, and is refused
-when it would leave the brewery without an admin. A request that sends `role`
-without `roles` fails with `400 invalid_input`; an extra `role` key beside
-`roles` is ignored. `invite_staff` still grants one role; an admin can add
-others afterward.
+`list_team_members` returns `{ userId, name, email, roles, createdAt, invited }` for each member. `name` is
+display-only and never grants permissions. `invited` is `true` until a person sent a new-account invitation first
+signs in.
 
-`invite_staff` assigns one role; `invite_customer_user` links one customer. An
-email with no confirmed Auth account is sent an Auth invitation and the
-command returns `{ userId }` once membership completes. An email that already
-has a confirmed Auth account instead gets a pending invitation: the command
-returns `{ inviteId, state: "pending_consent" }`, and membership is granted
-only when that account's owner signs in and calls
-`accept_account_invitation`; consent expires after seven days. Invitation
-requests retain their Auth identity through interrupted completion; retry
-unchanged requests with the same ID. Changing the email, role, customer,
-actor, or brewery is different intent. Completed replay does not restore
-revoked membership. The inviter must still have permission when membership is
-completed, including at consent time for a pending invitation.
+`update_staff_role` replaces a member's roles with the nonempty `roles` array and removes duplicates. Dropping
+`admin` is refused when it would leave the brewery without one, even if other roles remain. A request that sends
+`role` without `roles` fails with `400 invalid_input`. Staff roles never grant customer-portal membership. Revoking
+a membership ends access without deleting the history that member wrote.
 
-`list_my_invitations` and `accept_account_invitation` omit `breweryId`; they
-act on the signed-in caller's own pending invitations, not a named brewery.
-`accept_account_invitation` returns `{ breweryId, kind, customerId }`
-(`customerId` is `null` for a staff invitation); replay after the granted
-membership is later removed does not restore it, and a new invitation is
-required. `revoke_account_invitation` returns `{ inviteId }` and only affects
-an invitation still `pending_consent`.
+### Invitations [#invitations]
 
-`list_pending_invitations` returns the brewery's staff invitations still
-`pending_consent` and not expired: `{ id, email, role, createdAt }`, oldest
-first. A new-account invitation never appears: its membership is granted
-when the Auth invitation is sent; until that person first signs in, they appear in
-`list_team_members` with `invited: true`. `resend_account_invitation` takes the
-`inviteId` of a `pending_consent` invitation. It revokes that invitation and
-returns `{ inviteId }` for a new one with the same email and role, sent by
-the caller, with a fresh seven-day consent window. Only the new invitation
-can be accepted. Replaying the same request ID returns the same new
-`inviteId`.
+`invite_staff` assigns one role and `invite_customer_user` links one customer. What happens depends on the email:
 
-`resend_staff_invite` takes the `userId` of a member whose `invited` is `true`. It
-sends that person's Auth invitation email again and returns `{ userId }`. Any other
-`userId` is refused with `409 no_pending_invite`. Only an admin may call it.
-`revoke_staff` ends such a membership.
+| Email | Result | Manage it with |
+| --- | --- | --- |
+| No confirmed Auth account | Auth emails an invitation. The command returns `{ userId }`, and membership starts at once. | `resend_staff_invite` or `revoke_staff`. For a buyer, see [Customers](/docs/api/customers). |
+| Confirmed Auth account | A pending invitation. The command returns `{ inviteId, state: "pending_consent" }`. Membership starts only when that account signs in and calls `accept_account_invitation`, within seven days. | `resend_account_invitation` or `revoke_account_invitation` |
 
-For QuickBooks setup, read `connectionId` and `beerSalesItemId` from
-`get_qbo_connection`. Use `list_qbo_items` with `beerSales: true` to pick an
-active non-inventory item. An admin saves `connectionId` and `qboItemId` with
-`set_qbo_beer_sales_mapping`. A stale connection or failed verification does
-not change the saved item. An item that is inactive or not non-inventory returns
-`409 conflict` and saves nothing; choose another item and send a new `requestId`.
-The setting applies to every beer in that company.
+- Retry an interrupted invitation with the same ID and input; it reuses the saved Auth identity. Replaying a
+  completed invitation or acceptance never restores revoked membership. Send a new invitation instead.
+- The inviter must still have permission when membership is completed, including at consent time.
+- `list_my_invitations` and `accept_account_invitation` act on the signed-in caller's own pending invitations.
+  Accepting returns `{ breweryId, kind, customerId }`, with `customerId` null for a staff invitation.
+- `list_pending_invitations` returns unexpired staff invitations still `pending_consent`, as
+  `{ id, email, role, createdAt }`, oldest first. New-account invitations appear in `list_team_members` instead.
+- `resend_account_invitation` revokes the old invitation and returns `{ inviteId }` for a new one with the same
+  email and role and a fresh seven days. Only the new one can be accepted.
+- `resend_staff_invite` refuses a `userId` whose `invited` is not `true` with `409 no_pending_invite`, and a
+  person who confirmed the address without signing in with
+  [`409 invite_email_confirmed`](/docs/api#errors).
 
-`set_qbo_item_mapping` has been removed. Stop sending `unmapped` to
-`list_skus`. Neither that list nor the SKUs on `get_invoice` lines return
-`qbo_item_id` or `qbo_realm_id`. Customer and vendor mappings are unchanged.
+### QuickBooks setup
 
-`provision_brewery` omits `breweryId`; authenticated callers send name, a valid
-timezone, and optional `ttb`. One transaction creates the brewery and first
-admin membership and returns the brewery UUID. Replay returns that UUID without
-restoring revoked membership. `MGR_DEDICATED=1` refuses brewery creation from
-the web and the API alike with `403 permission_denied`.
+Read `connectionId` and `beerSalesItemId` from `get_qbo_connection`. Use `list_qbo_items` with `beerSales: true` to
+pick an active non-inventory item, then save `connectionId` and `qboItemId` with `set_qbo_beer_sales_mapping`. The
+setting applies to every beer in that company; there is no per-SKU item mapping. A stale connection or failed
+verification does not change the saved item. An item that is inactive or not non-inventory returns `409 conflict`
+and saves nothing; choose another item and send a new `requestId`.
 
-`import_csv` accepts 1–5000 string-field rows and returns
-`{ committed, blocked, outcomes }`. Each outcome names its 1-based `row`,
-`status` (`committed` or `blocked`), and its original `result` or `error`.
-Dependent writes within one row commit together; independent rows may succeed
-when another fails. Both successful and blocked outcomes are durable: resend
-the identical kind and complete rows array with the same request ID to recover
-the original results. Changed, appended, or removed rows conflict. Start a new
-request containing only corrected blocked rows; posting committed opening
-balances with a new ID adds stock again.
+### Create a brewery
 
-All import values are strings. Required fields precede the semicolon:
+`provision_brewery` creates the brewery and the caller's admin membership in one transaction and returns the brewery
+UUID. Replay returns that UUID without restoring revoked membership. `MGR_DEDICATED=1` refuses creation from the web
+and the API alike with `403 permission_denied`.
+
+### Import a CSV
+
+`import_csv` accepts 1–5000 string-field rows and returns `{ committed, blocked, outcomes }`. Each outcome names its
+1-based `row`, its `status` (`committed` or `blocked`), and its original `result` or `error`. Writes within one row
+commit together, and rows commit independently.
+
+Resend the identical kind and complete rows array with the same request ID to recover the original outcomes. Changed,
+appended or removed rows conflict. Start a new request containing only corrected blocked rows: posting committed
+opening balances with a new ID adds stock again.
+
+Required fields precede the semicolon:
 
 | Kind | Fields |
 | --- | --- |
@@ -98,47 +70,45 @@ All import values are strings. Required fields precede the semicolon:
 | `channel_prices` | `saleChannelId`, `priceGroupId`, `formatId`, `unitPriceCents` |
 | `opening_balances` | `skuId`, `locationId`, `binId`, `qty`; `note` |
 
-An unknown column is named in the `error` of a blocked row. A row that commits is not blocked by it. Reference ID fields accept either an existing
-UUID or a trimmed, case-insensitive exact record name. Missing or ambiguous names
-block the row; use the UUID to distinguish duplicate names. Bin names resolve
-within the row's location; pour formats resolve within its price group. Product
-imports accept packaged formats only. Create missing references before importing.
-Raw cell strings remain part of request identity; replacing a name with its UUID
-is changed input, not an unchanged retry. Channel-price files run in file order
-when a reference column mixes UUIDs and names; the final row wins when several
-rows target the same cell. Product imports reuse an existing brand without
-changing its metadata and create the SKU in the same row transaction. Duplicate
-customer/SKU creation is blocked; channel-price rows set the existing grid cell.
-Opening quantities are positive SKU-unit quantities with a bin belonging to the
-location. Prices are nonnegative integer cents, at most 2147483647.
+- An unknown column blocks the row, even when its value is blank. The row's `error` names the column.
+- Reference ID fields accept an existing UUID or a trimmed, case-insensitive exact record name. A missing or ambiguous
+  name blocks the row. Bin names resolve within the row's location; pour formats resolve within its price group. Create
+  missing references before importing. Replacing a name with its UUID is changed input, not a retry.
+- Product imports accept packaged formats only. They reuse an existing brand without changing its metadata. Duplicate
+  customers and SKUs are blocked.
+- Channel-price rows set the existing grid cell, in file order when a reference column mixes UUIDs and names. The last
+  row wins when several target the same cell. Prices are nonnegative integer cents, at most 2147483647.
+- Opening quantities are positive SKU units, in a bin belonging to the location.
 
-TypeSafe keys belong to one brewery. `set_brewery_typesafe_key` saves or
-replaces the key and answers with the saved status, `{ saved, last4, enabled }`.
-No operation returns the key itself. `get_brewery_suggestion_settings` returns
-the same status. Removing the key (`apiKey: null`) also turns suggestions off.
-`set_brewery_suggestions_enabled` with `enabled: true` fails with `400` and the
-message `Save a TypeSafe key first.` until a key is saved. The request hash does
-not include the key's value, so a reused `requestId` that sends a different key
-returns the saved status and keeps the old key. Send a new `requestId` for each
-new key.
+### Suggestions key
 
-`approve_agent_proposal` takes optional `edits`, an object of new values for
-fields the agent's proposal sent. Each key must be a field the proposal sent,
-and each value must be text or a number. A key that is a record id (`id`, or a
-name ending in `Id` or `Ids` other than `ttbId`) is refused, and so is a field whose proposed
-value is a list or an object. Any of these refusals, and a value of another
-type, fails with `400 invalid_input`, and the proposal stays `pending`. Empty
-`edits` count as none. The command then runs on the agent's input with `edits`
-written over it. A value the command itself refuses when it runs fails the
-proposal, as any refusal does.
+A TypeSafe key belongs to one brewery. No operation returns the key itself: `set_brewery_typesafe_key` and
+`get_brewery_suggestion_settings` return the saved status, `{ saved, last4, enabled }`. Removing the key
+(`apiKey: null`) also turns suggestions off. `set_brewery_suggestions_enabled` with `enabled: true` fails with `400` and
+`Save a TypeSafe key first.` until a key is saved.
+
+The request identity does not include the key's value, so a reused `requestId` that sends a different key returns the
+saved status and keeps the old key. Send a new `requestId` for each new key.
+
+### Approve an agent's proposal
+
+`approve_agent_proposal` takes optional `edits`, an object of new values for fields the proposal sent. The command then
+runs on the agent's input with `edits` written over it. An edit fails with `400 invalid_input`, and the proposal stays
+`pending`, when:
+
+- the proposal did not send that field;
+- the field is a record id (`id`, or a name ending in `Id` or `Ids` other than `ttbId`);
+- the proposed value is a list or an object;
+- the new value is not text or a number.
+
+Empty `edits` count as none. A value the command itself refuses when it runs fails the proposal, as any refusal does.
 
 ### Publish a Square menu [#square-publication]
 
-`publish_pos_menu` and `publish_pos_item` allow Admin or Warehouse. The first
-publishes a configured Square location's derived menu; the second publishes one
-brand at that location. Review the current menu before starting a publication.
+`publish_pos_menu` publishes a configured Square location's derived menu. `publish_pos_item` publishes one brand there.
+Admin or Warehouse can call them. Review the current menu first.
 
-Both commands return this shape inside the command response's `data`:
+Both return this in the response's `data`:
 
 ```json
 {
@@ -151,33 +121,23 @@ Both commands return this shape inside the command response's `data`:
 }
 ```
 
-`result` contains the saved operation-specific result and may be null.
-`publication.attemptId` identifies the durable attempt, not the `requestId`.
-An HTTP `200` with `ok: true` means the terminal outcome was retrieved, not
-necessarily that the menu was published. Always inspect `data.publication`:
+An HTTP `200` with `ok: true` means the outcome was retrieved, not that the menu was published. Always inspect
+`data.publication`. `attemptId` is the durable attempt, not the `requestId`, and `result` may be null.
 
 | `publication.status` | Meaning and next step |
 | --- | --- |
-| `succeeded` | Publication completed. Use the saved `result` for its details. |
-| `rejected` | A definitive provider or catalog refusal ended the attempt. Inspect `errorCode`, correct the cause, and use a new `requestId` for the reviewed publication. Replaying the old request returns its rejection. |
-| `superseded` | Changed connection, credentials, catalog or permissions made the frozen attempt obsolete. Restore access if needed, reload and review the current menu, and use a new `requestId`. Do not report the old attempt as published. |
+| `succeeded` | Published. `result` has the details. |
+| `rejected` | A definitive provider or catalog refusal ended the attempt. Inspect `errorCode`, correct the cause, and use a new `requestId`. |
+| `superseded` | A changed connection, credentials, catalog or permissions made the attempt obsolete. Restore access if needed, review the current menu, and use a new `requestId`. Do not report the old attempt as published. |
 
-A menu attempt can have published some items before another item is rejected;
-the rejection does not undo those earlier provider writes. Review the current
-menu before starting its corrected publication.
+A menu attempt can publish some items before another is rejected, and the rejection does not undo them. Review the
+current menu before publishing again.
 
-For `errorCode: "version_mismatch"`, review the current Square item and MGR menu,
-then send a new request with `retryConflict: true`. The new attempt reads
-Square's current versions before writing. Reusing the old `requestId`, or
-starting another request without `retryConflict: true`, does not resolve the
-version conflict. This recovery applies to both commands.
+For `errorCode: "version_mismatch"`, review the Square item and the MGR menu, then send a new request with
+`retryConflict: true`, which reads Square's current versions before writing. Without it, the conflict remains.
 
-Transient failures, such as a timeout, Square `429` or `5xx`, remain API errors
-rather than terminal publication outcomes while the attempt is still
-recoverable. Retry the identical command input with the same `requestId`; this
-resumes the frozen attempt instead of starting another publication. If a
-terminal outcome was saved despite an interrupted response, that retry returns
-it. Do not change input or generate a new ID until the original attempt's
+A timeout, Square `429` or `5xx` stays an API error while the attempt is recoverable. Retry the identical input with the
+same `requestId` to resume the attempt or retrieve its saved outcome. Do not change the input or the ID until that
 outcome is known.
 
 {/* ops:team */}
@@ -342,7 +302,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -1282,7 +1242,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone the portal prints, and how many hours until a fermentation reading is overdue
+Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue
 
 | Field | Type | Required |
 | --- | --- | --- |

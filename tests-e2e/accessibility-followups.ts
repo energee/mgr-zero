@@ -21,7 +21,8 @@ function focusedCalendarDay() {
 
 function checkDesktopTab(direction: "Tab" | "Shift+Tab") {
   ab("find", "role", "button", "click", "--name", "Ask MGR", "--exact");
-  ab("find", "label", "Brewery name", "click");
+  // The Settings list reaches under the panel on the right; Team, on the left, stays uncovered.
+  ab("focus", '[data-mgr-page-scroll] a[href="/settings/team"]');
   assert.equal(ab("eval", "document.querySelector('button[aria-keyshortcuts]').getAttribute('aria-expanded')").result, "true", "Uncovered page controls must remain usable beside desktop chat");
   const bounds = ab("eval", "document.querySelector('[data-mgr-composer]').getBoundingClientRect().toJSON()").result;
   for (let stop = 0; stop < 80; stop++) {
@@ -52,8 +53,8 @@ function checkDesktopTab(direction: "Tab" | "Shift+Tab") {
 
 try {
   ab("set", "viewport", "1440", "1000");
-  signIn("/settings");
-  wait("document.querySelector('#portal-warehouse')");
+  signIn("/settings/production");
+  wait("document.querySelector('form[aria-label=\"Production defaults\"]')");
   for (const label of ["Reading overdue after (hours)", "Days to package"]) {
     const selector = `input[aria-label=${JSON.stringify(label)}]`;
     const before = Number(ab("get", "value", selector).value);
@@ -62,14 +63,17 @@ try {
     ab("find", "role", "button", "click", "--name", `Decrease ${label}`, "--exact");
     wait(`Number(document.querySelector(${JSON.stringify(selector)}).value) === ${before}`);
   }
+  open("/settings/fulfillment");
+  wait("document.querySelector('#portal-warehouse')");
   const snapshot = ab("snapshot").snapshot;
   assert.match(snapshot, /combobox "Portal fulfillment warehouse"/);
   const requiredMarker = ab("eval", `getComputedStyle(document.querySelector('#portal-warehouse').closest('[data-slot=field]').querySelector('[data-slot=field-label]'), '::after').content`).result;
   assert.match(requiredMarker, /required/, "Required picker must have a visible label marker");
   ab("set", "viewport", "320", "256");
-  wait("document.querySelector('#portal-warehouse')");
-  assert(ab("eval", "document.documentElement.scrollWidth <= document.documentElement.clientWidth").result, "Settings must reflow at the 320 CSS-pixel viewport used for 400% zoom");
-  assert(ab("eval", "Array.from(document.querySelectorAll('[data-mgr-page-scroll]')).every(x => x.scrollWidth <= x.clientWidth)").result, "Settings page content must not require horizontal scrolling");
+  open("/settings/brewery");
+  wait("document.querySelector('form[aria-label=\"Brewery details\"]')");
+  assert(ab("eval", "document.documentElement.scrollWidth <= document.documentElement.clientWidth").result, "Brewery details must reflow at the 320 CSS-pixel viewport used for 400% zoom");
+  assert(ab("eval", "Array.from(document.querySelectorAll('[data-mgr-page-scroll]')).every(x => x.scrollWidth <= x.clientWidth)").result, "Brewery details content must not require horizontal scrolling");
   ab("find", "role", "button", "click", "--name", "Books opened on");
   wait("document.querySelector('[data-slot=popover-content]')?.contains(document.activeElement)");
   let calendarFocus = focusedCalendarDay();
@@ -128,7 +132,7 @@ try {
   ab("set", "viewport", "1440", "1000");
   checkDesktopTab("Tab");
   checkDesktopTab("Shift+Tab");
-  console.log("Accessibility passed on live forms: contextual one-step quantities, required picker label, forward/reverse Tab past desktop chat, unit-radio focus, and 320 CSS-pixel Settings/calendar reflow.");
+  console.log("Accessibility passed on live forms: contextual one-step quantities, required picker label, forward/reverse Tab past desktop chat, unit-radio focus, and 320 CSS-pixel Brewery details/calendar reflow.");
 } finally {
   close();
 }
