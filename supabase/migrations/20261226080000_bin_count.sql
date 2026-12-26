@@ -1,3 +1,36 @@
+-- Refuses to count a beer while an unfinished entry will still add or remove
+-- packages that are already on, or already off, the shelf. Counting first and
+-- finishing that entry later would change stock twice.
+create function private.assert_beer_countable(p_brewery uuid, p_bin uuid, p_sku uuid, p_brand uuid, p_name text)
+returns void language plpgsql stable set search_path = '' as $$
+begin
+  -- Closing a started run adds its packages.
+  if exists (select 1 from public.packaging_runs run join public.packaging_run_outputs output on output.run_id = run.id
+    where run.brewery_id = p_brewery and run.started_at is not null and run.closed_at is null and run.cancelled_at is null
+      and output.sku_id = p_sku) then
+    raise exception '% is on a packaging run that is still open. Close the run first, or leave this beer blank.', p_name;
+  end if;
+  -- Reconciling an emptied tank adds its packages. The beer is the batch's brand, else its run's; with neither it could be any.
+  if exists (select 1 from public.vessel_occupancies stay join public.batches batch on batch.id = stay.batch_id
+    left join public.packaging_runs run on run.occupancy_id = stay.id and run.closed_at is null and run.cancelled_at is null
+    where stay.brewery_id = p_brewery and stay.packaging_pending_on is not null
+      and coalesce(batch.intended_brand_id, run.brand_id, p_brand) = p_brand) then
+    raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', p_name;
+  end if;
+  -- Receiving a transfer takes what was picked out of this bin.
+  if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
+    where transfer.brewery_id = p_brewery and transfer.status = 'in_transit'
+      and moving.from_bin_id = p_bin and moving.sku_id = p_sku and moving.qty_picked > 0) then
+    raise exception '% left on a transfer that is not received yet. Receive it first, or leave this beer blank.', p_name;
+  end if;
+  -- Checking in or crediting a refused delivery adds its beer, to a bin chosen then.
+  if exists (select 1 from public.refused_delivery_returns
+    where brewery_id = p_brewery and sku_id = p_sku and outstanding_qty > 0) then
+    raise exception '% was refused at a delivery and its return is not recorded yet. Record it first, or leave this beer blank.', p_name;
+  end if;
+end $$;
+revoke all on function private.assert_beer_countable(uuid, uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
+
 -- record_bin_count: one count of the beer in a warehouse bin. It posts an
 -- adjustment for each line that differs, through record_inventory_movement, so
 -- that function's rules (counted day, filed reports, lots) hold here unrepeated.
@@ -41,25 +74,7 @@ begin
       raise exception 'Stock changed while you counted: % is now %. Count each beer that changed again.',
         v_line.name, pg_catalog.trim_scale(v_now) using errcode = 'MG409';
     end if;
-    -- An open run's packages can be on the shelf already, and closing it adds them.
-    if exists (select 1 from public.packaging_runs run join public.packaging_run_outputs output on output.run_id = run.id
-      where run.brewery_id = p_brewery and run.started_at is not null and run.closed_at is null and run.cancelled_at is null
-        and output.sku_id = v_line.sku_id) then
-      raise exception '% is on a packaging run that is still open. Close the run first, or leave this beer blank.', v_line.name;
-    end if;
-    -- So can the packages from an emptied tank: reconciling it adds them. Its beer is the batch's, or its run's.
-    if exists (select 1 from public.vessel_occupancies stay join public.batches batch on batch.id = stay.batch_id
-      left join public.packaging_runs run on run.occupancy_id = stay.id and run.closed_at is null and run.cancelled_at is null
-      where stay.brewery_id = p_brewery and stay.packaging_pending_on is not null
-        and coalesce(batch.intended_brand_id, run.brand_id) = v_line.brand_id) then
-      raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', v_line.name;
-    end if;
-    -- Beer on its way stays in this bin's stock until it is received, which takes it out.
-    if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
-      where transfer.brewery_id = p_brewery and transfer.status = 'in_transit'
-        and moving.from_bin_id = p_bin and moving.sku_id = v_line.sku_id) then
-      raise exception '% left on a transfer that is not received yet. Receive it first, or leave this beer blank.', v_line.name;
-    end if;
+    perform private.assert_beer_countable(p_brewery, p_bin, v_line.sku_id, v_line.brand_id, v_line.name);
     -- The difference is measured from stock now, so it fits an earlier day only if nothing moved since.
     if exists (select 1 from public.inventory_movements where brewery_id = p_brewery and bin_id = p_bin
       and sku_id = v_line.sku_id and lot_id is not distinct from v_line.lot_id and occurred_on > p_counted_on) then

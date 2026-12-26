@@ -1,6 +1,6 @@
 // tests/bin-count.test.ts — record_bin_count: one count of the beer in a warehouse bin, saved whole or not at all.
 import { beforeEach, expect, it } from "vitest";
-import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -85,6 +85,9 @@ it("refuses a beer whose emptied tank still has packaging to reconcile", async (
     started_at: `${day(5)}T12:00:00Z`, ended_at: `${day(1)}T12:00:00Z`, packaging_pending_on: day(1) });
   await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case may be in a tank's packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
+  // With no brand on the batch, its packages could be any beer.
+  await admin.from("batches").update({ intended_brand_id: null }).eq("id", batch.id);
+  await expect(count([line(pils, 3, 2)])).rejects.toThrow("Pils case may be in a tank's packaging that is not reconciled yet.");
   await admin.from("vessel_occupancies").update({ packaging_pending_on: null }).eq("id", stay.id);
   expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
 });
@@ -93,11 +96,26 @@ it("refuses a beer that left this bin on a transfer nobody has received", async 
   const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
   const transfer = await ins("stock_transfers", { brewery_id: breweryId, from_location_id: place.locationId, to_location_id: taproom.id, created_by: ctx.userId, status: "in_transit" });
   await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: stout.skuId, qty: 2, qty_picked: 2, from_bin_id: place.binId, to_bin_id: taproom.binId });
+  // Asked for but picked at zero, so none of it left.
+  await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: pils.skuId, qty: 2, qty_picked: 0, from_bin_id: place.binId, to_bin_id: taproom.binId });
   await expect(count([line(stout, 6, 4)])).rejects.toThrow("Stout case left on a transfer that is not received yet. Receive it first, or leave this beer blank.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
   // Picked but still here: the shelf and the books agree.
   await admin.from("stock_transfers").update({ status: "picked" }).eq("id", transfer.id);
   expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
+});
+
+it("refuses a beer a customer refused, until its return is recorded", async () => {
+  const customer = await seedCustomer(breweryId);
+  const order = await ins("orders", { brewery_id: breweryId, customer_id: customer.customerId, ship_to_id: customer.shipToId, sale_channel_id: customer.saleChannelId, from_location_id: place.locationId, status: "shipped", created_by: ctx.userId });
+  const refused = await ins("order_lines", { brewery_id: breweryId, order_id: order.id, sku_id: stout.skuId, qty_ordered: 2, qty_picked: 2, qty_shipped: 2, qty_refused: 2, unit_price_cents: 100 });
+  const shipment = await ins("shipments", { brewery_id: breweryId, order_id: order.id, created_by: ctx.userId, invoice_timing: "on_delivery" });
+  const route = await ins("routes", { brewery_id: breweryId, delivery_date: day(1) });
+  await ins("deliveries", { brewery_id: breweryId, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+  await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case was refused at a delivery and its return is not recorded yet. Record it first, or leave this beer blank.");
+  expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
+  await admin.from("order_lines").update({ qty_refused: 0 }).eq("id", refused.id);
+  expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
 });
 
 it("dates a late count the day it was taken, unless that beer moved since", async () => {
