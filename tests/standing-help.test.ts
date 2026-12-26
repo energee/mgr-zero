@@ -147,7 +147,7 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
   // Rendered closed, an ⓘ holds no text, so a sentence found here is one the reader sees.
   const kegSku = { ...toSkuViewProps(skuHazyHalf), showKegPool: true };
   const can = { name: "16oz can", unit: "each", lotTracked: false };
-  const planned = { revision: "1", planned: [{ ...can, materialId: "can", qty: 24 }], sources: [], materials: [{ ...can, id: "can" }], lots: [] };
+  const planned = { revision: "1", planned: [{ ...can, materialId: "can", qty: 24, bom: [] }], sources: [], materials: [{ ...can, id: "can" }], lots: [] };
   const turn = { title: "Batch", vesselId: "v", vessels: [], initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [] };
   const channelRule = "A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies to lines added later, and to a draft once it is saved again or its buyer submits it.";
   const kegPoolRule = "Orders not yet shipped use the new pool; deposits on submitted orders stay.";
