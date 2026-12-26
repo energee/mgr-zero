@@ -305,6 +305,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_recipe_outcomes", "input": { "recipeId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_batch_additions [#list_batch_additions]
+
+`query` · admin, brewer
+
+What record_batch_addition put into one batch after knockout, in any tank, newest first: added_on (the brewery's day it went in), stage, vessel_name, material_name, lot_code (null when the material has no lot), and qty in unit. Leaves out brew-day ingredients (get_brew_record). Beer transferred in from another batch keeps its earlier additions on that batch
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_additions", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_batch_history [#list_batch_history]
 
 `query` · admin, brewer

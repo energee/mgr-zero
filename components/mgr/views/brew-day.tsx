@@ -112,7 +112,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {model.lossHistory && <LossHistory {...model.lossHistory} />}
       {model.packagingRuns && <PackagingHistory runs={model.packagingRuns} />}
       {!(model.records?.length) && E.note(model.startedFrom
-        ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from."
+        ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients and earlier additions are on the batch it came from."
         : "Historical frozen brew sheet unavailable. This brew predates confirmed material records.")}
       {model.startedFrom && <>
         {E.fld("Recipe", `${planRecipe(model.plan) ?? "No recipe"}${model.baseRecipe ? ` · starts from ${model.baseRecipe}` : ""}`)}

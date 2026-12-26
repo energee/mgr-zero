@@ -1,6 +1,7 @@
 // lib/mgr/vessel-detail-view.ts — view-model for Vessel detail (inventory and
 // live), its capacity field error, and what its Save vessel still needs.
 import type { ReactNode } from "react";
+import type { BatchAddition } from "./cellar-addition-view";
 import { formatGravity, type GravityUnit } from "./gravity-unit";
 import { formatAgo } from "@/lib/date-format";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
@@ -34,6 +35,8 @@ export type VesselDetailViewModel = {
   /** Absent on Add vessel: a vessel not saved yet has no occupancy or
    *  readings, so the view draws only its facts (#1116). */
   readings?: { history: ReadingRow[] };
+  /** Every addition to the batch in the tank now, whichever tank each went into. */
+  additions?: BatchAddition[];
   name: string;
   type: string;
   typeOptions: string[];

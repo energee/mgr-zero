@@ -8,6 +8,7 @@ import { canRun } from "@/lib/commands/registry";
 import { VesselForm } from "@/app/(app)/batches/vessel-form";
 import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
 import { VESSEL_TYPES, type LoggedReading } from "@/lib/mgr/vessel-detail-view";
+import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { getReadingOverdueSince } from "@/lib/mgr/vessel-reading-status";
 import { batchLabel, batNo } from "@/lib/mgr/doc-no";
@@ -46,16 +47,18 @@ export default async function VesselPage({ params }: { params: Promise<{ id: str
     runPageQuery("list_occupancies", {}, ctx), runPageQuery("get_gravity_unit", {}, ctx),
   ]) as [Occupancy[], { effective: GravityUnit }];
   const occupancy = occupancies.find(occupancy => occupancy.vessel_id === id);
-  const [readings, overdueSince]: [LoggedReading[], string | null] = occupancy ? await Promise.all([
+  const [readings, overdueSince, additions]: [LoggedReading[], string | null, BatchAddition[]] = occupancy ? await Promise.all([
     runPageQuery("list_fermentation_readings", { occupancyId: occupancy.occupancy_id, voided: true }, ctx) as Promise<LoggedReading[]>,
     getReadingOverdueSince(brewery.id, occupancy.occupancy_id),
-  ]) : [[], null];
+    runPageQuery("list_batch_additions", { batchId: occupancy.batch_id }, ctx) as Promise<BatchAddition[]>,
+  ]) : [[], null, []];
   const model = {
     title: vessel.name, backHref: "/cellar", name: vessel.name, type: sentenceCase(vessel.kind), typeOptions: VESSEL_TYPES, capacity: String(vessel.capacity_bbl), retired: !vessel.active,
     occupancy: occupancy ? { title: `${occupancy.brand_name ?? "No brand yet"} · ${batNo(occupancy.batch_no)}`, detail: `${occupancy.bbl} / ${vessel.capacity_bbl} bbl`, href: `/batches/${occupancy.batch_id}` } : undefined,
     readingHref: occupancy ? `/cellar/${occupancy.occupancy_id}/reading` : undefined,
     readingOverdueSince: overdueSince ? formatDateTime(overdueSince, brewery.timeZone) : null,
     readings: { history: readingRows(readings, { unit: unit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id) }) },
+    additions,
   };
   const actions = occupancy && <OccupancyActions ctx={ctx} occupancyId={occupancy.occupancy_id} batch={{ id: occupancy.batch_id, label: batchLabel(occupancy.batch_no, occupancy.brand_name) }} separateCompletion />;
   return canRun(ctx, "upsert_vessel") ? <VesselForm key={id} vesselId={id} model={model} actions={actions} /> : <VesselDetailView model={model} editable={false} actions={actions} />;

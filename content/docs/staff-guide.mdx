@@ -1728,13 +1728,13 @@ The recipe's planned water additions are rows too, confirmed and recorded with t
 
 A stock shortage leaves the turn pending. Reconciliation still works after a transfer or batch completion. Reconcile before packaging for accurate costs: if any turn is pending when a run closes, its packages are uncosted, and entering ingredients later does not reprice them.
 
-**Cellar work from the batch.** While a brewed batch still holds beer in a tank, its page offers **Reading**, **Transfer**, **Addition** and **Complete batch** for that tank. A batch split over several tanks shows a button for each tank with its barrels in place of the first three: select the tank to take its reading, transfer it or record an addition there. Follow [Cellar](#cellar) for the steps. The page also has **Reading history**: every reading taken on the batch, newest first, with the tank it was taken in. [Correct a reading](#correct-a-reading) there, including after the batch is completed.
+**Cellar work from the batch.** While a brewed batch still holds beer in a tank, its page offers **Reading**, **Transfer**, **Addition** and **Complete batch** for that tank. A batch split over several tanks shows a button for each tank with its barrels in place of the first three: select the tank to take its reading, transfer it or record an addition there. Follow [Cellar](#cellar) for the steps. The page also has **Reading history**: every reading taken on the batch, newest first, with the tank it was taken in. [Correct a reading](#correct-a-reading) there, including after the batch is completed. Above it, **Additions** lists [every addition recorded on the batch](#record-an-addition), in any tank.
 
 **What the page shows.** A brewed batch shows its current open vessel, which opens that vessel's **Vessel detail**, and total confirmed knockout. A batch split over several tanks names them all, and the link opens **Cellar**. A batch in no tank says **Not in a tank**. The **Planned** line shows only when the batch was brewed on a different day or knocked out a different volume than planned.
 
 - Each frozen brew record names its **Recipe** with the version it was brewed from, such as **Hazy IPA v4**, under **Frozen recipe plan**: tap it to see the brew-day ingredients, mash steps, water additions, targets, and **Later, in cellar**. Each cellar addition's total is for that turn's own knockout, not the planned barrels, so a 7.3 bbl turn reads *8.76 lb for 7.3 bbl*. The record keeps its original knockout, sources and process observations even after the occupancy closes or master data changes. A record shows its own **Confirmed knockout** only when the batch has several turns or corrections, or that figure differs from the knockout above. Older batches without a frozen record say it is unavailable.
 - A completed batch shows **Completed** with the day it completed and **Packaged** with the barrels packaged by its closed runs, including additional packages recorded later. **Loss at completion** is the completion write-off less any packages recovered against it, or **None** when the original residual was below the threshold. Earlier transfer losses appear separately in **Loss history**.
-- A batch started from a transfer has no brew record, no **Add brew turn** and no **Correct turn**. Its page shows **Started from**, with the batch the beer came from and the barrels transferred in, such as *B-0189 · Edo · 8 bbl by transfer*, and **Started on**. Its brew-day ingredients are on the batch it came from. Its **Recipe** line names the recipe it follows, such as *Compass Jellyfish v1*, and any base recipe, such as *starts from Sour Base*, or says **No recipe**. Under it, **Cellar plan** lists the recipe's fermentation stages and additions, with totals for the barrels transferred in. Until the batch is completed, an admin or brewer can change the recipe with the **Recipe** pick above. It lists every recipe with a saved version, and a pick saves at once, using that recipe's latest version.
+- A batch started from a transfer has no brew record, no **Add brew turn** and no **Correct turn**. Its page shows **Started from**, with the batch the beer came from and the barrels transferred in, such as *B-0189 · Edo · 8 bbl by transfer*, and **Started on**. Its brew-day ingredients, and additions made before the transfer, are on the batch it came from. Its **Recipe** line names the recipe it follows, such as *Compass Jellyfish v1*, and any base recipe, such as *starts from Sour Base*, or says **No recipe**. Under it, **Cellar plan** lists the recipe's fermentation stages and additions, with totals for the barrels transferred in. Until the batch is completed, an admin or brewer can change the recipe with the **Recipe** pick above. It lists every recipe with a saved version, and a pick saves at once, using that recipe's latest version.
 
 **Add brew turn** records another brew of the same batch into that tank, with its own actual ingredients, process and date. The first batch brew date stays unchanged. The remaining recipe plan prefills the next turn; confirm the actual quantities. Another turn is refused after a transfer, started packaging, closure, a dependent filed report, a date before the first turn, or a capacity excess. Normal later additions do not prevent another turn.
 
@@ -1756,7 +1756,7 @@ The **Tiles** and **Rows** icons, above the first group, switch occupied tanks b
 
 A tile shows the tank's name and its brand (or **No brand yet**), the days the beer has been in that tank, such as *Day 14*, counted in the brewery's time zone, the volume against capacity, and the beer's **ABV** so far, such as *5.4% ABV*. A tank with no gravity reading of its own borrows its batch's, as on [Batches](#batches). Such a tank still isn't **✓ Today** and stays in the **Start readings** round until it gets a reading of its own. A tank whose only gravity reading is the first one says **No ABV yet**, and a tank with no reading and no ABV shows only **Add reading** on that line.
 
-A tile, or a tank's name on the **Empty** line, opens **Vessel detail**: the current occupancy (select it to open its batch), **Add reading**, **Transfer**, **Addition** and **Complete batch**, and the current occupancy's **Reading history**, newest first, with each reading's note and exact time. [Batches](#batches) shows how long ago the latest reading was taken and whether the beer is **Fermenting** or **Finished**.
+A tile, or a tank's name on the **Empty** line, opens **Vessel detail**: the current occupancy (select it to open its batch), **Add reading**, **Transfer**, **Addition** and **Complete batch**, the **Additions** to the batch in the tank, and the current occupancy's **Reading history**, newest first, with each reading's note and exact time. [Batches](#batches) shows how long ago the latest reading was taken and whether the beer is **Fermenting** or **Finished**.
 
 With no vessels, the empty state says **No vessels yet**, and an admin can select **Add vessel** there. After setup, **Add vessel** stays at the bottom of the map for admins. See [Add or edit a vessel](#vessels). Once a vessel exists, **Start a brew day in Batches** appears at the foot of the page: a brew day starts from a planned batch on **Batches**, not from the Cellar.
 
@@ -1822,7 +1822,7 @@ From then on that tank is the new batch, and packaging it uses the new batch's o
 
 A transfer that empties the source on an earlier day ends the source on that day. It is refused if the source has readings, transfers or adjustments recorded after that day, or a lot packaged after that day. Packaging counts by the lot's **Packaged on** day, so beer packaged on a day and entered later can still be moved out on that day.
 
-### Record an addition
+### Record an addition [#record-an-addition]
 
 **Addition** (Admin and Brewer) records a dry hop, fruit or adjunct added to a tank after knockout. It is not **Record movement** (finished goods) and not **Brew day** (knockout).
 
@@ -1837,6 +1837,15 @@ One action posts the addition against the batch and takes the material out of th
 **Added on** cannot be later than today or earlier than the day the tank took the beer. An earlier day is refused when a report is filed for a period ending on or after it, or when beer left the tank on or after it, by a transfer or a closed packaging run; date the addition after that day. Lot trace reads the day you choose. The stock movement is still dated when you record it, because the stock ledger never rewrites the past.
 
 **Quantity** must be above zero in ordinary decimal notation. An entry such as `1e1` keeps **Record addition** unavailable and does not produce a consumption preview; enter `10` instead. The field says what to enter, and the line beside the save action asks for *a quantity above zero in decimal notation*. When the addition is saved the form closes and a message confirms it: **Addition recorded**. The Cellar map itself does not show additions.
+
+**See what was added.** **Additions** is on the batch's page, and on Vessel detail for the batch in the tank now. Each row gives **Added on**, **Tank**, **Stage**, **Material**, **Lot** and **Quantity**, newest first. A material with no lot reads *Untracked*.
+
+- Vessel detail lists every addition to that batch, including one made in another tank. **Tank** says where each went in.
+- The batch's page keeps the list after the beer moves to another tank and after the batch is completed.
+- An addition stays on the batch that was in the tank that day. After a split or a blend, look at the page of the batch the beer came from.
+- Brew-day ingredients are not repeated here. They are in the batch's brew record.
+- With no additions, the list is not shown.
+- An addition cannot be corrected or undone, so check the lot and quantity before you save.
 
 ### Complete a batch
 
