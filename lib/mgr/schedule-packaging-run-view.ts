@@ -109,10 +109,10 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
       : {}),
     // Compared as shown, to three decimals: a format's rounded volume is not a shortage.
     sourceWarning: left !== undefined && Number(left.toFixed(3)) < 0
-      ? "This plan needs more beer than the selected tank currently holds. You can save the plan; it does not reserve or move beer."
+      ? "This plan needs more beer than the tank holds. You can still save it."
       : undefined,
     dateWarning: isPastDay(draft.plannedOn, today)
-      ? "This planned date is in the past for your brewery. You can save the plan; it does not record packaging or move inventory."
+      ? "This date is in the past. Saving a plan does not record packaging."
       : undefined,
   };
 }

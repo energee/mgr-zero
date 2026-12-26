@@ -19,7 +19,8 @@ export type SubmitButtonProps = Omit<ComponentProps<typeof Button>, "type" | "ch
   /** "button" for an action that is not a form submit (Print); defaults to "submit". */
   type?: "submit" | "button";
   /** Why the button is withheld, usually submitReason (lib/mgr/submit-reason.ts); null or absent when ready. A form may
-   *  wrap the sentence in a control, as Prep's scrolls to the first line still needing a source. */
+   *  wrap the sentence in a control, as Prep's scrolls to the first line still needing a source. Its id is
+   *  `${id}-reason`, so a second verb held by the same reason points `aria-describedby` at it. */
   reason?: ReactNode;
   submitting?: boolean;
   /** The label while submitting. */
@@ -32,6 +33,6 @@ export function SubmitButton({ label, reason, submitting = false, busy = "Saving
   const reasonId = `${id ?? generated}-reason`;
   return <>
     {reason ? <p id={reasonId} className="text-sm text-muted-foreground md:self-center">{reason}</p> : null}
-    <Button {...button} id={id} type={type} disabled={submitting || disabled || Boolean(reason)} aria-describedby={reason ? reasonId : undefined}>{submitting ? busy : label}</Button>
+    <Button {...button} id={id} type={type} disabled={submitting || disabled || Boolean(reason)} aria-describedby={reason ? reasonId : button["aria-describedby"]}>{submitting ? busy : label}</Button>
   </>;
 }

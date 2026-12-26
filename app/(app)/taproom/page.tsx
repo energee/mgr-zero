@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime, formatTimeOfDay } from "@/lib/date-format";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 import { WeeklyCountView } from "@/components/mgr/views/weekly-count";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
@@ -6,6 +7,7 @@ import { canRun } from "@/lib/commands/registry";
 import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { countOutcome, savedLineDetail, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import { varianceReason } from "@/lib/mgr/taproom-variance-view";
+import { kegsOnTap, type TapInterval } from "@/lib/mgr/tap-board-state";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
 import "@/lib/commands/all";
 import { TaproomCountCorrection, TaproomCountForm, TaproomPrintWorksheet, type DraftProjection, type PrintLabel } from "./count-form";
@@ -35,8 +37,9 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
     const printLabels = await runCommand("get_taproom_print_labels", { locationId: location.id, revision: snapshot.revision }, ctx) as PrintLabel[];
     return { snapshot, printLabels };
   };
-  const loadDraft = () => Promise.all([snapshotWithLabels(), runCommand("get_taproom_draft_projection", { locationId: location.id }, ctx) as Promise<DraftProjection>]);
-  // A saved count draws no worksheet, so it skips the worksheet's three reads.
+  const loadDraft = () => Promise.all([snapshotWithLabels(), runCommand("get_taproom_draft_projection", { locationId: location.id }, ctx) as Promise<DraftProjection>,
+    runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>]);
+  // A saved count draws no worksheet, so it skips the worksheet's four reads.
   const [history, receipt, eagerDraft] = await Promise.all([
     runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<CountHeader[]>,
     selected.count ? runCommand("get_taproom_count", { countId: selected.count }, ctx) as Promise<Receipt> : null,
@@ -54,6 +57,8 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
   return <WeeklyCountView model={{
     backHref: "/beer", boardHref: `/taproom/board?location=${location.id}`, varianceHref: `/taproom/variance?location=${location.id}`, worksheetHref: `/taproom?location=${location.id}`,
     locations: locations.map(item => ({ value: item.id, label: item.name, href: `/taproom?location=${item.id}` })), location: location.id, roles, lotLabels, timeZone: brewery.timeZone,
+    // Named above the worksheet so staff kick the empty ones before counting. Once today is counted there is no worksheet.
+    onTap: draft && draft[0].snapshot.prior_count?.counted_on !== draft[0].snapshot.counted_on ? kegsOnTap(draft[2]) : undefined,
     receipt: shownReceipt ? {
       date: formatDate(shownReceipt.counted_on), canCorrect,
       recorded: `Recorded by ${shownReceipt.counted_by === ctx.userId ? "you" : "staff"} at ${formatDateTime(shownReceipt.created_at, brewery.timeZone)}${shownReceipt.prior_count_id ? "" : `. ${varianceReason("missing_baseline")}.`}`,
@@ -71,8 +76,8 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
       // The saved count draws above this list, so the link lands on it.
       href: `/taproom?location=${location.id}&count=${count.id}#saved-count` })),
   }}
-    draft={draft && <TaproomCountForm key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} snapshot={draft[0].snapshot} projection={draft[1]} lotLabels={lotLabels} roles={roles} timeZone={brewery.timeZone}
-      print={<TaproomPrintWorksheet key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} locationId={location.id} locationName={location.name} revision={draft[0].snapshot.revision} initialLabels={draft[0].printLabels} />} />}
+    draft={draft && <><RefreshOnReturn /><TaproomCountForm key={location.id} breweryId={brewery.id} snapshot={draft[0].snapshot} projection={draft[1]} lotLabels={lotLabels} roles={roles} timeZone={brewery.timeZone}
+      print={<TaproomPrintWorksheet key={`${location.id}:${draft[0].snapshot.revision}`} breweryId={brewery.id} locationId={location.id} locationName={location.name} revision={draft[0].snapshot.revision} initialLabels={draft[0].printLabels} />} /></>}
     correction={shownReceipt && hasAnyRole(roles, ["admin"]) && canCorrect ? <TaproomCountCorrection locationId={location.id} countId={shownReceipt.root_id} lines={shownReceipt.lines} /> : null}
   />;
 }
