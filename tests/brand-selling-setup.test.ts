@@ -28,6 +28,15 @@ describe("Brand selling setup", () => {
     expect(html).not.toContain("Edit SKU");
   });
 
+  it("says a keg has no pool only while its format is switched on (#2461)", () => {
+    const model = toBrandViewProps(brandHazy);
+    const html = (on: boolean) => renderToStaticMarkup(createElement(BrandView, {
+      model: { ...model, sells: { ...model.sells, packages: [{ ...model.sells.packages[0], on, warning: "No keg pool, no deposit" }] } },
+    }));
+    expect(html(true)).toContain("No keg pool, no deposit");
+    expect(html(false)).not.toContain("No keg pool, no deposit");
+  });
+
   it("retains pricing access when the saved group has no pours", () => {
     const html = renderToStaticMarkup(createElement(BrandView, {
       model: toBrandViewProps({ ...brandHazy, brand: { ...brandHazy.brand, pours: [] } }),
