@@ -1,10 +1,25 @@
 # Turn on outside agents on hosted
 
-Outside agents sign in through Supabase's OAuth server, which is off until these
-steps are done. Do them in order. Plan: `docs/plans/agent-access.md`, R4.
+Outside agents sign in through Supabase's OAuth server. It is off in a new project
+until these steps are done. Do them in order. Plan: `docs/plans/agent-access.md`, R4.
 
 The MGR code and migrations reach hosted on every merge to `main`. These steps are
 dashboard settings. They are not in the repo, so nothing applies them for you.
+
+## State on Production
+
+All three are in use, but no confirmation of the hook or the sign-in check is
+recorded on [#1766](https://github.com/energee/mgr-zero/issues/1766).
+
+- **Signing key.** ES256, checked 2026-11-06 (#1766).
+- **OAuth server.** The metadata URL below answered `200` on 2026-12-25 and lists a
+  `registration_endpoint`, so dynamic client registration is on. On 2026-11-12 it was
+  still refused.
+- **Token hook.** It cannot be read from outside. It is on by inference: MGR refuses an
+  agent token with no `agent_session_id`, only the hook adds that claim, and hosted
+  `/api/mcp` calls answered `200` on 2026-12-15 (#2081). Confirm it in the dashboard:
+  with the OAuth server on and the hook off, an agent could take over the person's
+  account.
 
 ## Before you start
 
@@ -40,8 +55,8 @@ The sign-in server should publish its metadata, with `200`, not
 curl -s "$SUPABASE_URL/.well-known/oauth-authorization-server/auth/v1"
 ```
 
-Then turn on **Allow outside agents** for one brewery, under **Agents** in
-**Settings**, and connect one client to `$MGR_URL/api/mcp`.
+Then turn on **Allow outside agents** for one brewery, in
+**Settings → AI and agents**, and connect one client to `$MGR_URL/api/mcp`.
 
 ## Undo
 

@@ -49,7 +49,7 @@ defineCommand({
 defineCommand({
   name: "update_packaging_run",
   description: "Revise a planned run: pick the tank it draws from, replace the planned units, or stamp it started (which needs a tank); a started run's tank and start time cannot change",
-  compensation: "Reverse a plan edit with update_packaging_run and the previous values; a started run cannot be unstarted.",
+  compensation: "Reverse a plan edit with update_packaging_run and the previous values; a started run cannot be unstarted, but cancel_packaging_run cancels it while nothing is recorded.",
   input: z.object({
     runId: z.string().uuid(),
     occupancyId: z.string().uuid().optional(),
@@ -66,7 +66,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "cancel_packaging_run", description: "Cancel an unstarted packaging run plan; retains history and refuses recorded physical work",
+  name: "cancel_packaging_run", description: "Cancel a packaging run that has nothing recorded on it, including one started by mistake; keeps the run and its start time in history and refuses recorded physical work",
   compensation: "Cannot be undone; plan a new run with schedule_packaging_run.",
   input: z.object({ runId: z.string().uuid() }),
   roles: ["admin", "brewer", "warehouse"],
@@ -534,6 +534,21 @@ function runLot(ctx: Ctx, runId: string) {
   return unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: runId }));
 }
 
+/** Whether correct_packaging_run_outputs could ever take a closed run. It refuses late packaging, a tank still awaiting
+ *  its counts, and a completed batch. Its other refusals (stock used, a filed report) are left for it to explain. */
+async function countsCorrectable(ctx: Ctx, run: RunRow, tankPending: boolean) {
+  if (!run.closed_at || !run.occupancy_id || tankPending) return false;
+  const row = await unwrap(ctx.db.from("packaging_runs").select("late_physical_draw_bbl, tank:vessel_occupancies(batch:batches(closed_at))")
+    .eq("brewery_id", ctx.breweryId).eq("id", run.id).single()) as unknown as { late_physical_draw_bbl: number | null; tank: { batch: { closed_at: string | null } } };
+  return row.late_physical_draw_bbl === null && row.tank.batch.closed_at === null;
+}
+
+/** The bin a run's finished goods went to, or null when it never made stock. A correction must keep it. */
+async function finishedBin(ctx: Ctx, lotId: string) {
+  return unwrap(ctx.db.from("inventory_movements").select("location_id, bin_id")
+    .eq("brewery_id", ctx.breweryId).eq("lot_id", lotId).eq("type", "production_in").limit(1).maybeSingle());
+}
+
 /** Resolve only the facts needed for this list, for runs on the requested page. */
 async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "upcoming" | "history" | "batch") {
   if (runs.length === 0) return [];
@@ -637,7 +652,7 @@ defineQuery({
 
 defineQuery({
   name: "get_packaging_run",
-  description: "One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates",
+  description: "One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none",
   input: z.object({ runId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const run = (await unwrap(ctx.db.from("packaging_runs").select(RUN_COLUMNS)
@@ -654,6 +669,10 @@ defineQuery({
     ]);
     const skus = (await unwrap(ctx.db.from("skus").select("id, name, formats(package_type), format_volume:format_volumes(bbl_per_unit)")
       .eq("brewery_id", ctx.breweryId).in("id", [...new Set(rows.map((o) => o.sku_id as string))]))) ?? [];
+    const [counts_correctable, finished_bin] = await Promise.all([
+      countsCorrectable(ctx, run, run.occupancy_id ? vessels.get(run.occupancy_id)!.pending : false),
+      lot ? finishedBin(ctx, (lot as { id: string }).id) : null,
+    ]);
     const skuNames = new Map(skus.map((s) => [s.id as string, s.name as string]));
     // Close packaging run starts Barrels drawn from these (#1508); no format_volumes row is an unknown volume, not 0.
     const bblPerUnit = new Map(skus.map((s) => {
@@ -664,7 +683,7 @@ defineQuery({
     const kegSkus = new Set(skus.filter((s) => (s.formats as { package_type: string } | null)?.package_type === "keg").map((s) => s.id as string));
 
     return {
-      lot,
+      lot, counts_correctable, finished_bin,
       run: {
         ...run,
         brand_name: brands.get(run.brand_id) ?? null,
@@ -677,7 +696,7 @@ defineQuery({
         sku_name: skuNames.get(o.sku_id as string) ?? null,
         whole: kegSkus.has(o.sku_id as string),
         bbl_per_unit: bblPerUnit.get(o.sku_id as string) ?? null,
-      })),
+      })).sort((a, b) => (a.sku_name ?? "").localeCompare(b.sku_name ?? "")), // Replacing outputs gives them new ids.
     };
   },
 });

@@ -20,6 +20,12 @@ describe("Me guide link (#718)", () => {
   });
 });
 
+it("tells Sign out which sign-in page this audience returns to", () => {
+  const field = '<input type="hidden" name="portal" value="1"/>';
+  expect(renderToStaticMarkup(createElement(MeSheetActions, { guide: "/docs/portal-guide" }))).toContain(field);
+  expect(renderToStaticMarkup(createElement(MeSheetActions, { guide: "/docs/staff-guide" }))).not.toContain(field);
+});
+
 it("keeps staff navigation scoped to the held roles", () => {
   expect(canOpen(["warehouse"], "/invoices")).toBe(false);
   expect(canOpen(["sales"], "/invoices")).toBe(true);

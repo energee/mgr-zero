@@ -82,6 +82,26 @@ function run(root: string, script = "check-migration-order.ts", args = ["main"])
   return spawnSync("bun", [`scripts/${script}`, ...args], { cwd: root, env, encoding: "utf8" });
 }
 
+// land-pr.sh with a stubbed `gh`, committed so the tree is clean when it runs.
+function addLandScript(root: string) {
+  cpSync("scripts/land-pr.sh", join(root, "scripts/land-pr.sh"));
+  writeFileSync(join(root, "package.json"), JSON.stringify({
+    scripts: { "migrations:lock": "bun scripts/lock-migrations.ts", "docs:api": "true" },
+  }));
+  writeFileSync(join(root, "gh"), `#!/bin/bash
+if [ "$1 $2" = "pr view" ]; then
+  jq -r "\${@: -1}" <<< '{"state":"OPEN","isCrossRepository":false,"baseRefName":"dev","headRefName":"feature","author":{"is_bot":true}}'
+fi
+`, { mode: 0o755 });
+  commit(root);
+}
+
+function syncOnly(root: string) {
+  return spawnSync("bash", ["scripts/land-pr.sh", "1", "--sync-only"], {
+    cwd: root, env: { ...env, PATH: `${root}:${env.PATH}` }, encoding: "utf8",
+  });
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -98,23 +118,38 @@ describe("migration CLI against trusted history", () => {
     git(root, "checkout", "feature");
     writeFileSync(join(root, "supabase/migrations", nextMigration), "select 2;\n");
     expect(run(root, "lock-migrations.ts", []).status).toBe(0);
-    cpSync("scripts/land-pr.sh", join(root, "scripts/land-pr.sh"));
-    writeFileSync(join(root, "package.json"), JSON.stringify({
-      scripts: { "migrations:lock": "bun scripts/lock-migrations.ts", "docs:api": "true" },
-    }));
-    writeFileSync(join(root, "gh"), `#!/bin/bash
-if [ "$1 $2" = "pr view" ]; then
-  jq -r "\${@: -1}" <<< '{"state":"OPEN","isCrossRepository":false,"baseRefName":"dev","headRefName":"feature","author":{"is_bot":true}}'
-fi
-`, { mode: 0o755 });
-    commit(root);
+    addLandScript(root);
 
-    const result = spawnSync("bash", ["scripts/land-pr.sh", "1", "--sync-only"], {
-      cwd: root, env: { ...env, PATH: `${root}:${env.PATH}` }, encoding: "utf8",
-    });
+    const result = syncOnly(root);
     expect(result.stderr).toContain(`${nextMigration} sorts before the newest migration on origin/dev`);
     expect(result.status).toBe(3);
     expect(readLock(root)[newer]).toBe(hash("select 3;\n"));
+  });
+
+  it("lists a conflict even when rerere has recorded another branch's one-sided resolution", () => {
+    const root = fixture();
+    const guide = (text: string) => writeFileSync(join(root, "guide.txt"), text);
+    git(root, "remote", "add", "origin", ".");
+    git(root, "config", "rerere.enabled", "true");
+    git(root, "config", "rerere.autoupdate", "true");
+    guide("old\n");
+    addLandScript(root);
+    git(root, "branch", "dev");
+    guide("feature\n");
+    commit(root);
+    git(root, "checkout", "dev");
+    guide("dev\n");
+    commit(root);
+    // Another worktree resolves the same conflict by dropping dev's side.
+    git(root, "checkout", "-b", "other", "feature");
+    expect(spawnSync("git", ["merge", "dev"], { cwd: root, env }).status).toBe(1);
+    guide("feature\n");
+    commit(root);
+    git(root, "checkout", "feature");
+
+    const result = syncOnly(root);
+    expect(result.stdout).toContain("CONFLICT:\nguide.txt\n");
+    expect(result.status).toBe(2);
   });
 
   it("rejects an edited committed migration even with a matching regenerated lock", () => {

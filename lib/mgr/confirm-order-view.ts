@@ -1,7 +1,7 @@
 // lib/mgr/confirm-order-view.ts — view-model for the Confirm order review.
 import { formatDate } from "@/lib/date-format";
 import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
 import { bbl, type ReleaseRow } from "./release-view";
 
 export type ConfirmOrderLineView = {
@@ -48,6 +48,7 @@ export type ConfirmOrderSnapshot = {
     requested_ship_date: string | null;
     from_location_id: string;
     customers: { name: string } | null;
+    to_location?: { name: string } | null;
   };
   lines: { id: string; sku_id: string; qty_ordered: number; release_id?: string | null; skus: BrandedSku }[];
   atp: { sku_id: string; qty: number }[];
@@ -92,7 +93,7 @@ export function toConfirmOrderViewProps({ order, lines, atp, sourceOnHand, locat
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    where: order.customers?.name ?? "Taproom transfer",
+    where: orderParty(order),
     state: `Submitted${ships}`,
     fulfillmentSource: sourceName,
     lines: judged.map(({ l, sourceQty, qtyAtp, short, oversold }) => {

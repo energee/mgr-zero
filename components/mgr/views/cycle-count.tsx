@@ -36,11 +36,11 @@ export function CycleCountView({ model, footer, onQuantity, onUnit, onLocation, 
         <Qty label={line.units.length === 1 ? "Counted" : `Counted (${line.units[line.unitIndex] ?? ""})`} value={line.qty} onChange={onQuantity && (value => onQuantity(line.key, value))} unit={line.units.length === 1 ? line.units[0] : <TabBar names={line.units} on={line.unitIndex} cls="w-fit" onChange={onUnit && (name => onUnit(line.key, line.units.indexOf(name)))} />} />
         {E.info(line.preview)}
         {line.adjustments?.map(adjustment => <div key={adjustment.key}>{E.fld(adjustment.lot, `before ${adjustment.expected.toLocaleString("en-US", { maximumFractionDigits: 4 })} · after ${adjustment.counted.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit} · adjustment ${adjustment.delta > 0 ? "+" : ""}${adjustment.delta.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${adjustment.unit}`)}</div>)}
-        {line.adjustments?.length === 0 && E.info("No adjustment movements. This count will still be recorded.")}
+        {line.adjustments?.length === 0 && E.polite("No adjustment. This count will still be recorded.")}
       </div>)}
       {E.pin(E.submit("Preview count", { type: "button", variant: "secondary", onClick: onPreview, reason: previewReason, submitting: previewing, busy: "Previewing…", disabled: submitting || frozen }))}
     </fieldset>
-    {frozen && E.note("No trustworthy response arrived. The quantity, allocation and request are frozen. Retry this unchanged count to recover its original result.", "alert")}
+    {frozen && E.note("No trustworthy response arrived. Retry this unchanged count to recover its original result.", "alert")}
     {messages}
     {footer !== undefined ? footer : E.pin(<CycleCountFooter submitting={submitting} disabled={Boolean(previewReason)} />)}
   </>;

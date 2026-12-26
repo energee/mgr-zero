@@ -18,6 +18,7 @@ export function ReverseMovementView({
     <>
       {E.fld("Movement", model.movement)}
       {E.fld("Exact reversal", model.exactReversal)}
+      {E.note("Reports count this correction on the day you save it. An earlier period keeps the original.")}
       {E.edit("Correction note", String((note ?? (note === undefined ? model.note : undefined)) ?? ""), "text", undefined, { onChange: onNoteChange ? (nextValue: string) => onNoteChange(nextValue) : undefined, required: Boolean(onNoteChange) })}
       {footer !== undefined ? footer : E.btn("Confirm reversal")}
     </>

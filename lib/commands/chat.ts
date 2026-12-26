@@ -11,11 +11,12 @@ import { notificationQuietHoursSchema, personalQuietHoursSchema, quietHoursWindo
 
 const reason = z.enum(PERSONAL_NOTIFICATION_REASONS).describe("The personal reminder this setting applies to");
 
-export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean };
+/** `unanswered` is the threads with a request Claude did not answer in the last 7 days, newest first. `thread` is a Slack timestamp. */
+export type SlackBotSettings = { channel: string | null; repliesEnabled: boolean; agentEnabled: boolean; unanswered: { thread: string; askedAt: string }[] };
 
 defineQuery({
   name: "get_slack_bot_settings", agentHidden: true,
-  description: "Read the MGR channel bot connection, replies and automatic agent settings; separate from Slack notifications",
+  description: "Read the MGR channel bot connection, replies and automatic agent settings, and the threads Claude did not answer in the last 7 days; separate from Slack notifications",
   input: z.object({}), roles: ["admin"],
   handler: (ctx) => unwrap(ctx.db.rpc("get_slack_bot_settings", { p_brewery: ctx.breweryId })) as Promise<SlackBotSettings>,
 });

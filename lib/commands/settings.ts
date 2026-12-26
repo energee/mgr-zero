@@ -131,7 +131,7 @@ defineQuery({
 
 defineCommand({
   name: "update_brewery",
-  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone the portal prints, and how many hours until a fermentation reading is overdue",
+  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue",
   compensation: "Reverse with update_brewery and the previous values; after the first filing the timezone cannot change.",
   roles: ["admin"],
   input: z.object({

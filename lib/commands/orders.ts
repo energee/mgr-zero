@@ -3,7 +3,7 @@
 // zod validation, role gating, and camelCase→p_* argument mapping.
 import { historyInput, historyResult, newestFirst, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import { z } from "zod";
-import { after } from "next/server";
+import { afterResponse } from "./after-response";
 import { qboStaffInvoiceLink, type QboInvoiceIdentity, type QboPushedIdentity, type QboStaffConnection } from "@/lib/mgr/qbo-ui";
 import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
@@ -83,13 +83,11 @@ defineCommand({
 // Confirming queues the buyer email (private.order_email_deliveries); send it once the
 // response is out instead of waiting for the hourly hosted-jobs worker, which
 // stays the retry path. The worker logs its own sanitized failure, so the rejection is
-// dropped here. Outside a request scope (scripts) after() throws; skipping is safe
-// because the row stays queued for the scheduled worker. The worker is imported lazily
-// because it is "server-only", which plain bun scripts loading the commands cannot resolve.
+// dropped here. Skipping is safe because the row stays queued for the scheduled worker.
+// The worker is imported lazily because it is "server-only", which plain bun scripts
+// loading the commands cannot resolve.
 function sendConfirmationEmailSoon() {
-  try {
-    after(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
-  } catch { /* no request scope */ }
+  afterResponse(() => import("@/lib/email/jobs").then(jobs => jobs.runOrderEmailBatch()).catch(() => undefined));
 }
 
 defineCommand({
@@ -125,16 +123,18 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_order_date_and_po", description: "Set the requested ship date and customer PO of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; an order for an unpackaged release cannot move before its ship date; a draft changes both with update_draft_order",
-  compensation: "Reverse with set_order_date_and_po and the previous date and PO.",
+  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous date, PO and ship-to.",
   roles: [...salesRoles],
   input: z.object({
     orderId: z.string().uuid(),
     requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
     poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
+    shipToId: z.string().uuid().optional().describe("Another ship-to of the same customer; a taproom transfer has none"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
-    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null, p_request_id: execution.requestId,
+    p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null,
+    p_ship_to: i.shipToId ?? null, p_request_id: execution.requestId,
   })),
 });
 
@@ -197,7 +197,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below picked needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day",
+  name: "ship_order", description: "Ship a picked order (refused while any line has no picked count): movements + allocation fulfillment + invoice (now, or deferred to confirm_delivery), one transaction; anything held back below picked flags a restock, and a wholesale line shipped below ordered needs a shortReason (saved as the line's short reason); returnable keg lines post Shipped shells and warn, never refuse, when shells are short. With shippedOn the removal, the invoice made at shipping and the shells are dated that earlier day",
   compensation: "Cannot be undone; use return_shipment for sold beer, or create_stock_transfer to bring back a taproom transfer.",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({
@@ -335,13 +335,16 @@ defineCommand({
 
 // ---- queries ----
 
+/** Who an order is for, as orderParty names it. */
+const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
+
 defineQuery({
-  name: "list_orders", description: "Orders newest-first with each one's delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
+  name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
   roles: [...readRoles],
   input: numberedHistorySchema({ customerId: z.string().uuid().optional(), status: z.enum(ORDER_FILTERS).optional().describe("Only orders in this status; delivered means shipped with the stop closed delivered or partly delivered") }),
   handler: async (ctx, i) => {
     // Delivered is not an orders.status; it is a shipped order whose stop closed delivered or partial (#1483).
-    let q = ctx.db.from("orders").select(i.status === "delivered" ? "*, customers(name), shipments!inner(deliveries!inner(outcome))" : "*, customers(name), shipments(deliveries(outcome))", { count: i.page === undefined ? undefined : "exact" })
+    let q = ctx.db.from("orders").select(i.status === "delivered" ? `*, ${ORDER_PARTY}, shipments!inner(deliveries!inner(outcome))` : `*, ${ORDER_PARTY}, shipments(deliveries(outcome))`, { count: i.page === undefined ? undefined : "exact" })
       .eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.status === "delivered") q = q.eq("status", "shipped").in("shipments.deliveries.outcome", ["delivered", "partial"]);
     else if (i.status) q = q.eq("status", i.status);
@@ -391,7 +394,7 @@ defineQuery({
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [order, lines, events, shipment, deposits] = await Promise.all([
-      unwrap(ctx.db.from("orders").select("*, customers(name), sale_channels(name), ship_tos(label, country, city, state)")
+      unwrap(ctx.db.from("orders").select(`*, ${ORDER_PARTY}, sale_channels(name), ship_tos(label, country, city, state)`)
         .eq("brewery_id", ctx.breweryId).eq("id", i.orderId).single()),
       completeRows("Order lines", start => ctx.db.from("order_lines").select("*, skus(name, brands(name, alias), formats(name, package_type, keg_size, units_per_case, pallet_fit), format_volume:format_volumes(bbl_per_unit))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("order_id", i.orderId).order("sku_id").range(start, start + PAGE_SIZE - 1)),
@@ -495,7 +498,7 @@ defineQuery({
   // confirmed/picked order. id breaks ship-date ties so pages never overlap.
   handler: (ctx, i) => completeRows("Pick sheet", start => {
     let q = ctx.db.from("orders")
-      .select("*, customers(name), order_lines(*, skus(name, brands(name, alias), formats(name)))", { count: "exact" })
+      .select(`*, ${ORDER_PARTY}, order_lines(*, skus(name, brands(name, alias), formats(name)))`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("status", ["confirmed", "picked"]);
     if (i.date) q = q.eq("requested_ship_date", i.date);
     return q.order("requested_ship_date", { ascending: true }).order("id").range(start, start + PAGE_SIZE - 1);

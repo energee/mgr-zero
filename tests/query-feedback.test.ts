@@ -32,7 +32,8 @@ describe("query freshness", () => {
       expect(html).toContain("Showing last-known data");
       expect(html).toContain("Dec 31, 2025, 4:30 PM");
     }
-    expect(render({ error: new Error("Refresh failed") })).toContain("Try again");
+    // The error comes last: a server failure ends with a reference people copy.
+    expect(render({ error: new Error("Refresh failed") }).replaceAll("<!-- -->", "")).toMatch(/Showing last-known data\. Refresh failed <button.*Try again/);
   });
 
   it("does not invent a successful check for an unread query", () => {
