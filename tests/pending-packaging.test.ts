@@ -113,7 +113,7 @@ describe("release a tank while packaging reconciliation is pending", () => {
     expect(sql(`select count(*) from inventory_movements where brewery_id='${breweryId}'`, true)).toEqual(["0"]);
     expect(sql(`select count(*) from lots where brewery_id='${breweryId}'`, true)).toEqual(["0"]);
     if (run) expect(await runCommand("get_packaging_run", { runId: run.id }, brewer)).toMatchObject(phase === "started"
-      ? { run: { closed_at: expect.any(String), bbl_drawn: 0 }, outputs: [{ qty_actual: 0 }] }
+      ? { run: { closed_at: expect.any(String), bbl_drawn: 0 }, counts_correctable: false, outputs: [{ qty_actual: 0 }] }
       : { run: { cancelled_at: expect.any(String) } });
     expect(await runCommand("complete_batch", { batchId: source.batchId }, brewer)).toMatchObject({ residualBbl: 0, adjustmentId: null });
     expect(await runCommand("file_compliance_report", { jurisdiction: "TTB", periodStart: "2026-09-01", periodEnd: "2026-09-30" }, owner))

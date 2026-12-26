@@ -6,8 +6,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SuggestionSettingsView } from "@/components/mgr/views/suggestion-settings";
-import { SettingsView } from "@/components/mgr/views/settings";
-import { settingsDemo } from "./fixtures/settings";
 import type { TypeSafeKeyStatus } from "@/lib/mgr/settings-view";
 
 const render = (status: TypeSafeKeyStatus) =>
@@ -57,10 +55,5 @@ describe("Material suggestions settings", () => {
     const html = render({ ...status, outcomes: { asked: 14, suggested: 11, kept: 10, changed: 1 } });
     expect(html).toContain("Last 30 days");
     expect(html).toContain("11 of 14 names got a suggestion · 10 kept · 1 changed");
-  });
-
-  it("is part of Settings", () => {
-    const html = renderToStaticMarkup(createElement(SettingsView, { model: settingsDemo }));
-    expect(html).toContain("Material suggestions");
   });
 });

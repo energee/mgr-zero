@@ -50,8 +50,8 @@ export const driverRouteA: DriverRouteViewModel = {
   departed: "8:10 AM",
   stops: [
     { key: "s1", title: "Stop 1 · ORD-0231 · Ridgeline · Tap Room", next: true, deliverHref: "/work/deliveries/s1" },
-    { key: "s2", title: "Stop 2 · ORD-0233 · Al’s Bar · Dock", next: false },
-    { key: "s3", title: "Stop 3 · TRF-0004 · Storage", next: false },
+    { key: "s2", title: "Stop 2 · ORD-0233 · Al’s Bar · Dock", next: false, deliverHref: "/work/deliveries/s2" },
+    { key: "s3", title: "Stop 3 · TRF-0004 · Storage", next: false, deliverHref: "/work/deliveries/s3" },
   ],
 };
 

@@ -293,12 +293,12 @@ describe("per-form reasons", () => {
     ] };
     const qtys = { a: "3", b: "2", c: "4", d: "1" };
     const defaults = defaultShipAllocations(lines, qtys, available);
-    expect(defaults).toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "tap" }] });
+    expect(defaults).toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "tap" }], b: [], c: [], d: [] });
     expect(shipmentSourceNeeds(lines, qtys, defaults, available, true)).toEqual([
       "a source bin and lot for SKU b", "a source bin and lot for SKU c", "recorded stock of SKU d in a bin at the ship-from location",
     ]);
     expect(defaultShipAllocations(lines, qtys, { ...available, destinationBins: [...available.destinationBins, { id: "keg", name: "Keg room", location_id: "taproom" }] }))
-      .toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "" }] });
+      .toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "" }], b: [], c: [], d: [] });
   });
 });
 

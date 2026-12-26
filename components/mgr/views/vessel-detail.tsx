@@ -1,8 +1,9 @@
 "use client";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldGroup } from "@/components/ui/field";
 import { vesselCapacityError, type VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
+import { ReadingHistory } from "./reading-history";
 import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 import { VESSEL_CAPACITY_MIN, VESSEL_CAPACITY_MAX } from "@/lib/vessel-capacity";
 
@@ -30,6 +31,7 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
   messages?: ReactNode; submitting?: boolean; reason?: string | null; editable?: boolean; remove?: ReactNode; footer?: ReactNode; actions?: ReactNode;
 }) {
   const capacityId = useId();
+  const last = model.readings?.history.find(row => !row.voided);
   // A drawn fixture (no onCapacity) shows its capacity error at once; a live one waits until the field is left.
   const [showCapacityError, setShowCapacityError] = useState(!onCapacity);
   return <>
@@ -40,16 +42,13 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
       {model.occupancy && <>
         {E.ttl("Fermentation")}
         {model.readingOverdueSince ? E.note(`Reading overdue since ${model.readingOverdueSince}`, "alert") : model.readingOverdueSince === null ? E.info("No reading overdue.") : null}
-        {model.readings.history[0] ? <>
-          {E.fld("Last reading", model.readings.history[0].title)}
-          {E.row(model.readings.history[0].detail, undefined, model.readings.history[0].who)}
+        {last ? <>
+          {E.fld("Last reading", last.title)}
+          {E.row(last.detail, undefined, last.action ?? last.who)}
         </> : E.info("No readings yet.")}
         {model.readingHref && E.btn("Add reading", "p", model.readingHref)}
       </>}
-      {model.readings.history.length ? <details className="mt-3">
-        <summary className="cursor-pointer text-sm font-medium">Reading history ({model.readings.history.length})</summary>
-        <div className="mt-3">{model.readings.history.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail, row.who)}</Fragment>)}</div>
-      </details> : !model.occupancy ? E.blank("No readings yet") : null}
+      {model.readings.history.length ? <ReadingHistory rows={model.readings.history} /> : !model.occupancy ? E.blank("No readings yet") : null}
       {actions && <>{E.group("Cellar work")}{actions}</>}
     </>}
     {editable ? <Facts fold={Boolean(model.readings)}>
