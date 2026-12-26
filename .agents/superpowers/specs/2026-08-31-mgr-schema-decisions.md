@@ -63,8 +63,9 @@ As free text they are an honest note.
 
 **Push, not pull, for tap events.** The command API already has `request_id` idempotency and rate
 limiting, so a push is one new command. A pull needs a scheduler, credential storage and an adapter, to
-poll for something that happens when a person changes a keg. A push can go silently stale, which is
-harmless because tap state gates nothing.
+poll for something that happens when a person changes a keg. A push can go silently stale. That
+costs something since 2026-12-25: a keg nobody closed stays in stock, and a count that leaves fewer
+kegs than are on tap is refused (§16.15).
 
 **Detect drift, do not prevent it.** QuickBooks has no read-only invoice and no setting that makes
 one. Re-pushing over an accountant's correction would be hostile, and needs their token anyway. The
