@@ -15,7 +15,7 @@ describe("toCents", () => {
   });
   it("reads an empty field as no value", () => expect(toCents("")).toBeUndefined());
   it("reads a purchase price as money, with the fraction of a cent when it has one", () => {
-    expect([145000, 8.25].map(priceText)).toEqual(["$1,450.00", "$0.0825"]);
+    expect([145000, 8.25, 123456.5].map(priceText)).toEqual(["$1,450.00", "$0.0825", "$1,234.5650"]);
   });
   it("round-trips dollarsInput", () => expect(toCents(dollarsInput(1999))).toBe(1999));
 });
