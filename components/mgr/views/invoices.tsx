@@ -42,7 +42,6 @@ function balance(row: InvoiceListRow, recordPayment: RecordPaymentSlot | undefin
   return <div key="balance" className="flex min-w-0 flex-col gap-1">
     <span>{row.balance.value}</span>
     {action}
-    <span className="text-xs text-muted-foreground">Manual payment in MGR</span>
   </div>;
 }
 
@@ -99,19 +98,17 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
     {connection?.connected && (sync !== undefined ? sync : <QboSyncView />)}
   </>;
   return <>
-    {E.back("More", "Invoices", undefined, backHref)}
+    {E.back("More", "Invoices", undefined, backHref, recordPayment !== null && E.help("A payment you record here stays in MGR. It is not sent to QuickBooks."))}
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       {(rows.length > 0 || status || customer) && <div className="w-full md:w-64"><ScopePick label="Show" value={status ?? "all"} options={statusOptions} /></div>}
       {connection && <p className="pb-2 text-sm text-muted-foreground">
         QuickBooks {connectionState}
-        {recordPayment !== null && " · Manual payments available in MGR"}
       </p>}
     </div>
     {customer && <CustomerScope {...customer} />}
     {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until QuickBooks is reconnected and synced.</p>}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name, pagination?.currentPage ?? 1)}
     <HistoryNavigation {...pagination} />
-    {recordPayment !== null && <p className="text-sm text-muted-foreground">Payments recorded here stay in MGR. QuickBooks sync is separate and does not record a manual payment.</p>}
     {quickbooks}
   </>;
 }

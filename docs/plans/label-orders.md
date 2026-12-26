@@ -2,8 +2,9 @@
 
 Status: design approved by the owner 2026-12-15. Phases 1 to 3 are built (#2094,
 #2095, #2116, then #2156 and #2161). Phase 4 is coded on the unmerged branch
-`feat/label-leftovers`. Phase 5 is not built. How to use it: **Packaging**, **Track a
-beer's labels** and **Production defaults** in `content/docs/staff-guide.mdx`.
+`feat/label-leftovers` and needs rework before it can land. Phase 5 is not built. How to
+use it: **Packaging**, **Track a beer's labels** and **Production defaults** in
+`content/docs/staff-guide.mdx`.
 
 Each canned beer needs its own printed label, and the vendor needs the order some
 business days before the packaging date. MGR drafts one purchase order for each
@@ -155,45 +156,38 @@ One row for each canning date, above Upcoming. The first state that matches wins
 
 ## Phase 4: keep or discard at run close (not merged)
 
+The owner chose these rules on 2026-12-26: the branch's rules, with one change.
+
 Commit `41f7b3eb9` (2026-12-17) on `origin/feat/label-leftovers` holds the code, two
-migrations and `tests/label-leftovers.test.ts`. It has no pull request, and it predates
-late packaging. An ordinary close and late packaging now share
-`private.packaging_close_plan` and `private.finish_packaging_run`
-(`20261223044152_record_late_packaging.sql`), so the label rules go there and apply to
-both. The branch patches `close_packaging_run` and `get_packaging_close_plan` instead, and
-its migrations need later timestamps.
+migrations and `tests/label-leftovers.test.ts`. It has no pull request. To finish it:
 
-The branch differs from the rules below. No record shows which the owner chose:
-
-- **Discard** needs a second confirmation when another open run of the beer needs labels,
-  or when that need is unknown.
-- Only a sent or partly received order expected by the run's planned date asks for
-  "Close without recording labels". It asks whenever labels on hand are fewer than the
-  cans, not only when there are none.
-- Receiving settles only a run closed with that switch on. The run freezes its can count
-  and the orders it waited for, so an order sent later the same day cannot settle it.
-- Labels thrown away never count as labels used on a run.
-- Correcting a receipt reverses its label use and records it again.
-- The receive page reads "RUN-0042 closed with 3,240 labels still to record. Receiving
-  records 3,240 as used on that run."
+- **Make the change.** `private.packaging_close_review` looks only at orders expected by
+  the run's planned date. Drop that condition, so any sent order with labels still due
+  counts. Otherwise labels that arrive early stay on hand after they are used.
+- **Move the rules.** An ordinary close and late packaging now share
+  `private.packaging_close_plan` and `private.finish_packaging_run`
+  (`20261223044152_record_late_packaging.sql`). The rules go there and apply to both. The
+  branch patches `close_packaging_run` and `get_packaging_close_plan` instead.
+- **Give the migrations later timestamps.**
 
 ### The label row
 
-- The close plan marks each material `label: boolean`.
-- The row has no quantity, location or bin to enter. Used is the cans packaged, read from
-  the actual output through `sku_packaging_materials`, and never more than the labels on
-  hand. Labels in several bins are drawn from the fullest bin first.
+- Nobody types a quantity, location or bin. Used is the cans packaged, rounded up per SKU
+  from the actual output through `sku_packaging_materials`, and never more than the labels
+  on hand. Labels in several bins are drawn from the fullest bin first.
 - The person picks **Keep the rest** or **Discard the rest**. "The rest" is every label
   of that beer still on hand after this run. Discard writes it as a loss. Keep leaves it
   on hand, which lowers that beer's next order.
 - There is no default. A default of Discard would throw away a bulk purchase, and MGR has
   no reliable mark for a core beer: `brands.category` is free text.
-- A label with no stock and no open order is left out of the close. One SQL function owns
-  that rule for both the plan and the close. Planning still counts the label.
-- With a sent, unreceived order and no stock, the row stays and names that order
-  (`openLabelPo: { id, number } | null` on the close plan). It offers one switch, "Close
-  without recording labels", off. The run then closes with no label actual.
-- Close is not ready while a label row has no choice.
+- **Discard** needs a second confirmation, **Discard anyway**, when another open run of
+  the beer needs labels or when that need is unknown.
+- When the cans outnumber the labels on hand and a sent or partly received order still has
+  labels due, the row names that order, whatever its expected date. The person receives it
+  first or turns on **Close without recording labels**. The labels on hand are still
+  recorded as used. Only the missing ones wait for the order.
+- A label with no stock and no such order is left out of the close. Planning still counts it.
+- Close is not ready while a choice, confirmation or switch the row needs is missing.
 
 | On hand | Packaged | Choice | Used | Loss | Unused |
 | --- | --- | --- | --- | --- | --- |
@@ -202,46 +196,35 @@ The branch differs from the rules below. No record shows which the owner chose:
 | 4,800 | 480 | keep | 480 | 0 | 4,320 |
 | 3,000 | 3,264 | either | 3,000 | 0 | 0 |
 
-Wording:
-
-- Working: "4,800 on hand · 480 used · about 4,320 left".
-- Cans outnumber labels: "Used 3,000, every label on hand. 264 cans have no label
-  recorded."
-- Help: "Keep if this beer will be canned again with the same label. Discard if it will
-  not." The close page adds "Labels have no quantity to type: pick Keep or Discard."
-- Still needed: "a Keep or Discard choice for Bird #3 labels", or "receive PO-0003, or
-  close without recording Bird #3 labels".
-- Unreceived order: "PO-0003 is not received", and under the switch "Receiving PO-0003
-  later records these labels as used on this run." Admin and Warehouse get a link to the
-  PO. A brewer gets none.
-- **Add material source** does not offer a label.
-
-Use `E.chips` with nothing chosen (`on = -1`), as Reason on a beer return starts, labelled
-"Leftover Bird #3 labels", and `E.sw` for the switch. Add no radio-group component. Update the close section of the
-staff guide and the packaging paragraph of `brewing-domain.md`.
+The wording is in `PackagingLabelActuals` on the branch. **Add material source** does not
+offer a label. Update the close section of the staff guide and the packaging paragraph of
+`brewing-domain.md`.
 
 ### Receiving labels after their run closed
 
 Without this, late labels would count as on hand, and a core beer's next order would come
 to zero.
 
-- `private.label_use_before_receipt(p_brewery, p_material)` returns `run_id` and `qty`.
-  It covers the beer's can runs that closed on or after the `ordered_on` of the oldest
-  sent or partly received PO holding that label. `qty` is the cans packaged minus the
-  label consumption already linked to the run. Zero rows are left out.
-- `receive_purchase_order` takes those runs oldest first, after it writes a label line's
-  receipt. For each it writes a `consumption` movement from the receiving location and
-  bin, linked through `packaging_run_consumptions`, until the receipt or the runs' need
-  runs out.
+- Receiving settles only a run closed with **Close without recording labels** on. The
+  close saves the run's can count and the orders it waited for, so an order sent later the
+  same day cannot settle it.
+- What a run still needs is its saved can count minus the labels already used on it.
+  Labels thrown away never count as used.
+- Receiving takes those runs oldest first. For each it writes a `consumption` movement
+  from the receiving location and bin, until the receipt or the runs' need runs out.
+- Correcting a receipt reverses its label use and records it again.
 - The closed run's lot cost does not change.
-- The receive page shows the same rows: "RUN-0042 packaged 3,240 cans before these labels
-  were received. Receiving records 3,240 as used on that run."
+- The receive page reads "RUN-0042 closed with 3,240 labels still to record. Receiving
+  records 3,240 as used on that run."
 - Leftovers from such an order stay on hand. Receiving does not ask Keep or Discard.
 
-Cases to test: an order of 3,264 sent, 3,240 cans packaged and closed without labels, then
-3,264 received leaves 24 on hand and 3,240 used on the run. Receiving 3,000 first leaves
-none on hand; the last 264 then add 240 used and leave 24. A run that closed before the
-order was sent is not touched.
+Cases to test:
+
+- An order of 3,264 is sent, and 3,240 cans are packaged and closed with the switch on.
+  Receiving 3,264 leaves 24 on hand and 3,240 used on the run.
+- Receiving 3,000 first leaves none on hand. The last 264 then add 240 used and leave 24.
+- An order expected after the run's planned date is still named when labels are short.
+- A run closed before the order was sent is not touched.
 
 ## Phase 5: the Today reminder (not built)
 

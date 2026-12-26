@@ -82,8 +82,9 @@ ruling to include them. Recipes record water profiles, volumes and salt addition
 may present suggestions or the ion read-out as working. The starting point after v1 is
 `2026-09-14-water-salt-suggestions-design.md`: six ions in ppm, mash and sparge volumes,
 identified salt materials, and brewery source-water defaults, through the shared
-calculator. Acids, mash-pH prediction and per-stage targets stay out of that work. A separate
-mash-pH plan awaits approval: `docs/plans/recipe-mash-ph.md`.
+calculator. Acids, mash-pH prediction and per-stage targets stay out of that work. The
+separate mash-pH plan is also deferred until after v1 (owner, 2026-12-26):
+`docs/plans/recipe-mash-ph.md`.
 
 **D9 — Material count units.** Counting in base units, with clear unit labels, is
 enough for v1. **Later:** the owner asked for pack counting on 2026-11-28 (#1936). The
@@ -145,7 +146,7 @@ afterwards (#2351, 2026-12-23; `brewing-domain.md`, Pending brew ingredients).
 | Packaging actuals | At close, review plan against actual use, unused returns and loss. Never deduct an unused return, and never treat the plan as confirmed use |
 | Failed-delivery return | Warehouse or Admin checks it in: actual quantities, source lots and bin. No new role and no second approval. Good beer becomes available; damaged beer posts as a loss |
 | Route and stock return | A finished route can still have a return outstanding, and that stays visible. Returning the truck does not check beer into stock |
-| Shortage reason | A short pick captures its reason. Shipping less than was picked needs one too. Staff and the buyer see it. An unchanged reason is not asked for twice |
+| Shortage reason | A short pick captures its reason. Shipping less than was picked needs one too. **Later:** the owner ruled on 2026-12-25 that every short order carries a reason before it ships, so shipping less than was *ordered* needs one (#2528). Staff and the buyer see it. An unchanged reason is not asked for twice |
 | Unstarted plans | Cancel or reschedule before physical work is recorded. Keep the record, and drop it from requirements |
 | QuickBooks setup | Exact-ID mapping. MGR never picks a record by name |
 | Beer in process | Label a current tank figure as current, never as period end. **Later:** a past period now computes its period-end balance from dated facts (`20261030031120_compliance_in_process_at_period_end.sql`) |

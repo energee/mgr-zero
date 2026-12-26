@@ -168,7 +168,7 @@ describe("pick and ship", () => {
     const id = await confirmedOrder(10);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 8 }], p_request_id: crypto.randomUUID() });
-    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 8 }], p_carrier: "self", p_tracking: null, p_request_id: crypto.randomUUID() });
+    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 8, short_reason: "two kegs dented" }], p_carrier: "self", p_tracking: null, p_request_id: crypto.randomUUID() });
     expect(error).toBeNull();
     const inv = (data as { invoice_id: string }).invoice_id;
     const { data: mv } = await admin.from("inventory_movements").select().eq("ref", id);
@@ -230,7 +230,7 @@ describe("pick and ship", () => {
     const id = await confirmedOrder(4);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() });
-    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
     expect(error).toBeNull();
     expect((data as { invoice_id: string | null }).invoice_id).toBeNull();
     const { data: shipment } = await admin.from("shipments").select().eq("order_id", id).single();

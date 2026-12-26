@@ -2,9 +2,10 @@
 // what Receive purchase order or Correct receipt still needs (#1485).
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
-import { poLineErrors } from "./new-po-view";
+import { poLineCents, poLineErrors, poTotalCents } from "./new-po-view";
 import type { DraftEmail } from "./po-email";
-import { per1000, PRICE_DECIMALS } from "./money";
+import { dollarsInput, money, per1000, PRICE_DECIMALS, priceText } from "./money";
+import { plural } from "./plural";
 import { labelLineName, type LabelBrand } from "./labels";
 
 export type ReceivePoLineView = {
@@ -12,6 +13,8 @@ export type ReceivePoLineView = {
   title: string;
   detail: string;
   qty: number | string;
+  /** What the line comes to (poLineTotal), shown while the page only shows the order. */
+  total?: string;
   ordered?: number;
   received?: number;
   due?: number;
@@ -32,6 +35,10 @@ export type ReceivePoViewModel = {
   backHref?: string;
   title: string;
   status?: string;
+  /** What the order comes to (poTotal). */
+  total?: string;
+  /** A draft's expected date; a sent order's status names it. */
+  expected?: string;
   lines?: ReceivePoLineView[];
   tape?: [string, string][];
   info?: string;
@@ -61,16 +68,40 @@ type PoLineAmounts = {
 };
 
 /** A PO line quantity with its purchase unit, when the material is known. */
-export const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
+const poLineQty = (qty: number, material: PoLineAmounts["material"]) => (material ? `${qty} ${material.purchase_uom}` : String(qty));
 
-/** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot. A label line
- *  with a price ends with that price per 1,000, as the label vendor quotes it. */
-export function poLineDetail(line: PoLineAmounts): string {
-  const parts = [`ordered ${poLineQty(line.qty_ordered, line.material)}`, `received ${poLineQty(line.qty_received, line.material)}`, `still due ${poLineQty(line.qty_open, line.material)}`];
+/** What a PO line's material costs: a label per 1,000, as the label vendor quotes it, any other per purchase unit. */
+function poUnitCost({ unit_cost_cents: cents, material }: PoLineAmounts): string | undefined {
+  if (material?.label_for) return per1000(cents, material.purchase_uom_factor ?? 1);
+  return cents == null ? undefined : `${priceText(cents)}/${material?.purchase_uom ?? "unit"}`;
+}
+
+/** A PO line's ordered, received and still-due amounts, each with its unit (#1501), then the PO's lot and the unit
+ *  cost. A draft gives only the ordered amount, because nothing has been received. */
+export function poLineDetail(line: PoLineAmounts, draft = false): string {
+  const parts = [`ordered ${poLineQty(line.qty_ordered, line.material)}`];
+  if (!draft) parts.push(`received ${poLineQty(line.qty_received, line.material)}`, `still due ${poLineQty(line.qty_open, line.material)}`);
   if (line.expected_lot_code) parts.push(`PO lot ${line.expected_lot_code}`);
-  const price = line.material?.label_for ? per1000(line.unit_cost_cents, line.material.purchase_uom_factor ?? 1) : undefined;
-  if (price) parts.push(price);
+  const cost = poUnitCost(line);
+  if (cost) parts.push(cost);
   return parts.join(" · ");
+}
+
+/** A saved line as the New PO form types it, so the saved order adds up exactly as it did there. */
+const typedLine = (line: PoLineAmounts) => ({ qty: line.qty_ordered, cost: dollarsInput(line.unit_cost_cents) });
+
+/** What a whole PO line comes to at its unit cost. */
+export function poLineTotal(line: PoLineAmounts): string {
+  const cents = poLineCents(typedLine(line));
+  return cents === undefined ? "No unit cost" : money(cents);
+}
+
+/** What the whole PO comes to. With a line unpriced it says so instead: the priced lines alone would read as all of it. */
+export function poTotal(lines: PoLineAmounts[]): string {
+  const cents = poTotalCents(lines.map(typedLine));
+  if (cents !== undefined) return money(cents);
+  const unpriced = lines.filter(line => line.unit_cost_cents == null).length;
+  return `Not known: ${plural(unpriced, "line has", "lines have")} no unit cost`;
 }
 
 /** A PO line's title: a label line names its beer from the brand ("Bird #3 label"), any other its material. */
@@ -85,7 +116,7 @@ export function receiptLineBalance(due: number, count: string): { remaining: num
 }
 
 /** What a receipt correction does. */
-export const CORRECTION_INFO = "The original receipt remains in history. Its stock is compensated and the corrected count posts in the selected receiving bin. Used stock can be corrected if balances stay nonnegative; used lot identities and shared lot facts stay fixed.";
+export const CORRECTION_INFO = "The original receipt stays in history. Its stock is taken back and this count posts in the chosen bin.";
 
 /** The one mode a Receive PO state puts the form in: mark a draft sent,
  *  count a new receipt, correct a posted one, or only show the order. */

@@ -1,7 +1,8 @@
 // Bind the shared brew-day views to record_brew_day / correct_brew_record:
 // RecordBrewTimelineForm for a planned batch's Brew day tab (./prep-form.tsx
-// is its Prep tab), RecordBrewDayForm for a recorded or cancelled one
-// (history, Correct turn, Add brew turn, and the open occupancy's cellar verbs).
+// is its Prep tab, and ./planned-batch-forms.tsx holds what is typed on both),
+// RecordBrewDayForm for a recorded or cancelled one (history, Correct turn, Add
+// brew turn, and the open occupancy's cellar verbs).
 "use client";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,16 +29,14 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   </>;
 }
 
-export function RecordBrewTimelineForm({ batchId, model, planActions, brand, tabHrefs }: { batchId: string; model: BrewTimelineViewModel; planActions?: ReactNode; brand?: ReactNode; tabHrefs: Record<string, string> }) {
-  const [values, setValues] = useState(model);
+export function RecordBrewTimelineForm({ batchId, model, onChange, planActions, brand, tabHrefs }: { batchId: string; model: BrewTimelineViewModel; onChange: (patch: Partial<BrewTimelineViewModel>) => void; planActions?: ReactNode; brand?: ReactNode; tabHrefs: Record<string, string> }) {
   const { busy, blocked, pending, succeeded, error, run } = useCommandAction(batchId);
   const disabled = busy || blocked || succeeded !== null;
-  // The Planned line comes from the page, which a save refreshes, not from held state: Reschedule changes it while the readings stay typed.
   return <>
     {pending && E.info("A brew record request may have completed. Use Retry saved request, or check the record before discarding it. Ingredient mode and amounts cannot change until its outcome is known.")}
-    <BrewTimelineView model={{ ...values, planned: model.planned }} busy={busy} disabled={disabled} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
-      onChange={patch => setValues(current => ({ ...current, ...patch }))}
-      onRecord={() => { if (!disabled) void run(...timelineRecordPayload(values, batchId)); }}
+    <BrewTimelineView model={model} busy={busy} disabled={disabled} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
+      onChange={onChange}
+      onRecord={() => { if (!disabled) void run(...timelineRecordPayload(model, batchId)); }}
     />
   </>;
 }

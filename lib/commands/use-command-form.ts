@@ -149,9 +149,6 @@ export function useFields<T extends Record<string, string>>(initial: T) {
   return { v, set, patch, reset: () => setV(initial) };
 }
 
-/** An optional field is sent only when filled. */
-export const orUndef = (s: string) => s || undefined;
-
 /**
  * reset runs on open as well as on close: an edit sheet's fields are seeded
  * from props, and only the render after a save's router.refresh() has the

@@ -38,8 +38,8 @@ accepted a manual dump as the release backup and the 2026-12-24 local restore as
 restore test. Supabase's own backups are not required.
 A PR with a migration needs no owner approval to merge into `dev` (owner decision, 2026-12-25):
 that merge never reaches the hosted database. The release PR into `main` applies
-migrations to Production, and only a human administrator merges it. B2 and B3 are
-repeated for each release.
+migrations to Production, and only a human administrator merges it. R1, R2, B2 and B3
+are repeated for each release.
 
 ## Owner decisions, 2026-09-18
 
@@ -97,10 +97,10 @@ No customer impersonation or production write is authorized by this record.
 
 | # | Item | What the owner does | Read-only check afterwards | Evidence | Status |
 | --- | --- | --- | --- | --- | --- |
-| L1 | Latency thresholds (#728) | Fill the authorization table and pick the T4 report in [`pilot-latency-protocol.md`](pilot-latency-protocol.md). Authorize the hosted run on the release SHA in the first pilot weeks | The filled results table is on #311 with the release SHA | Volumes and limits are agreed: ≤1 s warm, ≤3 s cold ([#941](https://github.com/energee/mgr-zero/pull/941)). [Local runs](pilot-latency-protocol.md#local-run-2026-10-16) at those volumes passed ([#971](https://github.com/energee/mgr-zero/pull/971)). The three live writes timed in [#1403](https://github.com/energee/mgr-zero/issues/1403) are not the protocol's tasks. Still awaiting the owner-authorized hosted run ([#728](https://github.com/energee/mgr-zero/issues/728)) | open |
+| L1 | Latency thresholds (#728) | Fill the authorization table and pick the T4 report in [`pilot-latency-protocol.md`](pilot-latency-protocol.md). Authorize the hosted run on the release SHA in the first pilot weeks. It times page loads only: order submission and confirmation run on a local copy (owner, 2026-12-26) | The filled results table is on #311 with the release SHA | Volumes and limits are agreed: ≤1 s warm, ≤3 s cold ([#941](https://github.com/energee/mgr-zero/pull/941)). [Local runs](pilot-latency-protocol.md#local-run-2026-10-16) at those volumes passed ([#971](https://github.com/energee/mgr-zero/pull/971)). The three live writes timed in [#1403](https://github.com/energee/mgr-zero/issues/1403) are not the protocol's tasks. Still awaiting the owner-authorized hosted run ([#728](https://github.com/energee/mgr-zero/issues/728)) | open |
 
 Include the [additional page and save timings](https://github.com/energee/mgr-zero/issues/728#issuecomment-6701696504)
-in L1. Read access does not authorize hosted saves.
+in L1. Time its pages on hosted and its saves on a local copy, never on Production.
 
 For #729, signing Part A is not a successful pilot. Record four weeks of actual
 outcomes and attach the [Part B decision](pilot-scorecard.md#part-b-evaluation-during-and-after-the-pilot)

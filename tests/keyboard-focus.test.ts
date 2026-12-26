@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-import { keepKeyboardDown, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
+import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
+import { E } from "@/components/mgr/e";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
 
@@ -71,12 +72,12 @@ describe("CommandForm focus return", () => {
 
 // catalog-L275: Radix focused and selected a form's first field on open, which popped the
 // phone keyboard over an edit sheet before anything was read.
-describe("opening a form on a touch screen", () => {
-  const opening = (coarse: boolean) => {
+describe("what a form focuses as it opens", () => {
+  const opening = (coarse: boolean, tips: { disabled: boolean }[] = []) => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: coarse && query === "(pointer: coarse)" }));
-    const surface = { focus: vi.fn() };
+    const surface = { focus: vi.fn(), querySelectorAll: (selector: string) => selector === "button[data-help]" ? tips : [] };
     const event = { target: surface, preventDefault: vi.fn() } as unknown as Event;
-    keepKeyboardDown(event);
+    focusOnOpen(event);
     return { surface, event };
   };
 
@@ -92,9 +93,18 @@ describe("opening a form on a touch screen", () => {
     expect(surface.focus).not.toHaveBeenCalled();
   });
 
+  it("holds back an ⓘ before the first field while Radix picks, so its tooltip does not open over the form", async () => {
+    expect(renderToStaticMarkup(E.help("What it means"))).toMatch(/<button[^>]*data-help=/);
+    const tip = { disabled: false };
+    opening(false, [tip]);
+    expect(tip.disabled).toBe(true);
+    await Promise.resolve();
+    expect(tip.disabled).toBe(false);
+  });
+
   it("is wired into the command form and the record sheet", () => {
-    expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); keepKeyboardDown(event); }");
-    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={keepKeyboardDown}");
+    expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); focusOnOpen(event); }");
+    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={focusOnOpen}");
   });
 });
 
@@ -114,6 +124,12 @@ describe.each([
     expect(html).toMatch(/<div[^>]*id="main"[^>]*tabindex="-1"[^>]*data-mgr-page-scroll=""/);
     expect(html.match(/id="main"/g)).toHaveLength(1);
     expect(html.indexOf('id="main"')).toBeGreaterThan(html.indexOf("</header>"));
+  });
+
+  // Without it a hidden date input or select low on the page stretches the clipped frame around the scroll,
+  // and jumping to it moves the header off screen (#2469).
+  it("holds a field's hidden control inside the page scroll", () => {
+    expect(html).toMatch(/<div[^>]*id="main"[^>]*class="relative /);
   });
 
   it("exposes the header as a banner and the sidebar menu as primary navigation", () => {
