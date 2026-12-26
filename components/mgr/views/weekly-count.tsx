@@ -194,7 +194,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           {state.attempt.kind === "error" && <CommandFormMessage error={state.attempt.message} />}
         </div>
         {state.attempt.kind === "stale" && <Button type="button" variant="outline" onClick={onRefreshSnapshot}>Start fresh recount</Button>}
-        {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : state.attempt.kind === "submitting" ? "Recording…" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting",
+        {E.submit(state.attempt.kind === "unknown" ? "Retry unchanged count" : "Record count", { id: `${formId}-submit`, submitting: state.attempt.kind === "submitting", busy: "Recording…",
           reason: reason && next ? <button type="button" className="text-left underline underline-offset-2" onClick={() => { const field = document.getElementById(`${formId}-${next.row - 1}`); field?.scrollIntoView({ block: "center" }); field?.focus({ preventScroll: true }); }}>{reason}</button> : reason })}
       </div>
       </div>
