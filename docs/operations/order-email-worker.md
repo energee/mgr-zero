@@ -38,7 +38,8 @@ leave the row queued.
 `POST /api/email/jobs/deliver` sends at most ten emails a call.
 `.github/workflows/hosted-jobs.yml` calls it hourly, at minute 23, to retry failures
 and to catch rows queued outside a request. Nothing time-critical waits for it. The
-scheduler is GitHub Actions because Vercel Hobby cron runs at most daily.
+scheduler is GitHub Actions, chosen when Vercel's Hobby plan ran cron at most daily.
+The team has been on Pro since 2026-12-16.
 A selected job fails when `MGR_URL` is absent or its call fails. The workflow monitor
 opens one issue per failing worker. Repeated failures of the same worker reuse its
 open issue without hourly comments.
