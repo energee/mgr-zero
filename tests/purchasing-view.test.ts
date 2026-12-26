@@ -27,7 +27,7 @@ import {
 import { contractRowView, toContractsViewProps } from "../lib/mgr/contracts-view";
 import { toMaterialsOnHandViewProps, toMaterialsScopes } from "../lib/mgr/materials-on-hand-view";
 import { poDetailStatus, poListStatus, purchaseOrderNext, purchaseOrderRow, toPurchaseOrdersViewProps } from "../lib/mgr/purchase-orders-view";
-import { poLineDetail, poLineQty, poLineTitle, receiptLineBalance } from "../lib/mgr/receive-po-view";
+import { poLineDetail, poLineQty, poLineTitle, poLineTotal, poTotal, receiptLineBalance } from "../lib/mgr/receive-po-view";
 import { receiptBillPresentation, receiptBillRequest, toPostedReceiptViewProps, type ReceiptSnapshot } from "../lib/mgr/receipt-view";
 import { toVendorsViewProps } from "../lib/mgr/vendors-view";
 import { contractSubmitReason } from "../lib/mgr/contract-view";
@@ -133,6 +133,36 @@ describe("Purchase orders", () => {
     expect(poLineDetail({ ...line, expected_lot_code: "L-1" })).toBe("ordered 10 lb · received 8 lb · still due 0 lb · PO lot L-1");
     expect(poLineQty(10, line.material)).toBe("10 lb");
     expect(poLineQty(10, null)).toBe("10");
+  });
+
+  it("an order says what each line costs and what it totals, as the New PO form did (#2466)", () => {
+    const unreceived = { qty_received: 0, expected_lot_code: null };
+    const hops = { ...unreceived, qty_ordered: 12, qty_open: 12, unit_cost_cents: 1450, material: { purchase_uom: "lb" } };
+    const malt = { ...unreceived, qty_ordered: 2750, qty_open: 2750, unit_cost_cents: 60, material: { purchase_uom: "lb" } };
+    const unpriced = { ...malt, unit_cost_cents: null };
+    // Nothing has been received on a draft, so its line gives only what is ordered.
+    expect(poLineDetail(hops, true)).toBe("ordered 12 lb · $14.50/lb");
+    expect(poLineDetail(hops)).toBe("ordered 12 lb · received 0 lb · still due 12 lb · $14.50/lb");
+    expect([hops, malt, unpriced].map(poLineTotal)).toEqual(["$174.00", "$1,650.00", "No unit cost"]);
+    expect(poTotal([hops, malt])).toBe("$1,824.00");
+    expect(poTotal([hops, unpriced])).toBe("Not known: 1 line has no unit cost");
+    expect(poTotal([unpriced, unpriced])).toBe("Not known: 2 lines have no unit cost");
+  });
+
+  it("a draft shows its total, expected date and line totals before Mark sent; receiving shows only the total (#2466)", () => {
+    const line = { key: "hops", title: "Citra", detail: "ordered 12 lb · $14.50/lb", qty: "12 lb", total: "$174.00" };
+    const draft = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, total: "$1,824.00", expected: "Oct 31, 2026", lines: [line] } }));
+    const markSent = draft.indexOf(">Mark sent<");
+    for (const text of ["PO total", "$1,824.00", "Oct 31, 2026", "$14.50/lb", "$174.00"]) {
+      expect(draft, text).toContain(text);
+      expect(draft.indexOf(text), text).toBeLessThan(markSent);
+    }
+    expect(draft).not.toContain(">12 lb<");
+    expect(htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, total: "$1,824.00" } }))).toContain("$1,824.00");
+    const page = src("app/(app)/purchase-orders/[id]/page.tsx");
+    expect(page).toContain("total: poTotal(po.lines)");
+    // A sent order's status already names its expected date.
+    expect(page).toContain('expected: po.status === "draft" && po.expected_on ? formatDate(po.expected_on) : undefined');
   });
 
   it("shows exactly what remains after partial, zero and excess receipt counts", () => {
@@ -1189,7 +1219,7 @@ describe("Label prices and label lines", () => {
     expect(poLineDetail({ ...line, unit_cost_cents: null })).toBe("ordered 3264 each · received 0 each · still due 3264 each");
     const malt = { ...line, unit_cost_cents: 7.5, material: { name: "Pale malt", purchase_uom: "lb", label_for: null } };
     expect(poLineTitle(malt)).toBe("Pale malt");
-    expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb");
+    expect(poLineDetail(malt)).toBe("ordered 3264 lb · received 0 lb · still due 3264 lb · $0.0750/lb");
     expect(poLineTitle({ id: "l2", material: null })).toBe("Line l2");
   });
 

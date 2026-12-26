@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
-import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineQty, poLineTitle, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineTitle, poLineTotal, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
 import { receiptBillRequest, receiptHref, type ReceiptViewModel } from "@/lib/mgr/receipt-view";
 import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -54,8 +54,8 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
     lines: open.map(line => ({
       key: line.id, title: poLineTitle(line), label: Boolean(line.material?.label_for), factor: line.material?.purchase_uom_factor ?? 1,
-      detail: correcting ? `originally counted ${line.qty_counted} ${line.material?.purchase_uom ?? "purchase units"}` : poLineDetail(line),
-      qty: receiving ? counts[line.id] ?? "" : poLineQty(line.qty_ordered, line.material),
+      detail: correcting ? `originally counted ${line.qty_counted} ${line.material?.purchase_uom ?? "purchase units"}` : poLineDetail(line, mode === "draft"),
+      qty: counts[line.id] ?? "", total: poLineTotal(line),
       ordered: line.qty_ordered, received: line.qty_received, due: line.qty_open, unit: line.material?.purchase_uom ?? "purchase units",
       expectedLot: line.expected_lot_code,
       cost: costs[line.id] ?? "",

@@ -2102,6 +2102,8 @@ Every line needs a material and a quantity from 0.0001 to 9,999,999,999.9999. A 
 
 A saved order and each of its receipts list their lines in the order they were entered.
 
+An order's page shows its **PO total** under the status, the same total the New PO form showed. If a line has no unit cost, it says how many instead, such as *Not known: 1 line has no unit cost*. A draft also shows its **Expected** date. On a draft, and on an order with nothing left to receive, each line shows its unit cost and ends with its line total. Check a draft's prices before **Mark sent**, which cannot be undone.
+
 A draft's page offers **Mark sent**, **Edit draft**, and **Cancel purchase order** folded below. **Edit draft** opens the New PO form on the saved draft: change it, then select **Save draft** or **Save and mark sent**. The draft keeps its number and note. Its saved vendor remains a choice even if it was deactivated; other inactive vendors stay hidden. Opening Edit draft for a sent or closed purchase order returns to that order's page.
 
 When the brewery has a [label quantity break](#production-defaults), a draft's page and **Edit draft** note label lines priced on the wrong side of it. The note counts individual labels across all label lines, so 12 boxes of 1,000 count as 12,000 labels. It reads like *9,800 labels is under the 10,000 break. 4 lines are priced at the break price; the regular price is $82.50 per 1,000.* or *12,000 labels is at or over the 10,000 break. 3 lines are priced above the break price of $75.00 per 1,000.* A draft is never re-priced for you; change the unit costs on **Edit draft**.
