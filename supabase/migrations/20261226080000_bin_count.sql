@@ -17,12 +17,12 @@ begin
       and coalesce(batch.intended_brand_id, run.brand_id, p_brand) = p_brand) then
     raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', p_name;
   end if;
-  -- Receiving a transfer takes what was picked out of one bin and adds it to the other. Only a departed route
-  -- marks it in transit, so one that is picked with no route may have left too.
+  -- Receiving a transfer takes its beer out of one bin and adds it to the other. Any open transfer may have left
+  -- already, unless it is on a route that has not departed: departing is what marks it in transit.
   if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
-    where transfer.brewery_id = p_brewery and (transfer.status = 'in_transit' or transfer.status = 'picked'
-        and not exists (select 1 from public.deliveries stop where stop.stock_transfer_id = transfer.id))
-      and p_bin in (moving.from_bin_id, moving.to_bin_id) and moving.sku_id = p_sku and moving.qty_picked > 0) then
+    where transfer.brewery_id = p_brewery and transfer.status not in ('received', 'cancelled')
+      and (transfer.status = 'in_transit' or not exists (select 1 from public.deliveries stop where stop.stock_transfer_id = transfer.id))
+      and p_bin in (moving.from_bin_id, moving.to_bin_id) and moving.sku_id = p_sku and coalesce(moving.qty_picked, moving.qty) > 0) then
     raise exception '% is on a transfer that is not finished. Receive it if it arrived, cancel it if it came back, or leave this beer blank.', p_name;
   end if;
   -- Checking in or crediting a refused delivery adds its beer, to a bin chosen then.

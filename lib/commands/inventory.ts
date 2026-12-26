@@ -54,7 +54,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer is on an open packaging run, in unreconciled tank packaging, on a transfer that is in transit or picked with no route, or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
+  name: "record_bin_count", description: "Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer is on an open packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)",
   compensation: "Record a corrected count with record_bin_count and the same countedOn. A line counted today can instead be reversed with reverse_inventory_movement.",
   input: z.object({
     binId: z.string().uuid(), countedOn: z.string().date().optional().describe("The brewery-local day of the count; left out means today. An earlier day is refused for beer that moved since"),

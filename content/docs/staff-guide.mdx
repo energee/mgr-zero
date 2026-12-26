@@ -1228,7 +1228,7 @@ Count a whole bin at once and MGR works out the differences. Admin and Warehouse
 
 1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
    - Close or cancel open packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses those beers, because finishing the paperwork adds their packages.
-   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is in transit, or picked with no route, in the bin it leaves and the bin it is going to. If a transfer came back, cancel it.
+   - Ship the orders and receive the transfers that have left. MGR refuses a beer on any transfer that is not received or cancelled, in the bin it leaves and the bin it is going to, because it cannot tell whether that beer has left. Only a transfer on a route that has not departed can be counted. If a transfer came back, cancel it.
    - Record the return of beer refused at a [delivery](#check-in-refused-beer). MGR refuses that beer, because the return adds it back.
    - Record any other beer that came in or went out, such as a loss, a sample or a return.
    - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).

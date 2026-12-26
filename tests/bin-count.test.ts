@@ -103,7 +103,12 @@ it("refuses a beer on a transfer nobody has received, in the bin it left and the
   await admin.from("stock_transfer_lines").update({ from_bin_id: bins![0].id, to_bin_id: place.binId }).eq("id", moving.id);
   await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not finished.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
-  // Only a route marks a transfer in transit. Without one, a picked transfer may have left already.
+  // Only a route marks a transfer in transit. Without one it may have left already, even before anyone records its
+  // pick: the Transfers screen records the pick on Receive.
+  await admin.from("stock_transfers").update({ status: "submitted" }).eq("id", transfer.id);
+  await admin.from("stock_transfer_lines").update({ qty_picked: null }).eq("id", moving.id);
+  await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not finished.");
+  await admin.from("stock_transfer_lines").update({ qty_picked: 2 }).eq("id", moving.id);
   await admin.from("stock_transfers").update({ status: "picked" }).eq("id", transfer.id);
   await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not finished.");
   // On a route that has not departed, it is still here.
