@@ -1,8 +1,9 @@
 # QuickBooks customer reconciliation
 
-Status: approved 2026-10-11. PR A (#829, 2026-10-12) shipped the storage and the QuickBooks
-client methods. The rest is not built: refresh, matching, the screen, linking, sync and
-create on first push.
+Status: dropped by the owner, 2026-12-25. Do not build the rest. It was approved 2026-10-11,
+and PR A (#829, 2026-10-12) shipped the storage and the QuickBooks client methods, which are
+being removed separately. Refresh, matching, the screen, linking, sync and create on first
+push were never built. **Portal login email readiness** below shipped and stays.
 
 **Why:** a brewery may connect a QuickBooks company that already has customers. Today staff
 link customers one at a time in **Fix mapping**. Duplicates are likely.

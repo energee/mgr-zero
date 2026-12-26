@@ -161,7 +161,7 @@ orders. Invoices go out; payment status comes back.
 - An unmapped customer blocks the push. Beer lines share one Beer Sales item per
   company, not one item per SKU (`docs/plans/qbo-beer-sales.md`).
 - MGR never creates QuickBooks customers or items. Creating a customer on first
-  push, after a duplicate check, is designed but not wired
-  (`2026-10-11-qbo-customer-reconciliation-design.md`).
+  push was designed and then dropped (2026-12-25,
+  `2026-10-11-qbo-customer-reconciliation-design.md`).
 - A payment sets `invoices.paid_at`. The order does not change. Payments received
   outside QuickBooks: `docs/plans/invoice-local-payments.md`.
