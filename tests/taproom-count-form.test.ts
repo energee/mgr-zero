@@ -27,23 +27,25 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ .
     if (action.failure) { options.onFailure(action.failure); return false; }
     onSuccess({ id: "saved" }); return true;
   } }) }));
-import { TaproomCountForm } from "@/app/(app)/taproom/count-form";
-import type { TaproomCountState } from "@/lib/mgr/taproom-count-state";
+import { TaproomCountCorrection, TaproomCountForm } from "@/app/(app)/taproom/count-form";
+import type { TaproomCorrectionState, TaproomCountState } from "@/lib/mgr/taproom-count-state";
 
 const line = (lot: string, qty: number) => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "beer", brand_name: "Beer", bbl_per_unit: .5, lot_id: lot, qty_before: qty });
 const snapshot = (revision: string, ...lines: ReturnType<typeof line>[]) => ({ location_id: "bar", counted_on: "2026-12-24", prior_count: null, revision, lines });
-type View = ReactElement<{ state: TaproomCountState; onQuantity: (key: string, value: string) => void; onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>;
+type Submit = (event: { preventDefault: () => void }) => Promise<void>;
+type ViewProps = { state: TaproomCountState; onQuantity: (key: string, value: string) => void; onSubmit: Submit };
 
 /** Draws the form until no state changes, as React would. */
-function draw(shown: ReturnType<typeof snapshot>) {
-  let view: View;
+function settle<Props>(render: () => unknown) {
+  let view: ReactElement<Props>;
   do {
     hooks.at = 0; hooks.changed = false; hooks.effects = [];
-    view = TaproomCountForm({ breweryId: "brewery", timeZone: "UTC", snapshot: shown, projection: null as never, lotLabels: {}, roles: ["taproom"] }) as View;
+    view = render() as ReactElement<Props>;
     if (!hooks.changed) hooks.effects.forEach(effect => effect());
   } while (hooks.changed);
   return view.props;
 }
+const draw = (shown: ReturnType<typeof snapshot>) => settle<ViewProps>(() => TaproomCountForm({ breweryId: "brewery", timeZone: "UTC", snapshot: shown, projection: null as never, lotLabels: {}, roles: ["taproom"] }));
 const reload = () => { hooks.slots = []; };
 const quantities = (view: ReturnType<typeof draw>) => view.state.draft.lines.map(item => item.quantity);
 
@@ -143,4 +145,29 @@ it("keeps the counts, the request ID and the server's reference when a save fail
   await failed.onSubmit({ preventDefault: () => {} });
   expect(action.sent).toHaveLength(2);
   expect(action.sent[1]).toBe(action.sent[0]);
+});
+
+// useCommandAction words a refused retry so it does not read as proof that the first save failed.
+const refusedRetry = "The original result is still unknown. Check the record before starting over. stock changed";
+
+it("says a count's original result is still unknown when its unchanged retry is refused", async () => {
+  const stock = snapshot("one", line("a", 4));
+  const view = draw(stock);
+  view.onQuantity(view.state.draft.lines[0].key, "3");
+  action.failure = { kind: "unknown", status: 409, message: "stock changed" };
+  await draw(stock).onSubmit({ preventDefault: () => {} });
+  action.error = refusedRetry;
+  expect(draw(stock).state.attempt).toMatchObject({ kind: "unknown", requestId: action.sent[0], message: refusedRetry });
+});
+
+it("says a correction's original result is still unknown when its unchanged retry is refused", async () => {
+  const lines = [{ id: "saved-line", lot_id: null, qty_before: 7, qty_counted: 3 }];
+  const correction = () => settle<{ state: TaproomCorrectionState; onQuantity: (id: string, value: string) => void; onReason: (reason: string) => void; onSubmit: Submit }>(
+    () => TaproomCountCorrection({ locationId: "bar", countId: "saved", lines: lines as never }));
+  correction().onQuantity("saved-line", "2");
+  correction().onReason("Miscounted");
+  action.failure = { kind: "unknown", status: 409, message: "stock changed" };
+  await correction().onSubmit({ preventDefault: () => {} });
+  action.error = refusedRetry;
+  expect(correction().state.attempt).toMatchObject({ kind: "unknown", requestId: action.sent[0], message: refusedRetry });
 });
