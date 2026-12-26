@@ -36,9 +36,8 @@ export function InviteView({ buyer, email, defaultEmail = "", role, onEmailChang
   const touched = useTouchedLines(validationAttempted);
   const fieldError = emailError(email ?? draftEmail);
   return <form noValidate onSubmit={event => { event.preventDefault(); touched.touch(0); if (!busy && !fieldError) onSubmit?.(event); }} className="flex flex-col gap-4">
-    {E.edit("Email", email ?? draftEmail, "email", undefined, { onChange: (nextValue: string) => { setEmail(nextValue); onEmailChange?.(nextValue); }, id, onBlur: () => touched.touch(0), error: serverEmailError ?? (touched.shown(0) ? fieldError : undefined), disabled: busy, required: true })}
+    {E.edit("Email", email ?? draftEmail, "email", undefined, { onChange: (nextValue: string) => { setEmail(nextValue); onEmailChange?.(nextValue); }, id, onBlur: () => touched.touch(0), error: serverEmailError ?? (touched.shown(0) ? fieldError : undefined), disabled: busy, required: true, help: "Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them at their next sign-in, for seven days." })}
     {buyer ? E.fld("Role", "Buyer") : <StaffRoleField value={role ?? draftRole} onChange={value => { setRole(value); onRoleChange?.(value); }} disabled={busy} />}
-    {E.info("New accounts get an email to set up their login. Existing accounts get no email. They see the invitation in Invitations the next time they sign in, or at /invitations. Access starts once they accept, within seven days.")}
     <CommandFormMessage error={error} />
     <CommandFormFooter>{E.submit("Send invite", { submitting: busy, busy: "Sending…", reason: submitReason(fieldError ? ["a valid email address"] : []) })}</CommandFormFooter>
   </form>;
@@ -77,8 +76,8 @@ export function TeamMemberView({ name, savedRoles, roles, onRolesChange, onSubmi
         onChange: next => { const selected = STAFF_ROLES.filter(role => next.includes(role)); setRoles(selected); onRolesChange?.(selected); },
         disabled: busy,
         "aria-invalid": empty,
+        help: "Each role adds its permissions. Admin includes them all.",
       })}
-      <p className="text-sm text-muted-foreground">Choose one or more roles. Each role adds its permissions. Admin includes every staff permission.</p>
       <CommandFormMessage error={error ?? (empty ? "Choose at least one role." : null)} />
       <CommandFormFooter><Button type="submit" disabled={busy || empty || unchanged}>{saving ? "Saving…" : "Save roles"}</Button></CommandFormFooter>
     </form>

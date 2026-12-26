@@ -180,9 +180,7 @@ describe("timeline ingredients pending", () => {
 
   it("keeps knockout and observations editable without presenting prefills as confirmed use or zero", () => {
     const html = renderToStaticMarkup(createElement(BrewTimelineView, { model: pending, error: "Save refused" }));
-    expect(html).toContain("Ingredient quantities are unknown");
-    expect(html).toContain("saved Prep pulls");
-    expect(html).toContain("Packages closed before reconciliation remain uncosted.");
+    expect(html).toContain("Nothing comes off stock until you reconcile the ingredients here. Packages closed before then stay uncosted.");
     expect(html).toContain('value="22"');
     expect(html).toContain('value="66"');
     expect(html).toContain("Save refused");

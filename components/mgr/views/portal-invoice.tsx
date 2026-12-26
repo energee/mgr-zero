@@ -44,16 +44,16 @@ export function PortalInvoiceView({
         {model.due ? E.fld("Due", model.due) : null}
         {kind === "paid" && model.paidOn ? E.row("Paid", model.paidOn, "", "ok") : null}
         {kind === "unavailable" || (kind === "nonpayable" && model.status === "Unpaid")
-          ? E.info(<>Online payment isn’t available for this invoice right now. Ask {model.breweryName} how to pay this invoice.{model.breweryPhone && E.call(model.breweryPhone)}</>)
+          ? E.info(<>Online payment isn’t available for this invoice right now. Ask {model.breweryName} how to pay it.{model.breweryPhone && E.call(model.breweryPhone)}</>)
           : null}
-        {kind === "nonpayable" && model.status === "Review" ? E.info("QuickBooks changes need review before online payment is available. Ask the brewery about this invoice.") : null}
+        {kind === "nonpayable" && model.status === "Review" ? E.info("This invoice needs review before you can pay it online. Ask the brewery about it.") : null}
         {kind === "nonpayable" && model.status !== "Unpaid" && model.status !== "Review" ? E.polite("This invoice is not payable.") : null}
         {kind === "pay" ? <>
           {/* Keep Origin on the same-origin POST; the broker response removes the external referrer. */}
           <form method="post" action={paymentAction} target="_blank" rel="noopener" className="flex flex-col">
             {E.btn("Pay invoice", "p", undefined, undefined, { type: paymentAction ? "submit" : "button" })}
           </form>
-          {E.polite("Pay by card or bank transfer through QuickBooks; no account needed. Opens in a new tab. Availability is re-checked when you choose Pay invoice.")}
+          {E.polite("Card or bank transfer through QuickBooks, in a new tab. No account needed.")}
         </> : null}
         {questionSlot}
       </section>
