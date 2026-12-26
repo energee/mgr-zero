@@ -13,6 +13,7 @@ const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 // The screen-only proof contract, pure form checks, and harness regressions.
 // Every unlisted file stays in the guarded database project.
 const pureTests = [
+  "tests/replenishment-source.test.ts",
   "tests/seed-dev-early.test.ts",
   "tests/seed-dev-url.test.ts",
   "tests/seed-dev-user.test.ts",
@@ -44,6 +45,7 @@ const pureTests = [
   "tests/delivery-action-target.test.ts",
   "tests/production-workflow.test.ts",
   "tests/production-form-lifecycle.test.ts",
+  "tests/brew-day-tabs.test.ts",
   "tests/schedule-run-link.test.ts",
   "tests/reporting-workflow.test.ts",
   "tests/supply-workflow.test.ts",

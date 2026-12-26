@@ -5,14 +5,13 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { ReplenishForm } from "./replenish-form";
 import { navTitle } from "@/lib/mgr/nav";
-import type { ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
+import type { ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 
 export const metadata = { title: navTitle("/replenishment") };
 
 type LocationRow = { id: string; name: string; uses: ("warehouse" | "taproom" | "storage")[] };
 type Shortfall = { skuId: string; skuName: string; onHand: number; onTap: number; allocated: number; atp: number; reservations: { id: string; source: string; ref: string; qty: number; orderId?: string; orderNo?: number }[] };
-type Suggestion = { skuId: string; sku: string; par: number; onHand: number; suggested: number };
 
 export default async function ReplenishmentPage({ searchParams }: { searchParams: Promise<{ location?: string; sku?: string }> }) {
   const { location, sku } = await searchParams;
@@ -29,7 +28,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     const toLocationId = taprooms.find((t) => t.id === location)?.id ?? taprooms[0]?.id;
     const [allocations, suggestions] = toLocationId ? await Promise.all([
       runCommand("list_standing_allocations", { locationId: toLocationId }, ctx) as Promise<{ id: string; sku_id: string; qty: number; skus: { name: string } | null }[]>,
-      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<Suggestion[]>,
+      runCommand("replenishment_suggestions", { locationId: toLocationId }, ctx) as Promise<ReplenishmentSuggestion[]>,
     ]) : [[], []];
     return { taprooms, toLocationId, allocations, suggestions };
   };
@@ -78,5 +77,5 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     skuFilter: sku,
     allShortfallsHref: `/replenishment${location ? `?location=${location}` : ""}#shortfalls`,
   };
-  return <ReplenishForm key={`${toLocationId}-${JSON.stringify(suggestions)}`} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
+  return <ReplenishForm key={toLocationId} model={model} skus={skus} workHrefs={workHrefsFor(brewery.roles)} />;
 }

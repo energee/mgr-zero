@@ -1,6 +1,6 @@
 import type { ParsViewModel } from "./pars-view";
 
-export type ReplenishmentSuggestion = { skuId: string; sku: string; par: number; onHand: number; suggested: number };
+export type ReplenishmentSuggestion = { skuId: string; sku: string; par: number; onHand: number; onOrder: number; suggested: number };
 export type ReplenishmentAllocation = { id: string; skuId: string; sku: string; qty: number };
 export type ReplenishmentShortfall = { skuId: string; onHand: number; onTap?: number; allocated: number; atp: number; detail: ParsViewModel };
 
