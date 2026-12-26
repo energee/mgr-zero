@@ -128,6 +128,19 @@ it("drops the change and says so when someone else changed the saved lines", () 
   expect(kept()).toEqual([]);
 });
 
+it("says nothing when the order now holds the change: a save whose answer was lost, then retried", () => {
+  visit().view.onQuantity!("ipa", "60");
+  render().view.lineEdit!.onRemove!("stout");
+  render().view.lineEdit!.onAdd!();
+  const key = render().view.lineEdit!.added[0].key;
+  render().view.lineEdit!.onSku!(key, "sku-lager");
+  render().view.onQuantity!(key, "3");
+  // adjust_order_lines replaces every line, so the ids are new; their order is not promised.
+  const again = visit([{ id: "new-2", sku_id: "sku-lager", qty_ordered: 3 }, { id: "new-1", sku_id: "sku-ipa", qty_ordered: 60 }]);
+  expect(again.bar).toBeUndefined();
+  expect(kept()).toEqual([]);
+});
+
 it("says so when a change cannot be read or kept", () => {
   tab.set("mgr:order-lines:actor:brewery:order", "{");
   expect(visit().bar).toContain("could not be read");
@@ -148,6 +161,13 @@ it("answers a save with no reason in the bar, not with the browser's own prompt"
   // The browser's prompt scrolls to the hidden select behind Reason and shifts the whole page.
   expect((render().form.props as { noValidate?: boolean }).noValidate).toBe(true);
   render().submit();
-  expect(harness.setError).toHaveBeenCalledExactlyOnceWith("Choose a reason");
+  expect(harness.setError).toHaveBeenLastCalledWith("Choose a reason");
   expect(harness.run).not.toHaveBeenCalled();
+  // Choosing one, or dropping the change, answers it.
+  render().view.onReasonCode!("short");
+  expect(harness.setError).toHaveBeenLastCalledWith(null);
+  render().submit();
+  harness.setError.mockClear();
+  render().edit!.discard();
+  expect(harness.setError).toHaveBeenLastCalledWith(null);
 });

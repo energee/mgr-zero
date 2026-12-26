@@ -89,7 +89,7 @@ export function OrderView({
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
-  /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
+  /** What the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
   /** Opens the ship-to, date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
   detailsEdit?: ReactNode;

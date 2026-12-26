@@ -55,6 +55,8 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
   const changed = linesChanged(reviewedLines, edits);
   function change(patch: Partial<LineEdits>) {
     const next = { ...edits, ...patch };
+    // A refused save's error describes the edits as they were.
+    action.setError(null);
     setEdits(next);
     onEdit?.(next);
   }
@@ -146,9 +148,9 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
     function restore() {
       try {
         const kept = readLinesDraft(sessionStorage.getItem(key), basis);
-        if (kept === "changed") {
+        if (kept === "saved" || kept === "changed") {
           sessionStorage.removeItem(key);
-          setNotice(CHANGED);
+          if (kept === "changed") setNotice(CHANGED);
         } else if (kept) {
           setEdits(kept);
           setNotice(RESTORED);
