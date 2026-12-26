@@ -198,6 +198,9 @@ it("uses friendly field labels and a readable import-kind fallback (#1315)", () 
 
 it("labels review columns as problem and status in sentence case (#1497)", () => {
   const html = renderToStaticMarkup(createElement(ImportView, { model: importPreview }));
+  const counts = (view: string) => view.replaceAll("<!-- -->", "").match(/<p>(\d+ ready[^<]*)/)?.[1];
+  expect(counts(html)).toMatch(/^\d+ ready · [1-9]\d* blocked\. Fix blocked rows first, or they are left out\.$/);
+  expect(counts(renderToStaticMarkup(createElement(ImportView, { model: { ...importPreview, validation: importPreview.rows.map(() => []) } })))).toMatch(/^\d+ ready · 0 blocked$/);
   for (const header of ["Row", "Record", "Problem", "Status"]) expect(html).toMatch(new RegExp(`<th[^>]*>(<[^>]*>)*${header}<`));
   expect(html).not.toMatch(/<th[^>]*>(<[^>]*>)*(Match|State)</);
   expect(html).toMatch(/>Validated<\/td><td[^>]*>Ready<\/td>/);

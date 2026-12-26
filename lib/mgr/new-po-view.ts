@@ -114,7 +114,7 @@ export function poTotalCents(lines: { qty: number | string; cost: string }[]): n
 
 /** A past Expected date still saves; the draft says so rather than saving it silently (#1489). */
 export function pastExpectedWarning(date: string, today?: string): string | undefined {
-  return isPastDay(date, today) ? "This expected date is in the past for your brewery. You can still save the PO." : undefined;
+  return isPastDay(date, today) ? "This date is in the past. You can still save the PO." : undefined;
 }
 
 /** A typed value the PO cannot take, shown under its own field. A blank field

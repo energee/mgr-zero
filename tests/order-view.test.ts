@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
@@ -19,7 +20,9 @@ describe("Order pallet fit", () => {
     // 4 + 3 sixtels across two brands; the third line's format has no fit.
     const model = toOrderViewProps(withFits);
     expect(model.palletFit.map((g) => [g.label, g.text])).toEqual([["⅙ bbl kegs", "7 of 20"]]);
-    const html = renderToStaticMarkup(createElement(OrderView, { model }));
+    const view = createElement(OrderView, { model });
+    expect(helpTexts(view).Layers).toBe("How full each layer is, the way the brewery loads. A guide only.");
+    const html = renderToStaticMarkup(view);
     expect(html).toContain("Layers");
     expect(html).toContain("7 of 20");
   });
@@ -41,7 +44,7 @@ describe("Order view loop", () => {
     expect(editable).toContain('aria-checked="true"');
     expect(editable).toContain("disabled");
     expect(editable).toContain("Order is shipped");
-    expect(editable).toContain("The customer collects it, so it is invoiced when shipped and never goes on a route");
+    expect(editable).toContain("Invoiced when shipped, and never on a route");
   });
 
   it.each([true, false])("describes a pickup change to %s in order history", pickup => {
@@ -501,7 +504,7 @@ describe("Order view loop", () => {
         { label: "One-way keg fees", value: "$24.00" },
       ]);
       expect(model.summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(model.summary.note).toMatch(/Not an invoice or balance due/);
+      expect(model.summary.note).toBe("Not an invoice. The invoiced amount can differ.");
       expect(html(orderConfirmedWholesale).match(/\$1,172\.00/g)).toHaveLength(1);
     });
 
@@ -522,6 +525,7 @@ describe("Order view loop", () => {
       const { summary } = toOrderViewProps(draft);
       expect(summary.total).toEqual({ label: "Items estimate", value: "$1,028.00" });
       expect(summary.rows).toEqual([{ label: "Keg deposits and fees", value: "Not finalized until submission" }]);
+      expect(summary.note).toBe("Prices and one-way keg fees are from the last save.");
       expect(html(draft)).not.toContain("Order amount");
     });
 
@@ -540,7 +544,8 @@ describe("Order view loop", () => {
       const shipped = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "shipped" as const } };
       const { summary } = toOrderViewProps(shipped);
       expect(summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/^Ordered quantities; not final invoiced amount\./);
+      // The invoice bills what shipped. One written at delivery leaves out refused beer; one issued at shipment bills it until Return and credit.
+      expect(summary.note).toBe("What was ordered. The invoiced amount can differ.");
     });
 
     it("submitted and picked orders carry the same before-tax total", () => {
@@ -580,7 +585,7 @@ describe("Order view loop", () => {
       const cancelled = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "cancelled" as const } };
       const { summary } = toOrderViewProps(cancelled);
       expect(summary.total).toEqual({ label: "Cancelled order amount · before tax", value: "$1,172.00" });
-      expect(summary.note).toMatch(/not an amount to collect/);
+      expect(summary.note).toBe("Not an amount to collect.");
     });
 
     it("a taproom transfer is not a customer charge", () => {
