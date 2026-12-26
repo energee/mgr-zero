@@ -12,27 +12,32 @@ import { bblExact } from "@/lib/volume";
 import { batchCompletionState } from "@/lib/mgr/production-workflow";
 
 export type BatchCompletionPreview = {
+  /** The brewery's day at review: the latest day the tanks can have been emptied. A saved receipt has none. */
+  today?: string;
   batchId: string; closedAt: string | null; baselineBbl: number; packagedBbl: number;
   attributedBbl: number; residualBbl: number; thresholdBbl: number; adjustmentId: string | null;
   inTankBbl: number; inTankRequiresConfirmation: boolean; inTank: { occupancyId: string; vesselId: string; vesselName: string; bbl: number }[];
 };
 
 export function BatchCompletionView({ batches, open, onOpenChange, batchId, preview, phase, error,
-  confirmInTank, onConfirmInTank, onReview, onSubmit,
+  confirmInTank, onConfirmInTank, emptiedOn, onEmptiedOn, onReview, onSubmit,
 }: {
   batches: { id: string; label: string }[]; open: boolean; onOpenChange: (open: boolean) => void;
   batchId: string; preview: BatchCompletionPreview | null; phase: BatchCompletionPhase; error: string | null;
   confirmInTank: boolean; onConfirmInTank: (checked: boolean) => void;
+  emptiedOn: string; onEmptiedOn: (day: string) => void;
   onReview: (id: string) => void; onSubmit: (event: React.FormEvent) => void;
 }) {
   const none = batches.length === 0;
   const frozen = phase === "loading" || phase === "submitting" || phase === "unknown" || phase === "saved";
   // Saved pre-upgrade receipts deliberately retain their original shape without tank metadata.
   const reviewed = preview?.batchId === batchId ? preview : null;
+  const unsaved = phase === "saved" ? null : reviewed;
   const completion = batchCompletionState(reviewed, confirmInTank);
-  const acknowledgement = reviewed && phase !== "saved" && batchCompletionAcknowledgement(reviewed);
-  // A batch, then the write-off switch. Nothing while the preview loads: the loading line already says so.
+  const acknowledgement = unsaved && batchCompletionAcknowledgement(unsaved);
+  // The emptied day, a batch, then the write-off switch. Nothing while the preview loads: the loading line already says so.
   const missing: string[] = [];
+  if (unsaved && !emptiedOn) missing.push("an emptied date");
   if (!batchId) missing.push("a batch");
   else if (completion === "review_required") missing.push("a current completion preview");
   else if (completion === "acknowledgement_required") missing.push(`the “${acknowledgement}” switch turned on`);
@@ -52,9 +57,12 @@ export function BatchCompletionView({ batches, open, onOpenChange, batchId, prev
         <dt>Threshold</dt><dd className="text-right">{bblExact(reviewed.thresholdBbl, 8)}</dd>
         <dt>Predicted residual</dt><dd className="text-right">{bblExact(reviewed.residualBbl, 8)}</dd>
       </dl></details>}
-      {reviewed && phase !== "saved" && <p className="text-xs text-muted-foreground">Completing closes every open occupancy. A residual at or above the threshold becomes one automatic loss reconciliation.</p>}
+      {unsaved && <>
+        {E.edit("Emptied on", emptiedOn, "date", undefined, { max: unsaved.today, required: true, disabled: frozen, onChange: onEmptiedOn })}
+        {E.info("Closes this batch’s tanks and reports any loss on this day. This cannot be undone.")}
+      </>}
       {acknowledgement && <div className="flex items-center justify-between gap-3"><span>{acknowledgement}</span><fieldset disabled={frozen}>{E.sw(confirmInTank, acknowledgement, onConfirmInTank)}</fieldset></div>}
-      {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The batch and request are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
+      {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
       <div role="status">{E.polite(phase === "saved" ? "Batch completed and saved." : null)}</div>
       <CommandFormMessage error={error} />
       <CommandFormFooter><IrreversibleSubmit label={phase === "unknown" ? "Retry unchanged completion" : phase === "saved" ? "Batch completed" : "Complete batch"}

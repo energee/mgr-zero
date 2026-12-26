@@ -2,6 +2,7 @@
 // approve, decline. A proposal holds a command and its input, so one flow serves
 // every command. Approving runs it through runCommand on the person's session.
 import { z } from "zod";
+import { afterResponse } from "./after-response";
 import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { readPublicationOutcome } from "@/lib/mgr/pos-view";
 import { canRetireCommandFailure } from "./failure";
@@ -42,15 +43,21 @@ defineQuery({
   },
 });
 
+/** How long a change nobody decided stays listed, so a Friday request is still seen on Monday. */
+const EXPIRED_LISTED_MS = 7 * 24 * 60 * 60 * 1000;
+
 defineQuery({
   name: "list_agent_proposals", agentHidden: true,
-  description: "Proposed changes waiting for your approval",
+  description: "Proposed changes waiting for your approval, and those that expired undecided in the last 7 days",
   input: z.object({}),
   roles: STAFF_ROLES,
-  handler: (ctx) => completeRows("Proposal list", start => ctx.db.from("agent_proposals")
-    .select("id, client_id, command, input, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).eq("status", "pending").gt("expires_at", new Date().toISOString())
-    .order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
+  handler: async (ctx) => {
+    const rows = await completeRows("Proposal list", start => ctx.db.from("agent_proposals")
+      .select("id, client_id, command, input, status, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("status", "pending").gt("expires_at", new Date(Date.now() - EXPIRED_LISTED_MS).toISOString())
+      .order("created_at").order("id").range(start, start + PAGE_SIZE - 1));
+    return rows.map(row => ({ ...row, status: shownStatus(row) }));
+  },
 });
 
 /** A person's edits are checked before the proposal is begun, because once begun a refusal fails it for good.
@@ -66,6 +73,14 @@ async function checkEdits(ctx: Ctx, id: string, edits: Record<string, string | n
   // An unknown command is refused by isProposable once begun, so there is no schema to check here.
   const definition = getCommandDefinition(row.command);
   if (definition) parseInput(definition.input, { ...input, ...edits });
+}
+
+// Slack hears the outcome once the response is out, so it can never delay or undo
+// a decision. A lost post is logged, not retried: MGR still shows the outcome.
+// Imported lazily because it is "server-only", which plain bun scripts cannot resolve.
+function tellSlackSoon(ctx: Ctx, id: string, outcome: string) {
+  afterResponse(() => import("@/lib/chat/mgr-bot").then(bot => bot.postProposalOutcome(ctx.breweryId, id, outcome))
+    .catch(() => console.warn("slack_proposal_outcome_failed")));
 }
 
 defineCommand({
@@ -100,9 +115,12 @@ defineCommand({
       if (!(error instanceof CommandError) || error instanceof UncertainCommandError
         || !canRetireCommandFailure(error.status, false, error.code)) throw error;
       await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "failed", p_failure: error.message }));
+      tellSlackSoon(ctx, id, "Didn’t go through");
       return { status: "failed", failure: error.message };
     }
     await unwrap(ctx.db.rpc("finish_agent_proposal", { p_proposal: id, p_status: "committed" }));
+    // The announcement holds the agent's values, so say when the person changed one.
+    tellSlackSoon(ctx, id, changed ? "Done, with changes made in MGR" : "Done");
     return { status: "committed" };
   },
 });
@@ -116,6 +134,7 @@ defineCommand({
   compensation: "Cannot be undone; ask the agent to propose the change again.",
   handler: async (ctx, { proposalId: id }) => {
     await unwrap(ctx.db.rpc("decline_agent_proposal", { p_brewery: ctx.breweryId, p_proposal: id }));
+    tellSlackSoon(ctx, id, "Declined");
     return { status: "declined" };
   },
 });

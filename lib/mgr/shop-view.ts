@@ -97,8 +97,6 @@ export type ShopSnapshot = {
   palletRules?: PalletRules;
   /** portal_suggested_order: the buyer's usual quantities of the open batch releases. */
   suggested?: ShopSuggestion[];
-  /** Refundable deposit charged per keg on Review; Shop only mentions it. */
-  depositCentsPerKeg?: number;
   poNumber?: string;
   note?: string;
 };
@@ -231,12 +229,8 @@ export function cartLineLabel(item: Pick<ShopCatalogItem, "name" | "product" | "
     : { name: cartLineName(item.product, item.name) };
 }
 
-export function shopCartTotals(catalog: ShopCatalogItem[], depositCentsPerKeg = 0) {
-  const merchandiseCents = catalog.reduce((n, i) => n + i.qty * i.unitPriceCents, 0);
-  const kegs = catalog.reduce((n, i) => n + (/keg/i.test(i.name) ? i.qty : 0), 0);
-  const depositCents = kegs * depositCentsPerKeg;
-  return { merchandiseCents, kegs, depositCents, totalCents: merchandiseCents + depositCents };
-}
+/** What the chosen quantities cost, before the deposits, fees and tax Review adds. */
+const itemsSubtotal = (items: ShopCatalogItem[]) => money(items.reduce((n, i) => n + i.qty * i.unitPriceCents, 0));
 
 // The Shop shows no stock badge (tests/mgr-screens.test.ts); a release says
 // when it ships and whether little or nothing is left.
@@ -359,7 +353,7 @@ const palletLine = (i: ShopCatalogItem, qty = i.qty): PalletLine =>
     unitLb: i.bblPerUnit == null ? null : i.bblPerUnit * (chosenRelease(i)?.lbPerBbl ?? BEER_LB_PER_BBL) + (i.packagingLb ?? 0), heightIn: i.heightIn ?? null });
 
 /** The cart's pallet fit, shown in the summary and on Review. */
-export function cartPalletFit(catalog: ShopCatalogItem[]): PalletFitGroup[] {
+function cartPalletFit(catalog: ShopCatalogItem[]): PalletFitGroup[] {
   return palletFit(catalog.map((i) => palletLine(i)));
 }
 
@@ -433,13 +427,12 @@ function shopSummary(catalog: ShopCatalogItem[], floor: string, rules: PalletRul
     };
   };
   const orders = shipGroups(inCart, shipWith);
-  const amount = (items: ShopCatalogItem[]) => money(items.reduce((n, i) => n + i.qty * i.unitPriceCents, 0));
   const shipments = orders.map(({ shipsFrom, items }) => ({
     key: shipsFrom || "now", title: shipsFrom ? `Ships ${formatDate(shipsFrom)}` : "Ships now", lines: items.map(line),
-    subtotal: amount(items), palletFit: cartPalletFit(items), pallet: pallet(items),
+    subtotal: itemsSubtotal(items), palletFit: cartPalletFit(items), pallet: pallet(items),
     parts: [...Map.groupBy(items, ownShipDate)].sort(([a], [b]) => a.localeCompare(b)).map(([from, own]) => {
       const shipWith = choice(from);
-      return { from, title: from ? `${formatDate(from)} pre-order` : "Stock beer", subtotal: amount(own), lines: own.map(line), ...(shipWith.options.length > 1 ? { shipWith } : {}) };
+      return { from, title: from ? `${formatDate(from)} pre-order` : "Stock beer", subtotal: itemsSubtotal(own), lines: own.map(line), ...(shipWith.options.length > 1 ? { shipWith } : {}) };
     }),
   }));
   return {
@@ -468,7 +461,7 @@ export const requestedDateText = (date: string | null | undefined) => (date ? fo
 function shareNote(share: ShopShare): string {
   // A share at the minimum was raised to it, not earned by buying stock.
   const earned = share.basePct == null || share.pct <= SHARE_FLOOR_PCT ? 0 : Math.round((share.pct - share.basePct) * 10) / 10;
-  return `You can order up to ${Math.round(share.pct * 10) / 10}% of each new release${earned > 0 ? `, including +${earned}% for buying from stock` : ""}. The limit lifts ${plural(share.liftDays, "day")} before a beer ships; after that, what is left is open to everyone.`;
+  return `You can order up to ${Math.round(share.pct * 10) / 10}% of each new release${earned > 0 ? `, including +${earned}% for buying from stock` : ""}. The limit lifts ${plural(share.liftDays, "day")} before a beer ships.`;
 }
 
 /** The ship date a suggestion is for. */
@@ -504,7 +497,6 @@ export function toShopViewProps({
   requestedDate,
   source,
   catalog,
-  depositCentsPerKeg,
   poNumber,
   note,
   brands = [],
@@ -590,20 +582,19 @@ export function toShopViewProps({
   const shipTo = shipTos.find((s) => s.id === shipToId);
   const floor = shipsFromFloor(catalog);
   const summary = shopSummary(catalog, floor, palletRules, shipWith);
-  const { merchandiseCents } = shopCartTotals(catalog, depositCentsPerKeg);
   return {
     groups,
     empty: catalog.length === 0 ? { title: "Nothing listed for wholesale yet" } : undefined,
     source: source.name,
     shipToLine: `${shipTo?.label ?? "Ship-to"} · ${deliveryDate(summary.shipments, requestedDate)}`,
     chargesLine: "Keg deposits & fees added at review",
-    depositInfo: "Tax is not included. The brewery confirms final invoice amounts and the requested delivery date.",
+    depositInfo: "Before tax. The brewery confirms the final amount and delivery date.",
     shipToId,
     shipTos: shipTos.map(({ id, label }) => ({ id, label })),
     requestedDate,
     po: poNumber ?? "",
     note: note ?? "",
-    subtotal: money(merchandiseCents),
+    subtotal: itemsSubtotal(catalog),
     shipsFromNote: summary.shipments.length > 1 ? `This cart becomes ${plural(summary.shipments.length, "order")}, one for each ship date.` : floor ? `This order ships from ${formatDate(floor)}.` : undefined,
     summary,
     ...(preOrderGroups.length || notOpen.length ? { preOrder: { groups: preOrderGroups, planned: notOpen, ...(share ? { note: shareNote(share) } : {}), suggested: suggestedDates(fitted, catalog), fillable: summary.shipments.map((s) => s.key).filter((date) => date !== "now" && Object.keys(fillPallet(catalog, date, palletRules, shipWith)).length), ...(fitted.length ? { suggestedNote: suggestedNote(fitted) } : {}) } } : {}),

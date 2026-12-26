@@ -13,7 +13,7 @@ const props: ReplenishmentViewProps = {
     locationName: "Lantern taproom",
     locations: [{ value: "taproom", label: "Lantern taproom" }],
     sources: [{ id: "warehouse", name: "Lantern warehouse" }],
-    suggestions: [{ skuId: "a", sku: "Lantern pale · keg", par: 8, onHand: 3, suggested: 5 }],
+    suggestions: [{ skuId: "a", sku: "Lantern pale · keg", par: 8, onHand: 3, onOrder: 0, suggested: 5 }],
     allocations: [{ id: "standing", skuId: "a", sku: "Lantern pale · keg", qty: 2 }],
     shortfalls: [],
     canEdit: false,
@@ -65,12 +65,30 @@ const taproom = "20000000-0000-4000-8000-000000000002";
 const sku = "30000000-0000-4000-8000-000000000003";
 const warehouse = (tables: Record<string, Row[]>): Ctx => ({ userId: "warehouse", breweryId: brewery, roles: ["warehouse"], db: cappedDb(tables) });
 
-it.each([[8, 5.9, 2.1], [3, 2.89, 0.11], [2, 5, 0]])("suggests par %d less %d on hand as exactly %d", async (par, onHand, gap) => {
+it.each([
+  [8, 5.9, true, 2.1], [3, 2.89, true, 0.11], [2, 5, true, 0],
+  // 4.4 − 1.4 is 3.0000000000000004 in floats, which must not round up to 4.
+  [4.4, 1.4, false, 3], [8, 5.9, false, 3],
+])("suggests par %d less %d on hand, fractions allowed %s, as exactly %d", async (par, onHand, fractional, suggested) => {
   const suggestions = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
-    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: par, skus: { name: "Pils case" } }],
+    breweries: [{ id: brewery, fractional_order_quantities: fractional }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: par, skus: { name: "Pils case", formats: { package_type: "case" } } }],
     on_hand: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, qty: onHand }],
   })) as { skuId: string; suggested: number }[];
-  expect(suggestions[0]!.suggested).toBe(gap);
+  expect(suggestions[0]!.suggested).toBe(suggested);
+});
+
+it("subtracts what is on order as exactly as what is on hand", async () => {
+  const line = (id: string, qty_ordered: number, qty_picked: number | null, status: string) => ({ id, brewery_id: brewery, sku_id: sku, qty_ordered, qty_picked, orders: { status },
+    "orders.kind": "taproom_transfer", "orders.to_location_id": taproom, "orders.status": status });
+  const [row] = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
+    breweries: [{ id: brewery, fractional_order_quantities: false }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.7, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    order_lines: [line("a", .7, null, "confirmed"), line("b", 2, .7, "picked"), line("c", 9, 9, "shipped"),
+      // Lowered after its pick: the extra goes back to the shelf, not to the taproom.
+      line("d", .3, .5, "picked")],
+  })) as { onOrder: number; suggested: number }[];
+  expect(row).toMatchObject({ onOrder: 1.7, suggested: 3 });
 });
 
 it("totals two-decimal on-hand and reserved shortfall quantities exactly", async () => {

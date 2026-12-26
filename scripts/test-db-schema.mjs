@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,11 +28,12 @@ export function assertIdentity(expected, actual) {
 export function localExpectation(root = process.cwd()) {
   const dir = join(root, "supabase/migrations");
   const files = readdirSync(dir).filter(file => file.endsWith(".sql")).sort();
-  // Reuse the existing migration/config marker, not a second catalog hash.
+  // Reuse the existing migration/config marker, not a second catalog hash. It is git's blob hash,
+  // computed here because a spawned `git hash-object --stdin` sometimes never saw its input end.
   const input = Buffer.concat([Buffer.from(files.join("\n") + "\n"), ...files.map(file => readFileSync(join(dir, file))), readFileSync(join(root, "tests/supabase/supabase/config.toml"))]);
   return {
     version: expectedMigration(files),
-    fingerprint: `mgr-schema ${execFileSync("git", ["hash-object", "--stdin"], { input, encoding: "utf8" }).trim()}`,
+    fingerprint: `mgr-schema ${createHash("sha1").update(`blob ${input.length}\0`).update(input).digest("hex")}`,
   };
 }
 

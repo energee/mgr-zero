@@ -26,6 +26,11 @@ const now = new Date("2026-10-08T18:00:00Z"); // 2:00 PM in New York
 const timeZone = "America/New_York";
 
 describe("Today row titles", () => {
+  it("keeps the queue from shrinking away on a page taller than the screen", () => {
+    const html = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
+    expect(html).toMatch(/<div class="shrink-0"><div data-slot="table-container"/);
+  });
+
   it("names the customer beside an order number, in its own column, so the row can be acted on (#1512)", () => {
     const order: TodayItem = { ...item("o1", null, "pick_due"), subjectType: "order", safeLabel: "ORD-0193", customerName: "Hillside Tavern" };
     const model = toTodayViewProps({ items: [order, item("2", null)], timeZone, now });
@@ -34,6 +39,13 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("still says nothing is due when the only notice is an expired change", () => {
+    const today = (noticeWaiting: boolean) => renderToStaticMarkup(createElement(TodayView, { model: toTodayViewProps({ items: [] }), notice: "AGENT CHANGES", noticeWaiting }));
+    expect(today(false)).toContain("AGENT CHANGES");
+    expect(today(false)).toContain("No tasks due in your queue");
+    expect(today(true)).toContain("AGENT CHANGES");
+    expect(today(true)).not.toContain("No tasks due in your queue");
+  });
   it("keeps ingredient reconciliation separate for each turn and opens the batch, not a reading", () => {
     const pending: TodayItem = {
       ...item("record-1", null, "ingredients_pending"),
@@ -92,6 +104,27 @@ describe("Today states", () => {
       { ...picked, subjectId: "o2", href: "/orders/o2/ship" },
     ] });
     expect(rows.map(row => row.verb)).toEqual(["Complete transfer", "Ship"]);
+  });
+  it("marks a run left open past its planned day Overdue and links to the run", () => {
+    const run: TodayItem = {
+      ...item("run-1", "2026-10-07T04:00:00Z", "packaging_overdue"),
+      subjectType: "packaging_run", safeLabel: "RUN-0007 · Hazy IPA",
+      detail: "planned Oct 7, 2026 · not started", href: "/packaging/run-1", recipientRoles: ["admin", "brewer"],
+    };
+    expect(toTodayViewProps({ items: [run], timeZone, now }).rows[0]).toMatchObject({
+      title: "RUN-0007 · Hazy IPA", state: "Packaging due", overdue: true, detail: run.detail,
+      verb: "View run", href: "/packaging/run-1", icon: "package",
+    });
+    expect(todayWorkflow([run]).actions).toEqual([{ command: "get_packaging_run", label: "Review packaging run" }]);
+  });
+  it("names uninvoiced shipped beer, and offers Add to route only where the row links there", () => {
+    const shipped: TodayItem = {
+      ...item("o1", null, "shipped_not_invoiced"), subjectType: "order",
+      detail: "shipped, not invoiced · shipped Oct 7, 2026 · no route yet", href: "/routes/new?add=s1",
+    };
+    const { rows } = toTodayViewProps({ items: [shipped, { ...shipped, href: "/orders/o1" }] });
+    expect(rows[0]).toMatchObject({ orderId: "o1", state: "Shipped, not invoiced", detail: "shipped Oct 7, 2026 · no route yet", warning: true });
+    expect(rows.map(row => row.verb)).toEqual(["Add to route", "View order"]);
   });
   it("names each reason's state for the State column", () => {
     const model = toTodayViewProps({ items: [item("1", null, "pick_due"), item("2", null, "invoice_question")], timeZone, now });

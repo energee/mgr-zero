@@ -3,7 +3,6 @@
 import { useId } from "react";
 import type { ReactElement } from "react";
 import { E } from "@/components/mgr/e";
-import { FieldDescription } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { noSkus } from "@/components/mgr/views/new-transfer";
@@ -16,14 +15,16 @@ export const QUANTITY_KINDS = {
     command: "set_taproom_par",
     qtyLabel: "Par quantity",
     qtyKey: "parQty",
-    help: "Par is the target stock at this taproom. Zero removes its replenishment target.",
+    help: "The stock to keep at this taproom, to two decimal places. Zero removes the target.",
+    note: undefined,
   },
   standing: {
     title: "Set standing allocation",
     command: "set_standing_allocation",
     qtyLabel: "Reserved quantity",
     qtyKey: "qty",
-    help: "Reserve stock for this taproom without creating an order. This leaves less stock to promise to other orders. Zero releases this taproom’s standing allocation.",
+    help: "To two decimal places. Zero releases it.",
+    note: "Holds stock for this taproom without an order, so there is less to promise elsewhere.",
   },
 } as const;
 
@@ -41,7 +42,7 @@ export type ReplenishmentQuantityViewProps = {
   submitting?: boolean;
 };
 
-/** Both quantity sheets use the same field, correction, and precision guidance. */
+/** Both quantity sheets use the same field and correction. */
 export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, onSku, onQuantity, catalogHref, submitted = false, submitting = false }: ReplenishmentQuantityViewProps): ReactElement {
   const id = useId();
   const touched = useTouchedLines(!onQuantity || submitted);
@@ -49,15 +50,13 @@ export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, on
   return <fieldset disabled={submitting} className="flex flex-col gap-4">
     {E.fld("Taproom", location)}
     {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: noSkus(catalogHref) })}
-    {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), "aria-describedby": `${id}-precision ${id}-help` })}
-    <FieldDescription id={`${id}-precision`}>Fractional quantities are allowed; stored to two decimal places.</FieldDescription>
-    <FieldDescription id={`${id}-help`}>{spec.help}</FieldDescription>
+    {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), help: spec.help, note: spec.note })}
   </fieldset>;
 }
 
 export function ReleaseAllocationView({ sku, qty, submitting = false, error }: { sku: string; qty: number; submitting?: boolean; error?: string | null }) {
   return <>
-    <p>Release {qty} units of {sku} and make it available to other orders? This does not move stock or change the taproom par.</p>
+    <p>Release {qty} units of {sku} to other orders? No stock moves.</p>
     <CommandFormMessage error={error} />
     <CommandFormFooter><Button type="submit" variant="destructive" disabled={submitting}>{submitting ? "Releasing…" : "Release allocation"}</Button></CommandFormFooter>
   </>;

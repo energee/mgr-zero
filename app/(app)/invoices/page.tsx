@@ -21,8 +21,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const [params, brewery] = await Promise.all([searchParams, getActiveBrewery()]);
   const currentPage = pageNumber(params.page);
   const limit = pageSize(params.limit);
-  // ?status=unpaid narrows list_invoices; any other value lists every invoice.
-  const status: InvoiceFilter | undefined = params.status === "unpaid" ? "unpaid" : undefined;
+  // ?status=unpaid or unsent narrows list_invoices; any other value lists every invoice.
+  const status: InvoiceFilter | undefined = params.status === "unpaid" || params.status === "unsent" ? params.status : undefined;
   // ?customerId=<uuid> narrows list_invoices to one customer (#1585); a malformed one lists every customer.
   const customerId = typeof params.customerId === "string" && isUuid(params.customerId) ? params.customerId : undefined;
   const ctx = await buildContext(brewery.id);

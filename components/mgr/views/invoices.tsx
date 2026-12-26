@@ -23,9 +23,9 @@ const total = (row: InvoiceListRow) => <Fragment key="total">
 
 /** Accounting exceptions only: an ordinary row has none and says nothing. */
 function accounting(row: InvoiceListRow) {
-  if (!row.accounting && !row.needsMapping && !row.quickbooksHref) return null;
+  if (!row.accounting && !row.needsCorrection && !row.quickbooksHref) return null;
   return <div key="accounting" className="flex min-w-0 flex-col items-start gap-1">
-    {row.needsMapping && E.status("Needs mapping", "w")}
+    {row.needsCorrection && E.status("Needs correction", "w")}
     {row.accounting}
     {/* E.btn ends a group on the right on the desk; the span keeps it on the column's left edge. */}
     {row.quickbooksHref && <span>{E.btn("Open in QuickBooks", "g", row.quickbooksHref)}</span>}
@@ -42,7 +42,6 @@ function balance(row: InvoiceListRow, recordPayment: RecordPaymentSlot | undefin
   return <div key="balance" className="flex min-w-0 flex-col gap-1">
     <span>{row.balance.value}</span>
     {action}
-    <span className="text-xs text-muted-foreground">Manual payment in MGR</span>
   </div>;
 }
 
@@ -75,7 +74,9 @@ function Register({ rows, recordPayment }: { rows: InvoiceListRow[]; recordPayme
 /** What an empty register says, by its filters. */
 function emptyRegister(status: InvoiceFilter | undefined, customer: string | undefined, currentPage: number) {
   if (currentPage > 1) return E.blank({ title: "No invoices on this page" });
-  if (status) return E.blank({ title: customer ? `No unpaid invoices for ${customer}` : "No unpaid invoices"});
+  const whose = customer ? ` for ${customer}` : "";
+  if (status === "unsent") return E.blank({ title: `No invoices left to send to QuickBooks${whose}` });
+  if (status) return E.blank({ title: `No unpaid invoices${whose}` });
   if (customer) return E.blank({ title: `No invoices for ${customer}` });
   return E.blank({ title: "No invoices yet" });
 }
@@ -97,19 +98,17 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
     {connection?.connected && (sync !== undefined ? sync : <QboSyncView />)}
   </>;
   return <>
-    {E.back("More", "Invoices", undefined, backHref)}
+    {E.back("More", "Invoices", undefined, backHref, recordPayment !== null && E.help("A payment you record here stays in MGR. It is not sent to QuickBooks."))}
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       {(rows.length > 0 || status || customer) && <div className="w-full md:w-64"><ScopePick label="Show" value={status ?? "all"} options={statusOptions} /></div>}
       {connection && <p className="pb-2 text-sm text-muted-foreground">
         QuickBooks {connectionState}
-        {recordPayment !== null && " · Manual payments available in MGR"}
       </p>}
     </div>
     {customer && <CustomerScope {...customer} />}
     {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until QuickBooks is reconnected and synced.</p>}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name, pagination?.currentPage ?? 1)}
     <HistoryNavigation {...pagination} />
-    {recordPayment !== null && <p className="text-sm text-muted-foreground">Payments recorded here stay in MGR. QuickBooks sync is separate and does not record a manual payment.</p>}
     {quickbooks}
   </>;
 }

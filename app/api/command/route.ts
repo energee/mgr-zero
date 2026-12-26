@@ -1,8 +1,9 @@
 import { isUuid } from "@/lib/uuid";
 // app/api/command/route.ts — the typed HTTP command/query endpoint.
 // Commands require client-provided UUID request IDs; queries only receive a
-// server-generated correlation ID. Unexpected errors are logged and returned
-// as a generic 500; database errors are sanitized in registry.ts (unwrap).
+// server-generated correlation ID. Unexpected errors are returned as a generic
+// 500; database errors are sanitized in registry.ts (unwrap). Every 5xx logs one
+// line under its correlation ID, which the client shows as the Reference.
 // Every response carries Server-Timing for the stages that ran: auth (session
 // or bearer context), admission and command (#1490). The rate-limit check runs
 // while auth reads the membership, so those two overlap.
@@ -71,6 +72,7 @@ export async function POST(req: Request) {
   const correlationId = crypto.randomUUID();
   const stages: Stages = {};
   let requestId: string | undefined;
+  let commandName: string | undefined;
 
   try {
     const body: unknown = await readBoundedJson(req, MAX_COMMAND_BODY_BYTES);
@@ -89,6 +91,7 @@ export async function POST(req: Request) {
     if (!definition) {
       throw new CommandError(`unknown command: ${body.name}`, 404, "unknown_command");
     }
+    commandName = definition.name;
     let execution: CommandExecution | undefined;
     if (definition.kind === "command") {
       if (!isUuid(requestId)) {
@@ -133,31 +136,30 @@ export async function POST(req: Request) {
     };
     return NextResponse.json(response, { headers: { "Server-Timing": serverTiming(stages) } });
   } catch (e: unknown) {
-    if (e instanceof CommandError) {
-      const response: CommandFailure = {
-        ok: false,
-        error: {
-          code: e.code, message: e.message, ...(e.issues ? { issues: e.issues } : {}),
-          ...(e instanceof UncertainCommandError && { outcomeUnknown: e.outcomeUnknown }),
-        },
-        ...(requestId === undefined ? {} : { requestId }),
-        correlationId,
-      };
-      return NextResponse.json(response, {
-        status: e.status,
-        headers: {
-          "Server-Timing": serverTiming(stages),
-          ...(e instanceof AdmissionError ? { "Retry-After": String(e.retryAfter) } : {}),
-        },
-      });
-    }
-    console.error("internal error:", e instanceof Error ? e.message : e);
+    const error = e instanceof CommandError ? e : new CommandError("internal error", 500, "internal_error");
+    // Only fixed names, codes and IDs are logged: a message can quote what someone typed.
+    // `cause` is the Postgres or Node error code of an exception that is not a CommandError.
+    if (error.status >= 500) console.error(JSON.stringify({
+      event: "command_failed", command: commandName, correlationId,
+      requestId: isUuid(requestId) ? requestId : undefined, code: error.code, status: error.status,
+      error: e instanceof Error ? e.name : typeof e,
+      cause: e === error ? undefined : (e as { code?: string } | null)?.code,
+    }));
     const response: CommandFailure = {
       ok: false,
-      error: { code: "internal_error", message: "internal error" },
+      error: {
+        code: error.code, message: error.message, ...(error.issues ? { issues: error.issues } : {}),
+        ...(error instanceof UncertainCommandError && { outcomeUnknown: error.outcomeUnknown }),
+      },
       ...(requestId === undefined ? {} : { requestId }),
       correlationId,
     };
-    return NextResponse.json(response, { status: 500, headers: { "Server-Timing": serverTiming(stages) } });
+    return NextResponse.json(response, {
+      status: error.status,
+      headers: {
+        "Server-Timing": serverTiming(stages),
+        ...(error instanceof AdmissionError ? { "Retry-After": String(error.retryAfter) } : {}),
+      },
+    });
   }
 }

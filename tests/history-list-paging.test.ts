@@ -1,5 +1,6 @@
-// tests/history-list-paging.test.ts — the Transfers, Packaging, Pick sheet and
-// Batches lists return every row past PostgREST's 1000-row cap (#759). Pure:
+// tests/history-list-paging.test.ts — the Transfers, Packaging, Pick sheet,
+// Batches, Material lots and compliance registry lists return every row past
+// PostgREST's 1000-row cap (#759). Pure:
 // only the transport is a stub (tests/capped-db.ts), capped at 1000 rows per
 // response the way max_rows is; the registered commands, their filters and
 // paging are real. Every row shares one date, so only the `id` tiebreak keeps
@@ -92,5 +93,25 @@ describe("history lists page past 1000 rows (#759)", () => {
       { brewery_id: breweryId, id: id(5001), planned_on: day(0), brewed_on: null, closed_at: null, cancelled_at: null, intended_brand_id: null, recipe_version_id: null },
     );
     expectAllOnce(await runCommand("list_batches", { open: true }, context({ batches }, "brewer")) as Row[]);
+  });
+
+  it("list_material_lots returns every lot on hand with its own code, ties included", async () => {
+    const onHand = many(n => ({ material_id: id(0), lot_id: id(n), received_on: day(0), qty: 1 }));
+    const lots = many(n => ({ id: id(n), material_id: id(0), lot_code: `LOT-${n}`, crop_year: null }));
+    const listed = await runCommand("list_material_lots", {}, context({ material_lot_on_hand: onHand, material_lots: lots }, "brewer")) as { lot_id: string; lot_code: string }[];
+    expectAllOnce(listed.map(row => ({ id: row.lot_id })));
+    expect(listed.find(row => row.lot_id === id(1000))?.lot_code).toBe("LOT-1000");
+  });
+
+  it("get_compliance_registry returns every brand, approval and state registration", async () => {
+    const brands = many(n => ({ id: id(n), name: "Pils" }));
+    const approvals = many(n => ({ id: id(n), brand_id: id(0), kind: "cola" }));
+    const registrations = many(n => ({ id: id(n), brand_id: id(1000), state: "PA" }));
+    const registry = await runCommand("get_compliance_registry", {}, context({
+      brands, brand_approvals: approvals, state_registrations: registrations, brewery_state_licenses: [],
+    }, "admin")) as { brands: { id: string; approvals: Row[]; registrations: Row[] }[] };
+    expectAllOnce(registry.brands);
+    expectAllOnce(registry.brands.flatMap(brand => brand.approvals));
+    expectAllOnce(registry.brands.flatMap(brand => brand.registrations));
   });
 });

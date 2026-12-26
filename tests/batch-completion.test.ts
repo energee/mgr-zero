@@ -108,6 +108,17 @@ describe("a completion dated on an earlier day", () => {
     expect(sql(`select started_at = '${saved.closedAt}' from vessel_occupancies where id='${day.occupancy.id}'`, true)).toEqual(["t"]);
   });
 
+  it("previews the brewery's own day, and a completion dated then is recorded as of now", async () => {
+    const source = await brew(4);
+    const [today] = sql(`select (now() at time zone timezone)::date from breweries where id='${breweryId}'`, true);
+    const reviewed = await preview(source.batchId) as Completion & { today: string };
+    expect(reviewed.today).toBe(today);
+    const saved = await completeOn(source.batchId, reviewed.today, 4);
+    expect(sql(`select a.occurred_on is null and a.at = b.closed_at and b.closed_at <= now()
+      from batches b join volume_adjustments a on a.id=b.completion_adjustment_id where b.id='${source.batchId}'`, true)).toEqual(["t"]);
+    expect(saved.closedAt).not.toBeNull();
+  });
+
   it.each(["brew ingredients", "empty", "later cellar addition"])("checks the day of use for a late-entered brew: %s", async scenario => {
     const materialId = await seedMaterial(breweryId, { name: `Late entry malt ${scenario}`, category: "malt" });
     const source = { materialId, locationId: location.id, binId: location.binId };
@@ -168,9 +179,22 @@ describe("a completion dated on an earlier day", () => {
     const reclassified = await review(effective);
     expect(reclassified.map(loss => loss.adjustment_id)).toEqual([saved.adjustmentId]);
     expect(Number(reclassified[0].remaining_bbl)).toBe(3);
-    // Reattribution remains a signed correction in the month it is recorded.
-    expect((await report(effective)).figures.cellarRemovals.loss).toBe(4);
-    expect((await report(recorded)).figures.cellarRemovals).toMatchObject({ loss: -1, destruction: 1 });
+    // The reattribution counts on the loss's day, so the month under review changes.
+    expect((await report(effective)).figures.cellarRemovals).toMatchObject({ loss: 3, destruction: 1 });
+    expect((await report(recorded)).figures.cellarRemovals).toEqual({});
+
+    const file = (period_start: string, period_end: string) => admin.from("report_filings").insert({
+      brewery_id: brewery.id, jurisdiction: "TTB", period_start, period_end, figures: {}, filed_at: new Date().toISOString(), filed_by: actor.userId,
+    }).throwOnError();
+    // A filing that ended before the loss does not count it.
+    await file("2026-08-01", "2026-08-31");
+    await runCommand("reattribute_loss", { adjustmentId: saved.adjustmentId, bbl: 1, classification: "destruction" }, actor);
+    expect((await report(effective)).figures.cellarRemovals).toMatchObject({ loss: 2, destruction: 2 });
+    // Once a filed report counts the loss, a reattribution counts in the month it is recorded.
+    await file("2026-09-01", "2026-09-30");
+    await runCommand("reattribute_loss", { adjustmentId: saved.adjustmentId, bbl: 0.5, classification: "destruction" }, actor);
+    expect((await report(effective)).figures.cellarRemovals).toMatchObject({ loss: 2, destruction: 2 });
+    expect((await report(recorded)).figures.cellarRemovals).toMatchObject({ loss: -0.5, destruction: 0.5 });
   });
 
   it("is not held back by a loss on the tank that was reclassified later", async () => {

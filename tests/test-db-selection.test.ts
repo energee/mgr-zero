@@ -11,6 +11,12 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 
 it("runs pure selections with an unavailable DB but guards every mixed DB/unknown selection", () => {
   const temp = mkdtempSync(join(tmpdir(), "mgr-test-selection-"));
+  // These children share this checkout's node_modules but have no bun.lock, so with the module
+  // cache on they clear it, and a test file loading at that moment fails with ENOENT.
+  const cache = join(root, "node_modules/.vitest-cache");
+  const marker = join(cache, basename(temp));
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(marker, "");
   try {
     mkdirSync(join(temp, "tests"));
     for (const directory of ["supabase", "scripts", "node_modules"]) {
@@ -34,7 +40,7 @@ it("runs pure selections with an unavailable DB but guards every mixed DB/unknow
     };
     const config = join(temp, "vitest.config.mts");
     writeFileSync(config, `import base from ${JSON.stringify(join(root, "vitest.config.mts"))};
-export default { ...base, root: ${JSON.stringify(temp)}, test: { ...base.test, env: { ...base.test.env, ...${JSON.stringify(env)} } } };`);
+export default { ...base, root: ${JSON.stringify(temp)}, test: { ...base.test, fsModuleCache: false, env: { ...base.test.env, ...${JSON.stringify(env)} } } };`);
     const childEnv: NodeJS.ProcessEnv = { ...process.env, MGR_TEST_DB_LOCK: join(temp, "lock") };
     delete childEnv.MGR_TEST_DB_LOCK_FD;
     const launch = (args: string[], freshCI = false) => spawnSync(join(root, "node_modules/.bin/vitest"), [...args, "--config", config], {
@@ -62,7 +68,9 @@ export default { ...base, root: ${JSON.stringify(temp)}, test: { ...base.test, e
       expect(output).toContain(version);
       expect(existsSync(executed)).toBe(false);
     }
+    expect(existsSync(marker), "a child vitest cleared the shared module cache").toBe(true);
   } finally {
+    rmSync(marker, { force: true });
     rmSync(temp, { recursive: true, force: true });
   }
 }, 150000);

@@ -5,7 +5,7 @@ import { emailDeliveryWorkflow } from "@/lib/mgr/connections-workflow";
 // compose a second E.* tree. It also owns the order's price summary: line
 // amounts and the before-tax order amount, from the order's own frozen facts.
 import { lineLabel, type BrandedSku } from "./brand-lines";
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
 import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
 import { orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
@@ -44,7 +44,7 @@ export type OrderLineColumn = (typeof LINE_COLUMNS)[number];
 export type OrderViewModel = {
   backHref?: string;
   title: string;
-  /** The customer's name, or "Taproom transfer". */
+  /** The customer's name, or the taproom a transfer goes to. */
   customer: string;
   /** A wholesale order's sale channel name ("Wholesale" without one), or "Taproom transfer". */
   kind: string;
@@ -62,6 +62,8 @@ export type OrderViewModel = {
   restockNote?: string;
   /** Set while a picked order awaits the re-pick of lines changed after it was picked (#811). */
   repickNote?: string;
+  /** A confirmation email MGR gave up on, on an order still open. */
+  emailNote?: string;
   putBackHref?: string;
   confirmHref?: string;
   editHref?: string;
@@ -103,6 +105,8 @@ export type OrderSnapshot = {
     repick_since?: string | null;
     from_location_id?: string;
     customers: { name: string } | null;
+    /** A taproom transfer's destination. */
+    to_location?: { name: string } | null;
     /** The order's sale channel; it sets prices and the one-way keg fee. */
     sale_channels?: { name: string } | null;
     ship_tos: { label: string; country: string; city: string | null; state: string | null } | null;
@@ -155,6 +159,30 @@ function skuQuantities(entries: unknown): (readonly [string, number])[] {
   return Array.isArray(entries)
     ? (entries as { sku_id: string; qty: number }[]).map((l) => [l.sku_id, l.qty] as const)
     : Object.entries(entries as Record<string, number>);
+}
+
+/** ship_to is the ship-to's name when the change was made; changes recorded before ship-tos could change have none. */
+type OrderDetails = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number"> & { ship_to?: string | null };
+const shipDateText = (date: string | null) => (date ? formatDate(date) : "Not scheduled");
+const poText = (po: string | null) => po?.trim() || "Not specified";
+
+/** What set_order_date_and_po moved: "Requested ship date Nov 2, 2026 to Nov 9, 2026", naming only the fact that changed. */
+function orderDetailsChange({ before, ...after }: OrderDetails & { before: OrderDetails }): string {
+  return [
+    before.ship_to === after.ship_to ? "" : `Ship-to ${before.ship_to} to ${after.ship_to}`,
+    before.requested_ship_date === after.requested_ship_date ? "" : `Requested ship date ${shipDateText(before.requested_ship_date)} to ${shipDateText(after.requested_ship_date)}`,
+    before.po_number === after.po_number ? "" : `Customer PO ${poText(before.po_number)} to ${poText(after.po_number)}`,
+  ].filter(Boolean).join("; ");
+}
+
+/** What the ship-to, ship date and PO sheet sends: only a field that differs from what the sheet opened with, so a page that
+ *  was behind, or that refreshed under the open sheet, cannot put back another field's old value. An emptied date is null and an emptied PO is "", which clear them. */
+export function changedOrderDetails(sheet: { date: string; po: string; shipTo: string; openedDate: string; openedPo: string; openedShipTo: string }) {
+  return {
+    requestedShipDate: sheet.date === sheet.openedDate ? undefined : sheet.date || null,
+    poNumber: sheet.po === sheet.openedPo ? undefined : sheet.po,
+    shipToId: sheet.shipTo === sheet.openedShipTo ? undefined : sheet.shipTo,
+  };
 }
 
 /** Every SKU the order's line adjustments mention, on the order now or not. */
@@ -221,7 +249,7 @@ function orderSummary(
     return {
       rows: [{ label: "Keg deposits and fees", value: "Not finalized until submission" }],
       total: { label: "Items estimate", value: items },
-      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees are the sale channel's fees when the draft was last saved.",
+      note: "Prices and one-way keg fees are from the last save.",
     };
   }
   if (!deposits || lines.some((l) => l.one_way_fee_cents === undefined)) {
@@ -237,12 +265,12 @@ function orderSummary(
     ...(feeCents ? [{ label: "One-way keg fees", value: money(feeCents) }] : []),
   ];
   if (order.status === "cancelled") {
-    return { rows, total: { label: "Cancelled order amount · before tax", value: total }, note: "What the order came to when it was cancelled: history, not an amount to collect." };
+    return { rows, total: { label: "Cancelled order amount · before tax", value: total }, note: "Not an amount to collect." };
   }
   if (order.status === "shipped") {
-    return { rows, total: { label: "Order amount · before tax", value: total }, note: "Ordered quantities; not final invoiced amount. The invoice bills what shipped; tax is not included here." };
+    return { rows, total: { label: "Order amount · before tax", value: total }, note: "What was ordered. The invoiced amount can differ." };
   }
-  return { rows, total: { label: "Order amount · before tax", value: total }, note: "Ordered quantities and captured charges. Not an invoice or balance due. The shipped / invoiced amount can differ; tax is not included here." };
+  return { rows, total: { label: "Order amount · before tax", value: total }, note: "Not an invoice. The invoiced amount can differ." };
 }
 
 function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lines"]): string | undefined {
@@ -264,6 +292,15 @@ function costLineFor(order: OrderSnapshot["order"], cogs?: OrderCogs): string | 
   return cogs.margin_pct === null ? money(cogs.cost_cents) : `${money(cogs.cost_cents)} · margin ${cogs.margin_pct}%`;
 }
 
+/** Warns while an open order's buyer may not know it is confirmed. A customer with no portal buyer never gets the email, so that is no warning. */
+function emailNoteFor(order: OrderSnapshot["order"], emailStatuses: OrderSnapshot["emailStatuses"]): string | undefined {
+  const open = order.status === "confirmed" || order.status === "picked";
+  const stopped = emailStatuses?.some((email) => email.state === "blocked" && email.last_error !== "no_recipient");
+  return open && stopped
+    ? "MGR stopped sending a buyer’s confirmation email, so it may not have arrived. Read the reason in Confirmation email under Order details, then tell the buyer the order is confirmed."
+    : undefined;
+}
+
 /** Map a get_order payload onto OrderView's model. Inventory frames pass a
  *  fixture snapshot through this same function. */
 export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, locations, deliveryOutcome, invoice, backHref, timeZone, cogs, deposits, actorNames, emailStatuses }: OrderSnapshot): OrderViewModel {
@@ -276,7 +313,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
-    customer: order.customers?.name ?? "Taproom transfer",
+    customer: orderParty(order),
     kind: order.kind === "taproom_transfer" ? "Taproom transfer" : order.sale_channels?.name ?? "Wholesale",
     currentState: `${state.label}${order.needs_restock ? " · restock pending" : ""}`,
     stateTone: order.needs_restock ? "w" : order.status === "cancelled" ? "" : "ok",
@@ -284,11 +321,11 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
     timeZone,
     facts: [
       { label: "Fulfillment source", value: source ?? "Not specified" },
-      // A transfer has no ship-to; its destination is not on this read, so it is left out rather than guessed.
+      // A transfer has no ship-to; the heading names its taproom.
       ...(order.kind === "wholesale" || order.pickup ? [{ label: "Ship-to", value: shipTo ?? "Not specified" }] : []),
-      { label: "Requested ship date", value: order.requested_ship_date ? formatDate(order.requested_ship_date) : "Not scheduled" },
+      { label: "Requested ship date", value: shipDateText(order.requested_ship_date) },
       ...(order.shipped_at ? [{ label: "Shipped", value: formatDate(order.shipped_at, timeZone) }] : []),
-      ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: order.po_number?.trim() || "Not specified" }] : []),
+      ...(order.kind === "wholesale" ? [{ label: "Customer PO", value: poText(order.po_number) }] : []),
       ...(invoice ? [{ label: "Invoice", value: docNo("INV", invoice.invoice_no, "Invoice"), ...(backHref ? { href: `/invoices/${invoice.id}` } : {}) }] : []),
       ...(order.kind === "wholesale" && emailStatuses !== undefined ? [{ label: "Confirmation email", value: emailDeliveryWorkflow(emailStatuses).recovery, wide: true }] : []),
       ...(order.note ? [{ label: "Note", value: order.note, wide: true }] : []),
@@ -297,6 +334,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
     costLine: costLineFor(order, cogs),
     restockNote: restockNoteFor(order, lines),
     repickNote: orderNeedsRepick(order) ? "Changed after pick: count the added or raised lines; the rest is already staged." : undefined,
+    emailNote: emailNoteFor(order, emailStatuses),
     putBackHref: order.needs_restock ? (backHref ? `/orders/${order.id}/restock` : "#") : undefined,
     editHref: orderAllows("update_draft_order", order.status) ? (backHref ? `/orders/${order.id}/edit` : "#") : undefined,
     confirmHref: orderAllows("confirm_order", order.status) ? (backHref ? `/orders/${order.id}/confirm` : "#") : undefined,
@@ -335,6 +373,8 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
         detail = `${lineChange(e.payload.before, skuNames)} to ${lineChange(e.payload.lines, skuNames)}${why ? ` (${why})` : ""}`;
       } else if (e.event === "pickup_changed") {
         detail = e.payload.pickup ? "Delivery to pickup" : "Pickup to delivery";
+      } else if (e.event === "details_changed") {
+        detail = orderDetailsChange(e.payload as Parameters<typeof orderDetailsChange>[0]);
       } else if (e.event === "reorder_created") {
         detail = docNo("ORD", typeof e.payload.order_no === "number" ? e.payload.order_no : null, "Draft");
       }

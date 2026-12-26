@@ -32,6 +32,25 @@ export type FermentationReadingRecovery = {
   discardLabel: string;
 };
 
+type Measurement = "tempF" | "gravity" | "ph";
+
+/** Temperature, gravity and pH, as the reading sheet and a logged reading's Correct sheet take them. `prior` is that
+ *  tank's last reading, shown as placeholders. `sheet` is the reading sheet, which needs a temperature and starts there. */
+export function MeasurementFields({ values, unit, errors, prior, sheet = false, onChange }: {
+  values: Record<Measurement, string>; unit: GravityUnit; errors: Partial<Record<Measurement, string>>;
+  prior?: Partial<Record<Measurement, string>>; sheet?: boolean; onChange?: (field: Measurement, value: string) => void;
+}) {
+  const field = (name: Measurement) => ({ readOnly: !onChange, error: errors[name], onChange: onChange && ((value: string) => onChange(name, value)) });
+  return <>
+    {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
+        Focus Temperature when the sheet opens for input. */}
+    {E.edit(`Temperature (°F)${sheet ? "" : " · optional"}`, values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: sheet && Boolean(onChange), required: sheet, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
+    {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}
+    {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit), help: unit === "plato" ? "Fermented beer can read below 0 °P." : undefined })}
+    {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}` })}
+  </>;
+}
+
 export function FermentationReadingView({
   formId,
   values,
@@ -74,7 +93,7 @@ export function FermentationReadingView({
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
       </p>
-      {overdueSince ? E.note(`Reading overdue since ${overdueSince}`, "alert") : overdueSince === null ? E.info("No reading overdue.") : null}
+      {overdueSince && E.note(`Reading overdue since ${overdueSince}`, "alert")}
       {priorAt && E.fld("Last reading", priorAt)}
       <fieldset disabled={locked || busy} className="flex flex-col gap-4">
         {/* The time defaults to now, so it stays folded until someone changes it (#1508). */}
@@ -82,19 +101,8 @@ export function FermentationReadingView({
           <summary className="text-sm">Observed {values.observedAt ? formatDateTime(`${values.observedAt}Z`, "UTC") : "now"} · Change</summary>
           {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true })}
         </details>
-        {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
-            Focus Temperature when the sheet opens for input. */}
-        {E.edit("Temperature (°F)", values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: Boolean(onChange), required: true, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
-        <div className="flex flex-col gap-2">
-          {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}
-          {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit), error: errors.gravity })}
-          {unit === "plato" && <p className="text-xs text-muted-foreground">Negative °P is valid for fermented beer; SG cannot be negative.</p>}
-        </div>
-        {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}`, error: errors.ph })}
-        <p className="text-sm text-muted-foreground">Enter only values taken now; blanks are not rewritten.</p>
-        <div className="flex flex-col gap-2">
-          {E.edit("Note · optional", values.note, "text", undefined, { ...field("note"), id: "fr-note" })}
-        </div>
+        <MeasurementFields sheet values={values} unit={unit} errors={errors} prior={prior} onChange={onChange} />
+        {E.edit("Note · optional", values.note, "text", undefined, { ...field("note"), id: "fr-note" })}
       </fieldset>
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       <CommandFormMessage error={error} />

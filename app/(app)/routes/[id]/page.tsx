@@ -1,7 +1,7 @@
 import { isUuid } from "@/lib/uuid";
 // app/(app)/routes/[id]/page.tsx — one route. Planned: the builder
 // (route-form.tsx → save_route, depart_route). Departed: the run (stops with
-// delivered times, Deliver on the next open stop, route-run.tsx →
+// delivered times, Deliver on every open stop, route-run.tsx →
 // return_route). Returned: read-only with the return time.
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
@@ -70,8 +70,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.invoice_timing) : undefined,
             };
           }
-          const isNext = s === next;
-          return { ...stop, next: isNext, deliverHref: isNext && canDeliver ? `/work/deliveries/${s.id}` : undefined };
+          return { ...stop, next: s === next, deliverHref: canDeliver ? `/work/deliveries/${s.id}` : undefined };
         }),
       }}
       action={action}

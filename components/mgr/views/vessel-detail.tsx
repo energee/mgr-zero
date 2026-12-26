@@ -1,8 +1,9 @@
 "use client";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldGroup } from "@/components/ui/field";
 import { vesselCapacityError, type VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
+import { ReadingHistory } from "./reading-history";
 import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 import { VESSEL_CAPACITY_MIN, VESSEL_CAPACITY_MAX } from "@/lib/vessel-capacity";
 
@@ -10,7 +11,7 @@ import { VESSEL_CAPACITY_MIN, VESSEL_CAPACITY_MAX } from "@/lib/vessel-capacity"
 export function RemoveVesselControl({ vessel, ...rest }: { vessel: string; busy?: boolean; error?: string | null; onDelete?: () => Promise<boolean> }) {
   return <ConfirmDeleteControl title="Delete vessel" {...rest}
     name={<>Delete <strong>{vessel}</strong>?</>}
-    warning="A vessel holding beer cannot be deleted. A vessel that has held beer is retired instead: it leaves the cellar and its batch history stays." />;
+    warning="A vessel that has held beer is retired instead: it leaves the cellar and its batch history stays." />;
 }
 
 /** The editable vessel facts under their heading. `fold` closes them behind that heading until it is selected. */
@@ -30,26 +31,24 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
   messages?: ReactNode; submitting?: boolean; reason?: string | null; editable?: boolean; remove?: ReactNode; footer?: ReactNode; actions?: ReactNode;
 }) {
   const capacityId = useId();
+  const last = model.readings?.history.find(row => !row.voided);
   // A drawn fixture (no onCapacity) shows its capacity error at once; a live one waits until the field is left.
   const [showCapacityError, setShowCapacityError] = useState(!onCapacity);
   return <>
     {E.back("Cellar", model.title, undefined, model.backHref)}
-    {model.retired && E.info("This vessel is retired. It is out of the cellar and takes no new beer; its batch history stays.")}
+    {model.retired && E.info("Retired: out of the cellar and takes no new beer. Its batch history stays.")}
     {model.readings && <>
       {model.occupancy ? E.nav(model.occupancy.title, model.occupancy.detail, model.occupancy.warning ? "w" : "", undefined, model.occupancy.href) : E.blank("Empty")}
       {model.occupancy && <>
         {E.ttl("Fermentation")}
-        {model.readingOverdueSince ? E.note(`Reading overdue since ${model.readingOverdueSince}`, "alert") : model.readingOverdueSince === null ? E.info("No reading overdue.") : null}
-        {model.readings.history[0] ? <>
-          {E.fld("Last reading", model.readings.history[0].title)}
-          {E.row(model.readings.history[0].detail, undefined, model.readings.history[0].who)}
-        </> : E.info("No readings yet.")}
+        {model.readingOverdueSince ? E.note(`Reading overdue since ${model.readingOverdueSince}`, "alert") : model.readingOverdueSince === null ? E.polite("No reading overdue.") : null}
+        {last ? <>
+          {E.fld("Last reading", last.title)}
+          {E.row(last.detail, undefined, last.action ?? last.who)}
+        </> : E.polite("No readings yet.")}
         {model.readingHref && E.btn("Add reading", "p", model.readingHref)}
       </>}
-      {model.readings.history.length ? <details className="mt-3">
-        <summary className="cursor-pointer text-sm font-medium">Reading history ({model.readings.history.length})</summary>
-        <div className="mt-3">{model.readings.history.map(row => <Fragment key={row.key}>{E.row(row.title, row.detail, row.who)}</Fragment>)}</div>
-      </details> : !model.occupancy ? E.blank("No readings yet") : null}
+      {model.readings.history.length ? <ReadingHistory rows={model.readings.history} /> : !model.occupancy ? E.blank("No readings yet") : null}
       {actions && <>{E.group("Cellar work")}{actions}</>}
     </>}
     {editable ? <Facts fold={Boolean(model.readings)}>

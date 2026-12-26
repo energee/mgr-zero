@@ -53,6 +53,8 @@ export type PortalOrderViewModel = {
   shipped?: string;
   note?: string;
   lines: PortalOrderLineView[];
+  /** Order total as [label, value] rows, worded as Review words them; empty on a cancelled order. */
+  totals: [string, string][];
   adjusted?: string;
   /** Each change after confirm, oldest first: "Changed after confirm: Damaged, Monarch 1/6 bbl −2". */
   changes: string[];
@@ -82,6 +84,10 @@ export type PortalOrderSnapshot = {
     qty_refused?: number;
     short_reason?: string | null;
     unit_price_cents: number;
+    /** The line's frozen one-way keg fee and deposit, each per keg; null when it carries none. */
+    one_way_fee_cents?: number | null;
+    deposit_name?: string | null;
+    deposit_cents?: number | null;
     /** The release this line orders from; absent or null for stock. */
     release_id?: string | null;
     /** portal_order_rows embeds the brand (id, name, alias) and format names. */
@@ -119,8 +125,42 @@ export type PortalOrderSnapshot = {
 /** One change the brewery made after confirm: when, why, and each SKU's change. */
 export type PortalOrderChange = { id: string; created_at: string; reason_code: string; changes: OrderLineChange[] };
 
+type ChargedLine = PortalOrderSnapshot["lines"][number] & { qty: number };
+
+/** Items, keg deposits, one-way fees and the before-tax total, each at the line's charged quantity.
+ *  A draft shows its items only: deposits are set when the order is placed. */
+function orderTotals(status: string, lines: ChargedLine[]): [string, string][] {
+  if (status === "cancelled") return [];
+  const itemsCents = lines.reduce((sum, l) => sum + orderLineCents(l.qty, l.unit_price_cents), 0);
+  const items: [string, string] = ["Items subtotal", money(itemsCents)];
+  if (status === "draft") return [items];
+  // Deposits of one name and price share a row. Fees keep a row per line, which names the keg, as on Review.
+  const deposits = new Map<string, { name: string; cents: number; qty: number }>();
+  for (const l of lines.filter((line) => line.deposit_cents && line.qty)) {
+    const name = l.deposit_name ?? "Keg deposit";
+    const key = `${name} ${l.deposit_cents}`;
+    deposits.set(key, { name, cents: l.deposit_cents!, qty: l.qty + (deposits.get(key)?.qty ?? 0) });
+  }
+  const charges = [
+    ...[...deposits.values()].map((d) => ({ ...d, detail: `Quantity ${d.qty}` })),
+    ...lines.filter((l) => l.one_way_fee_cents && l.qty)
+      .map((l) => ({ name: "One-way keg fee", cents: l.one_way_fee_cents!, qty: l.qty, detail: `${l.skus?.name ?? "Item"} · quantity ${l.qty}` })),
+  ];
+  const totalCents = charges.reduce((sum, c) => sum + orderLineCents(c.qty, c.cents), itemsCents);
+  return [
+    items,
+    ...charges.map((c): [string, string] => [c.name, `${c.detail} at ${money(c.cents)} · ${money(orderLineCents(c.qty, c.cents))}`]),
+    ["Before tax", money(totalCents)],
+  ];
+}
+
 /** Map a portal_order payload onto PortalOrderView. */
 export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
+  // On-delivery invoices bill what the buyer accepted; otherwise what shipped, or was ordered until then.
+  const chargedLines = lines.map((l) => {
+    const refused = shipment?.invoice_timing === "on_delivery" ? Number(l.qty_refused ?? 0) : 0;
+    return { ...l, qty: l.qty_shipped === null ? Number(l.qty_ordered) : Number(l.qty_shipped) - refused };
+  });
   const invoice = shipment?.invoices.find((v) => v.kind === "invoice");
   const invoiceStatus = invoice ? portalInvoiceStatus(invoice) : null;
   const ship = order.ship_tos;
@@ -147,23 +187,23 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     shipped: shipment?.shipped_at ? formatDate(shipment.shipped_at, timeZone) : undefined,
     note: order.note ?? undefined,
     // Lines group under their brand, as Shop and Confirm order draw them.
-    lines: byBrand(lines).map((l) => {
+    lines: byBrand(chargedLines).map((l) => {
       const ordered = Number(l.qty_ordered);
       const shipped = l.qty_shipped === null ? null : Number(l.qty_shipped);
-      const qty = shipped !== null && shipment?.invoice_timing === "on_delivery" ? shipped - Number(l.qty_refused ?? 0) : shipped ?? ordered;
       return {
         key: l.id,
         ...brandLabel(l.skus ?? { name: "Item" }),
         ...(l.skus?.brands?.id ? { brandId: l.skus.brands.id } : {}),
         detail: shipped !== null ? `ordered ${ordered} · shipped ${shipped}${l.qty_refused ? ` · refused ${l.qty_refused} · accepted ${shipped - l.qty_refused}` : ""}` : `ordered ${ordered}`,
-        amount: money(orderLineCents(qty, Number(l.unit_price_cents))),
+        amount: money(orderLineCents(l.qty, Number(l.unit_price_cents))),
         warning: Boolean(l.qty_refused) || (shipped !== null && shipped < ordered),
       };
     }),
-    adjusted: events.some((e) => e.event === "lines_adjusted") ? adjustment : undefined,
+    totals: orderTotals(order.status, chargedLines),
+    adjusted: events.some((e) => e.event === "lines_adjusted") || changes.some((c) => c.reason_code === "short_pick") ? adjustment : undefined,
     changes: changes.map((c) => changedAfterConfirmText(c.reason_code, c.changes)),
     shortageExplanation: shortLines.length
-      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
+      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The other ${plural(unshipped, "unit was", "units were")} cancelled.`
       : undefined,
     invoice: invoice && invoiceStatus
       ? {

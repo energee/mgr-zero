@@ -1,10 +1,5 @@
 // lib/mgr/record-movement-view.ts — view-model for the shared Record movement sheet.
-import type { MovementKind } from "@/lib/commands/movement-input";
-import { formatVolume } from "@/lib/volume";
-import { sentenceCase } from "@/lib/mgr/labels";
-import { MOVEMENT_KIND_LABELS, type MovementFieldErrors } from "@/lib/movement-form";
-
-export const MOVEMENT_CHANNEL_OPTIONS = ["Wholesale", "Taproom", "DTC", "Export"];
+import type { MovementFieldErrors } from "@/lib/movement-form";
 
 export type RecordMovementViewModel = {
   kind: string;
@@ -39,43 +34,6 @@ export type RecordMovementViewModel = {
   lotId?: string;
   lotOptions?: { value: string; label: string }[];
   note?: string;
+  /** An adjustment's Counted on day, and today, the last day it offers. */
+  countedOn?: { day: string; today: string };
 };
-
-export type RecordMovementSnapshot = {
-  kind: MovementKind;
-  sku: string;
-  location: string;
-  locationOptions: string[];
-  bin: string;
-  binOptions: string[];
-  channel: string;
-  destState: string;
-  destStateOptions: string[];
-  qty: number;
-  bbl: string;
-};
-
-export function toRecordMovementViewProps(s: RecordMovementSnapshot): RecordMovementViewModel {
-  const kind = sentenceCase(s.kind);
-  const sign = s.kind === "opening_balance" || s.kind === "adjustment" ? "" : "−";
-  return {
-    kind,
-    kindOptions: MOVEMENT_KIND_LABELS,
-    sku: s.sku,
-    skuOptions: [{ value: s.sku, label: s.sku }],
-    location: s.location,
-    locationOptions: s.locationOptions,
-    bin: s.bin,
-    binOptions: s.binOptions,
-    channel: s.channel,
-    channelOptions: [...MOVEMENT_CHANNEL_OPTIONS],
-    destState: s.destState,
-    destStateOptions: s.destStateOptions,
-    qty: String(s.qty),
-    preview: `Preview: ${sign}${s.qty} SKU unit · ${formatVolume(s.bbl)} · ${kind} · ${s.destState.split(" · ")[0]} · amounts are entered positive`,
-    lot: "No lot (untracked)",
-    lotId: "",
-    lotOptions: [{ value: "", label: "No lot (untracked)" }],
-    note: "",
-  };
-}

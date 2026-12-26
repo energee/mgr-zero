@@ -141,6 +141,17 @@ describe("portal customer identity boundary (#793)", () => {
     await expect(ctxForBearer(customerDb, custCtx.userId, custCtx.breweryId, otherCustomerId)).rejects.toMatchObject({ code: "not_member" });
   });
 
+  it("lists a buyer's accounts by name, so the default account does not move", async () => {
+    const buyer = await makeCustomerUser((await seedCustomer(custCtx.breweryId, { name: "Zed Bar" })).customerId);
+    for (const name of ["Mid Bar", "Ace Bar"]) {
+      const { customerId } = await seedCustomer(custCtx.breweryId, { name });
+      await admin.from("customer_users").insert({ customer_id: customerId, user_id: buyer.id }).throwOnError();
+    }
+    const db = await asUser(buyer.email);
+    const accounts = await createRequestAuthContext(async () => db).getCustomerMemberships();
+    expect(accounts.map(account => account.customerName)).toEqual(["Ace Bar", "Mid Bar", "Zed Bar"]);
+  });
+
   it("keeps account identity and the buyer's catalog usable without base-table reads", async () => {
     expect(await runCommand("get_portal_account", {}, custCtx)).toMatchObject({ customer: { id: ownCustomerId, name: "Buyer" } });
     expect(await runCommand("portal_catalog", {}, custCtx)).toEqual([expect.objectContaining({ unitPriceCents: 1000 })]);

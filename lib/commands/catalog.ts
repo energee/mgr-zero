@@ -113,7 +113,7 @@ defineCommand({
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
-    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().positive().optional(),
+    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
       if (message) issue.addIssue({ code: "custom", message });
@@ -206,17 +206,27 @@ defineCommand({
   })),
 });
 
+defineCommand({
+  name: "set_taproom_bin", description: "Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's",
+  compensation: "Reverse with set_taproom_bin and the previous bin, or null.",
+  input: z.object({ locationId: z.string().uuid(), binId: z.string().uuid().nullable().describe("The taproom's bin at this location; null when every bin there holds taproom beer") }),
+  roles: ["admin"],
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_taproom_bin", {
+    p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId, p_request_id: execution.requestId,
+  })),
+});
+
 // Bins subdivide a location (spec 2026-09-06 Decision 1). Reads go through
 // RLS; the three writes are the idempotent RPCs. A location never drops below
-// one bin, and a bin that ever recorded stock or that a POS menu uses (#421) is not
-// deleted — delete_bin raises all three.
+// one bin. A bin that ever recorded stock, that a POS menu uses (#421), or that holds
+// a taproom's beer is not deleted — delete_bin raises each of these.
 defineQuery({
   // Brewers read bins too: packaging output lands in one.
-  name: "list_bins", description: "Bins of one location (or all), alphabetical",
+  name: "list_bins", description: "Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)",
   input: z.object({ locationId: z.string().uuid().optional() }), roles: STAFF_ROLES,
   // Paged past PostgREST's 1000-row cap (#475); id breaks name ties.
   handler: (ctx, i) => completeRows("Bin list", start => {
-    let q = ctx.db.from("bins").select("id, location_id, name", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
+    let q = ctx.db.from("bins").select("id, location_id, name, for_taproom", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id");
     if (i.locationId) q = q.eq("location_id", i.locationId);
     return q.range(start, start + PAGE_SIZE - 1);
   }),

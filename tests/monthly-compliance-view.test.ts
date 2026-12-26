@@ -45,6 +45,13 @@ describe("compliance period status (#1310)", () => {
     expect(filed).not.toContain("Save filed snapshot");
   });
 
+  it("says when a reattribution counts, for an unfiled and a filed period", () => {
+    const html = (snapshot: typeof monthlyComplianceAugust) => htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) }));
+    expect(html(monthlyComplianceAugust)).toContain("A reattribution counts on the day of the loss, so the figures below change.");
+    expect(html(monthlyComplianceAmended)).toContain("A reattribution saved now counts on the day you save it.");
+    expect(html(monthlyComplianceAmended)).not.toContain("the figures below change");
+  });
+
   it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
@@ -74,10 +81,10 @@ describe("Monthly compliance view", () => {
     expect(beforeBooksState("2026-10-15", true, "2026-10-20")).toEqual({
       title: "Books opened Oct 15, 2026",
       detail: BEFORE_BOOKS_REASON,
-      action: { label: "Open Settings", href: "/settings" },
+      action: { label: "Open Settings", href: "/settings/brewery" },
     });
     const admin = htmlOf(createElement(PeriodBeforeBooksView, { title: "October 2026", state: beforeBooksState("2026-10-15", true, "2026-10-20"), backHref: "/compliance" }));
-    expect(admin).toMatch(/href="\/settings"[^>]*>Open Settings/);
+    expect(admin).toMatch(/href="\/settings\/brewery"[^>]*>Open Settings/);
     expect(admin).toMatch(/Oct 15, 2026/);
   });
 
@@ -94,6 +101,18 @@ describe("Monthly compliance view", () => {
     expect(beforeBooksState("2026-11-01", false, "2026-10-26").title).toBe("Books open Nov 1, 2026");
   });
 
+
+  it("shows beer produced, returns and count differences, and leaves them off a snapshot saved without them", () => {
+    const rows = toMonthlyComplianceViewProps(monthlyComplianceAugust).formFigures.map(row => [row.title, row.bbl]);
+    expect(rows).toEqual([["Beer produced", "52.00 bbl"], ["Returned to brewery", "0.00 bbl"], ["Count overage", "0.00 bbl"], ["Count shortage", "0.30 bbl"]]);
+    const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
+    for (const [title, bbl] of rows) expect(html).toMatch(new RegExp(`>${title}<.*?>${bbl}<`));
+
+    // A snapshot filed before these figures existed has no value for them; zero would be a claim.
+    const figures = { ...monthlyComplianceAugust.report.figures, beerProduced: undefined, returnedToBrewery: undefined, countOverage: undefined, countShortage: undefined };
+    const older = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, report: { figures, warnings: [] } });
+    expect(older.formFigures).toEqual([]);
+  });
 
   it("dates the filing by the brewery's day, not filed_at's UTC prefix (#991)", () => {
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAmended, timeZone: "America/New_York", filing: { ...monthlyComplianceAmended.filing!, filed_at: "2026-09-03T02:00:00Z" } });
