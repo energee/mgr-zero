@@ -16,6 +16,9 @@ import "@/lib/commands/all";
 import { LocationForm } from "../location-form";
 import { BinForm } from "../bin-form";
 import { MoveStockForm } from "../move-stock-form";
+import { BinCountForm } from "../bin-count-form";
+import { countedWeekly } from "@/lib/mgr/bin-count-view";
+import { E } from "@/components/mgr/e";
 import { TaproomBinForm } from "../taproom-bin-form";
 import { getLocationPageData } from "../location-data";
 
@@ -45,7 +48,11 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
     bins={<LocationBinsView
       model={toLocationBinsViewProps({ bins, stock, inventoryHref: `/inventory?recordMovement=1&locationId=${id}` })}
       createAction={canWrite ? <BinForm locationId={id} bins={bins} /> : null}
-      rowActions={Object.fromEntries(bins.map(b => [b.id, canWrite ? <BinForm locationId={id} bins={bins} bin={b} /> : null]))}
+      rowActions={Object.fromEntries(bins.map(b => [b.id, stock ? <div className="flex items-center gap-1">
+        {countedWeekly(b, bins, taproom) ? E.btn("Weekly count", "g", `/taproom?location=${id}`)
+          : stock.some(s => s.bin_id === b.id && s.kind === "sku") && <BinCountForm bin={b} stock={stock} timeZone={brewery.timeZone} />}
+        <BinForm locationId={id} bins={bins} bin={b} />
+      </div> : null]))}
       // An empty stock list still passes the form: belowRows draws the empty
       // state (or the two-bin gate) ahead of the footer.
       footer={stock ? <MoveStockForm bins={bins} stock={stock} /> : null}

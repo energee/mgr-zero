@@ -579,7 +579,9 @@ On an **Adjustment**, set **Counted on** to the day you counted. Reports count t
 
 For example, you count on December 31 and enter the differences on January 2. With **Counted on** set to December 31, they land in the old quarter. The new quarter then begins at the counted stock, unless you also enter a late loss, sample or other movement in step 1.
 
-No screen shows what was on hand on a past day. Work out each difference in this order:
+To enter a whole bin, use [Count](#bin-count) with that day in **Counted on**. It works out each difference for beer that has not moved since.
+
+No screen shows what was on hand on a past day. For beer that moved, work out each difference in this order:
 
 1. Finish the late paperwork first. Enter every shipment, packaging run and other movement from before the count. Set **Shipped on** or **Packaged on** to the real day. Other movements, such as a loss, sample or depletion, have no **Counted on**; they count on the day you record them. One of those entered late stays out of the old quarter, so that quarter ends above your count by that amount.
 2. Find what MGR shows on hand now for the SKU, in the bin and lot you counted. **Contents** on the [location's page](#locations) lists it.
@@ -1217,6 +1219,25 @@ Select **Receive**. MGR checks lines drawing on the same stock together. If pick
 If you see **Not enough stock in the selected bin and lot**, check the quantity still available. Correct the lot split if the stock is in another lot in that bin. If the bin cannot cover the transfer, cancel it and create a new one for the available amount or choose a different source. A failed receipt moves no stock, but the pick can remain recorded. If the outcome is unknown, resolve the saved request before taking another action.
 
 Receipt records both sides of the move together. Stock changes location without counting as a removal, and the keg fleet total stays the same. For samples, losses and other lot-specific changes, see [Record a movement](#inventory).
+
+### Count the beer in a bin [#bin-count]
+
+Count a whole bin at once and MGR works out the differences. Admin and Warehouse open the location from **Locations** and choose **Count** on the bin's row. A bin with no beer has no **Count**.
+
+1. First close or cancel any open packaging run, and ship the orders that have left. A beer on an open run is refused, because closing the run adds its packages. To count the rest now, leave that beer blank.
+2. Check **Counted on**. It starts on today.
+3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order that has not shipped. Enter 0 for none. Each row shows what MGR has and the difference.
+4. Leave a row blank to skip it. Its stock stays as it is.
+5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
+
+Each row that differs posts an **Adjustment** with the note *Bin count*. A row that matches posts nothing. If any row is refused, nothing is saved. To undo a row, use [Reverse movement](#inventory-corrections) on its adjustment, or count again.
+
+- **Stock changed while you counted** means a shipment or another entry moved that beer. MGR reads the stock again and blanks each row that changed. Count those again, then select **Record count**. The other rows keep what you typed.
+- A beer that is in the bin but not listed has no stock recorded there. Use **Record movement** to add it as an **Adjustment**.
+- For an earlier **Counted on**, a beer that moved after that day is refused. Leave it blank and [work out its difference](#count-late).
+- A retired beer can match, but its stock cannot change. Restore it in Catalog first, or leave it blank.
+
+A bin that shows **Weekly count** instead holds the taproom's beer. That count records what is missing as sold. At a location used as a taproom, this is the [taproom bin](#taproom-bin), or every bin until an Admin names one.
 
 ### Move stock within one location [#move-bin-stock]
 

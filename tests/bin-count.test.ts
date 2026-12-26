@@ -1,0 +1,104 @@
+// tests/bin-count.test.ts — record_bin_count: one count of the beer in a warehouse bin, saved whole or not at all.
+import { beforeEach, expect, it } from "vitest";
+import { admin, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
+import { runCommand, type Ctx } from "@/lib/commands/registry";
+import "@/lib/commands/all";
+
+type Beer = { skuId: string; brandId: string };
+let breweryId: string, ctx: Ctx, place: { locationId: string; binId: string }, pils: Beer, stout: Beer, lotId: string;
+const day = (back: number) => sql(`select ((now() at time zone timezone)::date - ${back})::text from breweries where id='${breweryId}'`, true)[0];
+const stock = (beer: Beer, qty: number, extra: object = {}) => ins("inventory_movements", {
+  brewery_id: breweryId, sku_id: beer.skuId, location_id: place.locationId, bin_id: place.binId, qty,
+  type: qty > 0 ? "opening_balance" : "loss", occurred_on: day(9), created_by: ctx.userId, ...extra });
+const adjustments = () => sql(`select concat_ws('|', sku_id, coalesce(lot_id::text, 'none'), trim_scale(qty), occurred_on, note) from inventory_movements
+  where brewery_id='${breweryId}' and type='adjustment' order by qty`, true);
+const line = (beer: Beer, qtyBefore: number, qty: number, lot: string | null = null) => ({ skuId: beer.skuId, lotId: lot, qtyBefore, qty });
+const count = (lines: object[], extra: object = {}, requestId: string = crypto.randomUUID()) =>
+  runCommand("record_bin_count", { binId: place.binId, lines, ...extra }, ctx, { requestId, correlationId: requestId });
+
+beforeEach(async () => {
+  breweryId = (await makeBrewery()).id;
+  ctx = await makeStaffCtx(breweryId, "warehouse");
+  const location = await seedLocation(breweryId);
+  place = { locationId: location.id, binId: location.binId };
+  pils = await seedCatalog(breweryId, { product: "Pils", sku: "Pils case", bblPerUnit: 0.1 });
+  stout = await seedCatalog(breweryId, { product: "Stout", sku: "Stout case", bblPerUnit: 0.1 });
+  const run = await ins("packaging_runs", { brewery_id: breweryId, brand_id: pils.brandId, planned_on: day(9), created_by: ctx.userId });
+  lotId = (await ins("lots", { brewery_id: breweryId, packaging_run_id: run.id, brand_id: pils.brandId, code: "BIN-LOT", packaged_on: day(9) })).id;
+  await stock(pils, 10, { lot_id: lotId });
+  await stock(pils, 4);
+  await stock(stout, 6);
+});
+
+it("posts one adjustment per line that differs, by lot, and replays the same request once", async () => {
+  const requestId = crypto.randomUUID();
+  const lines = [line(pils, 10, 8, lotId), line(pils, 4, 5), line(stout, 6, 6)];
+  const saved = await count(lines, {}, requestId);
+  expect(saved).toEqual({ counted: 3, adjusted: 2 });
+  expect(await count(lines, {}, requestId)).toEqual(saved);
+  expect(adjustments()).toEqual([`${pils.skuId}|${lotId}|-2|${day(0)}|Bin count`, `${pils.skuId}|none|1|${day(0)}|Bin count`]);
+});
+
+it("saves nothing when stock moved after the sheet was opened", async () => {
+  await stock(stout, -1);
+  await expect(count([line(pils, 10, 8, lotId), line(stout, 6, 5)])).rejects.toMatchObject({ status: 409, message: "Stock changed while you counted: Stout case is now 5. Count each beer that changed again." });
+  expect(adjustments()).toEqual([]);
+});
+
+it("refuses the taproom's own beer, which Weekly count owns", async () => {
+  await admin.from("locations").update({ uses: ["warehouse", "taproom"] }).eq("id", place.locationId);
+  const owned = "This bin holds the taproom's beer. Use Weekly count.";
+  // With no bin marked, every bin here is the taproom's.
+  await expect(count([line(stout, 6, 5)])).rejects.toThrow(owned);
+  const other = await ins("bins", { brewery_id: breweryId, location_id: place.locationId, name: "Tap cooler", for_taproom: true });
+  expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
+  await admin.from("bins").update({ for_taproom: false }).eq("id", other.id);
+  await admin.from("bins").update({ for_taproom: true }).eq("id", place.binId);
+  await expect(count([line(stout, 5, 4)])).rejects.toThrow(owned);
+});
+
+it("refuses a beer a started packaging run is making, until the run closes or is cancelled", async () => {
+  const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: stout.brandId, planned_on: day(9), planned_bbl: 10, created_by: ctx.userId });
+  const start = async () => {
+    const run = await ins("packaging_runs", { brewery_id: breweryId, brand_id: stout.brandId, batch_id: batch.id, planned_on: day(0), started_at: new Date().toISOString(), created_by: ctx.userId });
+    await ins("packaging_run_outputs", { brewery_id: breweryId, run_id: run.id, sku_id: stout.skuId, qty_planned: 20 });
+    return run.id as string;
+  };
+  const end = async (id: string, how: { closed_at: string } | { cancelled_at: string }) => {
+    const { error } = await admin.from("packaging_runs").update(how).eq("id", id);
+    if (error) throw error;
+  };
+  const run = await start();
+  await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case is on a packaging run that is still open. Close the run first, or leave this beer blank.");
+  expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
+  await end(run, { closed_at: new Date().toISOString() });
+  expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
+  // A cancelled run keeps its start time and never closes.
+  await end(await start(), { cancelled_at: new Date().toISOString() });
+  expect(await count([line(stout, 5, 4)])).toEqual({ counted: 1, adjusted: 1 });
+});
+
+it("dates a late count the day it was taken, unless that beer moved since", async () => {
+  expect(await count([line(stout, 6, 5)], { countedOn: day(2) })).toEqual({ counted: 1, adjusted: 1 });
+  expect(adjustments()).toEqual([`${stout.skuId}|none|-1|${day(2)}|Bin count`]);
+  await stock(pils, -1, { occurred_on: day(1) });
+  await expect(count([line(pils, 3, 3)], { countedOn: day(2) })).rejects.toThrow(/Pils case moved after .* so this count cannot be dated that day/);
+  await expect(count([line(stout, 5, 4)], { countedOn: day(-1) })).rejects.toThrow("a count cannot be dated in the future");
+});
+
+it("names a retired beer it cannot adjust, and accepts one that matches", async () => {
+  await admin.from("skus").update({ active: false }).eq("id", stout.skuId);
+  expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
+  await expect(count([line(stout, 6, 5)])).rejects.toThrow("Stout case is retired, so its stock cannot change. Restore it in Catalog, or leave it blank.");
+});
+
+it("refuses a line twice, a part package, and a role that cannot adjust stock", async () => {
+  await expect(count([line(stout, 6, 5), line(stout, 6, 4)])).rejects.toThrow("count each beer and lot once");
+  await expect(count([line(stout, 6, 5.5)])).rejects.toThrow();
+  await expect(count([])).rejects.toThrow();
+  const sales = await makeStaffCtx(breweryId, "sales");
+  await expect(runCommand("record_bin_count", { binId: place.binId, lines: [line(stout, 6, 5)] }, sales)).rejects.toMatchObject({ status: 403 });
+  const elsewhere = await seedLocation((await makeBrewery()).id);
+  await expect(count([line(stout, 6, 5)], { binId: elsewhere.binId })).rejects.toThrow("bin not found");
+  expect(adjustments()).toEqual([]);
+});

@@ -381,6 +381,25 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "receive_stock_transfer", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "transferId": "00000000-0000-0000-0000-000000000000", "lines": [ { "lineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ] } }'
 ```
 
+## record_bin_count [#record_bin_count]
+
+`command` · admin, warehouse
+
+Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read, a counted beer is on an open packaging run, or the bin holds the taproom's beer (record_taproom_count)
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `binId` | uuid | yes |
+| `lines` | array of object | yes |
+| `countedOn` | date (YYYY-MM-DD) | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "record_bin_count", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "binId": "00000000-0000-0000-0000-000000000000", "lines": [ { "skuId": "00000000-0000-0000-0000-000000000000", "lotId": "00000000-0000-0000-0000-000000000000", "qtyBefore": 1, "qty": 1 } ] } }'
+```
+
 ## record_movement [#record_movement]
 
 `command` · admin, warehouse

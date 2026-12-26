@@ -1,0 +1,67 @@
+-- record_bin_count: one count of the beer in a warehouse bin. It posts an
+-- adjustment for each line that differs, through record_inventory_movement, so
+-- that function's rules (counted day, filed reports, lots) hold here unrepeated.
+-- The taproom's beer belongs to Weekly count, which records a shortage as sold.
+create function public.record_bin_count(p_brewery uuid, p_bin uuid, p_counted_on date, p_lines jsonb, p_request_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_replay jsonb; v_bin public.bins; v_line record; v_now numeric; v_adjusted integer := 0;
+begin
+  perform private.assert_staff(p_brewery, array['admin','warehouse']::public.staff_role[]);
+  v_replay := private.claim_command_request(p_brewery, 'record_bin_count', p_request_id,
+    jsonb_build_object('bin', p_bin, 'counted_on', p_counted_on, 'lines', p_lines));
+  if v_replay is not null then return v_replay; end if;
+  if jsonb_array_length(p_lines) = 0 then raise exception 'a count needs at least one beer'; end if;
+  if (select count(*) <> count(distinct (value->>'sku_id', value->>'lot_id')) from jsonb_array_elements(p_lines)) then
+    raise exception 'count each beer and lot once';
+  end if;
+
+  -- Cellar first, then the ledger, as every other writer does. The first holds
+  -- packaging runs still, the second holds stock still, until this count saves.
+  perform private.lock_cellar_workflow(p_brewery);
+  perform private.lock_ledger(p_brewery, 'inventory_movements');
+  select * into v_bin from public.bins where id = p_bin and brewery_id = p_brewery;
+  if not found then raise exception 'bin not found'; end if;
+  if exists (select 1 from public.locations where id = v_bin.location_id and 'taproom' = any(uses))
+    and (v_bin.for_taproom or not exists (select 1 from public.bins where location_id = v_bin.location_id and for_taproom)) then
+    raise exception 'This bin holds the taproom''s beer. Use Weekly count.';
+  end if;
+
+  for v_line in
+    select line.*, sku.name, sku.active, row_number() over () as line_no
+    from jsonb_to_recordset(p_lines) as line(sku_id uuid, lot_id uuid, qty_before numeric, qty numeric)
+    left join public.skus sku on sku.id = line.sku_id and sku.brewery_id = p_brewery
+  loop
+    if v_line.name is null then raise exception 'SKU not found'; end if;
+    if v_line.qty is null or v_line.qty < 0 or v_line.qty <> trunc(v_line.qty) then
+      raise exception 'count whole packages, zero or more';
+    end if;
+    v_now := private.bin_stock_on_hand(p_brewery, p_bin, v_line.sku_id, null, null, null, v_line.lot_id);
+    if v_now is distinct from v_line.qty_before then
+      raise exception 'Stock changed while you counted: % is now %. Count each beer that changed again.',
+        v_line.name, pg_catalog.trim_scale(v_now) using errcode = 'MG409';
+    end if;
+    -- An open run's packages can be on the shelf already, and closing it adds them.
+    if exists (select 1 from public.packaging_runs run join public.packaging_run_outputs output on output.run_id = run.id
+      where run.brewery_id = p_brewery and run.started_at is not null and run.closed_at is null and run.cancelled_at is null
+        and output.sku_id = v_line.sku_id) then
+      raise exception '% is on a packaging run that is still open. Close the run first, or leave this beer blank.', v_line.name;
+    end if;
+    -- The difference is measured from stock now, so it fits an earlier day only if nothing moved since.
+    if exists (select 1 from public.inventory_movements where brewery_id = p_brewery and bin_id = p_bin
+      and sku_id = v_line.sku_id and lot_id is not distinct from v_line.lot_id and occurred_on > p_counted_on) then
+      raise exception '% moved after %, so this count cannot be dated that day. Leave it blank and enter its difference with Record movement.', v_line.name, p_counted_on;
+    end if;
+    continue when v_line.qty = v_now;
+    if not v_line.active then
+      raise exception '% is retired, so its stock cannot change. Restore it in Catalog, or leave it blank.', v_line.name;
+    end if;
+    -- Each adjustment is a request of its own there; its id is made from this one's.
+    perform public.record_inventory_movement(p_brewery, v_line.sku_id, v_bin.location_id, p_bin, v_line.qty - v_now, 'adjustment',
+      null, null, 'Bin count', md5(p_request_id::text || v_line.line_no)::uuid, v_line.lot_id, p_counted_on => p_counted_on);
+    v_adjusted := v_adjusted + 1;
+  end loop;
+  return private.complete_command_request(p_request_id, jsonb_build_object('counted', jsonb_array_length(p_lines), 'adjusted', v_adjusted));
+end $$;
+revoke all on function public.record_bin_count(uuid, uuid, date, jsonb, uuid) from public, anon;
+grant execute on function public.record_bin_count(uuid, uuid, date, jsonb, uuid) to authenticated;
