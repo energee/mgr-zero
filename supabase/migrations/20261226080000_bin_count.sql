@@ -4,11 +4,11 @@
 create function private.assert_beer_countable(p_brewery uuid, p_bin uuid, p_sku uuid, p_brand uuid, p_name text)
 returns void language plpgsql stable set search_path = '' as $$
 begin
-  -- Closing a started run adds its packages.
-  if exists (select 1 from public.packaging_runs run join public.packaging_run_outputs output on output.run_id = run.id
+  -- Closing a started run adds its packages. Any package of its beer can still join the run, so match the beer.
+  if exists (select 1 from public.packaging_runs run
     where run.brewery_id = p_brewery and run.started_at is not null and run.closed_at is null and run.cancelled_at is null
-      and output.sku_id = p_sku) then
-    raise exception '% is on a packaging run that is still open. Close the run first, or leave this beer blank.', p_name;
+      and run.brand_id = p_brand) then
+    raise exception '% may be from a packaging run that is still open. Close the run first, or leave this beer blank.', p_name;
   end if;
   -- Reconciling an emptied tank adds its packages. The beer is the batch's brand, else its run's; with neither it could be any.
   if exists (select 1 from public.vessel_occupancies stay join public.batches batch on batch.id = stay.batch_id

@@ -69,7 +69,10 @@ it("refuses a beer a started packaging run is making, until the run closes or is
     if (error) throw error;
   };
   const run = await start();
-  await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case is on a packaging run that is still open. Close the run first, or leave this beer blank.");
+  await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case may be from a packaging run that is still open. Close the run first, or leave this beer blank.");
+  // Any package of the run's beer can be added before it closes, so one the run does not list may be from it too.
+  await admin.from("packaging_run_outputs").delete().eq("run_id", run).throwOnError();
+  await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case may be from a packaging run that is still open.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
   await end(run, { closed_at: new Date().toISOString() });
   expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
