@@ -33,7 +33,7 @@ const available: ShipSources = { bins: [{ id: "bin", name: "Cold", location_id: 
 
 type View = {
   quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
-  onQuantity: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
+  onQuantity: (id: string, value: string) => void; onReason: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
   sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
 };
 let tab: Map<string, string>;
@@ -54,6 +54,7 @@ const notice = (view: { notice: ReactNode }) => view.notice ? renderToStaticMark
 const split: ShipmentAllocations = { a: [{ key: "bin:one", qty: "3", toBinId: "" }, { key: "bin:two", qty: "2", toBinId: "" }] };
 function enter() {
   load().onQuantity("a", "5");
+  draw().onReason("a", "one case dented");
   draw().sources.props.onChange(split);
   draw().onCarrier("Own truck");
   draw().onShippedOn("2026-12-30");
@@ -140,6 +141,16 @@ it("is private to one order, and leaves with a shipped order or an untouched for
   // A source added and then removed leaves its line with an empty list.
   load().sources.props.onChange({ a: [] });
   expect(tab.has(key)).toBe(false);
+});
+
+it("holds a short order until its line has a reason (#2528)", () => {
+  enter();
+  draw().onReason("a", " ");
+  draw().submit();
+  expect(harness.run).not.toHaveBeenCalled();
+  draw().onReason("a", "one case dented");
+  draw().submit();
+  expect(harness.run).toHaveBeenCalledOnce();
 });
 
 it("says when kept choices cannot be read or kept", () => {
