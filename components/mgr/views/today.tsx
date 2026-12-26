@@ -13,13 +13,16 @@ export function TodayView({
   emptyAction,
   linkRows,
   notice,
+  noticeWaiting = false,
 }: {
   model: TodayViewModel;
   footer?: ReactNode;
   emptyAction?: ReactNode;
   linkRows?: boolean;
-  /** Live: the agent changes waiting for this person, when there are any. */
+  /** Live: the agent changes waiting for this person or recently expired, when there are any. */
   notice?: ReactNode;
+  /** The notice names something still to decide, not only expired changes. */
+  noticeWaiting?: boolean;
 }) {
   const actions = model.actions ?? [];
   const salesLinks = model.salesLinks ?? [];
@@ -31,9 +34,9 @@ export function TodayView({
       {actions.length === 1 && E.btn(actions[0].label, "g", actions[0].href)}
       {actions.length > 1 && E.btns(actions.map((a) => [a.label, "g", a.href]))}
       {salesLinks.length > 0 && E.ttl("Your queue")}
-      {/* A notice is something waiting, so the empty state would contradict it. */}
+      {/* Something waiting to be decided would contradict the empty state. */}
       {model.empty
-        ? !notice && (
+        ? !noticeWaiting && (
           <div className={salesLinks.length ? undefined : "flex flex-1 flex-col gap-3"}>
             {E.blank(model.empty)}
             {salesLinks.length > 0 && E.polite("Drafts and open balances are in their own lists.")}

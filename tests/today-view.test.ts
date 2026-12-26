@@ -39,6 +39,13 @@ describe("Today row titles", () => {
 });
 
 describe("Today states", () => {
+  it("still says nothing is due when the only notice is an expired change", () => {
+    const today = (noticeWaiting: boolean) => renderToStaticMarkup(createElement(TodayView, { model: toTodayViewProps({ items: [] }), notice: "AGENT CHANGES", noticeWaiting }));
+    expect(today(false)).toContain("AGENT CHANGES");
+    expect(today(false)).toContain("No tasks due in your queue");
+    expect(today(true)).toContain("AGENT CHANGES");
+    expect(today(true)).not.toContain("No tasks due in your queue");
+  });
   it("keeps ingredient reconciliation separate for each turn and opens the batch, not a reading", () => {
     const pending: TodayItem = {
       ...item("record-1", null, "ingredients_pending"),

@@ -85,7 +85,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     onSubmit?.({ signedBy, reason: reason || undefined, note, transferRefused, refused: outcome.refused });
   }
   return <>
-    {blocked && E.note("An earlier delivery action may have completed. Use Retry saved request before editing or choosing either action.")}
+    {blocked && E.note("An earlier attempt may have gone through. Use Retry saved request before changing anything here.")}
     <fieldset disabled={busy || blocked} className="flex min-w-0 flex-col gap-2">
     {transfer ? E.row("Transfer refused", "Stock stays in transit", E.sw(transferRefused, "Transfer refused", setTransferRefused)) : outcome.rows.map((line) => <Fragment key={line.key}>
       {E.edit(`${line.title} · refused`, line.value, "number", undefined, {
@@ -97,7 +97,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     {hasRefusal && <>
       {E.pick("Refusal reason", reason, REFUSAL_REASONS.map((value) => ({ value, label: REFUSAL_LABEL[value] })), { onChange: setReason, required: true })}
       {E.edit("Refusal note", note, "text", undefined, { onChange: setNote, required: reason === "other" })}
-      {E.note("Refused beer closes on this order. Stock returns only after a physical check-in. Redelivery of refused beer needs a new order.")}
+      {!transfer && E.note("Refused beer closes on this order. Stock returns only after it is checked in; redelivery needs a new order.")}
     </>}
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: setSignedBy, required: !fullRefusal })}
     {error && E.status(error, "w")}
