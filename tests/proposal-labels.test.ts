@@ -442,18 +442,18 @@ describe("a change that replaces every line of a record", () => {
     const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-06", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
     const record = await ins("packaging_material_records", { brewery_id: adminCtx.breweryId, run_id: run.id, planned: [], created_by: adminCtx.userId });
     const [caps, broken, untouched] = await Promise.all(["Spare caps", "Broken caps", "Untouched caps"].map(name => seedMaterial(adminCtx.breweryId, { name, category: "packaging", uom: "each" })));
-    for (const [name, materialId, used, loss] of [["Floor malt", floorMaltId, 30, 2], ["Spare caps", caps, 24, 2], ["Broken caps", broken, 0, 12], ["Untouched caps", untouched, 0, 0]] as const) {
+    for (const [name, materialId, used, loss, unused] of [["Floor malt", floorMaltId, 30, 2, 0], ["Spare caps", caps, 24, 2, 6], ["Broken caps", broken, 0, 12, 0], ["Untouched caps", untouched, 0, 0, 0]] as const) {
       await ins("packaging_material_actuals", {
         brewery_id: adminCtx.breweryId, record_id: record.id, material_id: materialId, location_id: locationId, bin_id: binId, lot_id: null,
-        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: loss, qty_unused: 0,
+        material_name: name, unit: "each", location_name: "Main warehouse", bin_name: "Cold", qty_used: used, qty_loss: loss, qty_unused: unused,
       });
     }
     const rows = await labelProposal(adminCtx, "correct_packaging_material_record", {
       recordId: record.id, reason: "Recount", actuals: [{ materialId: floorMaltId, locationId, binId, lotId: null, used: 28, loss: 4, unused: 0 }],
     });
-    // What was used and what was lost both go back into stock. A line with neither loses nothing.
+    // What was used and lost goes back into stock, and the unused note is dropped. A line with none of them loses nothing.
     expect(removed(rows).sort((a, b) => b.removed!.localeCompare(a.removed!))).toEqual([
-      { removed: "Spare caps", before: "24 used, 2 lost", value: null }, { removed: "Broken caps", before: "0 used, 12 lost", value: null },
+      { removed: "Spare caps", before: "24 used, 2 lost, 6 unused", value: null }, { removed: "Broken caps", before: "0 used, 12 lost, 0 unused", value: null },
     ]);
     expect(rows.find(r => r.field === "actuals[0].used")).toMatchObject({ value: 28, before: 30 });
     expect(rows.find(r => r.field === "actuals[0].loss")).toMatchObject({ value: 4, before: 2 });

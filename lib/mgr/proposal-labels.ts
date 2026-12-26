@@ -173,7 +173,7 @@ const LINES_REPLACED: Record<string, LinesReplaced> = {
   correct_packaging_material_record: {
     record: "recordId", list: "actuals", items: ["materialId"], quantity: "used",
     columns: { used: "qty_used", loss: "qty_loss", unused: "qty_unused", ...MATERIAL_SOURCE },
-    lost: line => line.qty_used || line.qty_loss ? `${line.qty_used} used, ${line.qty_loss} lost` : undefined,
+    lost: line => line.qty_used || line.qty_loss || line.qty_unused ? `${line.qty_used} used, ${line.qty_loss} lost, ${line.qty_unused} unused` : undefined,
   },
   // A stop has a place on its route, not a quantity: a bare 2 would read as two of something.
   save_route: {
