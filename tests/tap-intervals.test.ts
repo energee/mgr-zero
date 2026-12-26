@@ -529,6 +529,16 @@ it("a location stays a taproom while a keg is on tap there", async () => {
   await expect(stopBeingTaproom()).resolves.toMatchObject({ uses: ["warehouse"] });
 });
 
+it("a location that lost Taproom with a keg still on tap says how to save it", async () => {
+  const f = await fixture(), staff = await makeStaffCtx(f.brewery.id, "admin"), keg = await open(f); assert(keg !== null);
+  const save = (uses: string[]) => runCommand("update_location", { locationId: f.location.id, name: "Renamed", uses }, staff);
+  sql(`update public.locations set uses = '{warehouse}' where id = '${f.location.id}'`); // as MGR once allowed
+  await expect(save(["warehouse"])).rejects.toThrow("select Taproom until every keg is off tap");
+  await save(["warehouse", "taproom"]);
+  await kick(f, keg.id);
+  await expect(save(["warehouse"])).resolves.toMatchObject({ name: "Renamed", uses: ["warehouse"] });
+});
+
 it("a location stays a taproom while a keg is just being tapped there", async () => {
   const f = await fixture(), staff = await makeStaffCtx(f.brewery.id, "admin"), bartender = await staffSession(f.ctx.userId);
   try {

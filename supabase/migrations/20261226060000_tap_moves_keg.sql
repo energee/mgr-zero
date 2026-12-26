@@ -192,7 +192,7 @@ begin
      $new$  if v_row.id is null then raise exception 'location not found'; end if;
   -- After the update, because that waits for any keg being tapped here right now.
   if not 'taproom' = any(v_uses) and exists (select 1 from public.tap_intervals where brewery_id = p_brewery and location_id = p_id and closed_at is null) then
-    raise exception 'take every keg off tap before this location stops being a taproom';
+    raise exception 'kegs are on tap here: select Taproom until every keg is off tap';
   end if;$new$)
   ) as patches(function_name, old_text, new_text)
   loop
