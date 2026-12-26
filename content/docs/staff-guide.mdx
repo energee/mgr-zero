@@ -1228,7 +1228,7 @@ Count a whole bin at once and MGR works out the differences. Admin and Warehouse
 
 1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
    - Close or cancel open packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses those beers, because finishing the paperwork adds their packages.
-   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is marked in transit.
+   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is marked in transit, in the bin it left and the bin it is going to.
    - Record the return of beer refused at a [delivery](#check-in-refused-beer). MGR refuses that beer, because the return adds it back.
    - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).
 2. Check **Counted on**. It starts on today, and the first count you type keeps that day.
@@ -1241,6 +1241,7 @@ Each row that differs posts an **Adjustment** with the note *Bin count*. A row t
 - **Stock changed while you counted** means a shipment or another entry moved that beer. MGR reads the stock again and blanks each row that changed. Count those again, then select **Record count**. The other rows keep what you typed.
 - A beer that is in the bin but not listed has no stock recorded there. Use **Record movement** to add it as an **Adjustment**.
 - For an earlier **Counted on**, a beer that moved after that day is refused. MGR cannot tell when on that day you counted, so also leave blank any beer that moved later the same day. [Work out the difference](#count-late) for both.
+- A beer MGR shows as a part package, such as 7.5 cases after a part case shipped, is refused because this sheet counts whole packages. Leave it blank and enter any difference with **Record movement**.
 - A retired beer can match, but its stock cannot change. Restore it in Catalog first, or leave it blank.
 
 A bin that shows **Weekly count** instead holds the taproom's beer. That count records what is missing as sold. At a location used as a taproom, this is the [taproom bin](#taproom-bin), or every bin until an Admin names one.

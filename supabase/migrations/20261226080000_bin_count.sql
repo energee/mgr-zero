@@ -17,11 +17,11 @@ begin
       and coalesce(batch.intended_brand_id, run.brand_id, p_brand) = p_brand) then
     raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', p_name;
   end if;
-  -- Receiving a transfer takes what was picked out of this bin.
+  -- Receiving a transfer takes what was picked out of one bin and adds it to the other.
   if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
     where transfer.brewery_id = p_brewery and transfer.status = 'in_transit'
-      and moving.from_bin_id = p_bin and moving.sku_id = p_sku and moving.qty_picked > 0) then
-    raise exception '% left on a transfer that is not received yet. Receive it first, or leave this beer blank.', p_name;
+      and p_bin in (moving.from_bin_id, moving.to_bin_id) and moving.sku_id = p_sku and moving.qty_picked > 0) then
+    raise exception '% is on a transfer that is not received yet. Receive it first, or leave this beer blank.', p_name;
   end if;
   -- Checking in or crediting a refused delivery adds its beer, to a bin chosen then.
   if exists (select 1 from public.refused_delivery_returns
@@ -74,6 +74,11 @@ begin
       raise exception 'Stock changed while you counted: % is now %. Count each beer that changed again.',
         v_line.name, pg_catalog.trim_scale(v_now) using errcode = 'MG409';
     end if;
+    -- Orders can ship part cases. A whole-package count of what is left would round it.
+    if v_now <> trunc(v_now) then
+      raise exception 'MGR has % of %, and this sheet counts whole packages. Leave it blank and enter any difference with Record movement.',
+        pg_catalog.trim_scale(v_now), v_line.name;
+    end if;
     perform private.assert_beer_countable(p_brewery, p_bin, v_line.sku_id, v_line.brand_id, v_line.name);
     -- The difference is measured from stock now, so it fits an earlier day only if nothing moved since.
     if exists (select 1 from public.inventory_movements where brewery_id = p_brewery and bin_id = p_bin
@@ -86,7 +91,7 @@ begin
     end if;
     -- record_inventory_movement wants a different request id for each adjustment, so make one per line from this count's.
     perform public.record_inventory_movement(p_brewery, v_line.sku_id, v_bin.location_id, p_bin, v_line.qty - v_now, 'adjustment',
-      null, null, 'Bin count', md5(p_request_id::text || v_line.line_no)::uuid, v_line.lot_id, p_counted_on => p_counted_on);
+      null, null, 'Bin count', private.import_request_id(p_request_id, 'bin-count:' || v_line.line_no), v_line.lot_id, p_counted_on => p_counted_on);
     v_adjusted := v_adjusted + 1;
   end loop;
   return private.complete_command_request(p_request_id, jsonb_build_object('counted', jsonb_array_length(p_lines), 'adjusted', v_adjusted));

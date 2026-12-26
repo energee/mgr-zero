@@ -385,7 +385,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read, a counted beer is on an open packaging run, in unreconciled tank packaging, on a transfer not yet received or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)
+Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer is on an open packaging run, in unreconciled tank packaging, on a transfer not yet received or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)
 
 | Field | Type | Required |
 | --- | --- | --- |

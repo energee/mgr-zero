@@ -92,13 +92,16 @@ it("refuses a beer whose emptied tank still has packaging to reconcile", async (
   expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
 });
 
-it("refuses a beer that left this bin on a transfer nobody has received", async () => {
+it("refuses a beer on a transfer nobody has received, in the bin it left and the bin it is going to", async () => {
   const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
   const transfer = await ins("stock_transfers", { brewery_id: breweryId, from_location_id: place.locationId, to_location_id: taproom.id, created_by: ctx.userId, status: "in_transit" });
-  await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: stout.skuId, qty: 2, qty_picked: 2, from_bin_id: place.binId, to_bin_id: taproom.binId });
+  const moving = await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: stout.skuId, qty: 2, qty_picked: 2, from_bin_id: place.binId, to_bin_id: taproom.binId });
   // Asked for but picked at zero, so none of it left.
   await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: pils.skuId, qty: 2, qty_picked: 0, from_bin_id: place.binId, to_bin_id: taproom.binId });
-  await expect(count([line(stout, 6, 4)])).rejects.toThrow("Stout case left on a transfer that is not received yet. Receive it first, or leave this beer blank.");
+  await expect(count([line(stout, 6, 4)])).rejects.toThrow("Stout case is on a transfer that is not received yet. Receive it first, or leave this beer blank.");
+  const { data: bins } = await admin.from("bins").select("id").eq("location_id", place.locationId).neq("id", place.binId);
+  await admin.from("stock_transfer_lines").update({ from_bin_id: bins![0].id, to_bin_id: place.binId }).eq("id", moving.id);
+  await expect(count([line(stout, 6, 8)])).rejects.toThrow("Stout case is on a transfer that is not received yet.");
   expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
   // Picked but still here: the shelf and the books agree.
   await admin.from("stock_transfers").update({ status: "picked" }).eq("id", transfer.id);
@@ -130,6 +133,11 @@ it("names a retired beer it cannot adjust, and accepts one that matches", async 
   await admin.from("skus").update({ active: false }).eq("id", stout.skuId);
   expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
   await expect(count([line(stout, 6, 5)])).rejects.toThrow("Stout case is retired, so its stock cannot change. Restore it in Catalog, or leave it blank.");
+});
+
+it("refuses to count a beer whose stock is a part package", async () => {
+  await stock(stout, -0.5);
+  await expect(count([line(stout, 5.5, 6)])).rejects.toThrow("MGR has 5.5 of Stout case, and this sheet counts whole packages. Leave it blank and enter any difference with Record movement.");
 });
 
 it("refuses a line twice, a part package, and a role that cannot adjust stock", async () => {
