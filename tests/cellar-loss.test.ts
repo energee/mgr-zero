@@ -296,7 +296,8 @@ describe("cellar loss dated on an earlier brewery day", () => {
     await runCommand("reattribute_loss", { adjustmentId: loss.adjustmentId, bbl: 1, classification: "destruction" }, owner);
     const updated = await runCommand("get_loss_review", period, owner) as { adjustment_id: string; remaining_bbl: string }[];
     expect(Number(updated.find(row => row.adjustment_id === loss.adjustmentId)!.remaining_bbl)).toBe(1);
-    expect(await reportedLoss()).toBe(before + 2);
+    // The reattributed barrel leaves the loss line in the loss's own month.
+    expect(await reportedLoss()).toBe(before + 1);
     expect(tankVolume(source.occupancyId)).toBe(0);
     const after = JSON.parse(sql(`select private.batch_volume_balance('${breweryId}','${source.batchId}')`, true)[0]);
     expect(after).toEqual(balance);

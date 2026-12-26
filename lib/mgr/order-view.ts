@@ -247,7 +247,7 @@ function orderSummary(
     return {
       rows: [{ label: "Keg deposits and fees", value: "Not finalized until submission" }],
       total: { label: "Items estimate", value: items },
-      note: "Saved lines at their captured prices. Keg deposits are set when the order is submitted; one-way keg fees are the sale channel's fees when the draft was last saved.",
+      note: "Prices and one-way keg fees are from the last save.",
     };
   }
   if (!deposits || lines.some((l) => l.one_way_fee_cents === undefined)) {
@@ -263,12 +263,12 @@ function orderSummary(
     ...(feeCents ? [{ label: "One-way keg fees", value: money(feeCents) }] : []),
   ];
   if (order.status === "cancelled") {
-    return { rows, total: { label: "Cancelled order amount · before tax", value: total }, note: "What the order came to when it was cancelled: history, not an amount to collect." };
+    return { rows, total: { label: "Cancelled order amount · before tax", value: total }, note: "Not an amount to collect." };
   }
   if (order.status === "shipped") {
-    return { rows, total: { label: "Order amount · before tax", value: total }, note: "Ordered quantities; not final invoiced amount. The invoice bills what shipped; tax is not included here." };
+    return { rows, total: { label: "Order amount · before tax", value: total }, note: "What was ordered. The invoiced amount can differ." };
   }
-  return { rows, total: { label: "Order amount · before tax", value: total }, note: "Ordered quantities and captured charges. Not an invoice or balance due. The shipped / invoiced amount can differ; tax is not included here." };
+  return { rows, total: { label: "Order amount · before tax", value: total }, note: "Not an invoice. The invoiced amount can differ." };
 }
 
 function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lines"]): string | undefined {

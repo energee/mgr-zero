@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { poNo } from "@/lib/mgr/doc-no";
 import { BUSINESS_DAY_CASES } from "./business-day-cases";
 import "@/lib/commands/all";
 
@@ -757,6 +758,8 @@ describe("planning: draft purchase orders from material gaps", () => {
     const cm = (await runCommand("upsert_vendor", { name: "Fieldstone Malt Group", leadTimeDays: 5 }, ctx)) as { id: string };
     const pale = (await runCommand("upsert_material", { name: "Pale malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
     const wheat = (await runCommand("upsert_material", { name: "Wheat malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 55, defaultVendorId: cm.id }, ctx)) as { id: string };
+    // One each is left on contract, so the draft splits wheat into a contracted line and an open one.
+    await runCommand("upsert_material_contract", { vendorId: cm.id, materialId: wheat.id, qtyCommitted: 1 }, ctx);
     const orphan = (await runCommand("upsert_material", { name: "Mystery yeast", category: "yeast", baseUom: "each", purchaseUom: "each" }, ctx)) as { id: string };
     // 90 business days out on a need 30 days away: buy-by is already past, so it is out of reach.
     const slow = (await runCommand("upsert_vendor", { name: "Slow Boat Rice", leadTimeDays: 90 }, ctx)) as { id: string };
@@ -795,11 +798,17 @@ describe("planning: draft purchase orders from material gaps", () => {
     expect(drafted.skipped.sort((x, y) => x.reason.localeCompare(y.reason))).toEqual([{ materialId: orphan.id, reason: "no_vendor" }, { materialId: hulls.id, reason: "out_of_reach" }]);
     const po = (await runCommand("get_purchase_order", { poId: drafted.purchaseOrderIds[0] }, ctx)) as { status: string; vendor_id: string; lines: { material_id: string; qty_ordered: number }[] };
     expect(po).toMatchObject({ status: "draft", vendor_id: cm.id });
-    expect(po.lines.map((l) => [l.material_id, l.qty_ordered]).sort()).toEqual([[pale.id, 9], [wheat.id, 2]].sort());
+    expect(po.lines.map((l) => [l.material_id, l.qty_ordered]).sort()).toEqual([[pale.id, 9], [wheat.id, 1], [wheat.id, 1]].sort());
 
     // The draft is not yet supply (only a sent PO is on order), so the gap stands until it is marked sent.
-    const again = (await runCommand("get_material_requirements", {}, ctx)) as { material_id: string; on_order: number }[];
+    type Drafted = { material_id: string; on_order: number; short: number; drafts: { poId: string; poNumber: string; qty: number }[] };
+    const again = (await runCommand("get_material_requirements", {}, ctx)) as Drafted[];
     expect(again.find((r) => r.material_id === pale.id)!.on_order).toBe(0);
+    // The gap names the draft instead, so Planning does not offer it a second time.
+    const poNumber = poNo((await admin.from("purchase_orders").select("po_no").eq("id", drafted.purchaseOrderIds[0]).single()).data!.po_no);
+    expect(again.find((r) => r.material_id === pale.id)).toMatchObject({ short: 470, drafts: [{ poId: drafted.purchaseOrderIds[0], poNumber, qty: 9 }] });
+    expect(again.find((r) => r.material_id === wheat.id)!.drafts).toEqual([{ poId: drafted.purchaseOrderIds[0], poNumber, qty: 2 }]);
+    expect(again.find((r) => r.material_id === orphan.id)!.drafts).toEqual([]);
 
     // #759: Planning shows only gaps; shortOnly asks Postgres for them instead of the page filtering.
     // Wheat fully covered: a requirement row with nothing short.
@@ -809,6 +818,11 @@ describe("planning: draft purchase orders from material gaps", () => {
     const gaps = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as { material_id: string; short: number }[];
     expect(gaps.map((g) => g.material_id).sort()).toEqual(all.filter((r) => r.short > 0).map((r) => r.material_id).sort());
     expect(gaps.map((g) => g.material_id)).not.toContain(wheat.id);
+
+    // A cancelled draft no longer holds the gap.
+    await runCommand("cancel_purchase_order", { poId: drafted.purchaseOrderIds[0], reason: "Ordered twice" }, ctx);
+    const cancelled = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as Drafted[];
+    expect(cancelled.find((r) => r.material_id === pale.id)!.drafts).toEqual([]);
   });
 });
 

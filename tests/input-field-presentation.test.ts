@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
+import { E } from "@/components/mgr/e";
 import { VendorView } from "@/components/mgr/views/vendor";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { InviteView } from "@/components/mgr/views/team-controls";
@@ -78,4 +79,30 @@ it("maps brewery customerPhone failures to the visible phone field", () => {
   expectFieldError(html, "Use a phone number.");
   expect(html).toContain("Customer-facing phone");
   expect(html).not.toContain("customerPhone");
+});
+
+it("keeps what a field or section means behind an ⓘ beside its name, not on the page", () => {
+  const help = "Shown to buyers in the portal.";
+  for (const field of [
+    E.edit("Phone", "", "text", undefined, { help }),
+    E.edit("Count", "", "number", undefined, { help }),
+    E.edit("Shipped on", "", "date", undefined, { help }),
+    E.pick("Kind", "", ["Hop"], { help }),
+    E.picks("Uses", [], ["Taproom"], { help }),
+    E.searchPick("Material", "", [], { help }),
+  ]) {
+    const html = renderToStaticMarkup(field);
+    expect(html).toMatch(/data-slot="field-label"[^>]*>([^<]+)<\/label><button[^>]*aria-label="About \1"/);
+    expect(html).not.toContain(help);
+  }
+  for (const heading of [
+    E.hd("Uses", undefined, E.help(help, "About Uses")),
+    E.hd("Uses", E.btn("Add"), E.help(help, "About Uses")),
+    E.ttl("Uses", "uses", E.help(help, "About Uses")),
+    E.group("Uses", E.help(help, "About Uses")),
+  ]) {
+    const html = renderToStaticMarkup(heading);
+    expect(html).toMatch(/>Uses<\/h[12]><button[^>]*aria-label="About Uses"/);
+    expect(html).not.toContain(help);
+  }
 });

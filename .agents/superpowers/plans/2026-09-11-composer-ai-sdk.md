@@ -17,8 +17,8 @@
 4. **Save proposals, tool outcomes and choices** through registered operations. Today a reload loses an uncommitted proposal. Keep old text conversations readable. Do not use localStorage or process memory as the record.
 5. **History.** Ask MGR opens only the latest conversation. Add a visible way to reopen earlier ones.
 6. **One active turn per conversation**, in order. The server does not enforce this today.
-7. **Shared per-brewery rate and spend admission.** Reserve budget atomically before generation and settle usage after. Counters inside one process do not count.
-8. **Provider data handling.** Check Gateway and provider settings against the design's zero-data-retention requirement before using real customer data.
+7. **Shared per-brewery rate and spend admission.** Reserve budget atomically before generation and settle usage after. Counters inside one process do not count. The spend part waits until a second brewery uses Ask MGR (owner, 2026-12-26).
+8. **Provider data handling.** Make Ask MGR use only providers that keep none of its data, before staff can use it (owner, 2026-12-26). The code does not ask for this yet.
 9. **Ambiguity evaluation.** Test the design's six golden phrases through the real prompt and tools. Add a complete, unambiguous counterpart for each, so needless questions fail too. Putting a phrase in a unit test's name is not a model evaluation.
 10. **Customer portal chat** (below).
 
@@ -74,6 +74,6 @@ A link to an ordinary form is a recovery path or a named UI-only boundary. It do
 - CI makes no real model calls.
 - Before enabling real data, run a bounded Gateway evaluation with synthetic brewery data. It needs the owner's explicit approval. Record task completion, useful questions, wrong proposals, latency and cost.
 - Staff inventory first, then the batches, then the portal. A rollback turns AI off and deletes no history.
-- Before a paid evaluation or enabling this, the owner has to set the model, a per-brewery spend limit and the provider data-handling policy.
+- Before a paid evaluation or enabling this, the owner has to choose the model and the monthly budget on the Vercel account.
 
 **Out of scope:** voice, Slack chat execution, autonomous background agents and unsolicited actions.

@@ -77,7 +77,7 @@ describe("purchase order and receipt decisions", () => {
     const original = { ...receipt, corrected_by_receipt_id: "replacement" };
     const model = toPostedReceiptViewProps({ id: "po", po_no: 1, status: "received", lines: [], receipts: [original] }, original.id, "/purchase-orders/po");
     expect(model?.correction).toBeUndefined();
-    expect(model?.info).toContain("superseded");
+    expect(model?.info).toContain("A newer correction replaced this receipt.");
     expect(model?.revisions).toContainEqual({ label: "Corrected receipt", href: "/purchase-orders/po?receipt=replacement" });
   });
 });
@@ -97,6 +97,12 @@ describe("material decisions", () => {
     const label = { ...gap, material_id: "label", label: true };
     expect(canDraftMaterialRequirement(label)).toBe(false);
     expect(action(supplyWorkflow("get_material_requirements", [label]), "draft_purchase_order_from_requirements")?.blockedBy).toBe("no_draftable_requirements");
+  });
+
+  it("does not offer a material again while a draft holds it", () => {
+    const held = { ...gap, drafts: [{ poId: "po", poNumber: "PO-0012", qty: 1 }] };
+    expect(canDraftMaterialRequirement(held)).toBe(false);
+    expect(canDraftMaterialRequirement({ ...held, drafts: [] })).toBe(true);
   });
 
   it("does not subtract open orders from a contract's already-net available commitment again", () => {
@@ -161,7 +167,7 @@ describe("keg and taproom decisions", () => {
     expect(canReturnKegs(0)).toBe(false);
     expect(canReturnKegs(1)).toBe(true);
     const html = renderToStaticMarkup(createElement(KegBalanceView, { model: { customer: "Customer", kegs: "0", deposits: "$20", rows: [{ key: "balance", title: "Pool", detail: "0 out", trailing: "$20", warning: true }] } }));
-    expect(html).toContain("deposit refund and returned-shell records separately");
+    expect(html).toContain("Check the deposit refund and the returned kegs");
   });
 
   it("withholds returns from retired pools while preserving their outstanding shells", () => {
@@ -184,7 +190,7 @@ describe("keg and taproom decisions", () => {
     const board = supplyWorkflow("list_open_taps", [{ sku_id: "own", not_in_inventory: true }, { sku_id: null, not_in_inventory: false }]);
     expect(board?.attention).toEqual(["tap_stock_missing", "guest_yield_unavailable"]);
     expect(action(board, "kick_keg")?.blockedBy).toBe("select_open_tap");
-    expect(board?.recovery).toContain("without moving inventory");
+    expect(board?.recovery).toContain("removes one keg from stock");
     expect(action(supplyWorkflow("list_open_taps", []), "kick_keg")).toBeUndefined();
     expect(supplyWorkflow("get_keg_report", { activePools: 1, bySize: [], customers: [], mismatches: [] })?.state).toBe("no_kegs_recorded");
   });
