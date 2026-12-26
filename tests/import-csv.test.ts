@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, importRowKey, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, importRowKey, importRowSummary, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
 it("parses BOM, CRLF, quoted commas/newlines and escaped quotes", () => {
   expect(parseCsv('\uFEFFname,note\r\n"A, B","one\r\ntwo ""quoted"""\r\n')).toEqual({ headers: ["name", "note"], rows: [["A, B", 'one\r\ntwo "quoted"']] });
 });
@@ -222,4 +222,39 @@ it("explains price bounds in readable cents while leaving payload values untouch
   const row = { saleChannelId: "Wholesale", priceGroupId: "House beer", formatId: "Half keg", unitPriceCents: "1.5" };
   expect(validateImportRow("channel_prices", row)).toEqual(["Unit price (cents) must be a whole number from 0 to 2,147,483,647 (100 cents = $1)"]);
   expect(row.unitPriceCents).toBe("1.5");
+});
+
+describe("importRowSummary (#2473)", () => {
+  const id = (n: number) => `a0000000-0000-4000-8000-00000000000${n}`, unknown = id(9);
+  const lookups = {
+    skus: [{ id: id(1), name: "Night Ferry Stout · Sixtel keg" }], locations: [{ id: id(2), name: "Demo Warehouse" }],
+    bins: [{ id: id(3), name: "Cold", location_id: id(2) }], channels: [{ id: id(4), name: "Wholesale" }],
+    groups: [{ id: id(5), name: "Demo Core" }], formats: [{ id: id(6), name: "Sixtel keg" }],
+    customers: [{ id: id(7), name: "Ridgeline Tavern" }],
+  };
+  const price = { saleChannelId: "Wholesale", priceGroupId: "Demo Core", formatId: "Sixtel keg" };
+
+  it("reads an opening balance as its SKU, location, bin and quantity, by name or by ID", () => {
+    const named = { skuId: " Night Ferry Stout · Sixtel keg ", locationId: "Demo Warehouse", binId: "Cold", qty: "500" };
+    const byId = { skuId: id(1).toUpperCase(), locationId: id(2), binId: id(3), qty: "500" };
+    for (const row of [named, byId]) expect(importRowSummary("opening_balances", row, lookups)).toBe("Night Ferry Stout · Sixtel keg · Demo Warehouse / Cold · 500");
+  });
+  it("shows an ID as typed when no record has it, and leaves blank cells out", () => {
+    expect(importRowSummary("opening_balances", { skuId: unknown, locationId: id(2), binId: "", qty: "5" }, lookups)).toBe(`${unknown} · Demo Warehouse · 5`);
+    expect(importRowSummary("opening_balances", {}, lookups)).toBe("");
+  });
+  it("reads a channel price in dollars, and as typed when it is not a whole number of cents", () => {
+    const summary = (unitPriceCents: string) => importRowSummary("channel_prices", { ...price, unitPriceCents }, lookups);
+    expect(summary(" 185 ")).toBe("Wholesale · Demo Core · Sixtel keg · $1.85");
+    for (const typed of ["1.85", "$185", "-185", "2147483648"]) expect(summary(typed)).toBe(`Wholesale · Demo Core · Sixtel keg · ${typed}`);
+    expect(importRowSummary("channel_prices", { saleChannelId: id(4), priceGroupId: id(5), formatId: id(6), unitPriceCents: "0" }, lookups)).toBe("Wholesale · Demo Core · Sixtel keg · $0.00");
+  });
+  it("reads a ship-to as its customer and label", () => {
+    for (const customerId of ["Ridgeline Tavern", id(7)]) expect(importRowSummary("ship_tos", { customerId, label: "Loading dock", city: "Erie" }, lookups)).toBe("Ridgeline Tavern · Loading dock");
+  });
+  it("keeps a customer's and a product's own name, empty when it is blank", () => {
+    expect(importRowSummary("customers", { name: " Al’s Bar ", type: "retailer" }, lookups)).toBe("Al’s Bar");
+    expect(importRowSummary("products_skus", { product: "Pils", sku_name: "Pils half keg" }, lookups)).toBe("Pils");
+    expect(importRowSummary("customers", { name: " " }, lookups)).toBe("");
+  });
 });

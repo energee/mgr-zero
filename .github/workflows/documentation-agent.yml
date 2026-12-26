@@ -34,7 +34,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      id-token: write
     outputs:
       changed: ${{ steps.validate.outputs.changed }}
       publishable: ${{ steps.pending.outputs.publishable }}

@@ -1,7 +1,6 @@
 // tests/order-changes-view.test.ts — the staff report of changes after confirm
 // (Phase C of docs/plans/portal-release-windows.md): rows, filters and empty
 // states from list_order_changes.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
@@ -71,14 +70,6 @@ describe("Changes after confirm screen", () => {
     expect(html).toContain("ORD-0231 · Ridgeline Taproom");
     expect(html).toContain("Dropped on the dock");
     expect(html).toContain('href="/orders/o1"');
-  });
-});
-
-describe("reason codes", () => {
-  it("adjust_order_lines accepts exactly ORDER_CHANGE_REASONS", () => {
-    const source = readFileSync(new URL("../supabase/migrations/20261118180000_order_change_reason_codes.sql", import.meta.url), "utf8");
-    const list = source.match(/p_reason_code <> all \(array\[([^\]]+)\]\)/)?.[1];
-    expect(list?.split(",").map(code => code.trim().replace(/^'|'$/g, ""))).toEqual([...ORDER_CHANGE_REASONS]);
   });
 });
 

@@ -131,17 +131,17 @@ defineQuery({
 
 defineCommand({
   name: "update_brewery",
-  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue",
+  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue (omit to keep the current value)",
   compensation: "Reverse with update_brewery and the previous values; after the first filing the timezone cannot change.",
   roles: ["admin"],
   input: z.object({
     name: z.string().trim().min(1).describe("The brewery's name"), timezone: z.string().trim().min(1),
     ttbRegistryNo: z.string().trim().optional(), customerPhone: phone.optional(),
-    readingDueHours,
+    readingDueHours: readingDueHours.optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_brewery", {
     p_brewery: ctx.breweryId, p_name: i.name, p_timezone: i.timezone, p_ttb_registry_no: i.ttbRegistryNo || null,
-    p_customer_phone: i.customerPhone || null, p_reading_due_hours: i.readingDueHours,
+    p_customer_phone: i.customerPhone || null, p_reading_due_hours: (i.readingDueHours ?? null) as number, // null keeps the saved hours
     p_request_id: execution.requestId,
   })),
 });

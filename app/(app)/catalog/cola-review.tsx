@@ -93,7 +93,9 @@ export function ColaReview({ brands, single = false }: { brands: ColaReviewBrand
     save: async () => {
       const record = records.find(record => record.ttbId === ttbId);
       if (!brand || !record || !details) return;
-      if (await action.run("upsert_brand_approval", colaApprovalInput(brand, record, details, imageUrl))) { setSaved(value => value + 1); next(); }
+      const input = colaApprovalInput(brand, record, details, imageUrl);
+      // An approval already on file locks its own row, as its edit form on the Brand page does.
+      if (await action.run("upsert_brand_approval", input, undefined, { target: input.id })) { setSaved(value => value + 1); next(); }
     },
     skip: next,
     close: () => changeOpen(false),

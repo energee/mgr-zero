@@ -82,16 +82,17 @@ describe("what closing a tap does to stock", () => {
   });
 
   it("says what each choice does to stock before it is saved", () => {
-    expect(tapStockNote(sheet("tap", null))).toBe("Tapping a keg does not change stock.");
+    expect(tapStockNote(sheet("tap", null))).toBeNull();
     expect(tapStockNote(sheet("kick", own))).toBe("One Porter leaves stock as a taproom sale.");
     expect(tapStockNote(sheet("swap", own))).toBe("One Porter leaves stock as a taproom sale.");
-    expect(tapStockNote(sheet("kick", own, { closeFill: .25 }))).toBe("Stock does not change. The keg can be tapped again.");
+    expect(tapStockNote(sheet("kick", own, { closeFill: .25 }))).toBe("Nothing leaves stock. The keg can be tapped again.");
     expect(tapStockNote(sheet("kick", own, closingFields("Quality hold")))).toBeNull();
-    expect(tapStockNote(sheet("kick", guest))).toBe("A guest keg is not in stock, so stock does not change.");
+    expect(tapStockNote(sheet("kick", guest))).toBe("A guest keg is not in stock, so nothing leaves stock.");
+    expect(tapStockNote(sheet("kick", { ...own, not_in_inventory: true }))).toBe("One Porter leaves stock only if one here is free: not picked, and not on another tap.");
   });
 
   it("speaks up after an empty kick or swap only when there was no keg to remove", () => {
-    const none = "Porter came off tap, but MGR had no unpicked keg of it here to take out of stock. Check the stock at this location.";
+    const none = "Porter came off tap, but MGR had no free keg of it here to take out of stock: any left are picked or on another tap. Check the stock at this location.";
     expect(missingKegNotice(sheet("kick", own), { movement_id: null })).toBe(none);
     expect(missingKegNotice(sheet("swap", own), { outgoing: { movement_id: null } })).toBe(none);
     expect(missingKegNotice(sheet("kick", own), { movement_id: id })).toBeUndefined();

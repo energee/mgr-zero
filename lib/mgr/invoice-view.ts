@@ -76,7 +76,8 @@ export type InvoiceViewModel = {
   mappings?: InvoiceMappingView[];
   /** Payments recorded in MGR, newest received first, voided ones included. */
   payments: InvoicePaymentView[];
-  hasLocalBalanceDue: boolean;
+  /** What is still owed in MGR, which a write-off gives up; null when nothing is, or MGR does not own the balance. */
+  localBalanceCents: number | null;
   /** The most a payment may be (the balance) when record_invoice_payment would
    *  accept one, or null when the invoice takes no payment: the same refusals,
    *  said here, not in the page. */
@@ -332,7 +333,7 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
     // not_synced invoice (from before the books opened) is never pushed (#1515).
     mappings: snapshot.localPaidCents > 0 || invoice.qbo_sync_status === "not_synced" ? undefined : mappings,
     payments: snapshot.payments.map(paymentView),
-    hasLocalBalanceDue: settlement.hasLocalBalanceDue,
+    localBalanceCents: settlement.hasLocalBalanceDue ? settlement.balance : null,
     paymentBalanceCents: settlement.paymentBalanceCents,
   };
 }

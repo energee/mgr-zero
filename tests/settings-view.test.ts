@@ -148,11 +148,12 @@ describe("packaging operating defaults", () => {
     expect(getCommandDefinition("set_brewery_operating_defaults")?.input.safeParse(action.run.mock.calls[0][1]).success).toBe(true);
   });
 
-  it("saves brewery details without changing the stored reading hours", () => {
+  it("saves brewery details without sending the reading hours, which Production defaults owns", () => {
     action.run.mockReset();
     const live = SettingsForm({ brewery: { ...brewery, fermentation_reading_due_hours: 36 } });
     live.props.onSave({ ...live.props.initial, name: "Renamed" });
-    expect(action.run).toHaveBeenCalledExactlyOnceWith("update_brewery", expect.objectContaining({ name: "Renamed", readingDueHours: 36 }), expect.any(Function));
+    expect(action.run).toHaveBeenCalledExactlyOnceWith("update_brewery", expect.objectContaining({ name: "Renamed" }), expect.any(Function));
+    expect(action.run.mock.calls[0][1]).not.toHaveProperty("readingDueHours");
   });
 
   it("sends the typed hours and days as numbers", () => {

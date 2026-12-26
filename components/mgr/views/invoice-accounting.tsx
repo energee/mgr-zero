@@ -5,6 +5,7 @@ import { useState, type FormEventHandler } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { money } from "@/lib/mgr/money";
 import { qboPushConfirmation, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -30,13 +31,14 @@ export function PushInvoiceView({ action, invoiceLabel, busy = false, error, onC
   </div>;
 }
 
-export function WriteOffInvoiceView({ reason: controlledReason, onReasonChange, busy = false, error, onSubmit }: {
-  reason?: string; onReasonChange?: (reason: string) => void; busy?: boolean; error?: string | null; onSubmit?: FormEventHandler<HTMLFormElement>;
+/** `owedCents` is what is still owed in MGR; null when it knows of no balance, as after QuickBooks voided the invoice. */
+export function WriteOffInvoiceView({ invoiceLabel, owedCents, reason: controlledReason, onReasonChange, busy = false, error, onSubmit }: {
+  invoiceLabel: string; owedCents: number | null; reason?: string; onReasonChange?: (reason: string) => void; busy?: boolean; error?: string | null; onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
   const [draft, setDraft] = useState("");
   const reason = controlledReason ?? draft;
   return <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && reason.trim()) onSubmit?.(event); }}>
-    <p className="text-sm text-muted-foreground">This marks the invoice in MGR only. It does not change QuickBooks, record cash or create a credit.</p>
+    <p className="text-sm text-muted-foreground">{`Writes off ${owedCents === null ? "" : `the ${money(owedCents)} still owed on `}${invoiceLabel} in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit.`}</p>
     {E.edit("Reason", reason, "text", undefined, { id: "qbo-write-off-reason", onChange: onReasonChange ?? setDraft, required: true, maxLength: 500, disabled: busy })}
     <CommandFormMessage error={error} />
     <CommandFormFooter>{E.submit("Confirm write-off", { variant: "destructive", submitting: busy, busy: "Writing off…", reason: submitReason(reason.trim() ? [] : ["a reason"]) })}</CommandFormFooter>
@@ -47,7 +49,7 @@ export function WriteOffInvoiceView({ reason: controlledReason, onReasonChange, 
 export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", actions, mappingHref = "#", push, writeOff }: {
   invoiceLabel: string; kind?: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; mappingHref?: string;
   push?: { pending: QboRemoteCreateAction | null; onPending: (action: QboRemoteCreateAction | null) => void; busy: boolean; error: string | null; onConfirm: (action: QboRemoteCreateAction) => void; tax?: TaxField };
-  writeOff?: { open: boolean; onOpenChange: (open: boolean) => void; reason: string; onReasonChange: (reason: string) => void; busy: boolean; error: string | null; onSubmit: FormEventHandler<HTMLFormElement> };
+  writeOff?: { owedCents: number | null; open: boolean; onOpenChange: (open: boolean) => void; reason: string; onReasonChange: (reason: string) => void; busy: boolean; error: string | null; onSubmit: FormEventHandler<HTMLFormElement> };
 }) {
   const [pending, setPending] = useState<QboRemoteCreateAction | null>(null);
   const [open, setOpen] = useState(false);
@@ -64,7 +66,7 @@ export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", a
       <PushInvoiceView action={pendingPush} invoiceLabel={invoiceLabel} busy={push?.busy} error={push?.error} tax={push?.tax} onConfirm={() => push?.onConfirm(pendingPush)} />
     </CommandForm>}
     {actions.includes("write_off") && <CommandForm open={writeOff?.open ?? open} onOpenChange={writeOff?.onOpenChange ?? setOpen} title="Write off invoice" trigger={<Button variant="destructive">Write off</Button>}>
-      <WriteOffInvoiceView reason={writeOff?.reason} onReasonChange={writeOff?.onReasonChange} busy={writeOff?.busy} error={writeOff?.error} onSubmit={writeOff?.onSubmit} />
+      <WriteOffInvoiceView invoiceLabel={invoiceLabel} owedCents={writeOff?.owedCents ?? null} reason={writeOff?.reason} onReasonChange={writeOff?.onReasonChange} busy={writeOff?.busy} error={writeOff?.error} onSubmit={writeOff?.onSubmit} />
     </CommandForm>}
   </div>;
 }

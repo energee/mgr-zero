@@ -346,6 +346,7 @@ filter.
 | `leave_delivery_for_later` | Delivery & routes | ✓ |  | ✓ |  |  |  |
 | `list_agent_proposals` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `list_agent_sessions` | Team & brewery settings | ✓ |  |  |  |  |  |
+| `list_batch_additions` | Production | ✓ |  |  | ✓ |  |  |
 | `list_batch_history` | Production | ✓ |  |  | ✓ |  |  |
 | `list_batch_measurements` | Production | ✓ |  |  | ✓ |  |  |
 | `list_batch_packaging_runs` | Production | ✓ |  | ✓ | ✓ |  |  |
@@ -639,6 +640,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 400 | `invalid_request` | The body was not JSON, required envelope fields were missing, or the brewery did not match the operation scope. | Send `name` and `input`; include `breweryId` for tenant operations and omit it for `provision_brewery`. |
 | 400 | `invalid_request_id` | A command arrived without a `requestId`, or with one that is not an RFC 9562/4122 UUID. | Generate a UUID per write and send it; queries may omit it. |
 | 400 | `preview_required` | A chat-origin command arrived without a confirmed preview bound to its conversation. | Call `preview_command`, show its effects for confirmation, then send its `previewToken` with the same input and `conversationId`. |
+| 400 | `validation_error` | QuickBooks rejected the receipt Bill sent by `post_receipt_bill`. No Bill was created. | Correct the vendor or purchase account in Accounting, then send the command again with `newAttemptReason: "corrected"` and a new `requestId`. |
 | 401 | `unauthenticated` | No usable session cookie or bearer token, or an agent token whose grant was revoked. | Send `authorization: Bearer <supabase access_token>`, or call from a logged-in browser session. |
 | 403 | `agent_not_allowed` | An outside agent's OAuth token called a command or a hidden read. Agents cannot commit writes. | Call a read that your person's roles allow. A person signed in to MGR makes the write. |
 | 403 | `invalid_origin` | A supplied Origin header matches neither the origin the request was sent to nor the configured APP_URL origin. | Call from an MGR page or the configured MGR origin. Non-browser clients may omit Origin; a supplied Origin must match exactly. |
@@ -650,6 +652,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 409 | `context_changed` | The authenticated account, brewery, or customer no longer matches the optional rendered-context expectation, or the Switch user session ended or changed. | Return to the original signed-in context to retry the unchanged action; otherwise review the current state before starting a new request. |
 | 409 | `duplicate_channel_name` | A sale channel in this brewery already has that name after trimming whitespace and ignoring case. No channel was created or changed. | Choose a different channel name, or edit the existing channel. Send the corrected input with a new requestId. |
 | 409 | `invite_email_confirmed` | An invitation cannot be emailed again because the person confirmed the address without signing in. | Do not retry. Ask the person to reset their password from the sign-in page and sign in. |
+| 409 | `no_pending_invite` | An invitation cannot be emailed again because the person has no open invitation. They may have signed in already. | Do not retry. Read the team or customer invitations again to see the person's current state. |
 | 409 | `stale_plan` | A reviewed packaging plan changed; the close or late packaging record wrote nothing. | Read the plan again with `get_packaging_close_plan` or `get_late_packaging_plan`, review the quantities and actuals, and save with the new `planRevision` or `reviewKey` and a new requestId. |
 | 413 | `request_too_large` | The JSON request body exceeded the 8 MiB transport limit. | Send a smaller batch. CSV imports still allow up to 5,000 rows, but unusually large string cells may require splitting the file. |
 | 415 | `unsupported_media_type` | The request did not declare application/json as its Content-Type. | Send Content-Type: application/json. A charset parameter is allowed; form and text bodies are refused. |
@@ -661,6 +664,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 500 | `db_error` | The database refused the write for a reason not mapped to a public code. Logged server-side. | Retry once with the same `requestId`. If it persists, quote the `correlationId` from the response. |
 | 500 | `internal_error` | A handler threw something the endpoint could not map to a public code. A server fault, and the only code whose message carries no detail. | Retry once with the same `requestId`; a write may or may not have landed, so read the record back before retrying with a new one. Report it with the `correlationId`. |
 | 500 | `missing_execution` | A command reached its handler without execution metadata. A server fault. | Report it with the `correlationId`. |
+| 500 | `query_failed` | A numbered page of a history list was read, but its total count was unavailable. | Repeat the read. It changes nothing. |
 | 502 | `invite_failed` | The invitation was interrupted before membership completion was confirmed. | Retry the identical input with the same `requestId`; the saved Auth identity is reused. |
 | 502 | `square_order_invalid` | Square returned malformed order data during sales sync. The failed page was not imported or recorded as covered; earlier completed pages remain saved. | Contact support to identify and correct the order using server diagnostics, then retry with the same `requestId`. Repeating an unchanged malformed page will not repair it. |
 | 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (TTB's public COLA registry for `search_colas`, or QuickBooks refusing to return one document for `sync_qbo_payments`). | Follow the message; when it names a QuickBooks document to check, fix that first. Otherwise retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |

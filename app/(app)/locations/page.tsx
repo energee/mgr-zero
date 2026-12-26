@@ -1,6 +1,7 @@
 // app/(app)/locations/page.tsx — Locations (screen record Locations): the
 // brewery's locations from list_locations, each opening its detail. Adding
-// a location is location-form.tsx → create_location. Admin only in nav.
+// a location is location-form.tsx → create_location, Admin only. In nav for
+// Admin (Settings) and Warehouse (Beer, Search).
 import { LocationsInventoryLink, LocationsView } from "@/components/mgr/views/locations";
 import { toLocationsViewProps } from "@/lib/mgr/locations-view";
 import { getActiveBrewery } from "@/lib/brewery";

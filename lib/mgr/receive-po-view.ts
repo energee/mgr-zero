@@ -55,7 +55,7 @@ export type ReceivePoViewModel = {
   sentVia?: string;
   /** The saved draft's edit route. */
   editHref?: string;
-  /** A draft's Email link to the vendor, or the note to add their address (draftEmail). */
+  /** An open order's Email link to the vendor, or a draft's note to add their address (draftEmail). */
   email?: DraftEmail;
   /** A draft's note that its label lines are priced against the quantity break (labelBreakNote). */
   breakNote?: string;

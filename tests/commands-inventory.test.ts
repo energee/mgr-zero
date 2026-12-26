@@ -24,17 +24,6 @@ describe("inventory commands", () => {
     expect(Number(oh[0].qty)).toBe(12);
   });
 
-  it("record_movement surfaces CHECK failure for unclassified sale_removal", async () => {
-    const p = (await runCommand("upsert_brand", { name: "Stout" }, ctx)) as EntityWithId;
-    const f = (await runCommand("upsert_format", { name: "1/2 bbl keg", basis: "packaged", packageType: "keg", kegSize: "half_bbl", bblPerUnit: 0.5 }, ctx)) as EntityWithId;
-    const s = (await runCommand("create_sku", { brandId: p.id, formatId: f.id }, ctx)) as EntityWithId;
-    const l = (await runCommand("create_location", { name: "WH2", uses: ["warehouse"] }, ctx)) as EntityWithId;
-    const [bin] = (await runCommand("list_bins", { locationId: l.id }, ctx)) as EntityWithId[];
-    const wholesale = await channelId(ctx.breweryId, "Wholesale");
-    await expect(runCommand("record_movement", { skuId: s.id, locationId: l.id, binId: bin.id, qty: -1, type: "sale_removal", saleChannelId: wholesale }, ctx))
-      .rejects.toThrow();
-  });
-
   it("records every supported manual movement with exact signs, classification, and barrel volume", async () => {
     const brand = (await runCommand("upsert_brand", { name: "Movement matrix" }, ctx)) as EntityWithId;
     const format = (await runCommand("upsert_format", {

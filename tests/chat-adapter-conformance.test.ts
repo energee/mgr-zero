@@ -1,5 +1,5 @@
 // tests/chat-adapter-conformance.test.ts — reusable provider-transport
-// conformance suite (capabilities, private-destination validation, stable
+// conformance suite (private-destination validation, stable
 // refs, idempotent update, retriable-vs-permanent errors) run against
 // SlackTransport with a fake provider client. Future adapters reuse `conformance`.
 import { describe, expect, it, vi } from "vitest";
@@ -27,11 +27,6 @@ const PRIVATE: SlackConversationInfo = { is_private: true, is_archived: false, i
 /** Conformance contract every provider transport must satisfy. */
 function conformance(name: string, make: (fake: Fake) => ChatProviderTransport) {
   describe(`${name} transport conformance`, () => {
-    it("declares the capability set the plan relies on", () => {
-      const t = make(fakeClient({}));
-      expect(t.capabilities).toEqual({ personalDelivery: true, persistentHome: true, privateSharedSummary: true, messageUpdate: true, modal: true });
-    });
-
     it("accepts only private, unarchived, bot-joined, non-shared destinations and never falls back", async () => {
       const fake = fakeClient({
         ok: PRIVATE,

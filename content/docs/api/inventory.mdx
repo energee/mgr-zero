@@ -4,8 +4,9 @@ description: "Stock on hand, available-to-promise, movements, bins, locations an
 ---
 
 On-hand is the sum of movements per SKU and location. Available-to-promise is
-on-hand minus open allocations: show a salesperson that number before they promise
-stock. The [ledger is append-only](/docs/api#append-only), which is what makes the
+on-hand, minus open allocations, minus the brewery's own kegs on tap: show a
+salesperson that number before they promise stock. `get_atp` returns those kegs as
+`on_tap`. The [ledger is append-only](/docs/api#append-only), which is what makes the
 history admissible for excise reporting.
 
 `reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
@@ -138,7 +139,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Available-to-promise per SKU: on-hand minus open allocations, across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.
+Available-to-promise per SKU: on-hand minus open allocations and minus our own kegs on tap (on_tap), across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -452,7 +453,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched
+Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched. Refused if it would stop being a taproom while a keg is on tap there
 
 | Field | Type | Required |
 | --- | --- | --- |

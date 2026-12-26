@@ -102,14 +102,14 @@ describe("Monthly compliance view", () => {
   });
 
 
-  it("shows beer produced, returns and count differences, and leaves them off a snapshot saved without them", () => {
+  it("shows beer produced and what else is in In and Out, and leaves them off a snapshot saved without them", () => {
     const rows = toMonthlyComplianceViewProps(monthlyComplianceAugust).formFigures.map(row => [row.title, row.bbl]);
-    expect(rows).toEqual([["Beer produced", "52.00 bbl"], ["Returned to brewery", "0.00 bbl"], ["Count overage", "0.00 bbl"], ["Count shortage", "0.30 bbl"]]);
+    expect(rows).toEqual([["Beer produced", "52.00 bbl"], ["Returned to brewery", "0.00 bbl"], ["Count overage", "0.00 bbl"], ["Opening stock entered", "0.00 bbl"], ["Count shortage", "0.30 bbl"]]);
     const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
     for (const [title, bbl] of rows) expect(html).toMatch(new RegExp(`>${title}<.*?>${bbl}<`));
 
     // A snapshot filed before these figures existed has no value for them; zero would be a claim.
-    const figures = { ...monthlyComplianceAugust.report.figures, beerProduced: undefined, returnedToBrewery: undefined, countOverage: undefined, countShortage: undefined };
+    const figures = { ...monthlyComplianceAugust.report.figures, beerProduced: undefined, returnedToBrewery: undefined, countOverage: undefined, openingStock: undefined, countShortage: undefined };
     const older = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, report: { figures, warnings: [] } });
     expect(older.formFigures).toEqual([]);
   });

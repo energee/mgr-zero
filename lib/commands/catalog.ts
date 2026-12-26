@@ -197,7 +197,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched",
+  name: "update_location", description: "Rename a location or change what it is used for (any of warehouse, taproom, storage); movement history is untouched. Refused if it would stop being a taproom while a keg is on tap there",
   compensation: "Reverse with update_location and the previous name and uses.",
   input: z.object({ locationId: z.string().uuid(), name: locationName, uses: z.array(z.enum(LOCATION_USES)).min(1) }),
   roles: ["admin"],
@@ -207,7 +207,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_taproom_bin", description: "Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's",
+  name: "set_taproom_bin", description: "Name the bin that holds a taproom's beer, for a place that is also a warehouse. Weekly count then lists only that bin, a tapped keg moves into it, and a kick takes its keg from there first; null clears it, so all stock at the location is the taproom's",
   compensation: "Reverse with set_taproom_bin and the previous bin, or null.",
   input: z.object({ locationId: z.string().uuid(), binId: z.string().uuid().nullable().describe("The taproom's bin at this location; null when every bin there holds taproom beer") }),
   roles: ["admin"],

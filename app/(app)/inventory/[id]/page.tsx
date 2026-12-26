@@ -30,7 +30,7 @@ const getInventoryDetailPageData = cache(async function getInventoryDetailPageDa
   const [onHand, atp, movements] = await Promise.all([
     runPageQuery("get_on_hand", { skuId: id }, ctx), runPageQuery("get_atp", { skuId: id }, ctx),
     orNotFound(runPageQuery("list_movements", { skuId: id, movementId: movement, page, limit }, ctx)),
-  ]) as [{ location_id: string; qty: number; locations: { name: string } | null }[], { qty: number }[], NumberedHistoryPage<InventoryMovement>];
+  ]) as [{ location_id: string; qty: number; locations: { name: string } | null }[], { qty: number; on_tap: number }[], NumberedHistoryPage<InventoryMovement>];
   return { brewery, ctx, sku, onHand, atp, movements };
 });
 

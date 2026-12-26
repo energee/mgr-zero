@@ -94,7 +94,8 @@ export const STAFF_NAV: readonly NavItem[] = [
 /**
  * Staff pages with no rail or More entry (#1513). Most are reached from
  * Settings or the Me sheet; Water profiles is also linked from Catalog and
- * Recipes, for a Brewer who cannot open Settings. They are listed here so each
+ * Recipes, for a Brewer who cannot open Settings, and Locations from Beer, for
+ * Warehouse (#2464). They are listed here so each
  * keeps its role gate (canOpen), browser-tab title (navTitle), about line
  * (navAbout) and Search match.
  */
@@ -109,7 +110,7 @@ export const UNLISTED_NAV: readonly NavItem[] = [
   { label: "Point of sale", href: "/settings/pos", roles: ["admin"], about: "Connect Square, map its locations and sync sales" },
   { label: "AI and agents", href: "/settings/ai", roles: ["admin"], about: "Set the Ask MGR model, outside agents and material suggestions" },
   { label: "Sale channels", href: "/settings/channels", roles: ["admin"], about: "Name how you sell and how each is taxed" },
-  { label: "Locations", href: "/locations", roles: ["admin"], about: "Manage warehouses, taprooms and their bins" },
+  { label: "Locations", href: "/locations", roles: ["admin", "warehouse"], about: "Manage each location's bins and move stock between them" },
   { label: "Water profiles", href: "/catalog/water-profiles", roles: ["admin", "brewer"], about: "Keep the water profiles that recipes choose from" },
   { label: "Chat", href: "/settings/chat", about: "Link Slack and set your notifications" },
   { label: "Agents", href: "/settings/agents", about: "See and remove the AI agents connected to your account" },

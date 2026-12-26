@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { FieldGroup } from "@/components/ui/field";
 import { vesselCapacityError, type VesselDetailViewModel } from "@/lib/mgr/vessel-detail-view";
+import { BatchAdditions } from "./batch-additions";
 import { ReadingHistory } from "./reading-history";
 import { ConfirmDeleteControl, DeleteSection } from "./confirm-delete";
 import { VESSEL_CAPACITY_MIN, VESSEL_CAPACITY_MAX } from "@/lib/vessel-capacity";
@@ -25,7 +26,7 @@ function Facts({ fold, children }: { fold: boolean; children: ReactNode }) {
  *  A model with no `readings` is Add vessel: nothing has happened in it yet, so only the facts are drawn.
  *  A saved vessel leads with its beer and readings, so an admin's facts form is folded under Vessel facts.
  *  `reason` (vesselReason) says what Save vessel still needs. The latest observation and Today-owned due state
- *  lead into Add reading; cellar work follows the reading history. */
+ *  lead into Add reading; then the batch's additions, the reading history and cellar work. */
 export function VesselDetailView({ model, onName, onType, onCapacity, messages, submitting = false, reason, editable = true, remove, footer, actions }: {
   model: VesselDetailViewModel; onName?: (value: string) => void; onType?: (value: string) => void; onCapacity?: (value: string) => void;
   messages?: ReactNode; submitting?: boolean; reason?: string | null; editable?: boolean; remove?: ReactNode; footer?: ReactNode; actions?: ReactNode;
@@ -48,6 +49,8 @@ export function VesselDetailView({ model, onName, onType, onCapacity, messages, 
         </> : E.polite("No readings yet.")}
         {model.readingHref && E.btn("Add reading", "p", model.readingHref)}
       </>}
+      {model.additions && <BatchAdditions additions={model.additions} />}
+      {model.startedFrom && E.polite(<>Any earlier additions are on {E.link(model.startedFrom.label, model.startedFrom.href)}.</>)}
       {model.readings.history.length ? <ReadingHistory rows={model.readings.history} /> : !model.occupancy ? E.blank("No readings yet") : null}
       {actions && <>{E.group("Cellar work")}{actions}</>}
     </>}

@@ -465,7 +465,7 @@ async function cleanupChatInstallationLocked(ctx: Ctx, installationId: string, p
   return { credentialDeleted };
 }
 
-export async function chatCredentialHasOtherOwner(externalInstallationId: string) {
+async function chatCredentialHasOtherOwner(externalInstallationId: string) {
   return Boolean(await unwrap(serviceClient().rpc("chat_credential_has_canonical_owner", { p_external_installation_id: externalInstallationId })));
 }
 

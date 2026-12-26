@@ -499,6 +499,22 @@ describe("portal commands", () => {
     expect(read[1]).toBeLessThan(foreignRows);
   });
 
+  it("portal_availability leaves out our own kegs on tap", async () => {
+    const keg = await seedCatalog(b.id, { product: "Badge keg", sku: "Badge keg", packageType: "keg", bblPerUnit: .5 });
+    await priceSku(b.id, { saleChannelId, brandId: keg.brandId, formatId: keg.formatId, cents: 9900 });
+    const badge = `select badge from public.portal_availability('${customerId}') where sku_id = '${keg.skuId}'`;
+    const asBuyer = `select set_config('request.jwt.claims', json_build_object('sub', '${custCtx.userId}', 'role', 'authenticated')::text, true); set local role authenticated;`;
+    const rows = sql(`begin;
+      insert into public.inventory_movements (brewery_id, sku_id, location_id, bin_id, qty, bbl, type, created_by)
+      values ('${b.id}', '${keg.skuId}', '${warehouseId}', '${warehouseBinId}', 1, .5, 'production_in', '${adminCtx.userId}');
+      ${asBuyer} ${badge}; reset role;
+      insert into public.tap_intervals (brewery_id, location_id, sku_id, nominal_bbl, opening_fill, not_in_inventory, opened_by)
+      values ('${b.id}', '${warehouseId}', '${keg.skuId}', .5, 1, false, '${adminCtx.userId}');
+      ${asBuyer} ${badge};
+      rollback;`, true).filter(row => ["in", "low", "out"].includes(row));
+    expect(rows).toEqual(["low", "out"]);
+  });
+
   // #755 rewrote the aggregate; pin the badge contract it must keep: on hand
   // minus open allocations, allocation-only SKUs included, and no rows for a
   // customer the caller does not belong to.

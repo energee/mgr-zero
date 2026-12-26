@@ -316,8 +316,6 @@ export const recipeHazyV4: RecipeViewModel = {
   savedNote: "Whirlpool hard, knock out cold",
   recipeNote: "The flagship. Keep it soft and juicy.",
   brand: { value: "hazy", options: brandPickOptions(recipeBrandOptions, { value: "", label: "No brand yet" }) },
-  priceGroup: "3",
-  priceGroupOptions: ["Not decided", "1", "2", "3", "4", "5", "6", "7", "8"],
   // Each line is built as the live page builds it: its cells, its pack and, for a mash line, its share of the grain bill.
   ingredients: HAZY_LINES.map((l, i) => ({
     key: l.key, title: l.title, ...ingredientCells(l.stage, l.timing, l.perBbl, l.material.base_uom),

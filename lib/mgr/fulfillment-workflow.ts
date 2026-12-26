@@ -212,7 +212,7 @@ export function shortfallsWorkflow(shortfalls: readonly unknown[]): WorkflowDeci
   return {
     state: "stock_shortfalls",
     attention: ["reservations_exceed_stock"],
-    recovery: "Review the affected reservations and fulfillment sources. Stock on hand is below the amount reserved.",
+    recovery: "Review the affected reservations and fulfillment sources. Stock on hand, less our own kegs on tap, is below the amount reserved.",
   };
 }
 

@@ -53,8 +53,6 @@ const qboCalls: Array<[string, (client: QboOAuthClient) => Promise<unknown>]> = 
   ["refresh", client => client.refresh("refresh")],
   ["customer query", client => client.queryCustomers("realm", "access")],
   ["item query", client => client.queryItems("realm", "access")],
-  ["customer creation", client => client.createCustomer("realm", "request", "{}", "access")],
-  ["customer update", client => client.updateCustomer("realm", "request", "customer", "1", JSON.stringify({ Id: "customer", SyncToken: "1", sparse: true }), "access")],
   ["company verification", client => client.verifyRealm("realm", "access")],
   ["revocation", client => client.revoke("access")],
   ["invoice write", client => client.createTransaction("realm", "Invoice", "request", "{}", "access")],

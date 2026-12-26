@@ -109,7 +109,7 @@ export function QboSyncButton({ status, disabled = false }: { status?: QboSyncSt
   return <QboSyncView status={status} disabled={disabled} busy={action.busy} error={action.error} onSync={() => void sync()} />;
 }
 
-export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions }: { invoiceId: string; invoiceLabel: string; kind: "invoice" | "credit_memo"; actions: QboInvoiceAction[] }) {
+export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owedCents }: { invoiceId: string; invoiceLabel: string; kind: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; owedCents: number | null }) {
   const commandAction = useCommandAction();
   const [reason, setReason] = useState("");
   const [pendingPush, setPendingPush] = useState<QboRemoteCreateAction | null>(null);
@@ -145,5 +145,5 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions }: { 
   return <InvoiceAccountingActionsView invoiceLabel={invoiceLabel} kind={kind} actions={actions} mappingHref={`/invoices/${invoiceId}/mapping`}
     push={{ pending: pendingPush, onPending, busy: commandAction.busy, error: commandAction.error ?? lookup.error, onConfirm: action => void push(action),
       tax: pendingPush === "retry" ? undefined : { preview, loading: lookup.busy, code, onChange: setCode } }}
-    writeOff={{ open: writeOff.open, onOpenChange: writeOff.setOpen, reason, onReasonChange: setReason, busy: writeOff.submitting, error: writeOff.error, onSubmit: writeOff.submit }} />;
+    writeOff={{ owedCents, open: writeOff.open, onOpenChange: writeOff.setOpen, reason, onReasonChange: setReason, busy: writeOff.submitting, error: writeOff.error, onSubmit: writeOff.submit }} />;
 }

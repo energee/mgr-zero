@@ -39,8 +39,8 @@ recipe can be a base. "Is a base" is read from being pointed at, not stored.
 3. **An addition can be dated on an earlier day** (`addedOn`, #2010). It is refused in
    a filed period, before the tank held the beer, and on or before the day beer last
    left the tank. A backdated split
-   is refused once ingredients were added to the source after that day, so record the
-   split first.
+   is refused once ingredients other than a brew's own were added to the source after
+   that day, so record the split first.
 4. **No Record button on a cellar plan row.** It is a follow-up that would open
    Addition with the material and the planned quantity filled in;
    `batch_additions.recipe_ingredient_id` already links the two.

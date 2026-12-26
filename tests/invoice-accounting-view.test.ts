@@ -79,16 +79,23 @@ describe("Invoice accounting actions", () => {
 
 describe("Write off invoice", () => {
   it.each(["", "   "])("requires a nonblank reason %j", reason => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { reason }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason }));
     expect(html).toContain('maxLength="500"');
     expect(html).toContain("required");
     expect(html).toContain("disabled");
     expect(html).toContain("Still needed: a reason");
-    expect(html).toContain("This marks the invoice in MGR only. It does not change QuickBooks, record cash or create a credit.");
+  });
+
+  it.each([
+    [38900, "Writes off the $389.00 still owed on INV-0005 in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit."],
+    // Voided or deleted in QuickBooks: MGR knows of no balance, so it names none.
+    [null, "Writes off INV-0005 in MGR only. This cannot be undone. It does not change QuickBooks, record cash or create a credit."],
+  ])("names the invoice, what is still owed (%s) and that it is final", (owedCents, sentence) => {
+    expect(htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents }))).toContain(sentence);
   });
 
   it("retains the entered reason beside the server error", () => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { reason: "Customer closed", error: "Invoice changed; review it again" }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason: "Customer closed", error: "Invoice changed; review it again" }));
     expect(html).toContain('value="Customer closed"');
     expect(html).toContain('role="alert"');
     expect(html).toContain("Invoice changed; review it again");
@@ -96,7 +103,7 @@ describe("Write off invoice", () => {
   });
 
   it("freezes the reason and confirm action while saving", () => {
-    const html = htmlOf(createElement(WriteOffInvoiceView, { reason: "Customer closed", busy: true }));
+    const html = htmlOf(createElement(WriteOffInvoiceView, { invoiceLabel: "INV-0005", owedCents: 38900, reason: "Customer closed", busy: true }));
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html).toContain("Writing off…");
   });

@@ -28,14 +28,14 @@ function tank() {
   }, owner) as Promise<{ id: string }>;
 }
 
-async function brew(initialBbl = 10): Promise<Brew> {
+async function brew(initialBbl = 10, actuals: object[] = []): Promise<Brew> {
   const catalog = await seedCatalog(breweryId, { product: `Loss ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
   const vessel = await tank();
   const batch = await runCommand("schedule_batch", {
     intendedBrandId: catalog.brandId, plannedOn: "2026-09-01", plannedBbl: initialBbl,
   }, brewer) as { id: string };
   const day = await runCommand("record_brew_day", {
-    batchId: batch.id, vesselId: vessel.id, initialBbl, brewedOn: "2026-09-01", actuals: [], confirmEmpty: true,
+    batchId: batch.id, vesselId: vessel.id, initialBbl, brewedOn: "2026-09-01", actuals, confirmEmpty: !actuals.length,
   }, brewer) as { occupancy: { id: string } };
   return { batchId: batch.id, occupancyId: day.occupancy.id, vesselId: vessel.id, ...catalog };
 }
@@ -334,6 +334,16 @@ describe("cellar loss dated on an earlier brewery day", () => {
       await expect(recordLoss(source.occupancyId, remaining, "2026-09-03")).rejects.toThrow(/tank has entries after 2026-09-03/);
       expect(tankVolume(source.occupancyId)).toBe(remaining);
     }
+  });
+
+  it("dates brew ingredients by their brew day, even when they were entered after the loss's day", async () => {
+    const materialId = await seedMaterial(breweryId, { name: `Loss malt ${crypto.randomUUID()}`, category: "malt" });
+    const ingredient = { materialId, locationId: location.id, binId: location.binId };
+    await seedMovement(breweryId, { ...ingredient, qty: 5, createdBy: brewer.userId });
+    const source = await brew(10, [{ ...ingredient, stage: "mash", qty: 5 }]);
+    await move(source);
+    expect((await recordLoss(source.occupancyId, 2, "2026-09-03")).lostBbl).toBe(2);
+    expect(tankVolume(source.occupancyId)).toBe(0);
   });
 
   it("uses packaged-on rather than closing time and ignores nonphysical reclassification legs", async () => {

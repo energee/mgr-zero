@@ -111,7 +111,8 @@ format (`2026-09-07-mgr-pricing-grid-naming.md`).
   change history.
 - On-hand is a view. Materialize it only if it measurably slows.
 - A transfer to a taproom moves stock. It is not the taxpaid removal. The removal
-  is recorded when a taproom count shows the beer is gone.
+  is recorded when our own keg is closed at Empty, or when a taproom count shows
+  the beer is gone.
 - A count is a durable record even when nothing changed, because movements alone
   cannot prove that a count happened.
 
@@ -141,8 +142,8 @@ format (`2026-09-07-mgr-pricing-grid-naming.md`).
 
 ## 4b. Allocation & taproom demand
 
-- Available to promise (ATP) = on hand − open allocations. Confirming allocates,
-  shipping fulfils, cancelling releases.
+- Available to promise (ATP) = on hand − open allocations − our own kegs on tap.
+  Confirming allocates, shipping fulfils, cancelling releases.
 - ATP may go negative, visibly. A shortfall view shows who competes for the beer.
   No priority is stored. Staff resolve it by releasing or adjusting.
 - Replenishment compares taproom stock with its par and suggests quantities.

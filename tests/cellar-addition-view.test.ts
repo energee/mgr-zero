@@ -1,10 +1,14 @@
-// tests/cellar-addition-view.test.ts — Cellar addition sheet logic (issue #278).
+// tests/cellar-addition-view.test.ts — Cellar addition sheet logic (issue #278), and
+// the Additions list that shows what it recorded (#2471).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { additionPreview, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
 import { CellarAdditionView } from "@/components/mgr/views/cellar-addition";
+import { BatchAdditions } from "@/components/mgr/views/batch-additions";
+import { runCommand, type Ctx } from "@/lib/commands/registry";
+import "@/lib/commands/all";
 
 const base: CellarAdditionViewModel = {
   occupancies: [{ occupancy_id: "o1", vessel_id: "v1", vessel_name: "FV2", brand_name: "Hazy IPA", batch_no: 416, bbl: 14.6, has_transfer_out: false }],
@@ -56,5 +60,32 @@ describe("Cellar addition sheet (#1481)", () => {
     const html = render({ ...base, lotId: "l1", qty: "41" });
     expect(html).toContain("Only 40 lb of L-0790 on hand");
     expect(html).toContain("Still needed: at most 40 lb of L-0790.");
+  });
+});
+
+describe("Additions list (#2471)", () => {
+  /** What list_batch_additions returns when the database holds `data`. */
+  const list = (data: object[]) => {
+    const page = Promise.resolve({ data, error: null, count: data.length });
+    const chain: object = new Proxy({}, { get: (_, key) => key === "then" ? page.then.bind(page) : () => chain });
+    const ctx = { db: { from: () => chain }, userId: crypto.randomUUID(), breweryId: crypto.randomUUID(), roles: ["brewer"] } as unknown as Ctx;
+    return runCommand("list_batch_additions", { batchId: crypto.randomUUID() }, ctx) as Promise<Parameters<typeof BatchAdditions>[0]["additions"]>;
+  };
+  const stored = { id: "a1", stage: "dry_hop", breweries: { timezone: "America/New_York" }, vessel_occupancies: { vessels: { name: "FV2" } },
+    // The end of Dec 25 in New York, as an earlier Added on is stamped: already Dec 26 in UTC.
+    at: "2026-12-26T04:59:59.999999+00:00", material_movements: { qty: -4, materials: { name: "Citra", base_uom: "lb" }, material_lots: { lot_code: "L-0790" } } };
+  const cells = (html: string) => [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(match => match[1].replace(/<[^>]+>/g, ""));
+
+  it("shows the brewery's day, tank, stage, material, lot and the quantity used", async () => {
+    const html = renderToStaticMarkup(createElement(BatchAdditions, { additions: await list([stored]) }));
+    expect(cells(html)).toEqual(["Dec 25, 2026", "FV2", "Dry hop", "Citra", "L-0790", "4 lb"]);
+  });
+  it("reads Untracked for a material that has no lot", async () => {
+    const water = { ...stored, id: "a2", stage: "other", material_movements: { qty: -12.5, materials: { name: "Deaerated water", base_uom: "gal" }, material_lots: null } };
+    const html = renderToStaticMarkup(createElement(BatchAdditions, { additions: await list([water]) }));
+    expect(cells(html).slice(2)).toEqual(["Other", "Deaerated water", "Untracked", "12.5 gal"]);
+  });
+  it("draws nothing for a batch with no additions", async () => {
+    expect(renderToStaticMarkup(createElement(BatchAdditions, { additions: await list([]) }))).toBe("");
   });
 });

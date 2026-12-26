@@ -45,14 +45,19 @@ jobs:
 
       - name: Find the accepted and checked windows
         id: window
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git fetch origin '+refs/dreaming/last-checked:refs/dreaming/last-checked' || true
           checked=$(git rev-parse -q --verify refs/dreaming/last-checked || true)
-          base=$(git log origin/dev --grep='^dream:' --format=%H -1)
-          if [ -z "$base" ]; then
-            base=$(git rev-list --max-count=26 origin/dev | tail -1)
-          fi
+          # Publish commits a dream straight onto the dev head it read, so the first commit of the
+          # newest merged dream PR has that head as its parent. PRs that merged while the dream PR
+          # was open come after it and are still unread.
+          dream=$(gh pr list --head dreaming/main --base dev --state merged --limit 1 --json commits --jq '.[0].commits[0].oid')
+          base=$(gh api "repos/$GITHUB_REPOSITORY/commits/$dream" --jq '.parents[0].sha')
           head=$(git rev-parse origin/dev)
+          # Assigned on its own line so an empty or unknown base fails the step instead of reading as an empty window.
+          unread=$(git rev-list --invert-grep --grep='^dream:' "${base:?no dev head found for the last dream}..$head")
           {
             echo "base=$base"
             echo "head=$head"
@@ -60,8 +65,8 @@ jobs:
           if [ -n "$checked" ] && [ "$checked" = "$head" ]; then
             echo "Nothing new since last dream check $checked — skipping."
             echo "new=false" >> "$GITHUB_OUTPUT"
-          elif [ "$base" = "$head" ]; then
-            echo "HEAD is the last accepted dream — nothing to curate."
+          elif [ -z "$unread" ]; then
+            echo "Only dreams since the last accepted one read dev — nothing to curate."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
@@ -160,7 +165,7 @@ jobs:
           settings: ${{ runner.temp }}/claude-ci-settings.json
           prompt: >-
             You are running inside GitHub Actions (GITHUB_ACTIONS=true); the CI-only guard is satisfied.
-            The last accepted dream on dev is ${{ steps.window.outputs.base }} and current dev HEAD is
+            The last accepted dream read dev up to ${{ steps.window.outputs.base }} and current dev HEAD is
             ${{ steps.window.outputs.head }}. Read .agents/agents/dreaming.md and follow it exactly.
             Open watchdog issues (WATCHDOG_ISSUES): ${{ steps.watchdog.outputs.list }}
           # Cross-document synthesis needs stronger reasoning than bounded maintenance.

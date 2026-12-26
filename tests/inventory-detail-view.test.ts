@@ -25,6 +25,13 @@ it("adds fractional stock without float noise", () => {
   expect(model).toMatchObject({ onHandTotal: 0.3, available: 0.1, allocated: 0.2 });
 });
 
+it("says how many kegs are on tap, and does not call them allocated", () => {
+  const detail = (on_tap: number) => renderToStaticMarkup(createElement(InventoryDetailView, { model: toInventoryDetailViewProps({
+    sku: { id: "s", name: "Porter keg", active: true }, onHand: [{ location_id: "main", qty: 8, locations: { name: "Main" } }], atp: [{ qty: 5, on_tap }], movements: [], timeZone: "America/New_York" }) }));
+  expect(detail(1)).toContain("Available · 8 on hand · 1 on tap · 2 allocated");
+  expect(detail(0)).toContain("Available · 8 on hand · 3 allocated");
+});
+
 it("shows source labels and lot codes rather than ledger identities (#1382)", () => {
   const id = "53e1d7c9-e862-4de1-908c-5f1134c729ab";
   const model = { ...INVENTORY_DETAIL, movements: [{ ...INVENTORY_DETAIL.movements[0], id, lot_id: id, lots: { code: "QA-TEST-LOT" }, ref: id, ref_label: "RUN-0001", source_movement_id: id }] };

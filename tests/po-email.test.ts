@@ -1,5 +1,5 @@
 // tests/po-email.test.ts — the purchase order written out as a prefilled email
-// (lib/mgr/po-email.ts), and the Email link or no-email note a draft PO shows.
+// (lib/mgr/po-email.ts), and the Email link or no-email note an order's page shows.
 import { describe, expect, it } from "vitest";
 import { draftEmail, LABEL_ART_NOTE, NO_VENDOR_EMAIL, poEmailBody, poEmailHref, type PoEmail } from "@/lib/mgr/po-email";
 
@@ -142,7 +142,17 @@ describe("draftEmail", () => {
     expect(NO_VENDOR_EMAIL).toBe("Add an email address on the vendor to email this order.");
   });
 
-  it("offers nothing once the order is no longer a draft", () => {
-    expect(draftEmail({ ...order, status: "sent" })).toBeUndefined();
+  it("keeps the same link after Mark sent, which emails nothing, until nothing more is due", () => {
+    for (const status of ["sent", "partially_received"]) expect(draftEmail({ ...order, status }), status).toEqual(draftEmail(order));
+    // A cancelled order has its own status; one closed short reads as received.
+    for (const status of ["received", "cancelled"]) expect(draftEmail({ ...order, status }), status).toBeUndefined();
+  });
+
+  it("keeps a draft's advice on the draft: the missing address, and the label art line that ends in Mark sent", () => {
+    expect(draftEmail({ ...order, status: "sent", vendor: { name: "Maltster", email: null } })).toBeUndefined();
+    const labels = { ...order, lines: [{ qty_ordered: 4, material: { name: "Label", purchase_uom: "each", purchase_uom_factor: 1, label_for: { name: "Lantern", alias: null } } }] };
+    const { after, ...link } = draftEmail(labels) as { label: string; href: string; after?: string };
+    expect(after).toBe(LABEL_ART_NOTE);
+    expect(draftEmail({ ...labels, status: "sent" })).toEqual(link);
   });
 });

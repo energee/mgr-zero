@@ -31,7 +31,7 @@ export function WeeklyCountPrintAction({ busy = false, empty = false, error, onP
 }
 
 export type WeeklyCountViewModel = {
-  backHref?: string; boardHref?: string; varianceHref?: string; worksheetHref?: string;
+  backHref?: string; boardHref?: string; varianceHref?: string; moveStockHref?: string; worksheetHref?: string;
   /** Taprooms; `location` is the selected option's value (a location id live). */
   locations: ScopeOption[]; location: string;
   /** Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
@@ -48,7 +48,7 @@ export type WeeklyCountViewModel = {
 export function WeeklyCountView({ model, draft, correction, onWorksheet }: { model: WeeklyCountViewModel; draft?: ReactNode; correction?: ReactNode; onWorksheet?: () => void }) {
   return <>
     <div className="contents print:hidden">
-      <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} locations={model.locations} location={model.location} />
+      <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} moveStockHref={model.moveStockHref} locations={model.locations} location={model.location} />
     </div>
     {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
       {!model.receipt && model.onTap && model.onTap.length > 0 && <div className="contents print:hidden">{E.info(<>On tap now: {model.onTap.join(", ")}. Kick any empty keg on the <Link href={model.boardHref ?? "#"}>Tap board</Link> first, then count each keg still on tap as one.</>)}</div>}

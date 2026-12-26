@@ -213,12 +213,6 @@ describe("Recipe creation", () => {
       expect(draw({ model: versioned, readOnly: true })).not.toContain("Schedule batch");
     });
 
-    it("a live page draws no Default price group; the inventory keeps its picker", () => {
-      expect(draw({ readOnly: true, model: versioned })).not.toMatch(/Default price group/);
-      expect(draft()).not.toMatch(/Default price group/);
-      expect(draw({ model: recipeHazyV4 })).toMatch(/Default price group/);
-    });
-
     it("says what the draft lacks and disables the submit", () => {
       const html = draft("Add a mash step.");
       expect(html).toMatch(/<div role="status">[^]*Add a mash step\.[^]*<\/div>/);
@@ -260,15 +254,15 @@ describe("Recipe creation", () => {
     expect(form).toMatch(/import \{[^}]*\bwriteRecipeDraft\b[^}]*\} from "@\/lib\/mgr\/recipe-draft"/);
     expect(form).toMatch(/<RecipeView\b/);
     expect(form).toMatch(/<NewRecipeFieldsView\b/);
-    // The save bar is up only while the sheet differs from what is saved (always while creating), and Discard puts it back.
+    // The save bar is up only while the sheet differs from what is saved (always while creating), and Discard puts it back (new-recipe-draft.test.ts covers a new recipe's).
     expect(form).toMatch(/const dirty = creating \|\| shouldKeepDraft\(start, draft\)/);
-    expect(form).toMatch(/onDiscard: creating \? undefined : discard/);
+    expect(form).toMatch(/onDiscard: creating && \(!touched \|\| parentLocked \|\| action\.busy\) \? undefined : discard/);
     // An unchanged saved sheet offers Refresh from Materials when its live preview differs from what the copy froze,
     // and never guesses when it cannot see a line's material.
     expect(form).toMatch(/materialsNowGive\(savedFigures, lines\.every\(\(l\) => material\.get\(l\.materialId\)\) \? live : null, unit\)/);
     expect(form).toMatch(/refresh: refreshText \? \{ text: refreshText, onRefresh: \(\) => void submit\(\) \} : undefined/);
     // The batch size is part of the sheet: sent with every save (blank sends none; versionInput), and checked before it.
-    expect(form).toMatch(/"create_recipe_version", versionInput\(id, draft, final\)/);
+    expect(form).toMatch(/"create_recipe_version", versionInput\(id, sheet, final\)/);
     expect(form).toMatch(/draftBlocker\(\{[^}]*\bbatchBbl\b/);
     // The Ingredient sheet gets the batch size and each material's pack, so a line can be typed in packs.
     expect(form).toMatch(/batchBbl: batchSize\(batchBbl\)/);

@@ -424,3 +424,30 @@ describe("standing taproom allocations", () => {
     expect(bill.invoice.shipments?.orders).toEqual({ id: order.id, order_no: read.order.order_no });
   });
 });
+
+describe("kegs on tap", () => {
+  const available = async (sku: string) => Number((await runCommand("get_atp", { skuId: sku }, adminCtx) as { qty: number }[])[0]?.qty ?? 0);
+  const receive = (sku: string, at: { id: string; binId: string }, qty: number) => ins("inventory_movements", {
+    brewery_id: b.id, sku_id: sku, location_id: at.id, bin_id: at.binId, qty, type: "opening_balance", created_by: adminCtx.userId });
+  const tap = async (sku: string, at: { id: string }) => (await runCommand("tap_keg", { locationId: at.id, keg: { skuId: sku }, openingFill: 1 }, adminCtx) as { id: string }).id;
+
+  it("are not available to sell, and kicking one changes nothing for wholesale", async () => {
+    const taproom = await seedLocation(b.id, { name: "Tapped stock", uses: ["taproom"] });
+    const keg = await seedCatalog(b.id, { product: "Tapped", sku: "Tapped keg", packageType: "keg", bblPerUnit: .5 });
+    await receive(keg.skuId, taproom, 2);
+    const interval = await tap(keg.skuId, taproom);
+    expect(await available(keg.skuId)).toBe(1);
+    await runCommand("kick_keg", { openIntervalId: interval, closeFill: 0, reason: "Kicked empty" }, adminCtx);
+    expect(await available(keg.skuId)).toBe(1);
+  });
+
+  it("count only against stock at their own location, from the day it is recorded", async () => {
+    const taproom = await seedLocation(b.id, { name: "Late paperwork", uses: ["taproom"] }), warehouse = await seedLocation(b.id, { name: "Full of it" });
+    const keg = await seedCatalog(b.id, { product: "Late", sku: "Late keg", packageType: "keg", bblPerUnit: .5 });
+    await receive(keg.skuId, warehouse, 5);
+    await tap(keg.skuId, taproom);
+    expect(await available(keg.skuId)).toBe(5);
+    await receive(keg.skuId, taproom, 1);
+    expect(await available(keg.skuId)).toBe(5);
+  });
+});

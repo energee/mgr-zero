@@ -286,7 +286,6 @@
     "tests/qbo-customer-client.test.ts": 249,
     "tests/qbo-customer-schema.test.ts": 6445,
     "tests/qbo-deposit-adjustment.test.ts": 6418,
-    "tests/qbo-forward-migration.test.ts": 103,
     "tests/qbo-lifecycle-sql.test.ts": 6409,
     "tests/qbo-mapping-view.test.ts": 1522,
     "tests/qbo-oauth-reap.test.ts": 2064,

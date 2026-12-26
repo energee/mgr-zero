@@ -213,12 +213,14 @@ export const tapBoardCommand = (sheet: TapBoardSheet) => sheet.kind === "tap" ? 
 
 export const tapLabel = (tap: TapInterval) => tap.sku_name ?? tap.label ?? "Keg";
 
-/** What saving this sheet does to stock, or null until Remaining is chosen. */
+/** What closing this sheet's keg does to stock, or null when none is closing or Remaining is not chosen yet. */
 export function tapStockNote({ kind, interval, fields }: TapBoardSheet): string | null {
-  if (kind === "tap") return "Tapping a keg does not change stock.";
-  if (!interval?.sku_id) return "A guest keg is not in stock, so stock does not change.";
+  if (kind === "tap") return null;
+  if (!interval?.sku_id) return "A guest keg is not in stock, so nothing leaves stock.";
   if (fields.closeFill === null) return null;
-  return fields.closeFill === 0 ? `One ${tapLabel(interval)} leaves stock as a taproom sale.` : "Stock does not change. The keg can be tapped again.";
+  if (fields.closeFill !== 0) return "Nothing leaves stock. The keg can be tapped again.";
+  if (interval.not_in_inventory) return `One ${tapLabel(interval)} leaves stock only if one here is free: not picked, and not on another tap.`;
+  return `One ${tapLabel(interval)} leaves stock as a taproom sale.`;
 }
 
 /** The part of a kick_keg or swap_keg result that says which stock movement
@@ -227,11 +229,11 @@ export function tapStockNote({ kind, interval, fields }: TapBoardSheet): string 
 export type SavedTap = { movement_id?: string | null; outgoing?: { movement_id: string | null } };
 
 /** What to check after our own keg came off empty and MGR had none to remove: no
- *  stock, or only kegs picked for an order or a transfer. */
+ *  stock, or only kegs picked for an order or a transfer, or on another tap. */
 export function missingKegNotice({ kind, interval, fields }: TapBoardSheet, saved: SavedTap): string | undefined {
   if (kind === "tap" || !interval?.sku_id || fields.closeFill !== 0) return;
   if ((saved.outgoing ?? saved).movement_id) return;
-  return `${tapLabel(interval)} came off tap, but MGR had no unpicked keg of it here to take out of stock. Check the stock at this location.`;
+  return `${tapLabel(interval)} came off tap, but MGR had no free keg of it here to take out of stock: any left are picked or on another tap. Check the stock at this location.`;
 }
 
 /** Our own kegs on tap for the weekly count, one entry per beer and size: "2 Porter". */

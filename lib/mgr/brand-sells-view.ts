@@ -7,7 +7,7 @@
 // list_releases({ open: true }) adds each SKU's open portal releases under its row.
 import { money } from "./money";
 import { releaseRowView, type ReleaseRow } from "./release-view";
-import { skuCreateCommand } from "./sku-view";
+import { kegPoolWarning, skuCreateCommand } from "./sku-view";
 import { brandHasPriceGroup } from "./administration-workflow";
 
 export type SellsAsRow = {
@@ -19,6 +19,8 @@ export type SellsAsRow = {
   skuId?: string;
   /** "DTC $22.00 · Wholesale $18.00", or "Unpriced". */
   prices: string;
+  /** Set on a keg SKU with no pool. The row shows it only while `on`, which a tap on the switch changes at once. */
+  warning?: string;
   /** The SKU's open portal releases, each a row under it; key is the release id. */
   releases: { key: string; title: string; detail: string }[];
 };
@@ -37,11 +39,11 @@ export type BrandSellsSnapshot = {
   brand: {
     id: string;
     price_group_id: string | null;
-    skus: { id: string; format_id: string; active: boolean; upc: string | null }[];
+    skus: { id: string; format_id: string; active: boolean; upc: string | null; keg_pool_id?: string | null }[];
     pours: { id: string; name: string; ounces: number | string }[];
   };
   /** list_formats({ basis: "packaged" }), alphabetical. */
-  formats: { id: string; name: string; components: { parent_format_id: string; child_format_id: string; qty: number | string }[] }[];
+  formats: { id: string; name: string; package_type?: string | null; components: { parent_format_id: string; child_format_id: string; qty: number | string }[] }[];
   /** list_channel_prices rows. */
   prices: { sale_channel_id: string; price_group_id: string; format_id: string; unit_price_cents: number }[];
   /** list_sale_channels, in display order. */
@@ -69,6 +71,7 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
     if (children.has(f.id) && !sku) return [];
     return [{
       formatId: f.id, name: f.name, on: sku?.active ?? false, skuId: sku?.id, prices: pricesOf(f.id),
+      warning: sku && kegPoolWarning(f.package_type, sku.keg_pool_id),
       releases: sku ? releases.filter((r) => r.sku_id === sku.id).map(releaseRowView) : [],
     }];
   });

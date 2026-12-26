@@ -16,6 +16,7 @@
 // recipe's efficiency and attenuation.
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
+import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
 import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
@@ -184,6 +185,25 @@ defineCommand({
     p_brewery: ctx.breweryId, p_occupancy: i.occupancyId, p_material: i.materialId, p_stage: i.stage,
     p_lot: i.lotId ?? null, p_qty: i.qty, p_note: i.note ?? null, p_request_id: execution.requestId, p_on: i.addedOn,
   })),
+});
+
+// A brew turn's ingredients are batch_additions rows too; brew_record_id tells
+// them apart, and get_brew_record returns those.
+defineQuery({
+  name: "list_batch_additions",
+  description: "What record_batch_addition put into one batch after knockout, in any tank, newest first: added_on (the brewery's day it went in), stage, vessel_name, material_name, lot_code (null when the material has no lot), and qty in unit. Leaves out brew-day ingredients (get_brew_record). Beer transferred in from another batch keeps its earlier additions on that batch",
+  input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
+  handler: async (ctx, i): Promise<BatchAddition[]> => {
+    const additions = await completeRows("Batch additions", start => ctx.db.from("batch_additions")
+      .select("id, at, stage, breweries(timezone), vessel_occupancies(vessels(name)), material_movements(qty, materials(name, base_uom), material_lots(lot_code))", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("batch_id", i.batchId).is("brew_record_id", null)
+      .order("at", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1));
+    // The movement is the consumption, so its quantity is negative.
+    return additions.map(({ id, at, stage, breweries, vessel_occupancies: tank, material_movements: used }) => ({
+      id, added_on: breweryDate(breweries.timezone, new Date(at)), stage, vessel_name: tank?.vessels.name ?? null,
+      material_name: used.materials.name, unit: used.materials.base_uom, lot_code: used.material_lots?.lot_code ?? null, qty: -used.qty,
+    }));
+  },
 });
 
 // Lots with stock left, oldest received first: the Cellar addition sheet's lot

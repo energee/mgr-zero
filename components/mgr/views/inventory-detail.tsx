@@ -13,7 +13,7 @@ export function InventoryDetailView({ model, headerAction, movementAction, foote
   return <>
     {E.back("Finished goods", model.sku.name, headerAction !== undefined ? headerAction : E.btn("Record movement"), model.backHref)}
     {!model.sku.active && E.fld("Status", "Inactive · history retained")}
-    {E.num(String(model.available), `Available · ${model.onHandTotal} on hand · ${model.allocated} allocated`)}
+    {E.num(String(model.available), `Available · ${model.onHandTotal} on hand${model.onTap ? ` · ${model.onTap} on tap` : ""} · ${model.allocated} allocated`)}
     {E.ttl("On hand by location")}
     {model.onHand.length ? model.onHand.map(row => <div key={row.location_id}>{E.row(row.locations?.name ?? row.location_id, "", String(row.qty))}</div>) : E.blank("No inventory recorded yet")}
     {E.ttl("Movement history")}

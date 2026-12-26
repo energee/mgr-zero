@@ -17,7 +17,7 @@ beforeEach(async () => {
 afterEach(closePgSessions);
 
 type Source = { batchId: string; occupancyId: string; vesselId: string; brandId: string; skuId: string; formatId: string };
-async function brew(initialBbl = 10, vesselId?: string, brewedOn = "2026-09-01"): Promise<Source> {
+async function brew(initialBbl = 10, vesselId?: string, brewedOn = "2026-09-01", actuals: object[] = []): Promise<Source> {
   const catalog = await seedCatalog(breweryId, { product: `Pending ${crypto.randomUUID()}`, bblPerUnit: 0.01 });
   const vessel = vesselId ? { id: vesselId } : await runCommand("upsert_vessel", {
     name: `Pending FV ${crypto.randomUUID()}`, kind: "fermenter", capacityBbl: 100,
@@ -26,7 +26,7 @@ async function brew(initialBbl = 10, vesselId?: string, brewedOn = "2026-09-01")
     intendedBrandId: catalog.brandId, plannedOn: brewedOn, plannedBbl: initialBbl,
   }, brewer) as { id: string };
   const day = await runCommand("record_brew_day", {
-    batchId: batch.id, vesselId: vessel.id, initialBbl, brewedOn, actuals: [], confirmEmpty: true,
+    batchId: batch.id, vesselId: vessel.id, initialBbl, brewedOn, actuals, confirmEmpty: !actuals.length,
   }, brewer) as { occupancy: { id: string } };
   return { batchId: batch.id, occupancyId: day.occupancy.id, vesselId: vessel.id, ...catalog };
 }
@@ -78,6 +78,15 @@ describe("release a tank while packaging reconciliation is pending", () => {
     expect(volume(next.occupancyId)).toBe(5);
     expect(sql(`select a.ended_at=b.started_at from vessel_occupancies a join vessel_occupancies b on b.id='${next.occupancyId}' where a.id='${source.occupancyId}'`, true)).toEqual(["t"]);
     await expect(runCommand("complete_batch", { batchId: source.batchId, confirmInTankBbl: 8 }, brewer)).rejects.toThrow(/packaging.*pending|reconcil/i);
+  });
+
+  it("releases a brew entered late with its ingredients on the day the tank was emptied", async () => {
+    const location = await seedLocation(breweryId);
+    const materialId = await seedMaterial(breweryId, { name: "Late malt", category: "malt" });
+    const ingredient = { materialId, locationId: location.id, binId: location.binId };
+    await seedMovement(breweryId, { ...ingredient, qty: 5, createdBy: brewer.userId });
+    const source = await brew(10, undefined, "2026-09-01", [{ ...ingredient, stage: "mash", qty: 5 }]);
+    expect(await release(source)).toMatchObject({ emptiedOn: "2026-09-03", bbl: 10 });
   });
 
   it("undoes a mistaken release before reuse without changing the beer or linked run", async () => {

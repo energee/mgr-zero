@@ -19,6 +19,12 @@ import { RECORD_LINK, RecordTable } from "@/components/mgr/views/record-table";
 import { HistoryNavigation, type HistoryNavigationProps } from "@/components/mgr/views/history-navigation";
 import type { FinishedGoodsMovements, FinishedGoodsRowView, FinishedGoodsViewModel } from "@/lib/mgr/finished-goods-view";
 
+/** The On hand figure, with how many of those kegs are on tap under it: they are not available to sell. */
+export function OnHand({ qty, onTap }: { qty: ReactNode; onTap?: number }) {
+  if (!onTap) return qty;
+  return <span className="inline-flex flex-col items-end">{qty}<span className="text-xs text-muted-foreground">{onTap} on tap</span></span>;
+}
+
 /** The Available figure. Negative stock is red and also says Shortfall in
  *  words, so color is never the only signal; that word links to replenishment. */
 function Available({ row, shortfallHref }: { row: FinishedGoodsRowView; shortfallHref: string }) {
@@ -69,7 +75,8 @@ export function FinishedGoodsView({
           heading: row.group && <><span className="font-medium text-foreground">{row.group.brand}</span>{row.group.onHand && ` · ${row.group.onHand} on hand`}</>,
           cells: [
             // The brand heading is a table row a screen reader does not tie to this link.
-            <Fragment key="name">{row.brand && <span className="sr-only">{row.brand} · </span>}{row.name}</Fragment>, row.onHand,
+            <Fragment key="name">{row.brand && <span className="sr-only">{row.brand} · </span>}{row.name}</Fragment>,
+            <OnHand key="on-hand" qty={row.onHand} onTap={row.onTap} />,
             // A zero is quiet, so a real allocation stands out.
             row.allocated === "0" ? <span key="allocated" className="text-muted-foreground">0</span> : row.allocated,
             <Available key="available" row={row} shortfallHref={row.shortfallHref} />,

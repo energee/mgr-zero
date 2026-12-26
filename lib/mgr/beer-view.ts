@@ -22,7 +22,7 @@ export type BeerOverview = {
 };
 
 /** The live page and the inventory fixture both pass get_beer_overview's counts
- *  and the viewer's roles, which keep only the rows the sidebar offers them (#1513). */
+ *  and the viewer's roles, which keep only the rows the sidebar offers them (#1513), plus Locations for Warehouse. */
 export type BeerSnapshot = {
   overview: BeerOverview;
   roles: readonly StaffRole[];
@@ -39,6 +39,8 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
     // On a phone this row is the only way into Materials on hand, so it stays.
     { key: "materials", title: "Materials on hand", detail: "Stock on hand · cycle counts", href: "/materials" },
     { key: "kegs", title: "Keg fleet", detail: `${plural(o.kegsOut, "keg")} at customers`, href: "/kegs" },
+    // Admin opens Locations from Settings (#1513), which Warehouse cannot.
+    ...(s.roles.includes("admin") ? [] : [{ key: "locations", title: "Locations", detail: navAbout("Locations"), href: "/locations" }]),
   ];
   return { navs: navs.filter((n) => canOpen(s.roles, n.href)) };
 }

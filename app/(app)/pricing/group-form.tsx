@@ -26,6 +26,7 @@ export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGr
   const [validationAttempted, setValidationAttempted] = useState(false);
   const edit = (key: "name" | "position" | "costCeilingInput") => (value: string) => setDraft((d) => ({ ...d, [key]: value }));
   const form = useCommandForm("upsert_price_group", {
+    target: groupId,
     validationFields: ["name"],
     build: () => ({
       ...(groupId ? { id: groupId } : {}),

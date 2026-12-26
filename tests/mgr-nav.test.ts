@@ -100,7 +100,7 @@ describe("canOpen", () => {
       expect.soft(canOpen([role], "/settings"), role).toBe(false);
       expect.soft(canOpen([role], "/settings/pos"), role).toBe(false);
       expect.soft(canOpen([role], "/settings/chat"), role).toBe(true);
-      expect.soft(canOpen([role], "/locations"), role).toBe(false);
+      expect.soft(canOpen([role], "/locations"), role).toBe(role === "warehouse");
     }
     expect(canOpen(["admin"], "/locations")).toBe(true);
     expect(canOpen(["warehouse"], "/more")).toBe(true);
@@ -202,7 +202,7 @@ describe("UNLISTED_NAV (#1513)", () => {
     for (const item of UNLISTED_NAV) expect.soft(drawnHrefs, item.label).not.toContain(item.href);
   });
   it("Search still finds them for a role that may open them", () => {
-    expect(searchDestinations(["admin"], "locat").map(i => i.label)).toEqual(["Locations"]);
+    for (const role of ["admin", "warehouse"] as const) expect.soft(searchDestinations([role], "locat").map(i => i.label), role).toEqual(["Locations"]);
     expect(searchDestinations(["taproom"], "chat").map(i => i.label)).toEqual(["Chat"]);
     expect(searchDestinations(["sales"], "locat")).toEqual([]);
     expect(searchDestinations(["brewer"], "water prof").map(i => i.label)).toEqual(["Water profiles"]);

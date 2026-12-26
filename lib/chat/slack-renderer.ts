@@ -55,19 +55,6 @@ export function renderSlackMessage(n: PortableNotification, o: MessageOptions): 
   return { text, blocks };
 }
 
-type DigestOptions = { title: string; fields: readonly { label: string; value: string }[]; mgrBaseUrl: string; openLabel?: string; openPath?: string };
-
-/** Aggregate-only shared summary: counts and safe labels, one MGR link. */
-export function renderSlackDigest(o: DigestOptions): { text: string; blocks: Block[] } {
-  const blocks: Block[] = [
-    header(o.title),
-    section(o.fields.map((f) => `*${f.label}:* ${f.value}`).join("\n") || "Nothing waiting."),
-    context("Details and actions are available in each person's private MGR App Home."),
-    ...actions([linkButton(o.openLabel ?? "Open my MGR work", `${o.mgrBaseUrl}${o.openPath ?? "/"}`)]),
-  ];
-  return { text: o.title, blocks };
-}
-
 type HomeOptions =
   | { linked: false; linkUrl: string; mgrBaseUrl: string }
   | { linked: true; items: readonly PortableNotification[]; mgrBaseUrl: string; intents?: Record<string, string> };

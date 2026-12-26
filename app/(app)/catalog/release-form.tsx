@@ -51,7 +51,9 @@ export function EditReleaseForm({ release }: { release: ReleaseRow }) {
   const [wholesaleBbl, setWholesaleBbl] = useState(saved.wholesaleBbl);
   const reset = () => { setQty(saved.qty); setOrdersCloseOn(saved.ordersCloseOn); setWholesaleBbl(saved.wholesaleBbl); };
   const command = updateReleaseCommand(release, qty, ordersCloseOn, wholesaleBbl);
-  const sheet = useCommandForm(command.name, { build: () => command.input, reset });
+  // Releases of one batch share its pool, so an unanswered edit of one holds the others. The prefix keeps this
+  // apart from Record brew day, which locks on the bare batch id.
+  const sheet = useCommandForm(command.name, { build: () => command.input, reset, target: release.batch_id ? `batch-releases:${release.batch_id}` : release.id });
   return (
     <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={`Edit release · ${release.sku_name}`} trigger={editTrigger(`${releaseRowView(release).title} · ${release.sku_name}`)}>
       <form onSubmit={(event) => { if (command.reason) { event.preventDefault(); return; } void sheet.submit(event); }} className="flex flex-col gap-4">

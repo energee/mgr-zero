@@ -95,8 +95,7 @@ try {
   for (const mode of ["light", "dark"]) {
     open("/");
     if (ab("eval", "document.documentElement.classList.contains('dark')").result !== (mode === "dark")) {
-      open("/settings");
-      ab("wait", "--text", "Appearance");
+      ab("find", "role", "button", "click", "--name", "Me", "--exact");
       ab("find", "role", "button", "click", "--name", `Switch to ${mode} mode`, "--exact");
       wait(`document.documentElement.classList.contains('dark') === ${mode === "dark"}`);
       open("/");

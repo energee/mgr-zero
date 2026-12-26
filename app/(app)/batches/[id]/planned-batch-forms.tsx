@@ -2,29 +2,79 @@
 // Brew day tabs. The page draws this one component for both, so a tab switch
 // keeps it mounted, and it holds what was typed on each. Only typed fields are
 // held: everything else follows the page, which a save or a reschedule refreshes.
+// Brew day's are also kept in this browser tab (lib/mgr/brew-day-draft.ts) until
+// the brew is recorded, so they outlive a reload or a look at another page.
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { brewDayDraftKey, changesPage, ingredientBasis, readBrewDayDraft, type BrewDayDraft } from "@/lib/mgr/brew-day-draft";
 import type { BrewPrepViewModel, BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { PrepForm } from "./prep-form";
 import { RecordBrewTimelineForm } from "./record-brew-day-form";
+
+const RESTORED = "Restored what you had entered. Check it before you record.";
+const CHANGED = "The plan, recipe or Prep changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept. Check it before you record.";
+const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
+const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before recording.";
 
 export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   tab: "prep" | "brew-day"; prep: BrewPrepViewModel; brewDay: BrewTimelineViewModel;
   batchId: string; planActions?: ReactNode; brand?: ReactNode; tabHrefs: { Prep: string; "Brew day": string };
 }) {
+  const key = brewDayDraftKey(useCommandContext(), shared.batchId);
+  const basis = ingredientBasis(brewDay.ingredients);
   const [typedPrep, setTypedPrep] = useState<Partial<BrewPrepViewModel>>({});
-  const [typedBrewDay, setTypedBrewDay] = useState<Partial<BrewTimelineViewModel>>({});
+  /** Null until something is entered on Brew day or restored to it. */
+  const [draft, setDraft] = useState<BrewDayDraft | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Adjusted during render (React's "derive state from props" pattern): lines entered against another plan never show.
+  // Only on Brew day, which says so: Prep shows no notice, so there the change waits.
+  if (tab === "brew-day" && draft?.basis !== undefined && draft.basis !== basis) {
+    const entries = { ...draft.entries };
+    delete entries.ingredients; delete entries.confirmEmpty;
+    setDraft({ entries, basis });
+    setNotice(CHANGED);
+  }
+  // The server drew this page without the tab's storage, so the kept entries come in after it loads.
+  useEffect(() => {
+    function restore() {
+      try {
+        const kept = readBrewDayDraft(sessionStorage.getItem(key));
+        if (kept) { setDraft(kept); setNotice(RESTORED); }
+      } catch { setNotice(NOT_RESTORED); }
+    }
+    restore();
+  }, [key]);
+  // Written from the state, not from the change that made it, so an edit made while a Prep save is out is never overwritten.
+  useEffect(() => {
+    function keep(current: BrewDayDraft) {
+      try {
+        // Cleared first: a write that fails must not leave older entries to come back.
+        sessionStorage.removeItem(key);
+        if (changesPage(brewDay, current.entries)) sessionStorage.setItem(key, JSON.stringify(current));
+        setNotice(shown => shown === NOT_KEPT ? null : shown);
+      } catch { setNotice(NOT_KEPT); }
+    }
+    if (draft) keep(draft);
+  }, [key, draft, brewDay]);
   /** After a Prep save the page has the saved pulls, so the typed copy goes, unless it changed while the save was on
    *  its way. Brew day starts its ingredients and vessel from that Prep, so the ones typed there go too. */
   function prepSaved() {
     setTypedPrep(typed => typed === typedPrep ? {} : typed);
-    setTypedBrewDay(typed => {
-      const kept = { ...typed };
-      delete kept.ingredients; delete kept.vesselId; delete kept.confirmEmpty; delete kept.ingredientsPending;
-      return kept;
+    setDraft(current => {
+      if (!current) return null;
+      const entries = { ...current.entries };
+      delete entries.ingredients; delete entries.vesselId; delete entries.confirmEmpty; delete entries.ingredientsPending;
+      // No basis: the page is about to bring this Prep, which is not a change to warn about.
+      return { entries };
     });
+  }
+  function startOver() {
+    setDraft({ entries: {} });
+    setNotice(null);
   }
   return tab === "prep"
     ? <PrepForm {...shared} model={{ ...prep, ...typedPrep }} onChange={patch => setTypedPrep(typed => ({ ...typed, ...patch }))} onSaved={prepSaved} />
-    : <RecordBrewTimelineForm {...shared} model={{ ...brewDay, ...typedBrewDay }} onChange={patch => setTypedBrewDay(typed => ({ ...typed, ...patch }))} />;
+    : <RecordBrewTimelineForm {...shared} model={{ ...brewDay, ...draft?.entries }} onChange={patch => setDraft(current => ({ entries: { ...current?.entries, ...patch }, basis }))}
+        notice={notice} onStartOver={notice === RESTORED || notice === CHANGED ? startOver : undefined} onRecorded={() => sessionStorage.removeItem(key)} />;
 }

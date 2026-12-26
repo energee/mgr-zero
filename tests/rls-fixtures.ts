@@ -22,7 +22,7 @@ export const matrix = {
   purchase_orders: "deny", purchase_order_lines: "deny", receipts: "deny", receipt_lines: "deny",
   material_counts: "deny", material_count_lines: "deny", orders: "deny", order_lines: "deny", order_deposit_lines: "deny", order_events: "deny",
   shipments: "deny", invoices: "deny", invoice_questions: "deny", invoice_lines: "deny", invoice_payments: "deny", invoice_payment_voids: "deny", keg_events: "deny",
-  stock_transfers: "deny", stock_transfer_lines: "deny", qbo_connections: "deny", qbo_pushes: "deny", qbo_customer_snapshots: "deny", qbo_customer_decisions: "deny", pos_connections: "deny",
+  stock_transfers: "deny", stock_transfer_lines: "deny", qbo_connections: "deny", qbo_pushes: "deny", pos_connections: "deny",
   pos_locations: "tenant", pos_item_mappings: "tenant", pos_catalog_variations: "deny", pos_catalog_items: "deny", pos_catalog_ownership: "deny", pos_menus: "deny", pos_menu_lines: "deny", pos_sales: "deny", pos_sale_expectations: "deny", pos_sales_coverage: "deny", brand_approvals: "cola", cola_label_images: "deny",
   pos_location_mapping_history: "deny",
   state_registrations: "deny", brewery_state_licenses: "deny", report_filings: "deny", routes: "deny",
@@ -43,7 +43,6 @@ const compositeKeys: Partial<Record<Table, string[]>> = {
   pos_catalog_items: ["connection_id", "brand_id", "catalog_group"],
   pos_catalog_ownership: ["connection_id", "format_id", "brand_id"],
   catalog_categories: ["brewery_id", "name"],
-  qbo_customer_snapshots: ["realm_id", "qbo_customer_id"],
   report_basis_amendments: ["filing_id", "correction_id"],
   cola_label_images: ["ttb_id", "image_url"],
 };
@@ -54,7 +53,6 @@ const serviceOnly = new Set<Table>(["brewery_counters", "volume_adjustment_recla
 // service positive control reads them with privileged SQL instead of widening the grant for the harness.
 const privilegedRead: Partial<Record<Table, true>> = {
   agent_proposals: true, agent_sessions: true, agent_session_steps: true, agent_session_notes: true,
-  qbo_customer_snapshots: true, qbo_customer_decisions: true,
   reporting_basis_corrections: true, report_basis_amendments: true,
   invoice_payments: true, invoice_payment_voids: true,
   fermentation_reading_voids: true,
@@ -164,9 +162,6 @@ export async function fixtures() {
   const qboConnection = await put("qbo_connections", { realm_id: `realm-${brewery.id}` });
   await put("qbo_pushes", { invoice_id: invoice.id, connection_id: qboConnection.id, realm_id: `realm-${brewery.id}`,
     entity_type: "Invoice", provider_request_id: crypto.randomUUID(), request_body: "{}", local_snapshot: {}, attempt_reason: "initial" });
-  const realm = `realm-${brewery.id}`;
-  await put("qbo_customer_snapshots", { realm_id: realm, qbo_customer_id: "Q1", display_name: "Fixture QB customer", active: true, sync_token: "0", qbo_updated_at: now, read_at: now });
-  await put("qbo_customer_decisions", { realm_id: realm, qbo_customer_id: "Q1", customer_id: customer.customerId, decision: "not_a_match", decided_by: owner.id });
   const pos = await put("pos_connections", { merchant_id: `merchant-${brewery.id}` });
   await put("pos_locations", { connection_id: pos.id, external_location_id: "L1", location_id: taps[0].id, mapping_started_at: "2026-09-01T00:00:00Z" });
   sql(`insert into public.pos_location_mapping_history(brewery_id,connection_id,external_location_id,location_id,starts_at,ends_at,retired_by)

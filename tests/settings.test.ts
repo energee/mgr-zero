@@ -72,6 +72,13 @@ describe("brewery settings (Program 10 task 4)", () => {
     await expect(runCommand("update_brewery", { ...input, timezone: "Mars/Olympus" }, adminCtx)).rejects.toThrow();
   });
 
+  it("update_brewery keeps the saved reading hours when it is sent none", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    await runCommand("set_brewery_operating_defaults", { readingDueHours: 48 }, owner);
+    expect(await runCommand("update_brewery", { name: "Kept hours", timezone: "America/New_York" }, owner))
+      .toMatchObject({ name: "Kept hours", fermentation_reading_due_hours: 48 });
+  });
+
   it("stores one brewery-wide AI model and exposes it to staff", async () => {
     expect(await runCommand("get_brewery_ai_model", {}, brewerCtx)).toEqual({ model: "minimax/minimax-m3.1-flash" });
     await expect(runCommand("set_brewery_ai_model", { model: "openai/gpt-5.4" }, brewerCtx)).rejects.toThrow(/permission denied/);

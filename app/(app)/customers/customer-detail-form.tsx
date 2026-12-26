@@ -13,5 +13,5 @@ import { upsertCustomerInput } from "./customer-form";
 export function CustomerDetailForm({ customerId, ...props }: ComponentProps<typeof CustomerView> & { customerId: string }) {
   const { busy, error, run } = useCommandAction();
   const similar = useSimilarNames("customer", { id: customerId, name: props.model.name });
-  return <CustomerView {...props} busy={busy} error={error} onNameBlur={similar.check} nameNote={similar.note} onSave={values => { void run("upsert_customer", upsertCustomerInput(values, customerId), () => toast.success("Customer saved")); }} />;
+  return <CustomerView {...props} busy={busy} error={error} onNameBlur={similar.check} nameNote={similar.note} onSave={values => { void run("upsert_customer", upsertCustomerInput(values, customerId), () => toast.success("Customer saved"), { target: customerId }); }} />;
 }

@@ -21,6 +21,8 @@ export type FinishedGoodsRowView = {
    *  barrels per unit. */
   group?: { brand: string; onHand?: string };
   onHand: string;
+  /** How many of the kegs on hand are on tap. */
+  onTap?: number;
   allocated: string;
   atp: string;
   short: boolean;
@@ -66,6 +68,8 @@ export type FinishedGoodsSku = {
   format_volume?: { bbl_per_unit: number | null } | null;
   on_hand: number;
   atp: number;
+  /** Our own kegs on tap: on hand, but neither allocated nor available. */
+  on_tap?: number;
 };
 
 export type FinishedGoodsSnapshot = {
@@ -80,13 +84,14 @@ export type FinishedGoodsSnapshot = {
 export const movementBbl = (bbl: string | number) => bblExact(Number(bbl), 1);
 
 type StockRow = { sku_id: string; qty: string | number };
+type AvailableRow = StockRow & { on_tap?: string | number };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function assembleFinishedGoods(
   skus: Omit<FinishedGoodsSku, "on_hand" | "atp">[],
   onHandRows: StockRow[],
-  atpRows: StockRow[],
+  atpRows: AvailableRow[],
   value?: InventoryValue,
 ): FinishedGoodsSnapshot {
   // qty is numeric(12,2); round each running total so 0.10 + 0.20 stays 0.3.
@@ -95,14 +100,15 @@ export function assembleFinishedGoods(
     new Map<string, number>(),
   );
   const onHand = sum(onHandRows);
-  const atp = new Map(atpRows.map((row) => [row.sku_id, Number(row.qty)]));
+  const available = new Map(atpRows.map((row) => [row.sku_id, row]));
   return {
     // Uncosted units contribute no dollars, but their count stays explicit.
     ...(value ? { value: { cents: Math.round(value.value_cents), uncostedUnits: round2(value.uncosted_qty) } } : {}),
-    skus: skus.filter((sku) => onHand.has(sku.id) || atp.has(sku.id)).map((sku) => ({
+    skus: skus.filter((sku) => onHand.has(sku.id) || available.has(sku.id)).map((sku) => ({
       ...sku,
       on_hand: onHand.get(sku.id) ?? 0,
-      atp: atp.get(sku.id) ?? onHand.get(sku.id) ?? 0,
+      atp: Number(available.get(sku.id)?.qty ?? onHand.get(sku.id) ?? 0),
+      on_tap: Number(available.get(sku.id)?.on_tap ?? 0),
     })),
   };
 }
@@ -151,7 +157,8 @@ export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGood
         brand: s.brands?.name,
         group: heading && { brand: nameWithAlias(heading), onHand: brandBbl(byBrand.get(heading.name)!) },
         onHand: String(s.on_hand),
-        allocated: String(round2(s.on_hand - s.atp)),
+        onTap: s.on_tap,
+        allocated: String(round2(s.on_hand - s.atp - (s.on_tap ?? 0))),
         atp: short ? `−${Math.abs(s.atp)}` : String(s.atp),
         short,
         href: `/inventory/${s.id}`,

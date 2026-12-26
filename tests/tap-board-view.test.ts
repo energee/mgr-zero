@@ -111,13 +111,24 @@ it("another reason clears Remaining, so a pulled keg is not recorded as sold", (
   expect(onEdit).toHaveBeenCalledExactlyOnceWith({ reason: "Flavor change", closeFill: null });
 });
 
+it("says which bin a tapped keg of ours moves to, and nothing for a guest keg or a location that names no bin", () => {
+  const tap = openTapBoardSheet({ open: [], history: [] }, "tap", null, "taproom").sheet!;
+  const render = (sheet: typeof tap, taproomBin?: string) => renderToStaticMarkup(createElement(TapKegView, { sheet, skus: tapBoardSkus, timeZone: "America/New_York", taproomBin }));
+  for (const sheet of [tap, swapKeg]) {
+    expect(render(sheet, "Cold")).toContain("If Cold has no spare, one moves there from a bin that does.");
+    expect(render(sheet)).not.toContain("has no spare");
+    expect(render({ ...sheet, fields: { ...sheet.fields, identity: "guest" } }, "Cold")).not.toContain("has no spare");
+  }
+  expect(render(kickKeg, "Cold")).not.toContain("has no spare");
+});
+
 it("a kick that found no keg says so until it is read, and Back does not bring back an old count page", async () => {
   live.values = [];
   live.run.mockImplementation(async (_name: string, _input: unknown, done: (saved: unknown) => void) => { done({ movement_id: null }); return true; });
   live.load.mockResolvedValue([]);
   drawBoard().props.onOpen!("kick", kickKeg.interval);
   await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
-  expect(live.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no unpicked keg"), { duration: Infinity, closeButton: true });
+  expect(live.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no free keg"), { duration: Infinity, closeButton: true });
   // router.refresh() after the save is what drops the pages Next keeps for Back.
   expect(live.run.mock.calls[0][3].refresh).not.toBe(false);
 });

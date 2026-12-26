@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { E } from "@/components/mgr/e";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 import { helpTexts } from "./help-texts";
 import { brewCorrectionModel, brewedAsPlanned, brewPlanActuals, brewRecordPayload, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
@@ -54,7 +55,9 @@ describe("brew actual confirmation", () => {
     const records = [original, correction];
     expect(currentBrewRecords(records)).toEqual([correction]);
     const model: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }], initialBbl: "1.8", brewedOn: "2026-10-01", today: "2026-10-12", plannedBbl: 4, recorded: true, records, sources: [source], plan: { ingredients: [{ id: "i", material_id: "m", materialName: "Malt", unit: "lb", stage: "mash", per_bbl_qty: 60 }] } };
-    expect(brewTurnModel(model)).toMatchObject({ recorded: false, addingTurn: true, vesselId: "v", initialBbl: "2.2", brewedOn: "2026-10-12", actuals: [expect.objectContaining({ qty: "132" })] });
+    const turn = brewTurnModel(model);
+    expect(turn).toMatchObject({ recorded: false, addingTurn: true, vesselId: "v", initialBbl: "2.2", brewedOn: "2026-10-12" });
+    expect(brewRecordPayload(turn, "batch")[1]).toMatchObject({ actuals: [{ recipeIngredientId: "i", qty: 132 }] });
   });
 
   it("restores exact old-source availability for correction without changing the supplied source list", () => {
@@ -227,5 +230,95 @@ describe("a batch started from a transfer", () => {
     const html = renderToStaticMarkup(createElement(BrewDayView, { model: { ...model, plan: {}, baseRecipe: undefined } }));
     expect(html).toContain("No recipe");
     expect(html).not.toContain("Cellar plan");
+  });
+});
+
+// A second full brew: the plan is met, so the form opens with no barrels (#2470).
+describe("Add brew turn's recipe rows", () => {
+  const stock = (material_id: string, material_name: string, lot: string, qty: number) =>
+    ({ material_id, material_name, unit: "lb", location_id: "l", location_name: "Malt room", bin_id: "b", bin_name: "A2", lot_id: lot, lot_code: lot, qty });
+  const record: BrewRecordView = { id: "first", turn: 1, initial_bbl: 10, brewed_on: "2026-10-01", created_at: "2026-10-01", correction_reason: null, corrects_id: null, plan_snapshot: {}, process: {}, additions: [
+    { id: "addition", material_name: "Pilsen", unit: "lb", confirmed_qty: 612.5, stage: "mash", recipe_ingredient_id: "malt", lot_code: "P1", location_name: "Malt room", bin_name: "A2", source: { material_id: "pilsen", location_id: "l", bin_id: "b", lot_id: "P1" } },
+  ] };
+  const batch: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 30 }], initialBbl: "10", brewedOn: "2026-10-01", today: "2026-10-02", plannedBbl: 10, recorded: true, records: [record],
+    sources: [stock("pilsen", "Pilsen", "P1", 5000), stock("citra", "Citra", "C1", 40), stock("citra", "Citra", "C2", 40), stock("tray", "Trays", "T1", 900)],
+    plan: { ingredients: [
+      { id: "malt", material_id: "pilsen", materialName: "Pilsen", unit: "lb", stage: "mash", per_bbl_qty: 60 },
+      { id: "hop", material_id: "citra", materialName: "Citra", unit: "lb", stage: "boil", per_bbl_qty: 0.5 },
+    ] } };
+
+  /** Draw the form and return its source picks, its quantity fields and its barrels field; each `change` is the model after typing in it. */
+  function draw(model: BrewDayViewModel) {
+    const pick = vi.spyOn(E, "pick"), edit = vi.spyOn(E, "edit");
+    let next = model;
+    const html = renderToStaticMarkup(createElement(BrewDayView, { model, onChange: patch => { next = { ...next, ...patch }; } }));
+    const fields = edit.mock.calls.map(([label, value, , , controls]) => ({ label, value, change: (typed: string) => { controls!.onChange!(typed); return next; } }));
+    const sources = pick.mock.calls.filter(([, , , controls]) => controls?.placeholder === "Choose exact source")
+      .map(([label, value, options]) => ({ label, value, options: options.map(option => typeof option === "string" ? option : option.label) }));
+    vi.restoreAllMocks();
+    return { html, sources, qtys: fields.filter(field => field.label === "Actual quantity"), barrels: fields.find(field => field.label === "Knockout barrels")! };
+  }
+  const values = (fields: { value: string }[]) => fields.map(field => field.value);
+
+  it("names each row by its ingredient and offers only that material, and everything on a row added by hand", () => {
+    const turn = brewTurnModel(batch);
+    const { sources } = draw({ ...turn, actuals: [...turn.actuals!, { key: "hand", source: "", stage: "other", qty: "" }] });
+    expect(sources.map(source => source.label)).toEqual(["Pilsen source", "Citra source", "Material source 3"]);
+    expect(sources[0]).toMatchObject({ value: "pilsen/l/b/P1", options: ["P1 · Malt room / A2 · 5000 lb available"] });
+    expect(sources[1]).toMatchObject({ value: "", options: ["C1 · Malt room / A2 · 40 lb available", "C2 · Malt room / A2 · 40 lb available"] });
+    expect(sources[2].options).toHaveLength(4);
+    expect(sources[2].options[3]).toBe("Trays · T1 · Malt room / A2 · 900 lb available");
+  });
+
+  it("says when a row's ingredient has no stock to choose", () => {
+    const { html } = draw(brewTurnModel({ ...batch, sources: [stock("tray", "Trays", "T1", 900)] }));
+    expect(html).toContain("No Pilsen in stock.");
+    expect(html).toContain("No Citra in stock.");
+  });
+
+  it("leaves quantities blank until barrels are typed, then fills and refills them at the recipe rate", () => {
+    const blank = draw(brewTurnModel(batch));
+    expect(values(blank.qtys)).toEqual(["", ""]);
+    const ten = draw(blank.barrels.change("10"));
+    expect(values(ten.qtys)).toEqual(["600", "5"]);
+    expect(values(draw(ten.barrels.change("12.5")).qtys)).toEqual(["750", "6.25"]);
+  });
+
+  it("keeps a typed quantity when the barrels change, even one that matched the plan or was cleared", () => {
+    const ten = draw(brewTurnModel({ ...batch, plannedBbl: 20 }));
+    expect(values(ten.qtys)).toEqual(["600", "5"]);
+    // 660 is the plan for 11 bbl, so passing through 11 must not make it look untouched.
+    const typed = draw(draw(ten.qtys[0].change("660")).barrels.change("11"));
+    expect(values(typed.qtys)).toEqual(["660", "5.5"]);
+    expect(values(draw(typed.barrels.change("11.5")).qtys)).toEqual(["660", "5.75"]);
+    const cleared = draw(ten.qtys[1].change(""));
+    expect(values(draw(cleared.barrels.change("12")).qtys)).toEqual(["720", ""]);
+  });
+
+  it("records the amounts shown, and none that overspend their source", () => {
+    const turn = { ...brewTurnModel(batch), initialBbl: "10" };
+    const ready = { ...turn, actuals: turn.actuals!.map(row => ({ ...row, source: row.source || "citra/l/b/C1" })) };
+    expect(canRecordBrewDay(turn)).toBe(false);
+    expect(canRecordBrewDay(ready)).toBe(true);
+    expect(brewRecordPayload(ready, "batch")[1]).toMatchObject({ initialBbl: 10, actuals: [
+      { materialId: "pilsen", lotId: "P1", recipeIngredientId: "malt", stage: "mash", qty: 600 },
+      { materialId: "citra", lotId: "C1", recipeIngredientId: "hop", stage: "boil", qty: 5 },
+    ] });
+    expect(canRecordBrewDay({ ...ready, sources: [stock("pilsen", "Pilsen", "P1", 599), ...ready.sources!.slice(1)] })).toBe(false);
+  });
+
+  it("leaves Correct turn at the recorded amounts, whatever the barrels, with every source offered", () => {
+    const correction = draw(brewCorrectionModel(batch, { ...record, plan_snapshot: batch.plan! }));
+    expect(correction.sources).toEqual([expect.objectContaining({ label: "Material source 1", value: "pilsen/l/b/P1" })]);
+    expect(correction.sources[0].options).toHaveLength(4);
+    expect(values(correction.qtys)).toEqual(["612.5"]);
+    expect(values(draw(correction.barrels.change("8")).qtys)).toEqual(["612.5"]);
+  });
+
+  it("leaves Reconcile ingredients at the turn's own planned amounts when its barrels are changed", () => {
+    const pending = { ...record, ingredients_pending: true, additions: [], plan_snapshot: batch.plan! };
+    const reconcile = draw(brewCorrectionModel({ ...batch, records: [pending] }, pending));
+    expect(values(reconcile.qtys)).toEqual(["600", "5"]);
+    expect(values(draw(reconcile.barrels.change("8")).qtys)).toEqual(["600", "5"]);
   });
 });

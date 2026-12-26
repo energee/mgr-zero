@@ -7,6 +7,8 @@ import { isNumber, MATERIAL_QTY_MAX } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type AdditionMaterial = { id: string; name: string; category: string; base_uom: string; lot_tracked: boolean };
+/** A list_batch_additions row. `added_on` is the brewery's day; `lot_code` is null for a material with no lot. */
+export type BatchAddition = { id: string; added_on: string; stage: string; vessel_name: string | null; material_name: string; unit: string; lot_code: string | null; qty: number };
 export type AdditionLot = { lot_id: string; lot_code: string; crop_year?: number | null; qty: number; received_on: string | null };
 
 /** A lot in the Lot pick: its code, its crop year when recorded, and what is on hand ("AUGA-1402 · 2025 crop · 44 lb"). */
