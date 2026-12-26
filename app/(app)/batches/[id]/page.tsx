@@ -1,7 +1,8 @@
 import { isUuid } from "@/lib/uuid";
 // app/(app)/batches/[id]/page.tsx — one batch. A planned batch (not brewed,
 // not cancelled) has two tabs, switched by `?tab=` links (openBrewTab picks the
-// default: Brew day once Prep pulls are saved, else Prep). Prep (PrepForm →
+// default: Brew day once Prep pulls are saved, else Prep). PlannedBatchForms draws
+// both and keeps what was typed on each. Prep (PrepForm →
 // BrewPrepView) saves the pull list; Brew day (BrewTimelineView) starts each
 // ingredient from its saved pull (already confirmed), else plan, and adds the
 // planned water additions as rows; vessel and date sit in Knockout. Both tabs
@@ -46,10 +47,10 @@ import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { batchLabel } from "@/lib/mgr/doc-no";
 import { ChangePlan } from "../../plan-actions";
-import { PrepForm } from "./prep-form";
+import { PlannedBatchForms } from "./planned-batch-forms";
 import { BatchBrand } from "./batch-brand";
 import { BatchRecipe } from "./batch-recipe";
-import { RecordBrewDayForm, RecordBrewTimelineForm } from "./record-brew-day-form";
+import { RecordBrewDayForm } from "./record-brew-day-form";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
@@ -124,10 +125,10 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const tabHrefs = { Prep: `/batches/${batch.id}?tab=prep`, "Brew day": `/batches/${batch.id}?tab=brew-day` };
     const shared = { title, backHref: "/batches", overdue: batch.planned_on < today, ingredients: brewIngredients(plan.plan, plan.pulls, plan.sources, plannedBbl), sources: plan.sources, vesselId: plannedVessel, vessels, planned, note: batch.note ?? undefined, later: cellarPlanRows(plan.plan, plannedBbl) };
     const planActions = <ChangePlan kind="batch" id={batch.id} plannedOn={batch.planned_on} />;
-    if (openBrewTab(tab, plan.pulls.length > 0) === "prep") return <PrepForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} model={shared} />;
     // Water additions are confirmed on Brew day only: Prep pulls recipe lines (#1508).
     const water = waterAdditionRows(plan.plan, plan.sources);
-    return <RecordBrewTimelineForm batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} model={{
+    // One component for both tabs: a tab switch then keeps what was typed on each.
+    return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} prep={shared} brewDay={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan), waterAdditions: water.reminders, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
     }} />;
   }

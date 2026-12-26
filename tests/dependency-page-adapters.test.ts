@@ -122,6 +122,8 @@ it("offers every other location as a replenishment source, whatever its uses", a
     { id: "main", name: "Warehouse", uses: ["warehouse"] },
   ];
   const page = await ReplenishmentPage({ searchParams: Promise.resolve({ location: "tap" }) });
+  // Only another taproom starts the form over: new suggestions must not reset the chosen source.
+  expect(page.key).toBe("tap");
   // The form starts on the first source, so a warehouse comes before another taproom.
   expect(page.props.model.sources).toEqual([{ id: "main", name: "Warehouse" }, { id: "second", name: "Second taproom" }, { id: "shed", name: "Overflow shed" }]);
   state.locations = null;

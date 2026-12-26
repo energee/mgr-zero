@@ -18,7 +18,7 @@ import { taproomTodayRows } from "@/lib/mgr/taproom-today";
 import type { TapInterval } from "@/lib/mgr/tap-board-state";
 import { onlyRoles } from "@/lib/mgr/roles";
 import { navTitle } from "@/lib/mgr/nav";
-import { plural } from "@/lib/mgr/plural";
+import { proposalsNotice } from "@/lib/mgr/proposal-view";
 import { ORDER_SHEET_PARAM, sheetId } from "@/lib/mgr/order-sheet";
 import { OrderSheetFromAddress } from "./orders/order-sheet";
 
@@ -32,8 +32,10 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ? await Promise.all([runCommand("get_first_run_state", {}, ctx) as Promise<FirstRun>, runCommand("get_today", {}, ctx) as Promise<TodayItem[]>])
     : [null, null];
   if (state && firstRunNeedsSetup(state)) return <FirstRunChecklist brewery={brewery.name} state={state} />;
-  const proposalNotice = (waiting: unknown[]) => waiting.length > 0
-    && E.nav(`${plural(waiting.length, "change")} to approve`, "Proposed by your agents", "", undefined, "/proposals");
+  const proposalNotice = (proposals: { status: string }[]) => ({
+    notice: proposals.length > 0 && E.nav(proposalsNotice(proposals), "Proposed by your agents", "", undefined, "/proposals"),
+    noticeWaiting: proposals.some(({ status }) => status !== "expired"),
+  });
   if (onlyRoles(brewery.roles, ["taproom"])) {
     const locations = (await runCommand("list_locations", { use: "taproom" }, ctx)) as { id: string; name: string }[];
     const location = locations[0];
@@ -45,28 +47,28 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         />
       );
     }
-    const [open, counts, report, waiting] = await Promise.all([
+    const [open, counts, report, proposals] = await Promise.all([
       runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
       runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<{ counted_on: string; created_at: string }[]>,
       runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
-      runCommand("list_agent_proposals", {}, ctx) as Promise<unknown[]>,
+      runCommand("list_agent_proposals", {}, ctx) as Promise<{ status: string }[]>,
     ]);
     return (
       <>
-        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows notice={proposalNotice(waiting)} />
+        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows {...proposalNotice(proposals)} />
         <RefreshOnReturn />
       </>
     );
   }
-  const [items, waiting] = await Promise.all([
+  const [items, proposals] = await Promise.all([
     adminItems ?? runCommand("get_today", {}, ctx) as Promise<TodayItem[]>,
-    runCommand("list_agent_proposals", {}, ctx) as Promise<unknown[]>,
+    runCommand("list_agent_proposals", {}, ctx) as Promise<{ status: string }[]>,
   ]);
   const sheet = sheetId((await searchParams)[ORDER_SHEET_PARAM]);
   return (
     <>
       <TodayView model={toTodayViewProps({ items, timeZone: brewery.timeZone, roles: brewery.roles, actions: todayActions(brewery.roles) })} linkRows
-        notice={proposalNotice(waiting)} />
+        {...proposalNotice(proposals)} />
       {sheet ? <OrderSheetFromAddress id={sheet} /> : <RefreshOnReturn />}
     </>
   );

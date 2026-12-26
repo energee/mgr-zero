@@ -395,13 +395,12 @@ describe("completion loss review", () => {
     const freshLocation = await seedLocation(freshBrewery.id);
     const freshDate = sql(`select ((now() at time zone timezone)::date - 2)::text from breweries where id='${freshBrewery.id}'`, true)[0];
     const taproom = await exactCompletion({ breweryId: freshBrewery.id, adminCtx: freshAdmin, brewerCtx: freshBrewer, location: freshLocation, fixtureDate: freshDate });
+    // Move the loss into last month, which has ended and is unfiled. The reattribution is saved today and joins it there.
+    const prior = previousPeriod(taproom.period);
+    sql(`update volume_adjustments set created_at='${prior.start}T12:00:00Z' where id='${taproom.adjustmentId}';
+      update batches set closed_at='${prior.start}T12:00:00Z' where completion_adjustment_id='${taproom.adjustmentId}'`, true);
     const allocation = await runCommand("reattribute_loss", { adjustmentId: taproom.adjustmentId, bbl: "0.01", classification: "taproom" }, freshAdmin) as import("@/lib/commands/compliance").LossAllocation;
     expect(allocation.tax_treatment).toBe("taxable");
-    // Move the loss and its correction into last month, which has ended and is unfiled.
-    const prior = previousPeriod(taproom.period);
-    sql(`update volume_adjustments set created_at='${prior.start}T12:00:00Z' where id='${taproom.adjustmentId}' or reclassification_id='${allocation.id}';
-      update volume_adjustment_reclassifications set created_at='${prior.start}T12:00:00Z' where id='${allocation.id}';
-      update batches set closed_at='${prior.start}T12:00:00Z' where completion_adjustment_id='${taproom.adjustmentId}'`, true);
     const range = { jurisdiction: "TTB", periodStart: prior.start, periodEnd: prior.end };
     const report = await runCommand("generate_compliance_report", range, freshAdmin) as import("@/lib/commands/compliance").Report;
     expect(report.figures.cellarRemovals.taproom).toBe(0.01);

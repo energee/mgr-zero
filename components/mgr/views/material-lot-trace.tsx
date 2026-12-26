@@ -10,7 +10,7 @@ export function MaterialLotTraceView({ model }: { model: MaterialLotTraceViewMod
     {E.fld("Material lot", model.detail)}
     {E.fld("Recorded balance", model.balance)}
     {model.pendingTurns.length > 0 && <>
-      {E.note("Ingredient trace incomplete. Unreconciled brew turns exist in this brewery. Their material lots are unknown, so additional finished lots and recipients cannot be identified. The results below show recorded use only; they do not establish that this material lot was used in these turns.")}
+      {E.note("Ingredient trace incomplete. The turns below have unreconciled ingredients, so this lot may have reached more finished lots and recipients than are listed.")}
       {E.ttl("Ingredients pending · brewery-wide")}
       {model.pendingTurns.map(row => <Fragment key={row.key}>{E.fld(row.title, row.detail ?? "")}</Fragment>)}
     </>}
