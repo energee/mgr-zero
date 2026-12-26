@@ -6,6 +6,7 @@ import { isIdField } from "@/lib/mgr/field-vocabulary";
 import { dollarsInput, money, optionalMoneyError, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import { isNumber } from "@/lib/mgr/quantity-input";
 import type { ProposalRow } from "@/lib/mgr/proposal-labels";
+import { plural } from "@/lib/mgr/plural";
 import { slackThreadHref } from "@/lib/mgr/slack-thread";
 import { proposalWorkflow, type ProposalBlock } from "@/lib/mgr/administration-workflow";
 
@@ -167,6 +168,14 @@ export function toProposalViewProps({ agentName, description, undo, status, fail
       ? { text: decision.recovery, role: "alert" }
       : noteFor({ status, failure, hasWarning: rows.some(row => row.warning), unread: uncompared(rows), edited, unrecognised }),
   };
+}
+
+/** Today's line about the listed changes: "2 changes to approve · 1 expired". Empty when there are none. */
+export function proposalsNotice(proposals: { status: string }[]) {
+  const expired = proposals.filter(({ status }) => status === "expired").length;
+  const waiting = proposals.length - expired;
+  if (!waiting) return expired ? `${plural(expired, "change")} expired` : "";
+  return `${plural(waiting, "change")} to approve${expired ? ` · ${expired} expired` : ""}`;
 }
 
 /** One typed field as the value its command takes (dollars back in cents), or the message refusing it. */
