@@ -39,7 +39,7 @@ describe("packagingCloseReason", () => {
     expect(packagingCloseReason({ ...filled, binId: "" })).not.toBeNull();
   });
   it("asks for no source for a planned material when none of it was used, lost or returned", () => {
-    const label = { materialId: "label", name: "Label", unit: "each", lotTracked: false, qty: 500 };
+    const label = { materialId: "label", name: "Label", unit: "each", lotTracked: false, qty: 500, bom: [] };
     const row = { key: "label", materialId: "label", locationId: "", binId: "", lotId: null, used: "0", loss: "0", unused: "0" };
     const none = { ...filled, plan: { ...plan, planned: [label], materials: [{ id: "label", name: "Label", unit: "each", lotTracked: false }] }, actuals: [row] };
     expect(packagingCloseReason(none)).toBeNull();
