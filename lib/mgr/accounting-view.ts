@@ -2,7 +2,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { providerConnectionDecision } from "@/lib/mgr/connections-workflow";
 import { connectionStateLabel } from "@/lib/mgr/labels";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
-export type QboHealth = { connected: boolean; connectionId?: string; state: "connected" | "disconnected" | "recovery_required"; realmLabel: string | null; realmId?: string; remoteRevocationState?: string; lastError: string | null; accessExpiresAt?: string | null; allowAch?: boolean; allowCard?: boolean; purchaseAccountId?: string | null; beerSalesItemId?: string | null; depositItemId?: string | null; oneWayFeeItemId?: string | null };
+export type QboHealth = { connected: boolean; connectionId?: string; state: "connected" | "disconnected" | "recovery_required"; realmLabel: string | null; realmId?: string; remoteRevocationState?: string; lastError: string | null; accessExpiresAt?: string | null; allowAch?: boolean; allowCard?: boolean; purchaseAccountId?: string | null; beerSalesItemId?: string | null; depositItemId?: string | null; oneWayFeeItemId?: string | null; startOn?: string | null };
 export type QboEnvironment = "sandbox" | "production";
 export type QboMappingKind = "customer" | "beer_sales" | "deposit" | "one_way_fee" | "vendor" | "purchase_account";
 export type QboMappingSection = {

@@ -8,7 +8,7 @@ import { qboInvoicePresentation, type QboStaffInvoiceLink } from "./qbo-ui";
 import { hasAnyRole } from "./roles";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 
-export type InvoiceListRecord = { quickbooks_link?: QboStaffInvoiceLink | null; id: string; invoice_no: number | null; kind: "invoice" | "credit_memo"; due_on: string | null; paid_at: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; subtotal_cents: number; total_cents: number; has_pending_qbo_push: boolean; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; local_paid_cents: number; local_credit_cents: number; was_pushed_to_qbo: boolean; customers: { name: string } | null };
+export type InvoiceListRecord = { invoice_before_qbo_start?: boolean; quickbooks_link?: QboStaffInvoiceLink | null; id: string; invoice_no: number | null; kind: "invoice" | "credit_memo"; due_on: string | null; paid_at: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; subtotal_cents: number; total_cents: number; has_pending_qbo_push: boolean; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; local_paid_cents: number; local_credit_cents: number; was_pushed_to_qbo: boolean; customers: { name: string } | null };
 
 /** One register row: source facts stay separate until the shared view renders them. */
 export type InvoiceListMoney = {
@@ -106,6 +106,7 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
   if (inv.local_paid_cents > 0) return "Payments recorded in MGR";
   if (!hasAnyRole(roles, ["admin", "sales"])) return inv.qbo_sync_status === "pushed" ? "QuickBooks status available to Sales" : "Not pushed";
   if (inv.qbo_accountant_drift) return "Review accounting in QuickBooks";
+  if (inv.invoice_before_qbo_start && inv.qbo_sync_status !== "pushed") return "Before the QuickBooks start date";
   if (inv.qbo_sync_status === "push_failed") return qboDetail;
   if (hasPendingPush) return qboDetail;
   if (inv.qbo_sync_status === "pending") return connected ? "Not pushed to QuickBooks" : "Not synced to QuickBooks";
@@ -117,7 +118,7 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
 export function toInvoiceListRow(inv: InvoiceListRecord, roles: readonly StaffRole[], connected: boolean, timeZone: string, now: Date = new Date()): InvoiceListRow {
   const settlement = invoiceSettlement(inv, inv.total_cents);
   const { current: state, balance: balanceCents, paymentBalanceCents } = settlement;
-  const qbo = qboInvoicePresentation({ kind: inv.kind, roles, connected, syncStatus: inv.qbo_sync_status, localPaidCents: inv.local_paid_cents, hasPendingPush: inv.has_pending_qbo_push, syncError: inv.qbo_sync_error, remoteState: inv.qbo_remote_state, balanceCents: inv.qbo_balance_cents, cashCollectedCents: inv.qbo_cash_collected_cents, totalCents: inv.total_cents, accountantDrift: inv.qbo_accountant_drift, writtenOff: Boolean(inv.written_off_at) });
+  const qbo = qboInvoicePresentation({ kind: inv.kind, roles, connected, syncStatus: inv.qbo_sync_status, localPaidCents: inv.local_paid_cents, beforeStart: inv.invoice_before_qbo_start, hasPendingPush: inv.has_pending_qbo_push, syncError: inv.qbo_sync_error, remoteState: inv.qbo_remote_state, balanceCents: inv.qbo_balance_cents, cashCollectedCents: inv.qbo_cash_collected_cents, totalCents: inv.total_cents, accountantDrift: inv.qbo_accountant_drift, writtenOff: Boolean(inv.written_off_at) });
   const dueDay = inv.kind === "invoice" ? inv.due_on : null;
   return {
     id: inv.id,

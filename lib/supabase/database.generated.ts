@@ -1333,9 +1333,9 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"has_qbo_credit_push": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
+                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"has_qbo_credit_push": boolean | null,"invoice_before_qbo_start": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
                   }
-                  ComputedFields: "has_qbo_credit_push" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
+                  ComputedFields: "has_qbo_credit_push" | "invoice_before_qbo_start" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
                   Insert: {
                     "brewery_id": string,"created_at"?: string,"customer_id": string,"due_on"?: string | null,"id"?: string,"invoice_no"?: number | null,"issued_on": string,"kind"?: Database["public"]['Enums']["invoice_kind"],"paid_at"?: string | null,"qbo_accountant_drift"?: boolean,"qbo_balance_cents"?: number | null,"qbo_cash_collected_cents"?: number,"qbo_idempotency_key"?: string,"qbo_invoice_id"?: string | null,"qbo_remote_state"?: Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at"?: string | null,"qbo_sync_error"?: string | null,"qbo_sync_generation"?: number,"qbo_sync_status"?: Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token"?: string | null,"qbo_tax_cents"?: number | null,"qbo_total_cents"?: number | null,"refused_delivery_id"?: string | null,"shipment_id"?: string | null,"written_off_at"?: string | null,"written_off_by"?: string | null,"written_off_reason"?: string | null
                   }
@@ -2981,14 +2981,14 @@ isOneToOne: false
                   ]
                 },"qbo_connections": {
                   Row: {
-                    "access_expires_at": string | null,"allow_online_ach_payment": boolean,"allow_online_credit_card_payment": boolean,"brewery_id": string,"connected_by": string | null,"credential_version": number,"granted_scopes": (string)[],"id": string,"last_error": string | null,"qbo_beer_sales_item_id": string | null,"qbo_deposit_item_id": string | null,"qbo_one_way_fee_item_id": string | null,"qbo_purchase_account_id": string | null,"realm_id": string,"realm_label": string | null,"refresh_expires_at": string | null,"refresh_hard_expires_at": string | null,"remote_revocation_state": string,"state": string,"updated_at": string
+                    "access_expires_at": string | null,"allow_online_ach_payment": boolean,"allow_online_credit_card_payment": boolean,"brewery_id": string,"connected_by": string | null,"credential_version": number,"granted_scopes": (string)[],"id": string,"last_error": string | null,"qbo_beer_sales_item_id": string | null,"qbo_deposit_item_id": string | null,"qbo_one_way_fee_item_id": string | null,"qbo_purchase_account_id": string | null,"realm_id": string,"realm_label": string | null,"refresh_expires_at": string | null,"refresh_hard_expires_at": string | null,"remote_revocation_state": string,"start_on": string | null,"state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id": string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id": string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
+                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id": string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id": string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"start_on"?: string | null,"state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id"?: string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id"?: string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"state"?: string,"updated_at"?: string
+                    "access_expires_at"?: string | null,"allow_online_ach_payment"?: boolean,"allow_online_credit_card_payment"?: boolean,"brewery_id"?: string,"connected_by"?: string | null,"credential_version"?: number,"granted_scopes"?: (string)[],"id"?: string,"last_error"?: string | null,"qbo_beer_sales_item_id"?: string | null,"qbo_deposit_item_id"?: string | null,"qbo_one_way_fee_item_id"?: string | null,"qbo_purchase_account_id"?: string | null,"realm_id"?: string,"realm_label"?: string | null,"refresh_expires_at"?: string | null,"refresh_hard_expires_at"?: string | null,"remote_revocation_state"?: string,"start_on"?: string | null,"state"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -5948,6 +5948,9 @@ isOneToOne: false
 "import_csv_row":
 { Args: { "p_brewery": string,"p_request_id": string,"p_row_n": number }; Returns: Json
                            },
+"invoice_before_qbo_start":
+{ Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.invoice_before_qbo_start with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+                           },
 "invoice_has_mgr_payment":
 { Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.invoice_has_mgr_payment with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
                            },
@@ -6571,6 +6574,9 @@ isOneToOne: false
                            },
 "set_qbo_push_defaults":
 { Args: { "p_allow_ach": boolean,"p_allow_card": boolean,"p_brewery": string,"p_request_id": string }; Returns: Json
+                           },
+"set_qbo_start_date":
+{ Args: { "p_brewery": string,"p_request_id": string,"p_start_on": string }; Returns: Json
                            },
 "set_qbo_vendor_mapping":
 { Args: { "p_brewery": string,"p_qbo_vendor_id": string,"p_request_id": string,"p_vendor": string }; Returns: Json

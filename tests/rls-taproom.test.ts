@@ -428,7 +428,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     similar_names: [B,"vendor","Fixture vendor",null],
     set_brewery_agents_enabled: [B,true,R()], set_fractional_order_quantities: [B,false,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
     set_qbo_customer_mapping: [B,f.customer.customerId,"qbo-customer",R()],
-    set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()],
+    set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()], set_qbo_start_date: [B,"2027-01-01",R()],
     start_qbo_push: [B,f.invoice.id,null,R(),null,true], write_off_invoice: [B,f.invoice.id,"Fixture",R()],
     record_invoice_payment: [B,f.invoice.id,100,day,"check",null,R()], void_invoice_payment: [B,sql(`select id from public.invoice_payments where brewery_id='${B}'`,true)[0],"Fixture",R()],
     set_qbo_vendor_mapping: [B,VENDOR,"qbo-vendor",R()], set_qbo_purchase_account: [B,"qbo-account",R()],
@@ -452,7 +452,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("get_late_work_items");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
-  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "invoice_push_facts");
+  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "invoice_before_qbo_start", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
@@ -489,7 +489,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("order_packaging_shortfall_rows()");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_keg_report_aging(uuid)");
-  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
+  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_before_qbo_start(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
   readSignatures.push("list_customer_invitations(uuid,uuid)");
@@ -515,7 +515,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   expect(sharedDestination.error?.code).toBe("42501");
   const before = sql(`select md5(string_agg(row_to_json(t)::text,'' order by request_id)) from private.command_requests t where brewery_id='${B}';
     select md5(string_agg(row_to_json(t)::text,'' order by request_id)) from private.invite_requests t where brewery_id='${B}'`);
-  const qboGenericPermission = new Set(["get_qbo_sync_status","begin_qbo_oauth","begin_qbo_invoice_sync","set_qbo_customer_mapping","set_qbo_deposit_mapping","set_qbo_push_defaults","start_qbo_push","write_off_invoice"]);
+  const qboGenericPermission = new Set(["get_qbo_sync_status","begin_qbo_oauth","begin_qbo_invoice_sync","set_qbo_customer_mapping","set_qbo_deposit_mapping","set_qbo_push_defaults","set_qbo_start_date","start_qbo_push","write_off_invoice"]);
   for (const [name, args] of Object.entries(cases)) {
     const definition = catalog.filter(c => c.name === name);
     expect(definition, `${name} has one classified signature`).toHaveLength(1);

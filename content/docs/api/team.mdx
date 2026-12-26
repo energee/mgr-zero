@@ -1193,6 +1193,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_qbo_push_defaults", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "allowAch": true, "allowCard": true } }'
 ```
 
+## set_qbo_start_date [#set_qbo_start_date]
+
+`command` · admin
+
+Set the first day whose sales go to QuickBooks; MGR never sends an invoice issued before it, or a credit memo for one
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `startOn` | date (YYYY-MM-DD) | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_qbo_start_date", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "startOn": "2026-01-31" } }'
+```
+
 ## sync_qbo_payments [#sync_qbo_payments]
 
 `command` · admin, sales

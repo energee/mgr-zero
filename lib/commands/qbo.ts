@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommandError, defineCommand, defineQuery, unwrap, type Ctx } from "./registry";
+import { CommandError, defineCommand, defineQuery, isoDate, unwrap, type Ctx } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 
 /** The `unmapped` input of list_customers and list_vendors. */
@@ -118,6 +118,15 @@ defineCommand({
   handler: (ctx, input, execution) => unwrap(ctx.db.rpc("set_qbo_push_defaults", {
     p_brewery: ctx.breweryId, p_allow_ach: input.allowAch, p_allow_card: input.allowCard,
     p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
+  name: "set_qbo_start_date", description: "Set the first day whose sales go to QuickBooks; MGR never sends an invoice issued before it, or a credit memo for one",
+  compensation: "Reverse with set_qbo_start_date and the previous date; a first date cannot be cleared.",
+  input: z.object({ startOn: isoDate }), roles: ["admin"],
+  handler: (ctx, input, execution) => unwrap(ctx.db.rpc("set_qbo_start_date", {
+    p_brewery: ctx.breweryId, p_start_on: input.startOn, p_request_id: execution.requestId,
   })),
 });
 
