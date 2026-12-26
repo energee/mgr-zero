@@ -107,18 +107,19 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
         command(breweryId, "get_packaging_close_plan", { runId }, undefined, context),
         command(breweryId, "get_packaging_run", { runId }, undefined, context),
       ]) as [PackagingClosePlan, { outputs: Output[] }];
-      setPlan(current);
+      // Show the re-read plan only with a message to check it: new stock can suggest other lots than the rows reviewed.
+      const askAgain = (message: string) => { setPlan(current); setError(message); };
       if (saved.outputs.length !== outputs.length || saved.outputs.some(row => !outputs.some(shown => shown.sku_id === row.sku_id))) {
         router.refresh();
-        setError("The packages on this run changed. Check the counts and material actuals, then close again.");
+        askAgain("The packages on this run changed. Check the counts and material actuals, then close again.");
         return;
       }
       if (current.revision !== plan.revision) {
-        setError(PLAN_CHANGED);
+        askAgain(PLAN_CHANGED);
         return;
       }
       if (packagingCloseReason({ ...model, plan: current })) {
-        setError("The available material stock changed. Check the current sources and actuals, then close again.");
+        askAgain("The available material stock changed. Check the current sources and actuals, then close again.");
         return;
       }
       await run("close_packaging_run", {

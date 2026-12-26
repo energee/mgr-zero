@@ -151,7 +151,7 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
   const turn = { title: "Batch", vesselId: "v", vessels: [], initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [] };
   const channelRule = "A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies to lines added later, and to a draft once it is saved again or its buyer submits it.";
   const kegPoolRule = "Orders not yet shipped use the new pool; deposits on submitted orders stay.";
-  const plannedRule = "Used starts at the planned amount. Change it to what the run used.";
+  const plannedRule = "Used is worked out from the counts. Change it if the run used a different amount.";
   const correction = { plan: planned, rows: [], locations: [], bins: [], reason: "" };
   const closes = "A closed keg’s entry cannot be edited or deleted.";
   const release = { qty: "10", ordersCloseOn: "" };

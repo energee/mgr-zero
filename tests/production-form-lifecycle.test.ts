@@ -281,6 +281,20 @@ it("closes with the materials and barrels the counts need", async () => {
   })));
 });
 
+it("keeps the sources it sent when the close is refused, even if a different lot would now be suggested", async () => {
+  const form = () => closeRun().props;
+  form().onField("lotCode", "LOT");
+  const shown = form().model.actuals;
+  const [source, ...others] = hazyCloseFields.plan.sources;
+  const newer = { ...source, lotId: "earlier", lotCode: "EARLIER" };
+  vi.mocked(command).mockResolvedValueOnce({ ...hazyCloseFields.plan, sources: [newer, source, ...others] })
+    .mockResolvedValueOnce({ outputs: hazyCloseFields.outputs.map(row => ({ sku_id: row.id })) });
+  action.run.mockResolvedValueOnce(false);
+  form().onSubmit();
+  await vi.waitFor(() => expect(action.run).toHaveBeenCalledOnce());
+  expect(form().model.actuals).toEqual(shown);
+});
+
 it("leaves the materials alone when adding a package is refused", async () => {
   vi.mocked(command).mockResolvedValueOnce({ outputs: [] });
   action.run.mockResolvedValueOnce(false);
