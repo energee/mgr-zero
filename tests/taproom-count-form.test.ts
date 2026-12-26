@@ -19,32 +19,39 @@ vi.mock("react", async original => ({
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-const action = vi.hoisted(() => ({ busy: false, error: null as string | null }));
+type Failure = { kind: "unknown"; status: number; message: string };
+const action = vi.hoisted(() => ({ busy: false, error: null as string | null, failure: null as Failure | null, sent: [] as string[] }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ ...action, pending: null, setError: (error: string | null) => { action.error = error; },
-  run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void) => { onSuccess({ id: "saved" }); return true; } }) }));
-import { TaproomCountForm } from "@/app/(app)/taproom/count-form";
-import type { TaproomCountState } from "@/lib/mgr/taproom-count-state";
+  run: async (_name: string, _input: unknown, onSuccess: (data: unknown) => void, options: { requestId: string; onFailure: (failure: Failure) => void }) => {
+    action.sent.push(options.requestId);
+    if (action.failure) { options.onFailure(action.failure); return false; }
+    onSuccess({ id: "saved" }); return true;
+  } }) }));
+import { TaproomCountCorrection, TaproomCountForm } from "@/app/(app)/taproom/count-form";
+import type { TaproomCorrectionState, TaproomCountState } from "@/lib/mgr/taproom-count-state";
 
 const line = (lot: string, qty: number) => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "beer", brand_name: "Beer", bbl_per_unit: .5, lot_id: lot, qty_before: qty });
 const snapshot = (revision: string, ...lines: ReturnType<typeof line>[]) => ({ location_id: "bar", counted_on: "2026-12-24", prior_count: null, revision, lines });
-type View = ReactElement<{ state: TaproomCountState; onQuantity: (key: string, value: string) => void; onSubmit: (event: { preventDefault: () => void }) => Promise<void> }>;
+type Submit = (event: { preventDefault: () => void }) => Promise<void>;
+type ViewProps = { state: TaproomCountState; onQuantity: (key: string, value: string) => void; onSubmit: Submit };
 
 /** Draws the form until no state changes, as React would. */
-function draw(shown: ReturnType<typeof snapshot>) {
-  let view: View;
+function settle<Props>(render: () => unknown) {
+  let view: ReactElement<Props>;
   do {
     hooks.at = 0; hooks.changed = false; hooks.effects = [];
-    view = TaproomCountForm({ breweryId: "brewery", timeZone: "UTC", snapshot: shown, projection: null as never, lotLabels: {}, roles: ["taproom"] }) as View;
+    view = render() as ReactElement<Props>;
     if (!hooks.changed) hooks.effects.forEach(effect => effect());
   } while (hooks.changed);
   return view.props;
 }
+const draw = (shown: ReturnType<typeof snapshot>) => settle<ViewProps>(() => TaproomCountForm({ breweryId: "brewery", timeZone: "UTC", snapshot: shown, projection: null as never, lotLabels: {}, roles: ["taproom"] }));
 const reload = () => { hooks.slots = []; };
 const quantities = (view: ReturnType<typeof draw>) => view.state.draft.lines.map(item => item.quantity);
 
 let tab: Map<string, string>;
 beforeEach(() => {
-  reload(); tab = new Map(); action.busy = false; action.error = null;
+  reload(); tab = new Map(); action.busy = false; action.error = null; action.failure = null; action.sent = [];
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -123,4 +130,44 @@ it("gives the counts back after a reload, and drops them once the count is saved
 it("opens a blank worksheet when the kept count cannot be read", () => {
   tab.set("mgr:weekly-count:actor:brewery:bar", "not-json");
   expect(quantities(draw(snapshot("one", line("a", 4))))).toEqual([""]);
+});
+
+it("keeps the counts, the request ID and the server's reference when a save fails on the server", async () => {
+  const stock = snapshot("one", line("a", 4));
+  const view = draw(stock);
+  view.onQuantity(view.state.draft.lines[0].key, "3");
+  action.failure = { kind: "unknown", status: 500, message: "database error. Reference: ref-1" };
+  await draw(stock).onSubmit({ preventDefault: () => {} });
+  const failed = draw(stock);
+  expect(quantities(failed)).toEqual(["3"]);
+  expect(failed.state.attempt).toMatchObject({ kind: "unknown", message: "database error. Reference: ref-1" });
+  action.failure = null;
+  await failed.onSubmit({ preventDefault: () => {} });
+  expect(action.sent).toHaveLength(2);
+  expect(action.sent[1]).toBe(action.sent[0]);
+});
+
+// useCommandAction words a refused retry so it does not read as proof that the first save failed.
+const refusedRetry = "The original result is still unknown. Check the record before starting over. stock changed";
+
+it("says a count's original result is still unknown when its unchanged retry is refused", async () => {
+  const stock = snapshot("one", line("a", 4));
+  const view = draw(stock);
+  view.onQuantity(view.state.draft.lines[0].key, "3");
+  action.failure = { kind: "unknown", status: 409, message: "stock changed" };
+  await draw(stock).onSubmit({ preventDefault: () => {} });
+  action.error = refusedRetry;
+  expect(draw(stock).state.attempt).toMatchObject({ kind: "unknown", requestId: action.sent[0], message: refusedRetry });
+});
+
+it("says a correction's original result is still unknown when its unchanged retry is refused", async () => {
+  const lines = [{ id: "saved-line", lot_id: null, qty_before: 7, qty_counted: 3 }];
+  const correction = () => settle<{ state: TaproomCorrectionState; onQuantity: (id: string, value: string) => void; onReason: (reason: string) => void; onSubmit: Submit }>(
+    () => TaproomCountCorrection({ locationId: "bar", countId: "saved", lines: lines as never }));
+  correction().onQuantity("saved-line", "2");
+  correction().onReason("Miscounted");
+  action.failure = { kind: "unknown", status: 409, message: "stock changed" };
+  await correction().onSubmit({ preventDefault: () => {} });
+  action.error = refusedRetry;
+  expect(correction().state.attempt).toMatchObject({ kind: "unknown", requestId: action.sent[0], message: refusedRetry });
 });
