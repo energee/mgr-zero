@@ -140,12 +140,12 @@ describe("Order view loop", () => {
     const read = renderToStaticMarkup(createElement(OrderView, { model }));
     expect(read).not.toMatch(/aria-label="Decrease/);
     const key = model.lines[0].key;
-    const edit = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "7" }, onQuantity: () => {}, reason: "", onReason: () => {}, lineActions: "SAVE" }));
+    const edit = renderToStaticMarkup(createElement(OrderView, { model, quantities: { [key]: "7" }, onQuantity: () => {}, reason: "", onReason: () => {} }));
     // Desktop table and phone list each draw one field per line.
     expect(edit.match(/aria-label="Decrease /g)).toHaveLength(model.lines.length * 2);
     expect(edit).toMatch(/value="7"/);
     expect(edit).toMatch(/Reason/);
-    expect(edit).toContain("SAVE");
+    expect(renderToStaticMarkup(createElement(OrderView, { model, lineActions: "WARNINGS" }))).toContain("WARNINGS");
   });
 
   it("asks for a reason code and a note when a confirmed order's lines change", () => {
