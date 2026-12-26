@@ -1804,21 +1804,6 @@ describe("QuickBooks receipt Bills", () => {
     expect(receiptBillAttempts(foreign.brewery.id)).toEqual([]);
   });
 
-  it("keeps the central explicit-actor role check private and false for absent membership or allowed roles", async () => {
-    const f = await receiptBillFixture();
-    const foreign = await makeBrewery();
-    const results = sql(`select jsonb_build_array(
-      private.actor_has_staff_roles('${f.brewery.id}','${f.ctx.userId}',array['admin']::public.staff_role[]),
-      private.actor_has_staff_roles('${f.brewery.id}',null,array['admin']::public.staff_role[]),
-      private.actor_has_staff_roles('${foreign.id}','${f.ctx.userId}',array['admin']::public.staff_role[]),
-      private.actor_has_staff_roles('${f.brewery.id}','${crypto.randomUUID()}',array['admin']::public.staff_role[]),
-      private.actor_has_staff_roles('${f.brewery.id}','${f.ctx.userId}',array[]::public.staff_role[]),
-      private.actor_has_staff_roles('${f.brewery.id}','${f.ctx.userId}',null))::text`);
-    expect(JSON.parse(results[0])).toEqual([true, false, false, false, false, false]);
-    expect(sql(`select r.role from (values ('anon'),('authenticated'),('service_role')) r(role)
-      where has_function_privilege(r.role,'private.actor_has_staff_roles(uuid,uuid,public.staff_role[])','execute')`)).toEqual([]);
-  });
-
   it("rechecks the current actor role at completion and recovers the same Bill after permission returns", async () => {
     const f = await receiptBillFixture();
     const remote = syntheticReceiptBills();

@@ -5,7 +5,6 @@ import { getCommandDefinition } from "@/lib/commands/registry";
 import {
   assertPortableNotification,
   PERSONAL_NOTIFICATION_REASONS,
-  type ChatCapabilitySet,
   type PortableAction,
   type PortableNotification,
 } from "@/lib/chat/contracts";
@@ -45,23 +44,6 @@ describe("portable chat presentation contracts", () => {
   it("rejects a notification without a safe subject label", () => {
     const { subject, ...notification } = validNotification;
     expect(() => assertPortableNotification({ ...notification, subject: { ...subject, safeLabel: "" } })).toThrow();
-  });
-
-  it("keeps capability declarations provider-neutral", () => {
-    const capabilities: ChatCapabilitySet = {
-      personalDelivery: true,
-      persistentHome: true,
-      privateSharedSummary: true,
-      messageUpdate: true,
-      modal: true,
-    };
-    expect(capabilities).toEqual({
-      personalDelivery: true,
-      persistentHome: true,
-      privateSharedSummary: true,
-      messageUpdate: true,
-      modal: true,
-    });
   });
 });
 

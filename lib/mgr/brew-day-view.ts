@@ -23,7 +23,8 @@ export const vesselOptions = (vessels: BrewDayVessel[]) =>
 export type BrewMaterialSource = { material_id: string; material_name: string; unit: string; location_id: string; location_name: string; bin_id: string; bin_name: string; lot_id: string | null; lot_code: string | null; qty: number };
 /** A saved Prep line (brew_pulls): the exact source and the amount pulled for a recipe line; qty is pulled, not on hand. */
 export type BrewPull = BrewMaterialSource & { id: string; recipe_ingredient_id: string | null };
-export type BrewActualDraft = { key: string; source: string; recipeIngredientId?: string; stage: IngredientStage; qty: string };
+/** One ingredient row of a brew form. qty is unset only on an added turn's recipe row nobody has typed in (actualQty). */
+export type BrewActualDraft = { key: string; source: string; recipeIngredientId?: string; stage: IngredientStage; qty?: string };
 /** purchaseUomFactor is the material's pack size; plan snapshots frozen before it existed lack it, read as 1.
  *  timing_minutes is the recipe line's timing (brew-prep-view.ts prints it through ingredientDetail); null when the line has none. */
 export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; purchaseUomFactor?: number; timing_minutes?: number | null };
@@ -110,12 +111,19 @@ export function soleSource(sources: BrewMaterialSource[], materialId: string): B
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function brewPlanActuals(plan: BrewPlan, volume: number, sources: BrewMaterialSource[]): BrewActualDraft[] {
+/** The plan's brew-day lines as ingredient rows, each with its only matching source. Each row holds its planned amount
+ *  for `volume` bbl, or no quantity when `volume` is undefined. */
+export function brewPlanActuals(plan: BrewPlan, volume: number | undefined, sources: BrewMaterialSource[]): BrewActualDraft[] {
   return brewDayLines(plan).map(row => {
     const source = soleSource(sources, row.material_id);
-    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: String(plannedIngredientQty(row, volume)), source: source ? brewSourceKey(source) : "" };
+    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: volume === undefined ? undefined : String(plannedIngredientQty(row, volume)), source: source ? brewSourceKey(source) : "" };
   });
 }
+
+/** The recipe line behind an added turn's ingredient row. Undefined for a row added by hand, and for every row of a
+ *  correction, which keeps what was recorded: that can be a different material from the recipe's. */
+export const turnLine = (model: BrewDayViewModel, row: BrewActualDraft) =>
+  model.addingTurn ? brewDayLines(model.plan ?? {}).find(line => line.id === row.recipeIngredientId) : undefined;
 
 const TEMP = "Enter a temperature from 25 to 212 °F.";
 const MINUTES = "Enter whole minutes, zero or more.";
@@ -151,6 +159,14 @@ function knockoutBblNeed(typed: string): string | undefined {
   if (Math.round(bbl * 1000) / 1000 !== bbl) return "knockout barrels with at most three decimal places";
 }
 
+/** A row's quantity: what the brewer typed, or, until they type one, its recipe line's planned amount for the knockout
+ *  barrels in the form. It is blank while those barrels are blank or not valid. */
+export function actualQty(model: BrewDayViewModel, row: BrewActualDraft): string {
+  if (row.qty !== undefined) return row.qty;
+  const line = turnLine(model, row);
+  return line && !knockoutBblNeed(model.initialBbl) ? String(plannedIngredientQty(line, Number(model.initialBbl))) : "";
+}
+
 /** What to show under a Knockout barrels field; a blank one is not marked. */
 export function knockoutBblError(typed: string): string | undefined {
   const need = typed.trim() && knockoutBblNeed(typed);
@@ -177,7 +193,7 @@ export function canRecordBrewDay(model: BrewDayViewModel) {
   } else if (model.completion || knockoutNeeds(model).length) return false;
   // Draft ingredient amounts (including recipe and Prep prefills) never post in pending mode.
   if (model.ingredientsPending) return !model.confirmEmpty;
-  const actuals = model.actuals ?? [];
+  const actuals = (model.actuals ?? []).map(row => ({ source: row.source, qty: actualQty(model, row) }));
   if (!actuals.length) return Boolean(model.confirmEmpty);
   if (model.confirmEmpty || actuals.some(row => !isNumber(row.qty) || Number(row.qty) <= 0)) return false;
   return fitsStock(actuals.map(row => ({ source: row.source, qty: Number(row.qty) })), model.sources);
@@ -199,7 +215,7 @@ export function brewActualPayload(model: BrewDayViewModel) {
     const source = model.sources?.find(source => brewSourceKey(source) === row.source);
     if (!source) throw new Error("Choose an exact material source");
     return { materialId: source.material_id, locationId: source.location_id, binId: source.bin_id, lotId: source.lot_id,
-      recipeIngredientId: row.recipeIngredientId, stage: row.stage, qty: Number(row.qty) };
+      recipeIngredientId: row.recipeIngredientId, stage: row.stage, qty: Number(actualQty(model, row)) };
   });
 }
 
@@ -233,17 +249,18 @@ export const showsTurnKnockout = (records: BrewRecordView[], initialBbl: string)
 export const brewedAsPlanned = (plan: { bbl: number; on: string }, brewed: { bbl: string; on: string }) =>
   brewed.bbl !== "" && Number(brewed.bbl) === plan.bbl && brewed.on === plan.on;
 
-/** Start another turn in the same tank; its actuals begin with the remaining plan. */
+/** Start another turn in the same tank. Its barrels begin at the planned barrels not brewed yet, or blank once the plan
+ *  is met; its recipe rows hold no quantity, so each follows the barrels until typed (actualQty). */
 export function brewTurnModel(model: BrewDayViewModel): BrewDayViewModel {
   const recordedBbl = currentBrewRecords(model.records ?? []).reduce((sum, record) => sum + record.initial_bbl, 0);
   const remaining = fromTicks(toTicks(Math.max(0, (model.plannedBbl ?? 0) - recordedBbl)));
   return { ...model, recorded: false, addingTurn: true, correctionRecordId: undefined, correctionReason: undefined,
     initialBbl: remaining > 0 ? String(remaining) : "", brewedOn: model.today ?? "", process: {}, confirmEmpty: false, ingredientsPending: false,
-    actuals: brewPlanActuals(model.plan ?? {}, remaining, model.sources ?? []) };
+    actuals: brewPlanActuals(model.plan ?? {}, undefined, model.sources ?? []) };
 }
 
 /** Correct one turn from its recorded additions. A turn with ingredients pending has none, so it starts from its frozen
- *  plan at its own knockout, as Add brew turn does, for the brewer to check against the brew sheet. */
+ *  plan at its own knockout, for the brewer to check against the brew sheet; those amounts do not follow the barrels. */
 export function brewCorrectionModel(model: BrewDayViewModel, record: BrewRecordView): BrewDayViewModel {
   const sources = restoreSources(model.sources ?? [], record.additions.map(addition => ({
     source: { ...addition.source, material_name: addition.material_name, unit: addition.unit, location_name: addition.location_name, bin_name: addition.bin_name, lot_code: addition.lot_code, qty: 0 },

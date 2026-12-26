@@ -8,7 +8,7 @@ Migrations and code cite §1 to §5 by number. Keep the numbering.
 
 - `draft → sent` is one transition however the order left the building. `sent_via` records how: `mailto` (a person sent it from their own mail program) or `external` (phoned, faxed or a vendor portal). Do not fork `po_status` by transport. Receiving is the same in every case, and every later query would multiply.
 - Both values are a person's word. A `mailto:` link returns no delivery signal. Screens say "Marked sent", never "Delivered": a buyer would believe it for the whole lead time.
-- A draft order offers **Email**, a prefilled `mailto:` link (`lib/mgr/po-email.ts`).
+- A draft, sent or partly received order offers **Email**, a prefilled `mailto:` link (`lib/mgr/po-email.ts`). Marking an order sent emails nothing, so the link stays.
 
 ### Not built: `direct`, where MGR sends the email
 
