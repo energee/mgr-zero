@@ -6,13 +6,14 @@ import { expect, it, vi } from "vitest";
 import { binStockKey } from "@/lib/movement-form";
 import type { BinMoveStock } from "@/lib/commands/inventory";
 
-const seen = vi.hoisted(() => ({ held: undefined as unknown, onSuccess: undefined as undefined | (() => void), toast: vi.fn() }));
+const seen = vi.hoisted(() => ({ held: undefined as unknown, onSuccess: undefined as undefined | (() => void), defaultOpen: undefined as undefined | boolean, toast: vi.fn() }));
 // `held` is the form's state at the moment Move stock is pressed.
 vi.mock("react", async original => ({ ...await original<typeof ReactModule>(), useState: (initial: unknown) => [seen.held ?? initial, () => {}] }));
 vi.mock("sonner", () => ({ toast: { success: seen.toast } }));
 vi.mock("@/lib/commands/use-command-form", () => ({
-  useCommandForm: (_name: string, opts: { onSuccess?: () => void }) => {
+  useCommandForm: (_name: string, opts: { onSuccess?: () => void; defaultOpen?: boolean }) => {
     seen.onSuccess = opts.onSuccess;
+    seen.defaultOpen = opts.defaultOpen;
     return { open: true, setOpen() {}, submitting: false, error: null, fieldErrors: {}, submit() {} };
   },
 }));
@@ -25,4 +26,12 @@ it("toasts the amount and the destination bin once move_stock_bin succeeds", () 
   expect(seen.toast).not.toHaveBeenCalled();
   seen.onSuccess?.();
   expect(seen.toast).toHaveBeenCalledWith("Moved 25 lb of Pale Malt to Dry");
+});
+
+it("starts open only when a link asked for it", () => {
+  seen.held = undefined;
+  for (const autoOpen of [true, false]) {
+    MoveStockForm({ bins: [], stock: [], autoOpen });
+    expect(seen.defaultOpen).toBe(autoOpen);
+  }
 });

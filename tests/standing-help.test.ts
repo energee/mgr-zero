@@ -166,7 +166,7 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
     ["Close packaging run", createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [] }), `Used plus lost comes off stock. ${plannedRule}`],
     ["Correct material actuals", createElement(PackagingMaterialCorrection, correction), "Later stock use, a completed batch or a filed report blocks a correction."],
     ["Add brew turn", createElement(BrewDayView, { model: turn }), "Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit."],
-    ["Tap keg", createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }), "Tapping a keg does not change stock."],
+    ["Tap keg", createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], taproomBin: "Cold", timeZone: "UTC" }), "If Cold has no spare, one moves there from a bin that does."],
     ["Kick keg", createElement(TapKegView, { sheet: kickKeg, skus: [], timeZone: "UTC" }), closes],
     ["Repack", createElement(RepackView, { model: repackCase }), "Repack does not record damage."],
     ["Set standing allocation", createElement(ReplenishmentQuantityView, { kind: "standing", location: "Taproom", skus: [], skuId: "", qty: "4" }), "Holds stock for this taproom without an order, so there is less to promise elsewhere."],

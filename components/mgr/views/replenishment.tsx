@@ -4,6 +4,7 @@ import { Fragment, useId, useMemo, type FormEventHandler, type ReactNode } from 
 import Link from "next/link";
 import { E } from "@/components/mgr/e";
 import { ScopePick } from "@/components/mgr/scope-pick";
+import { OnHand } from "@/components/mgr/views/finished-goods";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import { hasAtMostTwoDecimals } from "@/lib/mgr/quantity-input";
 import type { ReplenishmentAllocation, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
@@ -137,7 +138,7 @@ export function ReplenishmentView({
       rows={shortfalls.map((shortfall) => ({
         key: shortfall.skuId,
         href: null,
-        cells: [shortfall.detail.title, shortfall.onHand, shortfall.allocated,
+        cells: [shortfall.detail.title, <OnHand key="on-hand" qty={shortfall.onHand} onTap={shortfall.onTap} />, shortfall.allocated,
           <span key="atp" className={shortfall.atp < 0 ? "text-destructive" : undefined}>{shortfall.atp}</span>,
           <details key="reservations" open={Boolean(model.skuFilter)} className="max-w-64 whitespace-normal wrap-anywhere">
             <summary className="cursor-pointer font-medium underline underline-offset-4">Reservations</summary>

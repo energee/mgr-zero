@@ -74,7 +74,7 @@ purchasing  po_open_balances contract_balances vendor_lead_times vendor_receipt_
 production  occupancy_volumes vessel_contents product_volume_requirements packaging_run_requirements
             packaging_run_yields projected_batch_packaging_units release_batch_skus
             recipe_version_costs format_volumes
-taproom     taproom_replenishment pos_unmapped_items selling_pos_catalog_variations
+taproom     taproom_replenishment tapped_stock pos_unmapped_items selling_pos_catalog_variations
 buyers      portal_{brewery,customers,orders,order_events,shipments,schedule,invoices,keg_deposits,
             sku_prices}
 staff       staff_brewery

@@ -87,7 +87,7 @@ const readRoles = ["admin", "sales", "warehouse"] as const;
 
 type OnHandRow = { brewery_id: string; sku_id: string; location_id: string; qty: number };
 type BinOnHandRow = OnHandRow & { bin_id: string };
-type AtpRow = { brewery_id: string; sku_id: string; qty: number };
+type AtpRow = { brewery_id: string; sku_id: string; qty: number; on_tap: number };
 
 defineQuery({
   name: "get_on_hand", description: "Physical on-hand quantity per SKU and location. Pass skuId for one SKU; omit it for every SKU. Use it for where stock sits; use get_atp for what can still be promised, since on-hand ignores open allocations.",
@@ -143,10 +143,10 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations, across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
+  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations and minus our own kegs on tap (on_tap), across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
   input: bySku, roles: [...readRoles],
   handler: (ctx, i) => completeRows<AtpRow>("Available stock", async (_, after) => {
-    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId);
+    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty, on_tap").eq("brewery_id", ctx.breweryId);
     let counted = ctx.db.from("atp").select("sku_id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.skuId) counted = counted.eq("sku_id", i.skuId);

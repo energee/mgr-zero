@@ -4,8 +4,9 @@
 // read from the membership). Bins come from list_bins, each with its stock
 // count from get_bin_move_stock for Warehouse or admin, who also get Add/Edit
 // via bin-form.tsx and Move stock via move-stock-form.tsx, or the reason it
-// is unavailable. A taproom also shows which bin holds its beer, which Admin
-// picks via taproom-bin-form.tsx.
+// is unavailable. ?moveStock=1, the taproom pages' link, opens that form. A
+// taproom also shows which bin holds its beer, which Admin picks via
+// taproom-bin-form.tsx.
 import { LocationView } from "@/components/mgr/views/location";
 import { LocationBinsView } from "@/components/mgr/views/location-bins";
 import { EVERY_BIN, toLocationViewProps } from "@/lib/mgr/location-view";
@@ -27,8 +28,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type BinRow = { id: string; name: string; for_taproom: boolean };
 
-export default async function LocationPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LocationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ moveStock?: string }> }) {
   const { id } = await params;
+  const { moveStock } = await searchParams;
   const { brewery, ctx, location } = await getLocationPageData(id);
   const canWrite = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
   const [bins, stock] = await Promise.all([
@@ -48,7 +50,7 @@ export default async function LocationPage({ params }: { params: Promise<{ id: s
       rowActions={Object.fromEntries(bins.map(b => [b.id, canWrite ? <BinForm locationId={id} bins={bins} bin={b} /> : null]))}
       // An empty stock list still passes the form: belowRows draws the empty
       // state (or the two-bin gate) ahead of the footer.
-      footer={stock ? <MoveStockForm bins={bins} stock={stock} /> : null}
+      footer={stock ? <MoveStockForm bins={bins} stock={stock} autoOpen={moveStock === "1"} /> : null}
     />}
   />;
 }

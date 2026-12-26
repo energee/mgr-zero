@@ -37,8 +37,8 @@ received stock and releases the rest. Each is refused for the other case.
 packaging; `projected` is the projected part. Both are in base units.
 
 - Order projection nets finished goods, open run outputs and projected batch packages against open order
-  allocations. Standing allocations hold stock but never project alone. `needed_by` is the earliest open
-  requested ship date, falling back to today.
+  allocations. Standing allocations and our own kegs on tap hold stock but never project alone. `needed_by`
+  is the earliest open requested ship date, falling back to today.
 - Batch projection uses each active SKU's default volume share and the brewery's days-to-package estimate.
   A non-cancelled run linked directly or through its source occupancy replaces the entire batch projection,
   even after the run closes. An unlinked tankless run cannot replace a particular batch.
