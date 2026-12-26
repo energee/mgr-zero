@@ -84,7 +84,7 @@ function shortCopy(lines: PortalOrdersLineSnapshot[]): string | undefined {
 export function toPortalOrdersViewProps({ breweryName, breweryPhone, timeZone, orders }: PortalOrdersSnapshot): PortalOrdersViewModel {
   return {
     empty: orders.length === 0 ? { title: "No orders yet" } : undefined,
-    info: `Orders can’t be edited here after they’re placed. Need a change? Contact ${breweryName}.`,
+    info: `To change a placed order, contact ${breweryName}.`,
     breweryPhone,
     rows: orders.map((o) => {
       const adjusted = shortCopy(o.order_lines);

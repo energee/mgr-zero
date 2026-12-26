@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canReverseMovement, countsOn, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, countsOn, movementCountHref, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -17,6 +17,19 @@ it("keeps zero-stock historical SKUs and never invents a location or live fixtur
   expect(model).toMatchObject({ onHandTotal: 0, available: 0, allocated: 0, onHand: [] });
   expect(model.backHref).toBeUndefined();
   expect(INVENTORY_DETAIL.backHref).toBeUndefined();
+});
+
+it("adds fractional stock without float noise", () => {
+  const at = (location_id: string, qty: number) => ({ location_id, qty, locations: null });
+  const model = toInventoryDetailViewProps({ sku: { id: "s", name: "Keg", active: true }, onHand: [at("a", 0.1), at("b", 0.2)], atp: [{ qty: 0.1 }], movements: [], timeZone: "America/New_York" });
+  expect(model).toMatchObject({ onHandTotal: 0.3, available: 0.1, allocated: 0.2 });
+});
+
+it("says how many kegs are on tap, and does not call them allocated", () => {
+  const detail = (on_tap: number) => renderToStaticMarkup(createElement(InventoryDetailView, { model: toInventoryDetailViewProps({
+    sku: { id: "s", name: "Porter keg", active: true }, onHand: [{ location_id: "main", qty: 8, locations: { name: "Main" } }], atp: [{ qty: 5, on_tap }], movements: [], timeZone: "America/New_York" }) }));
+  expect(detail(1)).toContain("Available · 8 on hand · 1 on tap · 2 allocated");
+  expect(detail(0)).toContain("Available · 8 on hand · 3 allocated");
 });
 
 it("shows source labels and lot codes rather than ledger identities (#1382)", () => {
@@ -43,10 +56,19 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: "t1", ref_kind: "transfer" })).toBe("/transfers/t1");
   expect(movementSourceHref({ ref: "i1", ref_kind: "invoice" })).toBe("/invoices/i1");
   expect(movementSourceHref({ ref: "d1", ref_kind: "delivery" })).toBe("/work/deliveries/d1");
-  // A weekly count has no page of its own; an unresolved or missing ref links nowhere.
+  // A weekly count is not a document page (movementCountHref); an unresolved or missing ref links nowhere.
   expect(movementSourceHref({ ref: "c1", ref_kind: "count" })).toBeUndefined();
   expect(movementSourceHref({ ref: "x", ref_kind: null })).toBeUndefined();
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
+});
+it("finds the saved count a depletion came from, where a wrong one is corrected", () => {
+  const counted = { ref: "c1", ref_kind: "count", location_id: "taproom", locations: { name: "Taproom", uses: ["storage", "taproom"] } };
+  expect(movementCountHref(counted)).toBe("/taproom?location=taproom&count=c1#saved-count");
+  expect(movementCountHref({ ...counted, ref: "r1", ref_kind: "run" })).toBeUndefined();
+  expect(movementCountHref({ ...counted, ref: null, ref_kind: null })).toBeUndefined();
+  // Weekly count opens taprooms only, so a location that stopped being one has no count to open there.
+  expect(movementCountHref({ ...counted, locations: { name: "Taproom", uses: ["storage"] } })).toBeUndefined();
+  expect(movementCountHref({ ...counted, locations: null })).toBeUndefined();
 });
 it("labels a compensating entry a correction but keeps its reporting type (inventory-L164, L176)", () => {
   expect(movementTypeLabel({ type: "production_in", compensates_id: null })).toBe("Production in");

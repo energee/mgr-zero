@@ -174,7 +174,7 @@ export type StateTransaction = { state: string; kind: string; eventDate: string;
 /** Per-state sums of the facts; computed by destinationStateTotals, not returned by the report. */
 export type StateTotal = { state: string; volumeBbl: number; outwardBbl: number; returnedBbl: number; adjustmentBbl: number; invoicedCents: number; creditedCents: number; salesCents: number };
 /** Direct sums for lines of the TTB form. A snapshot filed before they were added has none. */
-export type FormFigure = "beerProduced" | "returnedToBrewery" | "countOverage" | "countShortage";
+export type FormFigure = "beerProduced" | "returnedToBrewery" | "countOverage" | "openingStock" | "countShortage";
 export type Report = {
   figures: { stateTransactions?: StateTransaction[]; jurisdiction: string; periodStart: string; periodEnd: string; lines: ReportLine[]; removals: Record<string, number>; cellarRemovals: Record<string, number>; byState: Record<string, number>; packaged: number; inProcess: number; inProcessAsOf?: string; balances: boolean } & Partial<Record<FormFigure, number>>;
   warnings: string[];
@@ -222,7 +222,7 @@ defineQuery({
 
 defineCommand({
   name: "reattribute_loss",
-  description: "Allocate part of a generic cellar loss (batch completion, cellar transfer or remaining-tank loss) to samples, direct cellar Taproom removals, or destruction while preserving the original and exact total; Sample requires a destination state",
+  description: "Allocate part of a generic cellar loss (batch completion, cellar transfer or remaining-tank loss) to samples, direct cellar Taproom removals, or destruction while preserving the original and exact total; it counts on the day of the loss, or today once a report is filed for a period ending on or after that day; Sample requires a destination state",
   compensation: "Cannot be undone; the allocated barrels stay reclassified.",
   roles: [...ROLES],
   input: z.object({

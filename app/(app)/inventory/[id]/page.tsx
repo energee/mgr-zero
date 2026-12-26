@@ -3,9 +3,10 @@ import { E } from "@/components/mgr/e";
 import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { canReverseMovement, movementSourceHref, opensSource, toInventoryDetailViewProps, type InventoryMovement } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, movementCountHref, movementSourceHref, opensSource, toInventoryDetailViewProps, type InventoryMovement } from "@/lib/mgr/inventory-detail-view";
 import "@/lib/commands/all";
 import { ReversalForm } from "../reversal-form";
 import { numberedHistoryPage, pageNumber, pageSize, type NumberedHistoryPage } from "@/lib/mgr/history-page";
@@ -29,17 +30,18 @@ const getInventoryDetailPageData = cache(async function getInventoryDetailPageDa
   const [onHand, atp, movements] = await Promise.all([
     runPageQuery("get_on_hand", { skuId: id }, ctx), runPageQuery("get_atp", { skuId: id }, ctx),
     orNotFound(runPageQuery("list_movements", { skuId: id, movementId: movement, page, limit }, ctx)),
-  ]) as [{ location_id: string; qty: number; locations: { name: string } | null }[], { qty: number }[], NumberedHistoryPage<InventoryMovement>];
-  return { brewery, sku, onHand, atp, movements };
+  ]) as [{ location_id: string; qty: number; locations: { name: string } | null }[], { qty: number; on_tap: number }[], NumberedHistoryPage<InventoryMovement>];
+  return { brewery, ctx, sku, onHand, atp, movements };
 });
 
 export default async function InventoryDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { page: rawPage, limit: rawLimit, movement } = await searchParams;
   const currentPage = pageNumber(rawPage), limit = pageSize(rawLimit);
-  const { brewery, sku, onHand, atp, movements } = await getInventoryDetailPageData(id, currentPage, limit, movement);
+  const { brewery, ctx, sku, onHand, atp, movements } = await getInventoryDetailPageData(id, currentPage, limit, movement);
   const href = `/inventory/${id}`;
   const page = numberedHistoryPage(movements, href, currentPage, limit, { movement });
+  const canOpenCounts = canRun(ctx, "get_taproom_count_snapshot");
   const canMove = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
   return <InventoryDetailView model={toInventoryDetailViewProps({ sku, onHand, atp, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone })}
     // Finished goods' Record movement, opened on this SKU (#1507).
@@ -51,7 +53,8 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
       : m.type === "sale_removal" && m.ref ? E.act("Return shipment", "primary", `/orders/${m.ref}`)
       // Corrected where it was made: open the document it came from.
       : opensSource(m) ? E.act(m.ref_label, "primary", movementSourceHref(m))
-      : <span className="max-w-40 text-xs text-muted-foreground">{m.type === "depletion" ? "Count/depletion correction unavailable" : "Correct through the original workflow"}</span>}
+      : canOpenCounts && movementCountHref(m) ? E.act("Open count", "primary", movementCountHref(m))
+      : <span className="max-w-40 text-xs text-muted-foreground">Not reversible here</span>}
     pagination={page.pagination}
     footer={movement && E.btn("All movements", "g", href)} />;
 }

@@ -17,6 +17,7 @@ import { EMPTY_WATER, INGREDIENT_STAGES } from "../lib/mgr/recipe-process-view";
 import { RecipeView } from "../components/mgr/views/recipe";
 import { RecipeNumbersView } from "../components/mgr/views/recipe-numbers";
 import { recipeHazyV4 } from "./fixtures/production";
+import { helpTexts } from "./help-texts";
 
 const src = (f: string) => readFileSync(f, "utf8");
 
@@ -45,8 +46,9 @@ describe("Recipe creation", () => {
 
   it("offers Starts from among the parent fields only when there are bases to start from", () => {
     const bases = [{ value: "r-base", label: "House sour" }];
-    const fields = renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [], bases, values: { name: "", brandId: "", note: "", baseId: "r-base" }, onChange: () => {} }));
-    expect(fields).toMatch(/Starts from · optional/);
+    const view = createElement(NewRecipeFieldsView, { brands: [], bases, values: { name: "", brandId: "", note: "", baseId: "r-base" }, onChange: () => {} });
+    expect(helpTexts(view)["Starts from · optional"]).toBe("For a beer split from another recipe's batch. It has no brew day of its own, so list only what goes in after the split.");
+    const fields = renderToStaticMarkup(view);
     expect(fields).toContain("House sour");
     expect(renderToStaticMarkup(createElement(NewRecipeFieldsView, { brands: [] }))).not.toMatch(/Starts from/);
   });
@@ -211,12 +213,6 @@ describe("Recipe creation", () => {
       expect(draw({ model: versioned, readOnly: true })).not.toContain("Schedule batch");
     });
 
-    it("a live page draws no Default price group; the inventory keeps its picker", () => {
-      expect(draw({ readOnly: true, model: versioned })).not.toMatch(/Default price group/);
-      expect(draft()).not.toMatch(/Default price group/);
-      expect(draw({ model: recipeHazyV4 })).toMatch(/Default price group/);
-    });
-
     it("says what the draft lacks and disables the submit", () => {
       const html = draft("Add a mash step.");
       expect(html).toMatch(/<div role="status">[^]*Add a mash step\.[^]*<\/div>/);
@@ -258,15 +254,15 @@ describe("Recipe creation", () => {
     expect(form).toMatch(/import \{[^}]*\bwriteRecipeDraft\b[^}]*\} from "@\/lib\/mgr\/recipe-draft"/);
     expect(form).toMatch(/<RecipeView\b/);
     expect(form).toMatch(/<NewRecipeFieldsView\b/);
-    // The save bar is up only while the sheet differs from what is saved (always while creating), and Discard puts it back.
+    // The save bar is up only while the sheet differs from what is saved (always while creating), and Discard puts it back (new-recipe-draft.test.ts covers a new recipe's).
     expect(form).toMatch(/const dirty = creating \|\| shouldKeepDraft\(start, draft\)/);
-    expect(form).toMatch(/onDiscard: creating \? undefined : discard/);
+    expect(form).toMatch(/onDiscard: creating && \(!touched \|\| parentLocked \|\| action\.busy\) \? undefined : discard/);
     // An unchanged saved sheet offers Refresh from Materials when its live preview differs from what the copy froze,
     // and never guesses when it cannot see a line's material.
     expect(form).toMatch(/materialsNowGive\(savedFigures, lines\.every\(\(l\) => material\.get\(l\.materialId\)\) \? live : null, unit\)/);
     expect(form).toMatch(/refresh: refreshText \? \{ text: refreshText, onRefresh: \(\) => void submit\(\) \} : undefined/);
     // The batch size is part of the sheet: sent with every save (blank sends none; versionInput), and checked before it.
-    expect(form).toMatch(/"create_recipe_version", versionInput\(id, draft, final\)/);
+    expect(form).toMatch(/"create_recipe_version", versionInput\(id, sheet, final\)/);
     expect(form).toMatch(/draftBlocker\(\{[^}]*\bbatchBbl\b/);
     // The Ingredient sheet gets the batch size and each material's pack, so a line can be typed in packs.
     expect(form).toMatch(/batchBbl: batchSize\(batchBbl\)/);
@@ -301,11 +297,11 @@ describe("Recipe creation", () => {
 describe("recipe form copy (#1139)", () => {
   const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
 
-  it("the brand note says what to do, in brewer words", () => {
-    const fields = html(createElement(NewRecipeFieldsView, { brands: [] }));
-    expect(fields).toContain("The recipe is called by the brand it brews. Leave it undecided to name the recipe yourself; packaging always asks for the brand.");
-    // Schedule batch starts at Not decided whatever recipe is picked, so the note promises no pre-fill.
-    expect(fields).not.toMatch(/intent only|identity is required|New batches start/);
+  it("the Brand ⓘ says what to do, in brewer words", () => {
+    const brand = helpTexts(createElement(NewRecipeFieldsView, { brands: [] }))["Brand · optional"];
+    expect(brand).toContain("The recipe is called by the brand it brews. Not decided yet? Name the recipe yourself");
+    // Schedule batch starts at Not decided whatever recipe is picked, so the ⓘ promises no pre-fill.
+    expect(brand).not.toMatch(/intent only|identity is required|New batches start/);
   });
 
   it("each column's add-ingredient action reads like every other create action", () => {

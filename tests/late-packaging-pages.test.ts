@@ -1,7 +1,9 @@
 // What the run and batch pages offer once a tank is emptied, by role: the
 // reconciliation link, and Complete batch when no tank is left to hold it.
 // A batch in two tanks names both, and no tank is picked for the brewer.
-import { isValidElement, type ReactNode } from "react";
+// Also which cellar additions the batch and tank pages list (#2471).
+import { createElement, isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as ContextModule from "@/lib/commands/context";
 import type * as RegistryModule from "@/lib/commands/registry";
@@ -11,7 +13,11 @@ vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery"
 vi.mock("@/lib/commands/context", async (original) => ({
   ...await original<typeof ContextModule>(), buildContext: async () => ({ roles: state.roles }),
 }));
-vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: string) => state.answers[name] ?? [] }));
+vi.mock("@/lib/mgr/page-query", () => ({ requirePagePermission: () => {}, runPageQuery: async (name: string, input: unknown) => {
+  const answer = state.answers[name];
+  return (typeof answer === "function" ? answer(input) : answer) ?? [];
+} }));
+vi.mock("@/lib/mgr/vessel-reading-status", () => ({ getReadingOverdueSince: async () => null }));
 vi.mock("@/lib/commands/registry", async (original) => ({
   ...await original<typeof RegistryModule>(), breweryToday: async () => "2026-12-23",
 }));
@@ -20,8 +26,15 @@ import BatchPage from "@/app/(app)/batches/[id]/page";
 import { RecordBrewDayForm } from "@/app/(app)/batches/[id]/record-brew-day-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
+import VesselPage from "@/app/(app)/cellar/vessels/[id]/page";
+import { BatchAdditions } from "@/components/mgr/views/batch-additions";
+import { VesselDetailView } from "@/components/mgr/views/vessel-detail";
+import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
+import type { Ctx } from "@/lib/commands/registry";
 import RunPage from "@/app/(app)/packaging/[id]/page";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
+import { LatePackaging } from "@/app/(app)/packaging/late-packaging";
+import { E } from "@/components/mgr/e";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -41,6 +54,18 @@ it.each([
   state.answers.get_packaging_run = { run: { id, run_no: 7, packaging_pending: true }, outputs: [], lot: null };
   const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual([href]);
+});
+
+it("asks for the counts before the batch is completed only while a tank's packaging is pending", async () => {
+  const help = vi.spyOn(E, "help");
+  const always = "Record the actual packages from a tank that was already emptied.";
+  for (const [kind, asked] of [["pending", true], ["completion", false], ["transfer", false]] as const) {
+    help.mockClear();
+    state.answers.list_late_packaging_sources = [{ occupancyId: "stay", lossId: null, kind }];
+    await LatePackaging({ ctx: { roles: ["admin"] } as Ctx, batchId: id });
+    expect([kind, help.mock.calls[0]![0]]).toEqual([kind, asked ? `${always} Do this before completing the batch or filing its report.` : always]);
+  }
+  help.mockRestore();
 });
 
 const closedRun = (counts_correctable: boolean) => ({
@@ -73,7 +98,7 @@ it("does not offer Correct counts on a closed run whose counts can never be corr
 
 function openBatch(batch: object, occupancy: object | null, tanks: object[] = []) {
   state.answers = {
-    list_occupancies: tanks,
+    ...state.answers, list_occupancies: tanks,
     get_brew_day: {
       batch: { id, batch_no: 12, brand_name: "Pils", intended_brand_id: "brand", recipe_version_id: null, planned_on: "2026-12-01", planned_bbl: 10,
         brewed_on: "2026-12-01", closed_at: null, cancelled_at: null, note: null, ...batch },
@@ -106,4 +131,44 @@ it("names every tank a batch is in and links each one, instead of offering the o
   expect(page.map(element => element.props.href).filter(Boolean)).toEqual(["/cellar/vessels/small", "/cellar/vessels/large"]);
   expect(page.find(element => element.type === RecordBrewDayForm)?.props.model).toMatchObject({ vesselName: "FV1 and BT2", vesselHref: "/cellar" });
   expect(page.filter(element => element.type === BatchCompletionForm)).toHaveLength(1);
+});
+
+const addition = { id: "a1", added_on: "2026-12-10", stage: "dry_hop", vessel_name: "FV1", material_name: "Citra", unit: "lb", lot_code: "L-0790", qty: 4 };
+/** list_batch_additions for one batch; any other batch has none. */
+const additionsOf = (batch: string) => ({ batchId }: { batchId: string }) => batchId === batch ? [addition] : [];
+
+it.each([
+  ["in its first tank", {}, { id: "stay", vessel_id: "tank", initial_bbl: 10, started_at: "2026-12-01", vessel_name: "FV1" }],
+  ["moved to another tank", {}, { id: "later", vessel_id: "brite", initial_bbl: 0, started_at: "2026-12-12", vessel_name: "BT1" }],
+  ["completed", { closed_at: "2026-12-20T00:00:00Z" }, null],
+])("lists a batch's additions on its page while it is %s", async (_, batch, occupancy) => {
+  state.answers = { list_batch_additions: additionsOf(id) };
+  const page = elements(await openBatch(batch, occupancy));
+  expect(page.filter(element => element.type === BatchAdditions).map(element => element.props.additions)).toEqual([[addition]]);
+});
+
+it("lists on a tank's page the additions of the batch now in it, and none once it is empty", async () => {
+  const drawn = async () => {
+    const page = elements(await VesselPage({ params: Promise.resolve({ id: "tank" }) }));
+    return renderToStaticMarkup(createElement(VesselDetailView, { model: page.find(element => element.type === VesselDetailView)!.props.model as never, editable: false }));
+  };
+  state.roles = ["brewer"];
+  state.answers = {
+    list_vessels: [{ id: "tank", name: "BT1", kind: "brite", capacity_bbl: 15, active: true }], get_gravity_unit: { effective: "plato" },
+    list_occupancies: [{ occupancy_id: "stay", vessel_id: "tank", batch_id: id, batch_no: 12, brand_name: "Pils", bbl: 10 }], list_batch_additions: additionsOf(id), get_brew_day: { startedFrom: null },
+  };
+  expect(await drawn()).toMatch(/Additions[\s\S]*FV1[\s\S]*Citra/);
+  expect(await drawn()).not.toContain("earlier additions");
+  // Split off another batch: its own list is empty, so the page says where the earlier hops are.
+  state.answers = { ...state.answers, list_batch_additions: [], get_brew_day: { startedFrom: { batch_id: "source", batch_no: 9, brand_name: "Pils" } } };
+  expect(await drawn()).toMatch(/Any earlier additions are on <a[^>]*href="\/batches\/source"[^>]*>B-0009 · Pils<\/a>/);
+  state.answers.list_occupancies = [];
+  expect(await drawn()).not.toContain("Additions");
+});
+
+// Without the link the empty To list showed everyone an Add a vessel link to "#".
+it.each([["admin", "/cellar/vessels/new"], ["brewer", null]])("gives a tank's own Transfer the %s answer when no other vessel exists", async (role, href) => {
+  const ctx = { roles: [role], breweryId: "brewery" } as unknown as Ctx;
+  const actions = elements(await OccupancyActions({ ctx, occupancyId: "stay", batch: { id, label: "B-0012 · Pils" } }));
+  expect(actions.find(element => element.type === CellarTransferForm)?.props.addVesselHref).toBe(href);
 });

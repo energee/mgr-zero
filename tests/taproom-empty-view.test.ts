@@ -44,7 +44,7 @@ const headers = {
 describe.each(Object.entries(headers))("%s header", (title, screen) => {
   it("follows the title with links to the other two pages, keeping the location in them", () => {
     const html = renderToStaticMarkup(screen(TWO));
-    const links = new RegExp(`<h1[^>]*>${title}</h1>(?:</div>)+<div[^>]*>((?:<a [^>]*>[^<]*</a>)+)</div>`).exec(html)?.[1];
+    const links = new RegExp(`<h1[^>]*>${title}</h1>(?:<button[^>]*aria-label="About this page"[\\s\\S]*?</button>)?(?:</div>)+<div[^>]*>((?:<a [^>]*>[^<]*</a>)+)</div>`).exec(html)?.[1];
     const pages = [["Weekly count", countHref], ["Tap board", boardHref], ["Variance by brand", varianceHref]].filter(([label]) => label !== title);
     expect([...links?.matchAll(/href="([^"]*)"[^>]*>([^<]*)</g) ?? []].map(([, href, label]) => [label, href])).toEqual(pages);
   });
@@ -54,5 +54,15 @@ describe.each(Object.entries(headers))("%s header", (title, screen) => {
     expect(lone).toContain(">Front bar</p>");
     expect(lone).not.toMatch(/<label[^>]*>Location<\/label>/);
     expect(renderToStaticMarkup(screen(TWO))).toMatch(/<label[^>]*>Location<\/label>/);
+  });
+});
+
+describe("Move stock in the header", () => {
+  const moveStockHref = "/locations/a?moveStock=1";
+  it.each([
+    ["Weekly count", createElement(WeeklyCountView, { model: { moveStockHref, locations: TWO, location: "a", roles: [], lotLabels: {}, history: [], timeZone }, draft: null })],
+    ["Tap board", createElement(TapBoardView, { state: { snapshot: { open: [], history: [] }, sheet: null }, skus: [], timeZone, navigation: { moveStockHref, locations: TWO, location: "a" } })],
+  ])("%s links to it for someone who may restock the taproom", (_title, view) => {
+    expect(renderToStaticMarkup(view)).toContain(`href="${moveStockHref}">Move stock</a>`);
   });
 });

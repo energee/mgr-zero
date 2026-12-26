@@ -59,12 +59,13 @@ export function purchaseOrderWorkflow(po: PurchaseOrder): WorkflowDecision {
   return { state: po.status, actions, ...(po.status === "partially_received" ? { attention: ["outstanding_materials"] } : {}) };
 }
 
-type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label">;
+type Requirement = Pick<MaterialRequirementSnapshot, "short" | "vendor_id" | "out_of_reach" | "label" | "drafts">;
 
 /** Planning and automatic drafting use the database's resolved vendor and buy-by verdict.
- *  A label is never drafted here: labels are ordered from the packaging schedule. */
+ *  A label is never drafted here: labels are ordered from the packaging schedule.
+ *  A material already on a draft is not offered again: change that draft instead. */
 export function canDraftMaterialRequirement(row: Requirement): boolean {
-  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label;
+  return row.short > 0 && !!row.vendor_id && !row.out_of_reach && !row.label && !row.drafts?.length;
 }
 
 /** Available commitment is already net of received and on-order amounts. */
@@ -79,7 +80,7 @@ export function materialCountWorkflow(plan: MaterialCountPreview | null): Workfl
   };
 }
 
-/** Zero available stock is fully allocated, not an allocation shortfall. */
+/** Zero available stock is all reserved or on tap, not a shortfall. */
 export const inventoryAvailability = (qty: number) => qty < 0 ? "stock_shortfall" : qty > 0 ? "stock_available" : "no_stock";
 
 /** Physical stock and promiseable stock deliberately have different next reads. */
@@ -92,7 +93,7 @@ function inventoryStockWorkflow(rows: readonly { qty: number | string }[], promi
     state,
     ...(negative ? { attention: [promiseable ? "allocations_exceed_stock" : "negative_on_hand"] } : {}),
     actions: [{ command: promiseable ? "get_on_hand" : "get_atp", label: promiseable ? "Check physical stock" : "Check available to promise" }],
-    recovery: promiseable ? "Available to promise is net of open allocations. Check physical stock by location before fulfilling an order." : "Physical on-hand stock does not account for open allocations. Check available to promise before committing stock.",
+    recovery: promiseable ? "Available to promise is net of open allocations and of our own kegs on tap (on_tap). Check physical stock by location before fulfilling an order." : "Physical on-hand stock does not account for open allocations. Check available to promise before committing stock.",
   };
 }
 
@@ -153,7 +154,7 @@ function kegFleetWorkflow(fleet: KegFleet): WorkflowDecision {
   };
 }
 
-export const KEG_DEPOSIT_RECOVERY = "Review the deposit refund and returned-shell records separately; recording one does not record the other.";
+export const KEG_DEPOSIT_RECOVERY = "Check the deposit refund and the returned kegs: recording one does not record the other.";
 export const canReturnKegs = (kegsOut: number) => kegsOut > 0;
 export const KEG_RETURN_POOL_RECOVERY = "This keg pool is out of service. Put it back in service on Keg fleet before recording a return.";
 
@@ -189,9 +190,9 @@ function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "c
   };
 }
 
-const TAP_INTERVAL_RECOVERY = "Tap, kick and swap record keg intervals without moving inventory. Count physical stock separately.";
+const TAP_INTERVAL_RECOVERY = "Kicking or swapping off our own empty keg removes one keg from stock as a taproom sale, if one is free; reverse a mistaken one with reverse_inventory_movement. Tapping our own keg can move one into the taproom bin; return it with move_stock_bin. Closing a partly full or guest keg changes no stock.";
 
-/** Tap intervals are observations, never a stock movement or an estimate of guest yield. */
+/** An open tap is an observation, never an estimate of guest yield. Stock moves only when our own keg goes on or comes off empty. */
 export function tapIntervalWorkflow(tap: Pick<TapInterval, "not_in_inventory" | "sku_id">): WorkflowDecision {
   return {
     state: tap.not_in_inventory ? "tap_stock_missing" : "tap_open",

@@ -11,10 +11,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # MGR — agent guide
 
 Multi-tenant brewery operations SaaS: Next.js App Router + Supabase (Postgres,
-Auth, RLS). Pre-release: hosted Supabase and Vercel projects exist, but the
-release is not signed off (`docs/operations/pilot-gate-status.md`).
-Any deploy or hosted-infra change is ask-first (Authority below). Read this
-file, then follow the routes below just in time — don't preload everything.
+Auth, RLS). Production holds the brewery's real business data (owner,
+2026-12-21, #311), so treat it as live. The release is still not signed off
+(`docs/operations/pilot-gate-status.md`). Any deploy or hosted-infra change is
+ask-first (Authority below). Read this file, then follow the routes below just
+in time — don't preload everything.
 
 ## Negatives (ranked; an earlier one wins a conflict)
 
@@ -31,10 +32,9 @@ Each one has cost a revert or a rework here before.
 3. **Don't write code Haiku can't explain.** After one read, a smaller model
    should be able to say what a function or doc paragraph does and why. If
    it can't, split or rename it. For prose: one idea per sentence, one
-   concept per table row. The check, run in step 5 beside `/simplify` (which
-   does not run it in Claude Code): give all changed functions to one Haiku
-   subagent and ask for two sentences each on what and why. A wrong or
-   hedged answer is a finding.
+   concept per table row. The check, run in step 5 beside `/simplify`: give all
+   changed functions to one Haiku subagent and ask for two sentences each on
+   what and why. A wrong or hedged answer is a finding.
 4. **Don't trust one search or truncated output.** Try a second pattern
    before calling code unused or missing. Read status from the exit code,
    `git status -sb`, or `gh pr checks <n>`, never from `| tail` or `| grep`.
@@ -63,20 +63,19 @@ Each one has cost a revert or a rework here before.
     `git log` and its files with `git status` before reporting. Reviews use
     read-only agents. (A subagent claimed commits that did not exist; a
     "read-only" reviewer left test files behind.)
-14. **Don't use a bare `git stash`.** The stash is shared by every worktree;
+14. **Don't use a bare `git stash`.** Every worktree shares the stash;
     make a WIP commit instead. (Parallel agents swapped changes through it.)
 15. **Don't guess between two readings.** If a request reads two ways,
     restate it in one line first. A request to explain gets an explanation,
     not a code change.
 16. **Work PRs target `dev`. Only humans merge releases.** Start work branches
     from `origin/dev`. On explicit user request, a local agent may open a
-    release PR from `dev` to `main` (`gh pr create --base main --head dev`)
-    and must stop there. Bots and GitHub Actions, including the `@claude`
-    workflow, still target `dev` only. Agents and automation must never
-    push to `main`, merge into `main`, or enable
-    auto-merge on a PR targeting `main`, even with administrator credentials.
-    Only a human administrator may manually merge the release PR. That merge
-    deploys production.
+    release PR (`gh pr create --base main --head dev`) and must stop there.
+    Bots and GitHub Actions, including the `@claude` workflow, target `dev`
+    only. Agents and automation must never push to `main`, merge into `main`,
+    or enable auto-merge on a PR targeting `main`, even with administrator
+    credentials. Only a human administrator may manually merge the release PR.
+    That merge deploys production.
 17. **Don't chain a check with a commit or push.** Never put a test, lint, or
     grep in one command with `git commit` or `git push`; run checks as
     separate steps and gate on their exit codes. (Failing tests were pushed
@@ -90,8 +89,8 @@ Each one has cost a revert or a rework here before.
     the lock.)
 20. **Don't touch an unnamed database.** Before a backup, import, or reset,
     name the target (dev `:54342`, test `:54352`, or hosted) and confirm it
-    with `bash scripts/native-db.sh status`, `docker ps` or the URL. (A test-stack database was backed up instead
-    of dev.)
+    with `bash scripts/native-db.sh status`, `docker ps` or the URL. (A
+    test-stack database was backed up instead of dev.)
 
 ## Live UI development
 
@@ -99,10 +98,10 @@ The live application is the UI source of truth. Start at the route or trigger,
 follow its authorized queries and commands, and change the existing form or
 view. Keep product rules in their current owners. Never invent missing data or
 permissions. Record unresolved product or schema decisions in the relevant plan.
-Before writing markup, pick the control from "Choosing a screen control" in
-`.agents/ARCHITECTURE.md`. Lint rejects native selects and number inputs in
-product screens. Preserve responsive layout, accessibility, validation, request
-IDs, busy states and error recovery.
+Before writing markup, pick controls from `.agents/ARCHITECTURE.md` "Choosing a
+screen control"; lint rejects native selects and number inputs in product screens.
+Preserve responsive layout, accessibility, validation, request IDs, busy states and
+error recovery.
 
 For a UI-only change (no schema, RPC or command change), run affected tests,
 `bunx tsc --noEmit && bun run lint`, inspect the real page on phone and desktop
@@ -117,47 +116,45 @@ what a user is allowed to see.
 | Task | Read first |
 | --- | --- |
 | Any code change | `.agents/ARCHITECTURE.md` — ownership map and the five iron rules |
-| Finding where something lives (routes, commands, tables, pages, services) | `.agents/codemaps/` — `architecture`, `backend`, `frontend`, `data`, `dependencies`; paths and counts only, as of the commit in each header |
-| Setup, ports, dev login, env vars | `README.md`; operator runbooks (Slack, order email, hosted config, retention, page and save latency) in `docs/operations/` |
-| Any customer-visible screen, action, field, option, permission, result, error, or correction flow | `content/docs/index.mdx` (Fumadocs, served at `/docs`); master chooser linking `staff-guide.mdx` and `portal-guide.mdx`; update the applicable guide with the behavior |
+| Finding where something lives | `.agents/codemaps/architecture.md` (request flow, HTTP routes, services, page pattern) and `.agents/codemaps/data.md` (tables, relationships, views) |
+| Setup, ports, dev login, env vars | `README.md`; operator runbooks (Slack, order email, hosted config and region, backup and restore, retention, page and save latency) in `docs/operations/` |
+| Any customer-visible screen, action, field, option, permission, result, error, or correction flow | `content/docs/index.mdx` (served at `/docs`), which links `staff-guide.mdx` and `portal-guide.mdx`; update the applicable guide with the behavior |
 | Schema / migration work | `.agents/ARCHITECTURE.md` conventions, then `.agents/superpowers/specs/2026-08-31-mgr-schema-design.md` (tables) and `2026-08-31-mgr-schema-decisions.md` (why) |
 | Brewing/TTB domain rules (units, loss, removals) | `.agents/superpowers/specs/brewing-domain.md` |
 | Why v1 (`~/Repos/mgr`) was left behind | `.agents/superpowers/specs/2026-08-31-mgr-v1-review.md` |
-| Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md` |
-| Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; the public explainer is `content/docs/how-mgr-works.mdx` |
+| Product intent, what a slice is | `.agents/superpowers/specs/2026-08-30-mgr-slice1-core-orders-design.md`; order decisions by number: `2026-08-31-mgr-slice1b-orders-design.md` beside it |
+| Outside agents (MCP, proposals, session log, evals, readiness scorecard) | `docs/plans/agent-access.md`; turning them on for hosted: `docs/operations/agent-hosted-setup.md`; public explainer: `content/docs/how-mgr-works.mdx` |
 | Plan for a shipped or in-flight feature | `docs/plans/<feature>.md`, one file per feature; the PR body names its plan |
-| UI layout, navigation, input model (chat + forms) | Start with the live route in `app/`, its form and `components/mgr/views/`. `lib/mgr/nav.ts` owns navigation. See `docs/plans/screen-inventory-retirement.md` for cutover decisions and `README.md` for local walkthroughs. |
-| Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md`; plan: `.agents/superpowers/plans/2026-09-01-chat-notifications.md` |
-| Dreaming audit kit, calibration, dashboard | `scripts/dreaming/README.md` (prompts `investigate.md`, `verify.md`) |
+| Older design detail (brew record, packaging, delivery, receiving, pricing, compliance) | `.agents/superpowers/specs/` and `plans/`, one dated file per topic |
+| UI layout, navigation, input model (chat + forms) | The live route in `app/`, its form and `components/mgr/views/`; `lib/mgr/nav.ts` owns navigation; why the layout is this way: `.agents/superpowers/specs/2026-08-31-mgr-ui-layout-plan.md`; cutover decisions: `docs/plans/screen-inventory-retirement.md` |
+| Chat notifications (Slack today, provider-neutral design) | `.agents/superpowers/specs/2026-09-01-mgr-chat-notifications-design.md` |
+| Dreaming audit kit, calibration, dashboard | `scripts/dreaming/README.md`; the dream that writes these logs: `.agents/superpowers/specs/2026-08-31-dreaming-design.md` |
 | What's done | `.agents/PROGRESS.md` (dated log) |
 | What's next | `TODO.md`; in flight is the open PR list |
 | Past decisions and lessons | `.agents/MEMORY.md` |
-| Simplifying recently modified code without behavior changes | `/simplify` in Claude Code; Pi's `.pi/prompts/simplify.md` also runs the Haiku check (Negative 3) |
-| HTTP API / command-docs sync | `.agents/agents/http-api.md` — the reference is `content/docs/api/` (an index plus one page per area), served at `/docs/api`, with each area's operations generated by `bun run docs:api` (`lib/mgr/api-operations.ts`); in Pi `/http-api` |
-| Next.js APIs | `node_modules/next/dist/docs/` (this version differs from training data) |
-| Driving a browser (view the running app, reproduce a UI bug, E2E) | `.agents/skills/browse/SKILL.md` — `/browse` in Claude Code; wraps `agent-browser`, the only browser tool here (never `mcp__claude-in-chrome__*`) |
+| Simplifying recently modified code without behavior changes | `/simplify` in Claude Code, which does not run the Haiku check (Negative 3); Pi's `.pi/prompts/simplify.md` does |
+| HTTP API / command-docs sync | `.agents/agents/http-api.md`; the reference is `content/docs/api/`, served at `/docs/api`, its operations generated by `bun run docs:api` |
+| Next.js APIs | `node_modules/next/dist/docs/` |
+| Driving a browser (view the running app, reproduce a UI bug, E2E) | `.agents/skills/browse/SKILL.md` — wraps `agent-browser`, the only browser tool here (never `mcp__claude-in-chrome__*`) |
 
 ## Operating loop
 
 0. Orient first: follow `.agents/skills/orient/SKILL.md` (`/orient` in Claude
-   Code) — report worktree, branch, status, PR base, then continue unless it
-   names a red flag.
+   Code), then continue unless it names a red flag.
 1. On Apple Silicon use `bash scripts/native-db.sh start` for dev and
    `bash scripts/test-db.sh` for database suites. Native projects are shared
    across worktrees. Never start Docker on their ports. On other platforms
-   use `bunx supabase start` for dev. Suites hit a real local database. A UI-only
-   change needs only the pure files (see above).
+   use `bunx supabase start` for dev. A UI-only change needs only the pure
+   files (see above).
 2. Find the owner of the concept in `.agents/ARCHITECTURE.md` and change it there.
    Then design the diff `/simplify` would leave alone. Step 5 is a backstop,
-   not the plan. Before the first edit, settle each of these (each one is a
-   fix `/simplify` has had to make here):
+   not the plan. Before the first edit, settle each of these:
    - **Reuse:** name the helper, component, query, or pattern you build on
      (Negative 2).
    - **Derive, don't store:** compute a value from state you already have
      instead of adding a field, prop, or flag.
    - **Trust the guard:** skip a check that an upstream type, guard, or
-     constraint already made. (Optional chaining after a `QueryResponse`
-     guard; a NaN test after a JSON number check.)
+     constraint already made.
    - **Stable dependencies:** key effects and memos on values, not on arrays
      or objects rebuilt each render. (A new roles array re-flushed the
      offline outbox on every refresh.)
@@ -171,44 +168,34 @@ what a user is allowed to see.
    (Claude Code, pi, Codex, or other). Exception: UI rendering — TDD the
    logic below the component boundary; step 4 covers the eyeball check.
 4. Prove it: `bun run test && bunx tsc --noEmit && bun run lint` (UI-only:
-   see above; CI runs the full suite). For UI, look at the rendered page — tests don't
-   cover rendering. Use the `browse` skill
-   (`.agents/skills/browse/SKILL.md`): `bunx agent-browser --session <name> open
-   http://localhost:<port>/...` (the port `next dev` printed) then `snapshot` /
-   `get text` / `screenshot`, and
-   `close` the same session when done. The skill says how to form `<name>` and why
-   the session matters.
+   see above; CI runs the full suite). For UI, look at the rendered page with
+   the `browse` skill; tests don't cover rendering.
    A test failing on a missing column or relation usually means a stale
-   test schema: run `MGR_TEST_DB_RESET=1 scripts/test-db.sh` before changing
+   test schema: run `MGR_TEST_DB_RESET=1 bash scripts/test-db.sh` before changing
    code (without the variable it resets only when the migrations changed).
    Any edit after the proof, review fixes included, voids it; re-run before
-   pushing. (A late change pushed a red pure test.)
-5. Run `/simplify` on every code change before committing (see the tool
-   table), then re-run step 4's checks: simplify passes have broken tests.
-   Then give only the simplify diff to one read-only agent and ask what
+   pushing.
+5. Run `/simplify` on every code change before committing, then re-run step 4's
+   checks. Then give only the simplify diff to one read-only agent and ask what
    behavior it changed (identity, caching, loops, dropped data); fix any
    answer that is not "none". (Simplify passes introduced an infinite loop, a
    cache miss, and dropped offline data.) When the PR's code diff is under about
    20 lines and touches no SQL, auth or money, do this check and the Haiku
-   check (Negative 3) yourself instead of starting agents. Then `git diff`: a stray NUL byte
-   once made a file binary.
+   check (Negative 3) yourself instead of starting agents. Then `git diff`: a
+   stray NUL byte once made a file binary.
 6. Do not edit `.agents/PROGRESS.md`, `.agents/MEMORY.md`, or `.agents/DRIFT.md`
-   in a feature PR — every PR inserting at the top of the same log conflicts
-   with every other. Put the one-line progress note (and any durable decision)
-   in the PR description; the dreaming workflow reads merged PRs and writes the
-   logs serially on its own `dreaming/main` PR. Three lines in the description
-   are read by scripts, not the model (`scripts/pr-directives.ts`): `TODO:
-   <text>` names the open `TODO.md` item this PR finishes, and CI rejects one
-   that does not match exactly one item; the literal `DOCS: none` skips the
-   documentation agent, and `API: none` skips the HTTP API agent.
-   `.github/pull_request_template.md` prompts for all three, plus a
-   `Closes #<n>` line so a finished issue closes on merge. Both doc agents
-   also re-audit weekly, and `.github/workflows/doc-agent-watch.yml` opens an
-   issue when any doc workflow or `hosted jobs` fails, or no dream lands for
-   3 days.
+   in a feature PR: every PR inserting at the top of the same log conflicts.
+   Put the one-line progress note (and any durable decision) in the PR
+   description; the dreaming workflow reads merged PRs and writes the logs on
+   its own `dreaming/main` PR. Scripts read three lines of the description
+   (`scripts/pr-directives.ts`, prompted by `.github/pull_request_template.md`):
+   `TODO: <text>` names the open `TODO.md` item this PR finishes, and CI rejects
+   one that does not match exactly one item; the literal `DOCS: none` skips the
+   documentation agent, and `API: none` skips the HTTP API agent. Add
+   `Closes #<n>` so a finished issue closes on merge.
 
 CI (`.github/workflows/ci.yml`) runs the same checks plus `next build` on every
-push; it is the merge gate.
+PR and every push to `main`; it is the merge gate.
 
 ## Authority
 
@@ -220,16 +207,17 @@ Never edit a committed migration. `supabase db push` applies a version once and
 never reads that file again, so an edit reaches CI — which builds a database
 from scratch — and never reaches hosted. That is what broke `/settings`, `/menu`
 and Ask MGR on live (#329, #330). A schema change is a new migration file.
-`supabase/migrations.lock.json` pins every file's hash for
-`tests/migrations-applied.test.ts`. After adding a migration, run
-`bun run migrations:lock`; it preserves pins from trusted `origin/main`
-merge-base history, re-hashes branch-only files, and drops removed branch-only
-pins. Fetch main's history first; generation fails if that history is unavailable.
-CI and `scripts/land-pr.sh` run `scripts/check-migration-order.ts` against a
-trusted base ref. That guard rejects edits, renames, deletions, and changed or
-missing existing lock entries independently of the checkout's hashes. A new
-migration's timestamp must be later than every migration on the PR base:
-`supabase db push` refuses an older one, and the same guard rejects it.
+
+- After adding one, fetch `main` with its history and run
+  `bun run migrations:lock`. It pins every file's hash in
+  `supabase/migrations.lock.json` for `tests/migrations-applied.test.ts`,
+  keeping the pins already in `origin/main` history.
+- Its timestamp must be later than every migration on the PR base:
+  `supabase db push` refuses an older one.
+- `scripts/check-migration-order.ts` enforces both against a trusted base ref in
+  CI and `scripts/land-pr.sh`. It rejects an edit, rename or deletion of a file
+  on the base, and a changed or missing lock entry. Only a migration still on
+  your unmerged branch may be renamed or revised.
 
 Ask first: provisioning hosted Supabase or Vercel, any deploy, adding a
 dependency, anything that would `DELETE` production data.
@@ -240,10 +228,10 @@ approval before touching anything.
 
 ## Working files
 
-- `scripts/worktree.sh <branch> [base]` creates `.agents/worktrees/<branch>/`, the only place for worktrees; plain `git worktree add` cannot run `vitest` or `next dev`.
-- `scripts/land-pr.sh <pr> [--merge]` lands work PRs into `dev` only. It syncs `origin/dev`, regenerates the migration lock and API docs, proves, pushes and waits for CI. `--merge` squashes the tested head. It marks a draft ready and waits for `claude-code-review.yml` before syncing; `claude-review` fails unless the review posted its summary for the PR's head. One session merges at a time.
-- `.claude/settings.json` is the shared allowlist: exact proof commands and plain `git fetch` only. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code.
-- `.agents/MEMORY.md`, `.agents/PROGRESS.md`, `.agents/DRIFT.md` are written by the dreaming PR (operating loop step 6). The full list of agent files is in `.agents/ARCHITECTURE.md` "Working files".
+- `scripts/worktree.sh <branch> [base]` creates `.agents/worktrees/<branch>/`, the only place for worktrees; plain `git worktree add` cannot run `vitest` or `next dev`. Pass `origin/dev`: the base defaults to the current `HEAD`.
+- `scripts/land-pr.sh <pr> [--merge]` lands work PRs into `dev` only: it syncs, regenerates, proves, pushes and waits for the review and CI. One session merges at a time. Follow `.agents/skills/land/SKILL.md`.
+- `.claude/settings.json` is the shared allowlist: exact proof commands and plain `git fetch` only. Never add interpreters, shells, `bun run *`, pushes, other writes, or a trailing `*` on a command whose flags can run code (`git fetch --upload-pack`). `bunx vitest run tests/*` is the one accepted exception, although `--config` still matches it (#553).
+- `.agents/MEMORY.md`, `.agents/PROGRESS.md`, `.agents/DRIFT.md` are written by the dreaming PR (operating loop step 6). The other agent files are in `.agents/ARCHITECTURE.md` "Working files".
 
 <!-- BEGIN:nextjs-agent-upgrade -->
 

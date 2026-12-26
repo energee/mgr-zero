@@ -87,7 +87,7 @@ const readRoles = ["admin", "sales", "warehouse"] as const;
 
 type OnHandRow = { brewery_id: string; sku_id: string; location_id: string; qty: number };
 type BinOnHandRow = OnHandRow & { bin_id: string };
-type AtpRow = { brewery_id: string; sku_id: string; qty: number };
+type AtpRow = { brewery_id: string; sku_id: string; qty: number; on_tap: number };
 
 defineQuery({
   name: "get_on_hand", description: "Physical on-hand quantity per SKU and location. Pass skuId for one SKU; omit it for every SKU. Use it for where stock sits; use get_atp for what can still be promised, since on-hand ignores open allocations.",
@@ -143,10 +143,10 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations, across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
+  name: "get_atp", description: "Available-to-promise per SKU: on-hand minus open allocations and minus our own kegs on tap (on_tap), across all locations. Pass skuId for one SKU; omit it for every SKU. Use it to answer whether an order can be filled; use get_on_hand for where stock sits by location.",
   input: bySku, roles: [...readRoles],
   handler: (ctx, i) => completeRows<AtpRow>("Available stock", async (_, after) => {
-    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId);
+    let q = ctx.db.from("atp").select("brewery_id, sku_id, qty, on_tap").eq("brewery_id", ctx.breweryId);
     let counted = ctx.db.from("atp").select("sku_id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.skuId) counted = counted.eq("sku_id", i.skuId);
@@ -194,11 +194,11 @@ export async function movementReferences(ctx: Ctx, references: (string | null)[]
 }
 
 defineQuery({
-  name: "list_movements", description: "Immutable movements newest-first as { rows, nextCursor }, plus total for a numbered page, with location/bin/lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation",
+  name: "list_movements", description: "Immutable movements newest-first as { rows, nextCursor }, plus total for a numbered page, with location (name and uses), bin and lot labels, resolved source document ref_label and ref_kind, and reversal links; type keeps one movement type; movementId selects an original and its exact compensation",
   input: numberedHistorySchema({ skuId: z.string().uuid().optional(), type: z.enum(Constants.public.Enums.movement_type).optional().describe("Keep only movements of this type"), movementId: z.string().uuid().optional() }),
   roles: [...readRoles],
   handler: async (ctx, i) => {
-    let q = ctx.db.from("inventory_movements").select("*, locations(name), bins(name), lots!inventory_movements_lot_fk(code)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
+    let q = ctx.db.from("inventory_movements").select("*, locations(name, uses), bins(name), lots!inventory_movements_lot_fk(code)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
       .limit(i.limit + 1);
     if (i.skuId) q = q.eq("sku_id", i.skuId);
     if (i.type) q = q.eq("type", i.type);
@@ -238,11 +238,12 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
     packageType: z.enum(PACKAGE_TYPES).optional().describe("Keep only SKUs whose format packages this type"),
+    brandId: z.string().uuid().optional().describe("Keep only SKUs of this brand"),
   }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     // `formats!inner` turns the format embed into a filter; the count joins the same way, or paging waits for rows the filter removed.
@@ -253,7 +254,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).order("id").limit(PAGE_SIZE);
       if (after) query = query.gt("id", after.id);
       let count = ctx.db.from("skus").select(i.packageType ? "id, formats!inner(package_type)" : "id", { count: "exact", head: true }).eq("brewery_id", ctx.breweryId);
-      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType]] as const) {
+      for (const [column, value] of [["active", i.active], ["formats.package_type", i.packageType], ["brand_id", i.brandId]] as const) {
         if (value !== undefined) { query = query.eq(column, value); count = count.eq(column, value); }
       }
       const [result, counted] = await Promise.all([query, count]);

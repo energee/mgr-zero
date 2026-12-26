@@ -11,9 +11,9 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, knockoutBblError, knockoutNeeds, processErrors, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
-import { brewTargets, cellarPlanRows } from "@/lib/mgr/brew-prep-view";
+import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { CellarPlan } from "./brew-prep";
@@ -35,11 +35,9 @@ function LossHistory({ baselineBbl, losses }: BatchLossHistory) {
     rows.push({ key: loss.id, cells: [formatDate(loss.on), loss.vesselName, type, bblExact(loss.bbl, 8) + original, yieldPct] });
   }
   return <>
-    {E.ttl("Loss history")}
-    {!rows.length ? E.polite("No losses recorded.") : <>
-      {E.polite(`Yield is the share of the adjusted batch volume (${bblExact(baselineBbl, 8)}) left after each loss, including beer already packaged.`)}
-      <RecordTable headers={["Date", "Tank", "Type", "Lost", "Cumulative yield"]} align={["l", "l", "l", "r", "r"]} sortable={false} rows={rows} />
-    </>}
+    {E.ttl("Loss history", undefined, rows.length > 0 && E.help(`Yield is the share of the adjusted batch volume (${bblExact(baselineBbl, 8)}) left after each loss, including beer already packaged.`, "About cumulative yield"))}
+    {!rows.length ? E.polite("No losses recorded.")
+      : <RecordTable headers={["Date", "Tank", "Type", "Lost", "Cumulative yield"]} align={["l", "l", "l", "r", "r"]} sortable={false} rows={rows} />}
   </>;
 }
 
@@ -83,6 +81,17 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
   const value = onChange ? model : draft;
   const change = (patch: Partial<BrewDayViewModel>) => { setDraft({ ...value, ...patch }); onChange?.(patch); };
   const patchActual = (key: string, patch: Partial<BrewActualDraft>) => change({ actuals: (value.actuals ?? []).map(item => item.key === key ? { ...item, ...patch } : item), confirmEmpty: false });
+  /** A row's source pick. An added turn's recipe row is named for its ingredient and lists only that material. */
+  const sourcePick = (row: BrewActualDraft, number: number) => {
+    const line = turnLine(value, row), sources = value.sources ?? [];
+    const options = line ? sourceChoices(sources, line.material_id)
+      : sources.map(source => ({ value: brewSourceKey(source), label: `${source.material_name} · ${source.lot_code ?? "Untracked"} · ${source.location_name} / ${source.bin_name} · ${source.qty} ${source.unit} available` }));
+    return E.pick(line ? `${line.materialName} source` : `Material source ${number}`, row.source, options, {
+      id: `${id}-${row.key}-source`, required: true, forward: true, placeholder: "Choose exact source",
+      empty: line && { text: `No ${line.materialName} in stock.` },
+      onChange: source => patchActual(row.key, { source }),
+    });
+  };
   const vessel = value.vessels.find(item => item.id === value.vesselId);
   const ready = canRecordBrewDay(value);
   const errors = processErrors(value.process ?? {});
@@ -112,8 +121,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {model.lossHistory && <LossHistory {...model.lossHistory} />}
       {model.packagingRuns && <PackagingHistory runs={model.packagingRuns} />}
       {!(model.records?.length) && E.note(model.startedFrom
-        ? "No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from."
-        : "Historical frozen brew sheet unavailable. This brew predates confirmed material records.")}
+        ? "No brew sheet: its brew-day ingredients and earlier additions are on the batch it came from."
+        : "No brew sheet: this brew predates material records.")}
       {model.startedFrom && <>
         {E.fld("Recipe", `${planRecipe(model.plan) ?? "No recipe"}${model.baseRecipe ? ` · starts from ${model.baseRecipe}` : ""}`)}
         {model.plan?.version && <CellarPlan title="Cellar plan" rows={cellarPlanRows(model.plan, model.startedFrom.bbl)} />}
@@ -126,9 +135,9 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
           {record.correction_reason && E.fld("Correction reason", record.correction_reason)}
           <BrewPlanSheet plan={record.plan_snapshot} bbl={record.initial_bbl} frozen />
           {record.additions.map(row => <Fragment key={row.id}>{E.fld(row.material_name, `${row.confirmed_qty} ${row.unit} · ${sentenceCase(row.stage)} · ${row.lot_code ?? "Untracked"} · ${row.location_name} / ${row.bin_name}`)}</Fragment>)}
-          {record.ingredients_pending && current && E.info("Ingredients pending. Ingredient quantities are unknown, not confirmed zero. No material use was posted. Reconcile ingredients for this turn below. Packages closed before reconciliation remain uncosted.")}
-          {record.ingredients_pending && !current && E.polite("Ingredients were pending on this historical revision; a newer revision replaced it.")}
-          {!record.ingredients_pending && !record.additions.length && E.polite("No ingredients recorded for this turn.")}
+          {record.ingredients_pending && current && E.info("Ingredients pending: amounts unknown, so nothing has come off stock yet. Reconcile them below; packages closed before then stay uncosted.")}
+          {record.ingredients_pending && !current && E.polite("Ingredients were pending; a newer revision replaced this one.")}
+          {!record.ingredients_pending && !record.additions.length && E.polite("No ingredients recorded.")}
           {processFields.map(([key, label]) => record.process[key] === undefined ? null : <Fragment key={key}>{E.fld(label, String(record.process[key]))}</Fragment>)}
         </section>;
       })}
@@ -136,11 +145,10 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {currentRecords.map(record => <Fragment key={record.id}>{E.act(record.ingredients_pending ? `Reconcile ingredients · Turn ${record.turn}` : `Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
         {!model.completion && model.vesselId ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
       </>, "md:flex-wrap")}
-      {!model.completion && E.info(`${model.startedFrom ? "Started by transfer" : "Already brewed"}. Cellar transfers and fermentation readings continue from the current occupancy, when one is open.`)}
     </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
       {reconciling && <>
-        {E.ttl("Reconcile ingredients")}
-        {E.note("Ingredients below start at the recipe's planned amounts for this turn, not what was used. Check each against the brew sheet and change, add or remove lines to match. If none were used, remove every line and confirm it. Give a correction reason. This creates a new revision; the recorded process is kept. Packaging costs already frozen without ingredient costs stay uncosted.")}
+        {E.ttl("Reconcile ingredients", undefined, E.help("Saving adds a new revision and keeps the recorded process. Packages already closed stay uncosted. If nothing was used, remove every line and confirm it.", "About reconciling ingredients"))}
+        {E.note("These are the recipe's planned amounts, not what was used. Change them to match the brew sheet.")}
       </>}
       {value.correctionRecordId ? E.fld("Vessel", "Fixed by the recorded turn") : E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy || Boolean(value.addingTurn), required: true, placeholder: "Choose vessel", id: id + "-vessel" })}
       {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: (nextValue: string) => change({ initialBbl: nextValue }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: busy, required: true, min: "0", step: "any" })}
@@ -150,21 +158,20 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       <BrewPlanSheet plan={value.plan} bbl={Number(value.initialBbl)} frozen={Boolean(value.correctionRecordId)} />
       {!value.correctionRecordId && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => change({ ingredientsPending, confirmEmpty: false }))}Ingredients pending</label></fieldset>}
       {value.ingredientsPending
-        ? E.info("Record the real brew date, knockout volume and process now. Ingredient quantities are unknown—not zero. No material use is posted, including recipe prefills. Fermentation readings can continue; reconcile ingredients on this batch later. Packages closed before reconciliation remain uncosted.")
+        ? E.polite(INGREDIENTS_PENDING)
         : <>
           {E.ttl("Confirm actual ingredients")}
-          {E.note("Confirm each exact source and amount. Leave later fermentation, dry-hop and packaging additions out of this turn. For water additions, enter actual use in the material's stock unit.")}
+          {E.info("Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit.")}
           {(value.actuals ?? []).map((row, index) => <fieldset key={row.key} disabled={busy} className="flex flex-col gap-2 rounded border p-3">
-            {E.pick(`Material source ${index + 1}`, row.source, (value.sources ?? []).map(source => ({ value: brewSourceKey(source), label: `${source.material_name} · ${source.lot_code ?? "Untracked"} · ${source.location_name} / ${source.bin_name} · ${source.qty} ${source.unit} available` })), { required: true, forward: true, placeholder: "Choose exact source", onChange: source => patchActual(row.key, { source }) })}
+            {sourcePick(row, index + 1)}
             {E.pick("Stage", row.stage, INGREDIENT_STAGE_OPTIONS, { onChange: stage => patchActual(row.key, { stage: stage as IngredientStage }) })}
-            {E.edit("Actual quantity", row.qty, "number", undefined, { min: "0", step: "0.0001", required: true, onChange: qty => patchActual(row.key, { qty }) })}
+            {E.edit("Actual quantity", actualQty(value, row), "number", undefined, { min: "0", step: "0.0001", required: true, onChange: qty => patchActual(row.key, { qty }) })}
             {E.btn("Remove ingredient", busy ? "g disabled" : "g", undefined, () => change({ actuals: value.actuals!.filter(item => item.key !== row.key) }))}
           </fieldset>)}
           {E.btn("Add ingredient", busy ? "g disabled" : "g", undefined, () => change({ actuals: [...(value.actuals ?? []), { key: crypto.randomUUID(), source: "", stage: "other", qty: "" }], confirmEmpty: false }))}
           {!value.actuals?.length && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.confirmEmpty), "Confirm no ingredients used", confirmEmpty => change({ confirmEmpty }))}Confirm no ingredients used</label></fieldset>}
         </>}
-      {E.ttl("Confirmed process observations")}
-      {E.note("Leave observations blank when not measured. Recipe targets remain in the frozen plan.")}
+      {E.ttl("Confirmed process observations · optional")}
       {processFields.map(([key, label]) => <Fragment key={key}>{E.edit(label, value.process?.[key] ?? "", "number", undefined, { disabled: busy, error: errors[key], step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>)}
       {ready && E.tape([[knockoutBaseline, "loss baseline"]])}
       <CommandFormMessage error={error} />

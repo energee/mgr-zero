@@ -9,6 +9,7 @@
 // Never add an E helper that only wraps a single shadcn part, and
 // retire an existing one when its callers are next touched (#909).
 import { DatePicker } from "@/components/mgr/date-picker";
+import { HelpTip } from "@/components/mgr/help-tip";
 import { DirectionIcon, Icon, type IconSvgElement } from "@/components/mgr/icon";
 import { StepQuantity } from "@/components/mgr/qty";
 import { SuggestInput } from "@/components/mgr/suggest-input";
@@ -22,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -128,12 +128,18 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** A number field in a dense sheet (Recipe numbers): the input alone under a small label, without the
    *  −/+ buttons. The arrow keys still step it. Only E.edit's number type reads it. */
   compact?: boolean;
+  /** −/+ and the arrow keys move a number field by its own `step`, not by one: for a range so narrow that one jumps
+   *  across it (a malt's extract potential, 1 to 1.05). Only E.edit's number type reads it. */
+  fineStep?: boolean;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
   error?: string;
-  /** A line under a text field that is not an error, such as a near-duplicate name warning. An error replaces it. */
+  /** A line under a text or number field that is not an error; an error replaces it. A sentence describes the field, so
+   *  pass `id` too, to link it. A node, such as a near-duplicate name warning, says itself. */
   note?: ReactNode;
+  /** What the field means, behind an ⓘ beside its label (E.help). Not drawn with `hideLabel`. */
+  help?: ReactNode;
 };
 
 /** A picker with nothing to offer says so, and where the missing record is
@@ -156,6 +162,14 @@ function fieldError(controls?: Pick<FieldControls, "id" | "error" | "aria-invali
   };
 }
 
+/** A heading or label with its ⓘ (E.help) on the same line, outside it, so the name reads as its text alone. */
+const withHelp = (name: ReactNode, help: ReactNode, className?: string) =>
+  help ? <div data-help className={cn("flex items-center gap-1", className)}>{name}{help}</div> : name;
+
+/** A field's label, and the ⓘ for its `help`. */
+const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
+  withHelp(<FieldLabel {...attributes}>{label}</FieldLabel>, help && E.help(help, `About ${label}`));
+
 /** The empty note under a picker, outside the control, so a disabled or
  *  unopenable picker still explains itself. */
 const emptyNote = (empty: PickEmpty, id?: string) => (
@@ -167,9 +181,9 @@ const emptyNote = (empty: PickEmpty, id?: string) => (
 export const E = {
   /** Page title. `action` is a list-create button (New order, New customer):
    *  full-width under the title on the phone, on the title row from md up.
-   *  No subtitle slot: a title that needs one is the wrong title. */
-  hd: (t: React.ReactNode, action?: React.ReactNode) => {
-    const title = <h1 className="text-lg font-semibold">{t}</h1>;
+   *  No subtitle slot: a title that needs one is the wrong title. `help` (E.help) sits beside it. */
+  hd: (t: React.ReactNode, action?: React.ReactNode, help?: React.ReactNode) => {
+    const title = withHelp(<h1 className="text-lg font-semibold">{t}</h1>, help);
     if (!action) return title;
     return (
       <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
@@ -187,10 +201,7 @@ export const E = {
     const head = (
       <div className="flex flex-col gap-1">
         <Link href={href} prefetch={rowLinkPrefetch(href)} className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", TOUCH_HIT, "pointer-coarse:after:-top-4 pointer-coarse:after:-bottom-1")}><Icon icon={ArrowLeft01Icon} />{to}</Link>
-        <div className="flex items-center gap-1">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          {help}
-        </div>
+        {withHelp(<h1 className="text-lg font-semibold">{title}</h1>, help)}
       </div>
     );
     if (!action) return head;
@@ -202,11 +213,9 @@ export const E = {
     );
   },
   /** A group heading, larger than `ttl`: the beer over its formats on Confirm order, the ship date on Pick sheet, the one Gravity unit section on Units. Both render h2, so the `ttl`s after it sit beside it in the outline. */
-  group: (t: React.ReactNode) => <h2 className="mt-3 text-base font-semibold">{t}</h2>,
-  /** The same beer name in a table's first column (Pick), at the row's text size so its row is no taller than a format row; a long name and alias wraps on a phone. */
-  brand: (t: React.ReactNode) => <span className="inline-block max-w-28 whitespace-normal font-semibold md:max-w-none">{t}</span>,
-  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. */
-  ttl: (t: React.ReactNode, id?: string) => <h2 id={id} className={cn("mt-2 text-sm font-medium text-muted-foreground", id && "scroll-m-20")}>{t}</h2>,
+  group: (t: React.ReactNode, help?: React.ReactNode) => withHelp(<h2 className={cn("text-base font-semibold", !help && "mt-3")}>{t}</h2>, help, "mt-3"),
+  /** `id` makes the title an anchor; scroll-m keeps it clear of the sticky header. `help` (E.help) sits beside it. */
+  ttl: (t: React.ReactNode, id?: string, help?: React.ReactNode) => withHelp(<h2 id={id} className={cn("text-sm font-medium text-muted-foreground", !help && "mt-2", id && "scroll-m-20")}>{t}</h2>, help, "mt-2"),
   /** `icon` says which kind of thing a row is — only in lists that mix kinds
    * (Today, search); a homogeneous list gets none (docs/plans/hugeicons.md §3). */
   /** No box (#909 §2E): the row's text sits flush with the column's headings
@@ -347,11 +356,12 @@ export const E = {
   ),
   /** A read-only pair, as a definition list: the label names the value for a
    *  screen reader, which a pair of spans does not. Not Item — that is a row
-   *  with its own border and inset, and these sit flush inside one. */
-  fld: (k: React.ReactNode, v: React.ReactNode) => (
+   *  with its own border and inset, and these sit flush inside one.
+   *  `help` (E.help) sits beside the label; the label can be a node, so it cannot name the ⓘ itself. */
+  fld: (k: React.ReactNode, v: React.ReactNode, help?: React.ReactNode) => (
     <dl className="flex items-center justify-between gap-4 py-2 text-sm">
       {/* A long value may not squeeze a short label ("Ship to") onto two lines. */}
-      <dt className="min-w-20 text-muted-foreground wrap-break-word">{k}</dt>
+      <dt className="min-w-20 text-muted-foreground wrap-break-word">{withHelp(k, help)}</dt>
       <dd className="text-right">{v}</dd>
     </dl>
   ),
@@ -367,31 +377,33 @@ export const E = {
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {
     // `error` is drawn under the field (fieldError), never passed to the input.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { onChange, hideLabel, compact, error: _error, note, ...rest } = controls ?? {};
+    const { onChange, hideLabel, compact, fineStep, error: _error, note, help, ...rest } = controls ?? {};
     const error = fieldError(controls);
-    const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": error.describedBy };
-    if (type === "date") return <><DatePicker label={label} defaultValue={value} value={onChange ? value : undefined} onChange={onChange} disabled={controls?.disabled} required={controls?.required} name={controls?.name} max={controls?.max === undefined ? undefined : String(controls.max)} invalid={error.invalid} aria-describedby={error.describedBy} />{error.message}</>;
+    const noteId = typeof note === "string" && rest.id && !error.message ? `${rest.id}-note` : undefined;
+    const message = error.message ?? (typeof note === "string" ? <FieldDescription id={noteId}>{note}</FieldDescription> : note);
+    const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": describedBy(error.describedBy, noteId) };
+    if (type === "date") return <><DatePicker label={label} help={help && E.help(help, `About ${label}`)} defaultValue={value} value={onChange ? value : undefined} onChange={onChange} disabled={controls?.disabled} required={controls?.required} name={controls?.name} max={controls?.max === undefined ? undefined : String(controls.max)} invalid={error.invalid} aria-describedby={error.describedBy} />{error.message}</>;
     // A whole number (a contract quantity, an overdue threshold) is counted,
     // not typed: the same −/+ stepper Weekly count uses. Under its own label on
     // a phone the stepper fills the field, like the text fields around it.
     if (type === "number") {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
-          {!hideLabel && <FieldLabel htmlFor={attributes.id} className={compact ? "font-normal text-muted-foreground text-xs" : undefined}>{label}</FieldLabel>}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
-          {error.message}
+          {!hideLabel && fieldLabel(label, help, { htmlFor: attributes.id, className: compact ? "font-normal text-muted-foreground text-xs" : undefined })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, fineStep, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {message}
         </Field>
       );
     }
     const field = { type, "aria-label": label, ...attributes };
     return (
       <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]}>
-        {!hideLabel && <FieldLabel htmlFor={attributes.id}>{label}</FieldLabel>}
+        {!hideLabel && fieldLabel(label, help, { htmlFor: attributes.id })}
         {/* Suggestions open from the shadcn combobox; typing anything else is still accepted. */}
         {suggestions?.length
           ? <SuggestInput suggestions={suggestions} value={value} onChange={onChange} {...field} />
           : <Input {...field} {...(onChange ? { value, onChange: (event) => onChange(event.target.value) } : { defaultValue: value })} />}
-        {error.message ?? note}
+        {message}
       </Field>
     );
   },
@@ -412,9 +424,9 @@ export const E = {
    *  and a warehouse, so the control has to admit more than one answer. Picked
    *  values fill bright (#493), and like E.chips the options have no border.
    *  `description` is drawn under the group; pass its id as aria-describedby. */
-  picks: (label: string, values: string[], options: (string | { value: string; label: string })[], controls?: { onChange?: (values: string[]) => void; disabled?: boolean; "aria-invalid"?: boolean; "aria-describedby"?: string; description?: ReactNode }) => (
+  picks: (label: string, values: string[], options: (string | { value: string; label: string })[], controls?: { onChange?: (values: string[]) => void; disabled?: boolean; "aria-invalid"?: boolean; "aria-describedby"?: string; description?: ReactNode; help?: ReactNode }) => (
     <Field data-disabled={controls?.disabled} data-invalid={controls?.["aria-invalid"]}>
-      <FieldLabel>{label}</FieldLabel>
+      {fieldLabel(label, controls?.help)}
       <ToggleGroup type="multiple" {...(controls?.onChange ? { value: values, onValueChange: controls.onChange } : { defaultValue: values })} disabled={controls?.disabled} aria-describedby={controls?.["aria-describedby"]} size="sm" aria-label={label} className="flex-wrap justify-start">
         {options.map(o => typeof o === "string" ? <ToggleGroupItem key={o} value={o} aria-invalid={controls?.["aria-invalid"]} className={BRIGHT_ON}>{o}</ToggleGroupItem> : <ToggleGroupItem key={o.value} value={o.value} aria-invalid={controls?.["aria-invalid"]} className={BRIGHT_ON}>{o.label}</ToggleGroupItem>)}
       </ToggleGroup>
@@ -462,7 +474,7 @@ export const E = {
     if (controls?.inline) return select;
     return (
     <Field data-disabled={controls?.disabled} data-invalid={error.invalid} data-required={controls?.required}>
-      {!controls?.hideLabel && <FieldLabel htmlFor={controls?.id}>{label}</FieldLabel>}
+      {!controls?.hideLabel && fieldLabel(label, controls?.help, { htmlFor: controls?.id })}
       {select}
       {controls?.description}
       {empty && emptyNote(empty, emptyId)}
@@ -475,12 +487,12 @@ export const E = {
    *  nothing is picked; `selectedLabel` names a retained value missing from `options`.
    *  With no options the open list says "No … to choose yet", never "No matching …";
    *  `empty` adds the note and link under the trigger. */
-  searchPick: (label: string, value: string, options: SearchPickOption[], controls?: Pick<FieldControls, "id" | "disabled" | "placeholder" | "hideLabel" | "onChange" | "aria-describedby"> & { selectedLabel?: string; outlined?: boolean; empty?: PickEmpty }) => {
+  searchPick: (label: string, value: string, options: SearchPickOption[], controls?: Pick<FieldControls, "id" | "disabled" | "placeholder" | "hideLabel" | "onChange" | "aria-describedby" | "help"> & { selectedLabel?: string; outlined?: boolean; empty?: PickEmpty }) => {
     const empty = options.length ? undefined : controls?.empty;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     return (
     <Field data-disabled={controls?.disabled}>
-      {!controls?.hideLabel && <FieldLabel htmlFor={controls?.id}>{label}</FieldLabel>}
+      {!controls?.hideLabel && fieldLabel(label, controls?.help, { htmlFor: controls?.id })}
       <SearchPick label={label} value={value} options={options} onChange={controls?.onChange} id={controls?.id} disabled={controls?.disabled} errorId={describedBy(controls?.["aria-describedby"], emptyId)} selectedLabel={controls?.selectedLabel} outlined={controls?.outlined}
         title={label} placeholder={controls?.placeholder ?? `Select ${label.toLowerCase()}`} searchPlaceholder={`Search ${label.toLowerCase()}`} noMatchMessage={`No matching ${label.toLowerCase()}`} emptyMessage={controls?.empty?.text ?? `No ${label.toLowerCase()} to choose yet`} />
       {empty && emptyNote(empty, emptyId)}
@@ -500,17 +512,11 @@ export const E = {
       <AlertDescription className="text-pretty text-warning-foreground">{t}</AlertDescription>
     </Alert>
   ),
-  /** A page's standing introduction, for E.back's `help`: an ⓘ beside the title
-   *  whose text opens in a popover, so it takes no line of its own. Contextual
-   *  notes and warnings stay E.info / E.note, always in view. */
-  help: (t: React.ReactNode) => (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="About this page" className="text-muted-foreground"><Icon icon={InformationCircleIcon} /></Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="text-pretty">{t}</PopoverContent>
-    </Popover>
-  ),
+  /** What something means, behind an ⓘ (components/mgr/help-tip.tsx) that takes no line of its own. It goes in the
+   *  `help` slot of E.hd, E.back, E.group and E.ttl, or after a label the caller draws; a field takes its text as
+   *  `help` and names the ⓘ itself. `label` says what it explains ("About Terms"). What a person must know before they
+   *  act stays in view: E.note for a caution, E.info for a consequence. */
+  help: (t: React.ReactNode, label = "About this page") => <HelpTip label={label}>{t}</HelpTip>,
   info: (t: React.ReactNode, role: "note" | "alert" = "note") => (
     <Alert role={role} className="border-info-foreground/40 bg-info text-info-foreground">
       <Icon icon={InformationCircleIcon} />
@@ -537,10 +543,9 @@ export const E = {
   ),
   /** A small fixed table whose headers sort its rows and remember the last
    *  sort per browser (components/mgr/sort-table.tsx). `{ sortable: false }`
-   *  keeps the given row order, for rows whose position carries meaning;
-   *  `{ dense: true }` tightens the rows of a read-only list. */
-  tbl: (hd: React.ReactNode[], rows: React.ReactNode[][], align?: ("l" | "r")[], opts?: { sortable?: false; dense?: true }) => (
-    <SortTable headers={hd} rows={rows} align={align} sortable={opts?.sortable} dense={opts?.dense} />
+   *  keeps the given row order, for rows whose position carries meaning. */
+  tbl: (hd: React.ReactNode[], rows: React.ReactNode[][], align?: ("l" | "r")[], opts?: { sortable?: false }) => (
+    <SortTable headers={hd} rows={rows} align={align} sortable={opts?.sortable} />
   ),
   /** A blank list: one line saying so, and the list's create action centered
    *  under it, not at the page's foot. No helper sentence (lib/mgr/empty-state.ts). */

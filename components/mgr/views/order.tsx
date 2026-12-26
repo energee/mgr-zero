@@ -89,7 +89,7 @@ export function OrderView({
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
-  /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
+  /** What the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
   /** Opens the ship-to, date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
   detailsEdit?: ReactNode;
@@ -264,19 +264,16 @@ export function OrderView({
       ) : null}
 
       <section aria-labelledby="order-history" className="border-t pt-5">
-        <h2 id="order-history" className={H2}>History</h2>
+        <div className="flex items-center gap-1"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
         {model.events.length === 0 ? <div className="mt-2">{E.blank("No events yet")}</div> : (
-          <>
-            <ol className="mt-2 flex flex-col gap-3">
-              {model.events.map((event) => (
-                <li key={event.key} className="grid gap-0.5 text-sm md:grid-cols-[11rem_minmax(0,1fr)] md:gap-4">
-                  <span className="text-xs text-muted-foreground md:pt-0.5">{event.at}</span>
-                  <span>{event.event}{event.by ? ` by ${event.by}` : null}{event.detail ? <span className="text-muted-foreground"> · {event.detail}</span> : null}</span>
-                </li>
-              ))}
-            </ol>
-            <p className={cn(LEGEND, "mt-3")}>Times shown in brewery time · {model.timeZone}</p>
-          </>
+          <ol className="mt-2 flex flex-col gap-3">
+            {model.events.map((event) => (
+              <li key={event.key} className="grid gap-0.5 text-sm md:grid-cols-[11rem_minmax(0,1fr)] md:gap-4">
+                <span className="text-xs text-muted-foreground md:pt-0.5">{event.at}</span>
+                <span>{event.event}{event.by ? ` by ${event.by}` : null}{event.detail ? <span className="text-muted-foreground"> · {event.detail}</span> : null}</span>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
 

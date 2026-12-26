@@ -32,7 +32,7 @@ describe("QuickBooks control boundaries", () => {
     const result: QboPushResult = { pushId: "saved-push", status: "pushed", remoteId: "remote",
       taxWarning: "Review this saved tax result in QuickBooks." };
     harness.run.mockImplementation(async (_command, _input, onSuccess) => { onSuccess(result); return true; });
-    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind, actions: ["retry"] });
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind, actions: ["retry"], owedCents: null });
     controls.props.push.onConfirm("retry");
     expect(harness.run).toHaveBeenCalledWith("push_invoice_to_qbo",
       { invoiceId: "invoice", newAttemptReason: undefined, salesTax: undefined }, expect.any(Function), { target: "invoice" });
@@ -46,11 +46,16 @@ describe("QuickBooks control boundaries", () => {
       onSuccess({ status: "pushed", remoteId: "remote" } satisfies QboPushResult);
       return true;
     });
-    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry"] });
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry"], owedCents: null });
     controls.props.push.onConfirm("retry");
     await vi.waitFor(() => expect(harness.setState).toHaveBeenCalledWith(null));
     expect(harness.warning).not.toHaveBeenCalled();
     expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
+  it("tells Write off what is still owed", () => {
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "INV-0005", kind: "invoice", actions: ["write_off"], owedCents: 38900 });
+    expect(controls.props.writeOff.owedCents).toBe(38900);
   });
 
   it("requires a separate company-wide confirmation before saving Beer Sales", () => {
@@ -67,7 +72,7 @@ describe("QuickBooks control boundaries", () => {
     const confirmation = QboMappingView(props);
     const html = renderToStaticMarkup(confirmation);
     expect(html).toContain("Approved Beer Sales · ID 20 as Beer Sales for Actual company · Company ID 9341");
-    expect(html).toContain("not already-pushed documents or exact retries");
+    expect(html).toContain("This affects every invoice and credit not yet sent to QuickBooks. Exact retries are unchanged.");
     expect(html).toContain("Confirm Beer Sales mapping");
     confirmation.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
     expect(save).toHaveBeenCalledOnce();

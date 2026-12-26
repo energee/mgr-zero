@@ -11,8 +11,8 @@ function view() {
       locations: [{ value: "taproom", label: "Lantern taproom" }],
       sources: [{ id: "warehouse", name: "Lantern warehouse" }],
       suggestions: [
-        { skuId: "ten", sku: "Beer 10 · keg", par: 12, onHand: 2, suggested: 10 },
-        { skuId: "two", sku: "Beer 2 · keg", par: 8, onHand: 6, suggested: 2 },
+        { skuId: "ten", sku: "Beer 10 · keg", par: 12, onHand: 2, onOrder: 0, suggested: 10 },
+        { skuId: "two", sku: "Beer 2 · keg", par: 14, onHand: 6, onOrder: 6, suggested: 2 },
       ],
       allocations: [{ id: "standing", skuId: "two", sku: "Beer 2 · keg", qty: 3 }],
       shortfalls: [{
@@ -51,6 +51,20 @@ it("draws one page heading and separates taproom records, standing allocations, 
   for (const href of ["/orders/order-id", "/replenishment?location=taproom#standing-allocations"]) {
     expect(out.split(`href="${href}"`)).toHaveLength(3);
   }
+});
+
+it("says how many of a short beer's kegs are on tap", () => {
+  const { props, render } = view();
+  const [short] = props.model.shortfalls;
+  expect(render({ model: { ...props.model, shortfalls: [{ ...short, onTap: 1 }] } })).toContain("1 on tap");
+  expect(render()).not.toContain("on tap");
+});
+
+it("shows what is already on order beside what is on hand", () => {
+  const out = view().render();
+  const table = out.slice(out.indexOf("<table"), out.indexOf("</table>"));
+  const heads = (table.match(/<th\b[^>]*>[\s\S]*?<\/th>/g) ?? []).map(head => head.replace(/<[^>]*>/g, ""));
+  expect(heads).toEqual(["SKU", "Par", "On hand", "On order", "Suggested", "Transfer qty"]);
 });
 
 it("starts in natural SKU order while keeping each controlled quantity with its SKU", () => {

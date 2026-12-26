@@ -216,7 +216,7 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(state.calls).not.toContain("list_customer_users");
   expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
-  expect(readonly).not.toMatch(/Open balance|Edit customer|Add ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
+  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });
@@ -229,7 +229,7 @@ it("offers Admin Delete customer only for a customer get_customer says is unused
   expect(render(used)).not.toContain("Delete customer");
 });
 it("Location detail's Bins section retains actual stock move inputs and suppresses Warehouse-only queries for sales (#1507)", async () => {
-  const page = await LocationPage({ params: Promise.resolve({ id: "location" }) });
+  const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
   const bins = page.props.bins;
   expect(bins.type).toBe(LocationBinsView);
   expect(bins.props.footer.props.stock).toEqual([{ bin_id: "bin", skuId: "sku", qty: 4 }]);
@@ -237,10 +237,16 @@ it("Location detail's Bins section retains actual stock move inputs and suppress
   // #1154: the page names the location and the row says what the bin holds.
   expect(render(page)).toMatch(/Cold room[\s\S]*Bins[\s\S]*Cold[\s\S]*1 kind of stock/);
   state.roles = ["sales"]; state.calls = [];
-  const readonly = await LocationPage({ params: Promise.resolve({ id: "location" }) });
+  const readonly = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
   expect(state.calls).not.toContain("get_bin_move_stock");
   // Sales never reads bin stock, so the row claims neither a count nor Empty.
   expect(render(readonly)).not.toMatch(/Add bin|Edit bin|Move stock|of stock|Empty|Nothing is stored/);
+});
+it("opens Move stock from the taproom pages' link", async () => {
+  for (const [moveStock, open] of [[undefined, false], ["1", true]] as const) {
+    const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({ moveStock }) });
+    expect(page.props.bins.props.footer.props.autoOpen).toBe(open);
+  }
 });
 it("pricing shared tables draw a group's pour as a column by its name, with a cell on that group", async () => {
   const page = await PricingPage();

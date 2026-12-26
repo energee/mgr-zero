@@ -50,11 +50,11 @@ const PAGE_READS: Record<SearchKind, readonly string[]> = {
   invoice: ["get_invoice"], // /invoices/[id]; its other reads are role-conditional
   po: ["get_purchase_order", "list_locations", "list_bins"], // /purchase-orders/[id]
   batch: ["get_brew_day", "list_vessels"], // /batches/[id]
-  packaging_run: ["get_packaging_run", "list_occupancies", "list_locations", "list_bins", "get_packaging_close_plan", "get_packaging_material_record", "get_packaging_output_corrections"], // /packaging/[id]; reads by run state
+  packaging_run: ["get_packaging_run", "list_occupancies", "list_locations", "list_bins", "get_packaging_close_plan", "list_skus", "get_packaging_material_record", "get_packaging_output_corrections"], // /packaging/[id]; reads by run state
   transfer: ["get_stock_transfer"], // /transfers/[id]; its stock read is role-conditional
   route: ["list_routes"], // /routes/[id]
   recipe: ["get_recipe", "list_materials", "get_gravity_unit", "list_water_profiles", "list_brands"], // /recipes/[id]
-  vessel: ["list_vessels", "list_occupancies", "get_gravity_unit", "list_fermentation_readings"], // /cellar/vessels/[id]
+  vessel: ["list_vessels", "list_occupancies", "get_gravity_unit", "list_fermentation_readings", "list_batch_additions"], // /cellar/vessels/[id]
   vendor: ["list_vendors_and_contracts", "list_materials"], // /vendors/[id]; its purchase order read is role-conditional
   ship_to: ["get_customer", "list_sale_channels"], // /customers/[id], which lists its ship-tos
   material: ["list_materials", "get_material_on_hand", "list_vendors", "list_locations", "list_bins"], // /materials

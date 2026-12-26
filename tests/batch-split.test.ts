@@ -45,10 +45,10 @@ async function plan(actor = ctx) {
   return { batchId: batch.id, ...catalog };
 }
 
-async function brew(initialBbl = 20) {
+async function brew(initialBbl = 20, actuals: object[] = []) {
   const planned = await plan();
   const vessel = await tank();
-  const day = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
+  const day = await runCommand("record_brew_day", { actuals, confirmEmpty: !actuals.length,
     batchId: planned.batchId, vesselId: vessel.id, initialBbl, brewedOn: "2026-09-01",
   }, ctx) as { occupancy: { id: string } };
   return { ...planned, occupancyId: day.occupancy.id, vesselId: vessel.id };
@@ -306,9 +306,8 @@ describe("a split batch on its own pages", () => {
     expect(html).toContain(label);
     expect(html).toContain("8 bbl by transfer");
     expect(html).toContain("Started on");
-    expect(html).toContain("No brew sheet. This batch started from a transfer, so its brew-day ingredients are on the batch it came from.");
-    expect(html).toContain("Started by transfer.");
-    for (const brewedWording of ["Knockout", "Brewed on", "Already brewed", "Historical frozen brew sheet"]) expect(html).not.toContain(brewedWording);
+    expect(html).toContain("No brew sheet: its brew-day ingredients and earlier additions are on the batch it came from.");
+    for (const brewedWording of ["Knockout", "Brewed on", "predates material records"]) expect(html).not.toContain(brewedWording);
   });
 
   it("refuses a brew turn, and has no brew record to correct", async () => {
@@ -375,6 +374,25 @@ describe("backdated transfers and split_batch", () => {
     const read = await brew(8);
     await runCommand("record_fermentation_reading", { occupancyId: read.occupancyId, at: new Date().toISOString(), gravityPlato: 3 }, ctx);
     await expect(transferOn(read.occupancyId, (await tank()).id, "2026-09-03")).rejects.toThrow("that tank has entries after 2026-09-03");
+  });
+
+  it("dates brew ingredients by their brew day, even when the brew was entered late", async () => {
+    const materialId = await seedMaterial(breweryId, { name: `Late malt ${crypto.randomUUID()}`, category: "malt" });
+    const ingredient = { materialId, locationId: location.id, binId: location.binId };
+    await seedMovement(breweryId, { ...ingredient, qty: 5, createdBy: ctx.userId });
+    const source = await brew(8, [{ ...ingredient, stage: "mash", qty: 5 }]);
+    const moved = await transferOn(source.occupancyId, (await tank()).id, "2026-09-03");
+    expect(moved.from_occupancy.ended_at).toBe(moved.transfer.at);
+  });
+
+  it("empties a tank on an earlier day after a loss on it was reclassified", async () => {
+    const source = await brew(9);
+    const adjustmentId = sql(`insert into volume_adjustments (brewery_id, occupancy_id, bbl, reason, removal_class, at, created_by)
+      values ('${breweryId}', '${source.occupancyId}', -1, 'loss', 'loss', '2026-09-02T12:00:00Z', '${ctx.userId}') returning id`, true)[0];
+    // The two legs are written now, but they change the loss's class, not what the tank held.
+    await runCommand("reattribute_loss", { adjustmentId, bbl: 1, classification: "destruction" }, owner);
+    const moved = await transferOn(source.occupancyId, (await tank()).id, "2026-09-03");
+    expect(moved.from_occupancy.ended_at).toBe(moved.transfer.at);
   });
 
   // A run entered late closes today; the day its lot was packaged is what places it before or after the transfer.
