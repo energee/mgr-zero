@@ -266,7 +266,7 @@ describe("Recipe creation", () => {
     expect(form).toMatch(/materialsNowGive\(savedFigures, lines\.every\(\(l\) => material\.get\(l\.materialId\)\) \? live : null, unit\)/);
     expect(form).toMatch(/refresh: refreshText \? \{ text: refreshText, onRefresh: \(\) => void submit\(\) \} : undefined/);
     // The batch size is part of the sheet: sent with every save (blank sends none; versionInput), and checked before it.
-    expect(form).toMatch(/"create_recipe_version", versionInput\(id, draft, final\)/);
+    expect(form).toMatch(/"create_recipe_version", versionInput\(id, latest\.current, final\)/);
     expect(form).toMatch(/draftBlocker\(\{[^}]*\bbatchBbl\b/);
     // The Ingredient sheet gets the batch size and each material's pack, so a line can be typed in packs.
     expect(form).toMatch(/batchBbl: batchSize\(batchBbl\)/);

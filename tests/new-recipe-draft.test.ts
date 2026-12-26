@@ -15,7 +15,16 @@ vi.mock("react", async importOriginal => ({
     if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
     return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
   },
-  useEffect: (effect: () => void) => { harness.effects.push(effect); },
+  // Runs after a render, on the first one and whenever a dependency changed.
+  useEffect: (effect: () => void, deps: unknown[]) => {
+    const slot = harness.next++, before = harness.slots[slot] as unknown[] | undefined;
+    if (!before || deps.some((dep, index) => !Object.is(dep, before[index]))) harness.effects.push(effect);
+    harness.slots[slot] = deps;
+  },
+  useRef: (initial: unknown) => {
+    const slot = harness.next++;
+    return harness.slots[slot] ??= { current: initial };
+  },
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, replace: vi.fn() }) }));
@@ -47,6 +56,7 @@ function render(props: Props = page) {
   harness.effects = [];
   const view = find(RecipeEditor(props), RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
   const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
+  harness.effects.forEach(effect => effect());
   const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
   return { fields, ferment, controls: view.controls!, notice: words(view.parentForm) };
 }
@@ -54,7 +64,6 @@ function render(props: Props = page) {
 function visit(props?: Props) {
   harness.slots = [];
   render(props);
-  harness.effects.forEach(effect => effect());
   return render(props);
 }
 const primary = { name: "Primary", kind: "primary", tempF: 66, days: 7 };
@@ -151,6 +160,29 @@ it("unlocks the fields when the create is refused, and sends the corrected recip
   refused.fields!.onChange({ ...typed, name: "Harvest ale 2" });
   render().controls.onSubmit();
   expect(harness.run.mock.calls[1][3].requestId).toBeUndefined();
+});
+
+it.each([
+  ["refused", { kind: "definitive" as const }],
+  ["created", undefined],
+])("keeps an edit made while the recipe is being sent, when it is then %s", async (_answer, failure) => {
+  const conditioning = { name: "Conditioning", kind: "conditioning", tempF: 50, days: 5 };
+  visit().fields!.onChange(typed);
+  render().ferment.onChange([primary]);
+  let answer = () => {};
+  harness.run.mockImplementationOnce((_name: string, _input: unknown, done: (data: unknown) => void, options: Options) => new Promise(resolve => {
+    options.onSent!("req-1");
+    answer = () => { if (failure) options.onFailure!(failure); else done({ id: "r1" }); resolve(!failure); };
+  }));
+  harness.run.mockResolvedValue(false);
+  render().controls.onSubmit();
+  render().ferment.onChange([primary, conditioning]);
+  render();
+  answer();
+  if (failure) { expect(visit().ferment.stages).toEqual([primary, conditioning]); return; }
+  await vi.waitFor(() => expect(harness.run).toHaveBeenCalledTimes(2));
+  expect(harness.run.mock.calls[1][1]).toMatchObject({ recipeId: "r1", fermentationSchedule: [primary, conditioning] });
+  expect(visit({ ...page, title: "Harvest ale", recipeId: "r1" }).ferment.stages).toEqual([primary, conditioning]);
 });
 
 it("offers no Discard while the recipe is being sent", () => {

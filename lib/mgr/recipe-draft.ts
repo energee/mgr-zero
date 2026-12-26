@@ -1,7 +1,8 @@
 // lib/mgr/recipe-draft.ts — the recipe page's unsaved change, kept in
 // sessionStorage per actor, brewery and recipe, so leaving the page in the same
 // tab does not lose it (decision 6). It holds editor text only, never a command
-// or its result. A sibling of pick-counts.ts: a recipe draft has its own shape,
+// or its result, except the request id of a create_recipe that has no answer
+// yet (newRecipeShape). A sibling of pick-counts.ts: a recipe draft has its own shape,
 // so it has its own schema. The editor starts as the current saved copy
 // (versionToDraft), so the sheet counts as changed only once it differs from
 // that copy (shouldKeepDraft): that is when the page shows its save bar, when
