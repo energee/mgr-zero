@@ -1886,10 +1886,10 @@ From then on that tank is the new batch, and packaging it uses the new batch's o
 - it is in the future, or before either tank held its beer;
 - the **To** tank is empty now but held other beer at the end of that day;
 - a report is filed for a period ending on or after it;
-- beer or ingredients were added to the source tank after it;
-- the **To** tank holds beer that was packaged after it.
+- beer was added to the source tank after it, or an ingredient other than a brew's own;
+- the **To** tank holds beer from a packaging run that was closed in MGR after it, whatever its **Packaged on** day.
 
-A transfer that empties the source on an earlier day ends the source on that day. It is refused if the source has readings, transfers or adjustments recorded after that day, or a lot packaged after that day. Packaging counts by the lot's **Packaged on** day, so beer packaged on a day and entered later can still be moved out on that day.
+A transfer that empties the source on an earlier day ends the source on that day. It is refused if the source has readings, transfers or adjustments recorded after that day, or a lot packaged after that day. Reattributing an older loss does not count as an adjustment here. Packaging counts by the lot's **Packaged on** day, so beer packaged on a day and entered later can still be moved out on that day.
 
 ### Record an addition [#record-an-addition]
 
@@ -1927,7 +1927,7 @@ You cannot enter an amount or cause. MGR recalculates as it saves. It refuses wh
 
 **An earlier Emptied on.** The batch and its open tanks end on that day, after anything else recorded that day, so the next brew in the same tank can be dated that day too. The loss is reported on that day as well. The figures on the sheet are what the ledger holds now, and MGR checks them again when you save. MGR refuses a day in the future, a day before the tanks held the beer, a day on or before the last day of a filed report's period, and a day before a later reading, transfer, adjustment, addition, brew turn or packaged lot. If it refuses the day, select **Review completion again** and pick another. An assistant's proposal, the [HTTP API](/docs/api) and [Compliance](#compliance) call the same date **Completed on**.
 
-Activity counts by its own date, not by when you entered it: brew ingredients on their turn's **Brewed on**, a separate cellar addition on its **Added on**, and packaging on the lot's **Packaged on**. For example, you can enter last week's brew today and complete it as of yesterday, unless you added something in the cellar today or recorded other later activity.
+Activity counts by its own date, not by when you entered it: brew ingredients on their turn's **Brewed on**, a separate cellar addition on its **Added on**, and packaging on the lot's **Packaged on**. For example, you can enter last week's brew today and complete it as of yesterday, unless you added something in the cellar today or recorded other later activity. The same is true when you date a transfer, a remaining loss or an emptied tank on an earlier day, with one exception: for a blend, packaging from the **To** tank counts from when its run was closed in MGR.
 
 #### Batch completion in-tank acknowledgement
 

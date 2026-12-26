@@ -27,9 +27,9 @@ approval card read as a brew day, and the cellar history showed Dec 11.
 | Empty destination held other beer at the end of that day | Refused as occupied |
 | A filed report's period ends on or after the day | Refused |
 | The transfer carries a loss | Refused: a transfer does not write `volume_adjustments.occurred_on`, so its loss would be reported on the day it was recorded. Record the loss on its own |
-| Beer or ingredients added to the source after that day | Refused: volume and lot trace would be wrong |
+| Beer or ingredients added to the source after that day | Refused: volume and lot trace would be wrong. A brew ingredient counts on its turn's brew day, not the day it was entered |
 | A blend into a tank packaged after that day | Refused: the blend would join a lot already packaged |
-| The transfer empties the source | The source ends on that day. Refused if the source has readings, transfers or adjustments after it, or a lot packaged after it |
+| The transfer empties the source | The source ends on that day. Refused if the source has readings, transfers or adjustments after it, or a lot packaged after it. Reattributing an older loss does not count as an adjustment |
 
 Volume and the destination's capacity are checked against what the tanks hold now.
 The rows above keep that true of the day.

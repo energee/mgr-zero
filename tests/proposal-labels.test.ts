@@ -595,6 +595,7 @@ describe("every command id field", () => {
     "set_notification_destination.externalDestinationId", // Slack holds the channel's name.
     "set_qbo_beer_sales_mapping.connectionId", // Admin-only confirmation is hidden from agents.
     "set_qbo_beer_sales_mapping.qboItemId", // QuickBooks holds the item's name.
+    "set_qbo_customer_mapping.qboCustomerId", // QuickBooks holds the customer's name.
     "set_qbo_deposit_mapping.qboItemId", // QuickBooks holds the item's name.
     "set_qbo_one_way_fee_mapping.qboItemId",
     "set_qbo_purchase_account.qboAccountId", // QuickBooks holds the account's name.
