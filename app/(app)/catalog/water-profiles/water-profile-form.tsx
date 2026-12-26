@@ -16,6 +16,7 @@ export function WaterProfileForm({ profile }: { profile?: WaterProfile }) {
   const [validationAttempted, setValidationAttempted] = useState(false);
   const reason = waterProfileSaveReason(fields);
   const form = useCommandForm("upsert_water_profile", {
+    target: profile?.id,
     validationFields: ["name"],
     build: () => ({ profileId: profile?.id, ...toWaterProfileInput(fields) }),
     reset: () => { setFields(toWaterProfileFields(profile)); setValidationAttempted(false); },

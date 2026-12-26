@@ -28,6 +28,15 @@ describe("Brand selling setup", () => {
     expect(html).not.toContain("Edit SKU");
   });
 
+  it("says a keg has no pool only while its format is switched on (#2461)", () => {
+    const model = toBrandViewProps(brandHazy);
+    const html = (on: boolean) => renderToStaticMarkup(createElement(BrandView, {
+      model: { ...model, sells: { ...model.sells, packages: [{ ...model.sells.packages[0], on, warning: "No keg pool, no deposit" }] } },
+    }));
+    expect(html(true)).toContain("No keg pool, no deposit");
+    expect(html(false)).not.toContain("No keg pool, no deposit");
+  });
+
   it("retains pricing access when the saved group has no pours", () => {
     const html = renderToStaticMarkup(createElement(BrandView, {
       model: toBrandViewProps({ ...brandHazy, brand: { ...brandHazy.brand, pours: [] } }),
@@ -45,6 +54,13 @@ describe("Brand selling setup", () => {
     const switches = html.match(/<button[^>]*role="switch"[^>]*>/g)!;
     expect(switches).toHaveLength(4);
     for (const control of switches) expect(control).toContain("disabled");
+  });
+
+  it("says beside the price when a switched-on keg has no pool", () => {
+    const sells = { ...brandHazy.sells!, formats: brandHazy.sells!.formats.map((format) => ({ ...format, package_type: format.name === "Half" ? "keg" : "case" })) };
+    const html = renderToStaticMarkup(createElement(BrandView, { model: toBrandViewProps({ ...brandHazy, sells }) }));
+    expect(html).toContain("Wholesale $240.00 · No keg pool, no deposit");
+    expect(html.match(/No keg pool, no deposit/g)).toHaveLength(1);
   });
 
   it("keeps pricing setup tied to the saved group until Save brand", () => {
