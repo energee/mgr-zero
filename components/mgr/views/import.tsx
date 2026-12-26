@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importTemplateCsv, importTemplateName, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importRowSummary, importTemplateCsv, importTemplateName, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
 import { downloadCsv } from "@/lib/download-csv";
 import { importKindLabel, paymentTermLabel, sentenceCase } from "@/lib/mgr/labels";
 import { ConfirmDiscard } from "@/components/mgr/views/command-recovery";
@@ -39,8 +39,9 @@ function choiceHint(field: string, values: readonly string[]): string {
     return label.toLowerCase() === value ? label : `${label} (${value})`;
   }).join(", ");
 }
-/** The name a row's record goes by, or empty when its name cell is blank. */
-const recordName = (row?: Record<string, string>) => row?.name?.trim() || row?.product?.trim() || row?.label?.trim() || "";
+/** Wraps E.tbl's cells, which otherwise stay on one line, so a long record or error
+ *  leaves every column in view on a phone. */
+const wrapCells = (table: React.ReactNode) => <div className="[&_table]:min-w-0 [&_td]:whitespace-normal [&_td]:wrap-anywhere max-md:[&_td]:px-2 max-md:[&_th]:px-2">{table}</div>;
 /** The page an imported record opens on, from import_csv_row's `result` (#1497): a ship-to is edited
  *  on its customer, a SKU under its brand's Sells as. Channel prices and opening balances have no page. */
 function recordHref(kind: ImportKind, result: ImportOutcome["result"]) {
@@ -69,6 +70,8 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     setDraft({ rows: next, validation: validateImportRows(kind, next, lookups) });
   };
   const fields = IMPORT_FIELDS[kind], ready = readyImportRows(rows, validation).length;
+  const summaries = rows.map(row => importRowSummary(kind, row, lookups));
+  const blankName = (kind === "customers" || kind === "products_skus") && <span className="text-muted-foreground">(no name)</span>;
   const canReview = canReviewImport(kind, mapping, model.headers ?? [], rows);
   const fileRejected = step === 0 && !!model.fileName && !!model.error && !model.headers;
   let fileState: "idle" | "done" | "error" = model.headers ? "done" : "idle";
@@ -123,8 +126,8 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     </>}
     {step === 2 && <>
       <p>{ready} ready · {rows.length - ready} blocked. Fix values here, or go back to matching columns. Only ready rows are imported, each one on its own. Fix blocked rows first, or they are left out.</p>
-      {E.tbl(["Row", "Record", "Problem", "Status"], rows.map((row, index) => [String(index + 1), recordName(row) || <span className="text-muted-foreground">(no name)</span>, validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"])}
-      {rows.map((row, index) => <details key={index}><summary>Edit row {index + 1} · {recordName(row) || importKindLabel(kind)}</summary>
+      {wrapCells(E.tbl(["Row", "Record", "Problem", "Status"], summaries.map((summary, index) => [String(index + 1), summary || blankName, validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"]))}
+      {rows.map((row, index) => <details key={index}><summary>Edit row {index + 1} · {summaries[index] || importKindLabel(kind)}</summary>
         <div className="grid gap-3 py-3 sm:grid-cols-2">{fields.map(field => <Field key={field.name}>
           {field.values
             ? E.pick(`${IMPORT_FIELD_LABELS[field.name]}${field.required ? " *" : ""}`, row[field.name]?.trim() ?? "", [{ value: "", label: "Choose a value" }, ...field.values.map(value => ({ value, label: choiceLabel(field.name, value) }))], { onChange: value => edit(index, field.name, value), "aria-label": `Row ${index + 1} ${IMPORT_FIELD_LABELS[field.name]}`, displayValue: field.values.includes(row[field.name]?.trim() ?? "") ? undefined : row[field.name]?.trim() || undefined })
@@ -140,11 +143,11 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
       <details><summary>Batch request</summary><p className="break-all text-sm">{model.batchId}</p></details>
       {outcome.recovery && E.info(outcome.recovery)}
       {kind === "opening_balances" && E.info("Never import opening balances that already went in again, or the stock is counted twice.")}
-      {result && E.tbl(["Row", "Record", "Result"], result.outcomes.map(row => {
+      {result && wrapCells(E.tbl(["Row", "Record", "Result"], result.outcomes.map(row => {
         const previewRow = model.previewRows?.[row.row - 1] ?? row.row;
-        const name = recordName(rows[previewRow - 1]), href = recordHref(kind, row.result);
-        return [String(previewRow), name && href ? E.link(name, href) : name, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
-      }), ["r", "l", "l"])}
+        const summary = summaries[previewRow - 1], href = recordHref(kind, row.result);
+        return [String(previewRow), summary && href ? E.link(summary, href) : summary, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
+      }), ["r", "l", "l"]))}
       {outcome.state === "import_outcome_unknown" && <Button variant="outline" disabled={busy} onClick={onCommit}>Retry same batch</Button>}
       {outcome.attention?.includes("import_rows_blocked") && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}
       {result && !busy && <Button variant="outline" onClick={onNextFile}>Import another file</Button>}

@@ -184,7 +184,7 @@ it("blocks Review until every required column is matched and uses the singular r
 });
 
 it("uses friendly field labels and a readable import-kind fallback (#1315)", () => {
-  const model = { ...importPreview, kind: "channel_prices" as const, step: 2, rows: [{ unitPriceCents: "1.5" }], validation: [["Unit price (cents) must be a whole number"]] };
+  const model = { ...importPreview, kind: "channel_prices" as const, step: 2, rows: [{ unitPriceCents: "" }], validation: [["Unit price (cents) is required"]] };
   const html = renderToStaticMarkup(createElement(ImportView, { model }));
   expect(html).toContain("Sale channel");
   expect(html).toContain("Price group");
@@ -239,4 +239,34 @@ it("marks a blank-name row as (no name) in Record and keeps the editor title (#1
   expect(html).toMatch(/<span class="text-muted-foreground">\(no name\)<\/span>/);
   expect(html).not.toContain(">Row 1<");
   expect(html).toContain("Edit row 1 · Customers");
+});
+
+const stock = {
+  ...importPreview, kind: "opening_balances" as const,
+  lookups: { ...importPreview.lookups, skus: [{ id: "a0000000-0000-4000-8000-000000000001", name: "Night Ferry Stout · Sixtel keg" }], locations: [{ id: "wh", name: "Demo Warehouse" }], bins: [{ id: "cold", name: "Cold", location_id: "wh" }] },
+  rows: ["5", "500"].map(qty => ({ skuId: "a0000000-0000-4000-8000-000000000001", locationId: "Demo Warehouse", binId: "Cold", qty })), validation: [[], []],
+};
+const stockSummary = "Night Ferry Stout · Sixtel keg · Demo Warehouse / Cold · ";
+
+it("shows what each row will post in Review and on its Edit row line (#2473)", () => {
+  const html = renderToStaticMarkup(createElement(ImportView, { model: stock })).replaceAll("<!-- -->", "");
+  for (const [index, qty] of ["5", "500"].entries()) {
+    expect(html).toMatch(new RegExp(`>${index + 1}</td><td[^>]*>${stockSummary}${qty}</td><td[^>]*>Validated</td>`));
+    expect(html).toContain(`<summary>Edit row ${index + 1} · ${stockSummary}${qty}</summary>`);
+  }
+  expect(html).not.toContain("(no name)");
+});
+
+it("says (no name) only for a customer or product with a blank name (#2473)", () => {
+  const review = (kind: ImportKind) => renderToStaticMarkup(createElement(ImportView, { model: { ...stock, kind, rows: [{}], validation: [["Fix this row"]] } }));
+  for (const kind of ["customers", "products_skus"] as const) expect(review(kind), kind).toContain("(no name)");
+  for (const kind of ["ship_tos", "channel_prices", "opening_balances"] as const) expect(review(kind), kind).not.toContain("(no name)");
+});
+
+it("shows the same summary in the results, for imported and blocked rows (#2473)", () => {
+  const html = renderToStaticMarkup(createElement(ImportView, { model: { ...stock, step: 3, batchId: "done", previewRows: [1, 2], result: {
+    committed: 1, blocked: 1, outcomes: [{ row: 1, status: "committed", result: { id: "movement" } }, { row: 2, status: "blocked", error: "Bin is closed" }],
+  } } }));
+  expect(html).toMatch(new RegExp(`>1</td><td[^>]*>${stockSummary}5</td><td[^>]*>Imported</td>`));
+  expect(html).toMatch(new RegExp(`>2</td><td[^>]*>${stockSummary}500</td><td[^>]*>Blocked: Bin is closed</td>`));
 });
