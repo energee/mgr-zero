@@ -6,7 +6,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
-import { FieldDescription } from "@/components/ui/field";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { formatDateTime, formatDayHeader } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
@@ -22,7 +21,7 @@ const actor = (label: string | null) => label || "staff";
 // "opened full" / "opened 60%": the Opening fill chip's own word (#1192).
 const opened = (tap: TapInterval) => `opened ${fillLabel(OPENING_FILLS, tap.opening_fill).toLowerCase()}`;
 
-const VERBS = { tap: "Tap keg", kick: "Kick keg", swap: "Swap · one record" } as const;
+const VERBS = { tap: "Tap keg", kick: "Kick keg", swap: "Swap keg" } as const;
 /** "Tap 4", or null for an unnumbered keg: it is named by its beer alone, never "Tap unnumbered" (#1481). */
 const tapName = (tap: TapInterval) => tap.tap_number === null ? null : `Tap ${tap.tap_number}`;
 /** A closed keg's reason, then its remaining fill unless the reason already says it was empty. */
@@ -77,18 +76,15 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
           {E.edit("Guest keg label", sheet.fields.guestLabel, "text", undefined, { id: `${idPrefix}-guest-label`, onChange: (nextValue: string) => edit({ guestLabel: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestLabel: true })), error: fieldError("guestLabel"), required: true, maxLength: 200 })}
           {E.edit("Guest nominal bbl", sheet.fields.guestNominalBbl, "number", undefined, { id: `${idPrefix}-guest-bbl`, onChange: (nextValue: string) => edit({ guestNominalBbl: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestNominalBbl: true })), error: fieldError("guestNominalBbl"), required: true, min: "0", step: "any" })}
         </>}
-        <div className="flex min-w-0 flex-col gap-2">
-          {E.edit("Tap number · optional", sheet.fields.tapNumber, "text", undefined, { id: `${idPrefix}-tap-number`, inputMode: "numeric", onChange: (nextValue: string) => edit({ tapNumber: nextValue }), onBlur: () => setBlurred(current => ({ ...current, tapNumber: true })), error: fieldError("tapNumber"), maxLength: TAP_NUMBER_MAX_DIGITS, "aria-describedby": `${idPrefix}-tap-number-help` })}
-          <FieldDescription id={`${idPrefix}-tap-number-help`}>Two kegs can share a number. A keg with no number sorts last.</FieldDescription>
-        </div>
+        {E.edit("Tap number · optional", sheet.fields.tapNumber, "text", undefined, { id: `${idPrefix}-tap-number`, inputMode: "numeric", onChange: (nextValue: string) => edit({ tapNumber: nextValue }), onBlur: () => setBlurred(current => ({ ...current, tapNumber: true })), error: fieldError("tapNumber"), maxLength: TAP_NUMBER_MAX_DIGITS, help: "Two kegs can share a number. A keg with no number sorts last." })}
         {E.ttl("Opening fill")}
         {fillChips("Opening fill", OPENING_FILLS, sheet.fields.openingFill, openingFill => edit({ openingFill }))}
       </>}
     </fieldset>
-    {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request and fields are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
+    {sheet.kind !== "tap" && E.info("A closed keg’s entry cannot be edited or deleted.")}
+    {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
     {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
     <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>
-    {sheet.kind === "swap" && E.note("Swap closes this keg and opens its replacement together. If either change cannot be saved, neither is saved.")}
   </>;
 }
 
@@ -122,9 +118,7 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
       {navigation.locations.length === 0 ? noTaproomLocations(navigation.locationsHref) : state.snapshot.open.length === 0 ? E.polite("No kegs are on tap.") :
         E.tiles(state.snapshot.open.map(tap => [tap.tap_number ?? "unnumbered", `${tapLabel(tap)}${tap.sku_id ? "" : " · keg"}`, <>{volume(tap.nominal_bbl)} · on <time dateTime={tap.opened_at} title={formatDateTime(tap.opened_at, timeZone)}>{formatDayHeader(tap.opened_at, timeZone)}</time> by {actor(tap.opened_by_label)} · {opened(tap)}{tap.not_in_inventory ? " · not in taproom stock · excluded from variance" : ""}{!tap.sku_id && " · no guest yield"}</>, tap.not_in_inventory ? 1 : 0, undefined, undefined, actions(tap)]))}
     </div>
-    {state.snapshot.open.some(tap => tap.tap_number === null) && E.info("Unnumbered kegs sort last.")}
-    {E.ttl("Recent history")}
-    {E.info("Closed tap entries cannot be edited or deleted; they keep each keg's history for variance.")}
+    {E.ttl("Recent history", undefined, E.help("Closed tap entries cannot be edited or deleted: variance reads them.", "About Recent history"))}
     {state.snapshot.history.length === 0 ? E.polite("No closed kegs yet.") : <ul aria-label="Closed kegs">{state.snapshot.history.map(tap => <li key={tap.id}>{E.row([tapName(tap), tapLabel(tap)].filter(Boolean).join(" · "), `${closedAs(tap)} · closed ${formatDateTime(tap.closed_at, timeZone)} by ${actor(tap.closed_by_label)}`)}</li>)}</ul>}
   </>;
 }
