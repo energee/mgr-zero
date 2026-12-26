@@ -1439,7 +1439,7 @@ Vessels are set up from Cellar, not from Batches; see [Add or edit a vessel](#ve
 
 ### Prep: pull the ingredients [#prep]
 
-A planned batch has two tabs: **Prep** and **Brew day**. Prep is the pull list you work through before the brew. Brew day is where you log the brew and record it. The batch opens on **Brew day** once Prep has saved pulls, and on **Prep** until then. Select a tab to switch. What you typed on one tab is still there when you come back from the other. It is not saved until **Done pulling** or **Record brew day**, so leaving the batch's page loses it. **Done pulling** sets Brew day's ingredients and vessel to what Prep saved and turns **Ingredients pending** off; its process readings, knockout barrels and brew date stay as typed.
+A planned batch has two tabs: **Prep** and **Brew day**. Prep is the pull list you work through before the brew. Brew day is where you log the brew and record it. The batch opens on **Brew day** once Prep has saved pulls, and on **Prep** until then. Select a tab to switch. What you typed on one tab is still there when you come back from the other. Nothing is saved until **Done pulling** or **Record brew day**. Leaving the batch's page loses what you typed on Prep. What you entered on Brew day [is kept](#brew-day-kept) for when you come back. **Done pulling** sets Brew day's ingredients and vessel to what Prep saved and turns **Ingredients pending** off; its process readings, knockout barrels and brew date stay as typed.
 
 Both tabs sit under the batch title, its number and brand such as **B-0003 · Hazy IPA** (or **B-0003 · No brand yet**), followed by one **Planned** line: the planned barrels, date and note. **Reschedule or cancel** at the bottom of either tab opens **Reschedule** and **Cancel plan**.
 
@@ -1462,7 +1462,7 @@ A material held in exactly one bin starts with that source already chosen. A lin
 
 **Done pulling** saves each line's lot, bin and pulled amount, plus the vessel. It moves no stock and reserves nothing, so you can pull the day before. Saving again replaces the whole list. A line pulled to zero with no source is left off it, and the Brew day tab starts that line at zero. **Done pulling** stays disabled while a line is pulled above zero with no source, or while a packs or loose amount isn't a number at zero or above. The line beside it names the ingredient, such as *Still needed: a source for Chit Malt.*, or counts several, such as *Still needed: a source for 7 items.* Tap that line to scroll to the first ingredient still without a source; it also moves to that ingredient's amount field.
 
-If every line is zero and none has a source, **Done pulling** is disabled: *Prep cannot save zero pulls without a source. Choose a source for one line, or use Brew day to enter and record zero ingredients.* To save the zero pull list, choose an available source for at least one zero-quantity line; it still moves no stock. If there is no stock to choose from, open **Brew day**, enter zero for each ingredient with **Edit**, and confirm the lines. Switch on **Confirm no ingredients used** below the stages before recording. These Brew day edits are not saved until you record.
+If every line is zero and none has a source, **Done pulling** is disabled: *Prep cannot save zero pulls without a source. Choose a source for one line, or use Brew day to enter and record zero ingredients.* To save the zero pull list, choose an available source for at least one zero-quantity line; it still moves no stock. If there is no stock to choose from, open **Brew day**, enter zero for each ingredient with **Edit**, and confirm the lines. Switch on **Confirm no ingredients used** below the stages before recording. These Brew day edits are not recorded until you select **Record brew day**.
 
 To fix a saved pull's amount, change it and select **Done pulling** again. To change a saved lot or bin, use **Edit** on the Brew day tab. Nothing on Prep touches inventory, so there's nothing to reverse.
 
@@ -1510,13 +1510,23 @@ On a phone, **Edit** and **Confirm** sit on their own line under each ingredient
 
 Both **Record brew day** and **Add brew turn** are refused if any filed report ends on or after **Brewed on**, including a brew before that report's first day. Nothing is recorded or consumed when this happens. See [Compliance](#compliance) for the date boundary, unchanged retries and what to do about a missed historical brew.
 
-Confirmations and edits on Brew day aren't saved until you record. Leave the page and they start over from the saved Prep pulls. Changing an amount here doesn't change the Prep list.
+Changing an amount on Brew day doesn't change the Prep list.
 
 The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount is converted to the unit its material is stocked in, so 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**. An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then open **Correct turn** (below) on that turn and use its **Add ingredient** to add it.
 
 **Later, in cellar** follows the stages, with the same list as Prep, totalled for the planned barrels.
 
 Brew day has no **Add ingredient**, and you can't swap in a different material.
+
+#### Leave Brew day and come back [#brew-day-kept]
+
+Nothing is recorded until you select **Record brew day**. Until then, MGR keeps what you enter on Brew day in this browser tab, for each batch. That covers readings, confirmations, amounts, sources, the vessel, knockout barrels, **Brewed on**, **Ingredients pending** and **Confirm no ingredients used**. Look at another page or reload, and it comes back. The page says **Restored what you had entered. Check it before you record.** **Start over** clears it. Another tab or device does not show it, and closing the tab loses it.
+
+**Brewed on** comes back only if you set it. Otherwise it is today again, so set it when you finish a brew after midnight.
+
+If the plan, the recipe or the saved Prep pulls changed in the meantime, the ingredient lines come from the new plan and **Confirm no ingredients used** is off. Everything else you entered stays. The page says so. Check the ingredients again.
+
+If **Record brew day** gets no answer, your entries stay on the page but are locked until you settle the request in **Unresolved requests**. See [Recover an uncertain form submission](#recover-an-uncertain-form-submission). If the brew was recorded after all, the page shows the recorded batch instead. Once the brew is recorded, MGR clears what it kept.
 
 ### After the brew [#after-the-brew]
 
