@@ -47,7 +47,7 @@ export function MoveStockForm({ bins, stock }: { bins: { id: string; name: strin
         destinations: bins.filter(b => b.id !== selected?.bin_id).map(b => ({ value: b.id, label: b.name })),
         unit: selected?.unit, wholeUnits: selected?.kind === "keg", max: selected ? Number(selected.qty) : undefined,
       }} />
-      {valid && <p className="text-sm text-muted-foreground" aria-live="polite">Move {amount} {selected.unit} from {binName(selected.bin_id)} to {binName(value.toBinId)}. The selected lot stays with the stock; location totals stay unchanged.</p>}
+      {valid && <p className="text-sm text-muted-foreground" aria-live="polite">Move {amount} {selected.unit} from {binName(selected.bin_id)} to {binName(value.toBinId)}.</p>}
       <CommandFormMessage error={form.error} />
       <CommandFormFooter>{E.submit("Move stock", { reason: needs, submitting: form.submitting, busy: "Moving…" })}</CommandFormFooter>
     </form>

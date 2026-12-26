@@ -4,7 +4,7 @@ title: "How MGR works"
 description: "How MGR models a brewery: the ideas behind every screen and the states each record moves through."
 ---
 
-This page explains how MGR models a brewery. For step-by-step instructions, use the [Staff guide](/docs/staff-guide).
+For step-by-step instructions, use the [Staff guide](/docs/staff-guide).
 
 Three rules run through everything:
 
@@ -16,7 +16,7 @@ Three rules run through everything:
 
 ### Roles [#roles]
 
-A role decides what a person can do. Staff hold one or more roles, and they get everything those roles allow together.
+Staff hold one or more roles and get everything those roles allow together.
 
 | Role | What it covers |
 | --- | --- |
@@ -26,15 +26,13 @@ A role decides what a person can do. Staff hold one or more roles, and they get 
 | Brewer | Recipes, batches, the cellar, packaging, vendors and materials. |
 | Taproom | The tap board, weekly count and variance at taproom locations. |
 
-A brewery always keeps at least one admin. A buyer is not staff. Buyers sign in to the portal, see only their own account, and place orders there.
+A brewery always keeps at least one admin. Buyers are not staff: they sign in to the portal and see only their own account.
 
-**Common mistake:** assuming one person can finish any job. Sales confirms an order and Warehouse ships it, so doing both takes Admin or both roles. A Brewer cannot read customers, orders, invoices, prices or filings. MGR checks roles when an action is submitted, so a visible button is not a promise.
+**Common mistake:** assuming one person can finish any job. Sales confirms an order and Warehouse ships it. A Brewer cannot read customers, orders, invoices, prices or filings. MGR checks roles when an action is submitted, so a visible button is not a promise.
 
 ### Brands and SKUs [#brands-and-skus]
 
-A brand is the beer you sell, such as Hazy IPA. A SKU is one brand in one packaged format, such as Hazy IPA in a half-barrel keg. SKUs hold inventory and appear on orders. A brand has at most one SKU per format.
-
-Switching a format off makes its SKU inactive. The SKU is never deleted, so its stock and history stay.
+A brand is the beer you sell, such as Hazy IPA. A SKU is one brand in one packaged format, such as Hazy IPA in a half-barrel keg. SKUs hold inventory and appear on orders. A brand has at most one SKU per format. Switching a format off makes its SKU inactive, never deleted, so its stock and history stay.
 
 **Common mistake:** treating a batch as a brand. A batch is one production run. A batch can start with no brand, but packaging always names one. A batch planned as a brand can only be packaged as that brand.
 
@@ -42,7 +40,7 @@ Switching a format off makes its SKU inactive. The SKU is never deleted, so its 
 
 A format is the physical package: a keg, a can, a bottle, or a case of them. Formats are shared across brands. The format owns the volume, so every SKU in that format uses the same barrel figure. A case can be built from smaller packages, and its volume is then calculated from them.
 
-A pour is not stock. It is a serving from the tap, set on the [price group](#price-groups). The keg is what MGR counts.
+A pour is not stock: it is a serving, set on the [price group](#price-groups). MGR counts the keg.
 
 **Common mistake:** editing a format to change its size. Once a format is in use, its volume is fixed. A different size needs a new format.
 
@@ -56,7 +54,7 @@ Ingredients have their own lots. A lot-tracked material needs a lot code when re
 
 ### Locations and bins [#locations-and-bins]
 
-A location is a place, such as a warehouse or taproom. One location can have several uses: warehouse, taproom and storage. A bin is a named spot inside a location, such as a walk-in. All finished stock sits in a bin, so on hand is known to the bin.
+A location is a place, such as a warehouse or taproom. One location can have several uses: warehouse, taproom and storage. A bin is a named spot inside a location, such as a walk-in. All finished stock sits in a bin.
 
 A new location starts with three bins and always keeps at least one. A bin that ever held stock can be renamed, but not removed.
 
@@ -72,11 +70,11 @@ Each entry freezes its barrels when it posts. Sales and depletions also freeze t
 
 ### Reversals [#reversals]
 
-MGR has no general undo. Each kind of record has its own correction, which adds linked entries and keeps the original.
+MGR has no general undo. Each kind of record has its own correction.
 
 | What is wrong | How to correct it |
 | --- | --- |
-| An adjustment, loss, depletion, destruction, sample or festival removal entered on Record movement | Reverse movement posts the exact opposite entry. |
+| An adjustment, loss, depletion, destruction, sample or festival removal entered on Record movement, or the depletion from a kicked keg | Reverse movement posts the exact opposite entry. |
 | Shipped beer | Return on the invoice posts the stock and a credit memo together. |
 | A closed packaging run | Correct its counts or materials, within the limits under [Packaging run lifecycle](#packaging-run-lifecycle). |
 | A purchase receipt | Correct receipt replaces it and reverses its stock. |
@@ -91,21 +89,19 @@ MGR has no general undo. Each kind of record has its own correction, which adds 
 
 A batch is one production run of beer. An occupancy is one stay of a batch in one vessel. MGR never stores what a tank holds. It works that out from knockout, transfers, packaging draws and adjustments.
 
-A vessel holds one batch at a time, up to its capacity. A partial transfer into an empty tank splits the batch across two tanks. A transfer into an occupied tank is a blend, and the beer joins the batch already there. A transfer that empties a tank frees it.
+A vessel holds one batch at a time, up to its capacity. A partial transfer into an empty tank puts the batch in two tanks, or splits that beer into another batch if the brewer chooses one. A transfer into an occupied tank is a blend, and the beer joins the batch already there. A transfer that empties a tank frees it.
 
-**Common mistake:** expecting a blend to make a new batch. It never does. Also, batch loss runs from knockout to package, so normal shrinkage from trub, yeast and blow-off counts as loss.
+**Common mistake:** expecting a blend to make a new batch. Only a split does. Also, batch loss runs from knockout to package, so normal shrinkage from trub, yeast and blow-off counts as loss.
 
 ### Volumes in barrels [#volumes]
 
-MGR stores every beer volume in US beer barrels of 31 gallons. Screens show friendlier units, such as keg fractions, gallons or ounces. Reports always stay in barrels, whatever a screen shows. This matters because barrels drive the TTB report.
+MGR stores every beer volume in US beer barrels of 31 gallons, because barrels drive the TTB report. Screens can show keg fractions, gallons or ounces. Reports always stay in barrels.
 
 **Common mistake:** reading an order or stock quantity as barrels. Those quantities count packages. MGR calculates the barrels from the format.
 
 ### Allocation and available to promise [#allocation-and-atp]
 
-An allocation reserves a quantity of a SKU. Available to promise (ATP) is on hand minus open allocations. Confirming an order creates allocations. Sales can also hold stock for a taproom with a standing allocation.
-
-An allocation moves nothing, so on hand does not change. ATP covers the whole brewery. It is not tied to a location, bin or lot.
+An allocation reserves a quantity of a SKU, for a confirmed order or as a standing hold for a taproom. It moves nothing, so on hand does not change. Available to promise (ATP) is on hand minus open allocations, across the whole brewery. It is not tied to a location, bin or lot.
 
 **Common mistake:** treating ATP as a hard limit. ATP can go negative, and confirming an order warns but does not refuse. The real limit arrives at shipping, when the chosen bin and lot must hold the beer.
 
@@ -132,17 +128,17 @@ An empty cell means unpriced, and an order for that SKU is refused. Zero is a va
 
 ### Keg pools [#keg-pools]
 
-A keg pool is a group of returnable kegs counted together: owned, leased or pay per fill. MGR counts kegs by pool, size and bin, not by serial number. A customer's kegs out are shipped less returned less lost. This shows who to chase for empties.
+A keg pool is a group of returnable kegs counted together: owned, leased or pay per fill. MGR counts kegs by pool, size and bin, not by serial number. A customer's kegs out are shipped less returned less lost.
 
 Shipping keg beer records the shells leaving. Full kegs returned with their beer record the shells coming back. One-way kegs are packaging materials, not a pool. They carry their sale channel's one-way keg fee instead of a deposit.
 
-**Common mistake:** treating the deposit and the shell as one thing. They are separate records, so a refund without a check-in can leave them disagreeing, and MGR flags the mismatch. Beer still ships when the shell count is short. MGR warns instead of refusing.
+**Common mistake:** treating the deposit and the shell as one thing. A refund without a check-in can leave them disagreeing, and MGR flags the mismatch. When the shell count is short, MGR warns but still ships the beer.
 
 ### Purchase orders and receipts [#purchase-orders-and-receipts]
 
 A purchase order is what you asked a vendor for. A receipt is what you counted when it arrived. A purchase order changes no stock until a receipt is saved. Each receipt lands in one bin and can record the actual unit cost. Over and short counts are both allowed and both recorded.
 
-**Common mistake:** reading "sent" as proof the vendor has it. MGR sends no email. Marking an order sent records that you sent it yourself. Planning counts a sent order as supply, but not a draft.
+**Common mistake:** reading "sent" as proof the vendor has it. MGR sends no email: marking an order sent records that you sent it yourself. Planning counts a sent order as supply, but not a draft.
 
 ### Compliance periods and filing [#compliance]
 
@@ -209,7 +205,7 @@ An order closed short shows as Closed short. Its receipts and stock stay as they
 
 `submitted` → `picked` → `in_transit` → `received`, or `cancelled`.
 
-A stock transfer moves stock between two locations, with no price or invoice. Creating one submits it, so there is no draft.
+A stock transfer moves stock between two locations, with no price or invoice. It has no draft.
 
 | Step | What moves it |
 | --- | --- |
@@ -245,7 +241,7 @@ Planned → Active → Completed, or Cancelled.
 
 | Step | What moves it |
 | --- | --- |
-| To active | Brewer records brew day. This freezes the plan and fills the tank. Confirmed ingredients come out of stock unless the brewer marks them pending. |
+| To active | Brewer records brew day. This freezes the plan and fills the tank. Confirmed ingredients come out of stock unless the brewer marks them pending. A batch split from another starts when the beer is transferred in, with no brew day. |
 | To cancelled | Brewer cancels the plan, only before brew day. It moves no stock. |
 | To completed | Brewer completes the batch, which closes it and every tank it still holds. |
 
@@ -268,7 +264,7 @@ Planned → Started → Closed, or Cancelled.
 | To cancelled | Brewer or Warehouse cancels the run, only while nothing is recorded on it. A run started by mistake can be cancelled. |
 | To closed | Brewer or Warehouse records the barrels drawn, units filled, lot code, Packaged on date, bin and materials used. |
 
-Closing is the moment beer becomes stock. One step creates the [lot](#lots), posts the finished goods and uses the packaging materials. Packages cannot hold more than the barrels drawn or the batch had.
+Closing creates the [lot](#lots), posts the finished goods and uses the packaging materials in one step. Packages cannot hold more than the barrels drawn or the batch had.
 
 Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record remaining loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
 

@@ -114,15 +114,19 @@ export function kegEventReason(v: KegEventValue, options?: KegBinStock): string 
   ].filter((need): need is string => Boolean(need)));
 }
 
-/** Add and Edit use the same money rules, including optional blank deposits. */
-export function kegPoolFieldErrors(v: KegPoolValue): Partial<Record<keyof KegPoolValue, string>> {
+/** Whether a per-fill cost must be entered: by a pool charged per fill, and by one that has a cost `saved`, since
+ *  update_keg_pool keeps the old cost when it gets none. */
+export const perFillRequired = (kind: KegPoolKind, saved: boolean) => kind === "pay_per_fill" || saved;
+
+/** Add and Edit use the same money rules, including optional blank deposits. `perFillSaved`: the pool already has a per-fill cost. */
+export function kegPoolFieldErrors(v: KegPoolValue, perFillSaved = false): Partial<Record<keyof KegPoolValue, string>> {
   const errors: Partial<Record<keyof KegPoolValue, string>> = {};
   if (!v.name.trim()) errors.name = "Enter a pool name.";
   if (v.kind !== "owned" && !v.vendorId) errors.vendorId = "Choose a vendor.";
   const perFill = optionalMoneyError(v.perFill);
   const deposit = optionalMoneyError(v.deposit);
   if (perFill) errors.perFill = perFill;
-  else if (v.kind === "pay_per_fill" && v.perFill === "") errors.perFill = "Enter the per-fill cost.";
+  else if (perFillRequired(v.kind, perFillSaved) && v.perFill === "") errors.perFill = "Enter the per-fill cost.";
   if (deposit) errors.deposit = deposit;
   return errors;
 }

@@ -8,7 +8,7 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermiss
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); } }));
 import ShipPage from "@/app/(app)/orders/[id]/ship/page";
 import CompleteTransferPage from "@/app/(app)/orders/[id]/complete/page";
-import { ShipForm, buildShipLines, shipmentSourceNeeds, shippedLines, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
+import { ShipForm, buildShipLines, shipmentSourceNeeds, shippedLines, shortReasonNeeds, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
 import { toShipmentDoneViewProps } from "@/lib/mgr/shipment-done-view";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import type { ShipSources } from "@/lib/commands/orders";
@@ -76,10 +76,20 @@ it("prefills each added source with the edited line's remaining quantity (#1385)
   expect(newShipmentSource(2, [{ key: "bin:", qty: "3", toBinId: "" }]).qty).toBe("0");
 });
 
-it("sends a trimmed reason only for a line shipped below picked (#624)", () => {
+it("sends a trimmed reason only for a line that ships short (#624)", () => {
   const built = buildShipLines(lines, { a: "1", b: "2" }, { a: [{ key: "bin:", qty: "1", toBinId: "" }], b: [{ key: "wrong:", qty: "2", toBinId: "" }] }, available, { a: " one can dented ", b: "ignored" });
   expect(built.map(line => line.shortReason)).toEqual(["one can dented", undefined]);
   expect(buildShipLines(lines, { a: "1", b: "2" }, {}, available, { a: "  " })[0].shortReason).toBeUndefined();
+});
+
+it("needs and sends a reason for a line shipped below ordered, although the whole pick ships (#2528)", () => {
+  const shortPicked = [{ ...lines[0], qty_ordered: 5 }, lines[1]];
+  const needs = (a: string, reason = "") => shortReasonNeeds(shortPicked, { a, b: "2" }, { a: reason });
+  expect(needs("3")).toEqual(["a reason for shipping Exact can SKU short"]);
+  expect(needs("3", "  ")).toHaveLength(1);
+  expect(needs("3", "two cans dented")).toEqual([]);
+  expect(shortReasonNeeds(lines, { a: "3", b: "2" }, {})).toEqual([]);
+  expect(buildShipLines(shortPicked, { a: "3", b: "2" }, {}, available, { a: "two cans dented" }).map(line => line.shortReason)).toEqual(["two cans dented", undefined]);
 });
 
 it("confirms only the reason ship_order was sent, not a leftover one on a full line", () => {
@@ -90,7 +100,7 @@ it("confirms only the reason ship_order was sent, not a leftover one on a full l
 });
 
 it("keeps the saved short-pick reason when shipping the full picked amount", () => {
-  const pickedLines = [{ ...lines[0], qty_ordered: 5, short_reason: "two cans unavailable" }];
+  const pickedLines = [{ ...lines[0], short_reason: "two cans unavailable" }]; // Short lowered the order to the count.
   const ship = buildShipLines(pickedLines, { a: "3" }, {}, available, { a: "typed, then raised back to full" });
   const immediate = toShipmentDoneViewProps({ order, invoice: null, lines: shippedLines(pickedLines, ship) });
   const reloaded = toShipmentDoneViewProps({ order, invoice: null, lines: [{ ...pickedLines[0], qty_shipped: 3 }] });

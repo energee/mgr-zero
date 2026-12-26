@@ -333,7 +333,7 @@ describe("sale channel commands", () => {
     }
   });
 
-  // CHANNEL_IN_USE_RULE names the Square menu; pos_menus holds a plain foreign key.
+  // A Square menu keeps its channel in use: pos_menus holds a plain foreign key.
   it("delete_sale_channel refuses a channel a Square menu references", async () => {
     const menuChannel = (await runCommand("upsert_sale_channel", { name: "Menu only", taxTreatment: "taxable" }, ctx)) as { id: string };
     const loc = (await runCommand("create_location", { name: "Menu taproom", uses: ["taproom"] }, ctx)) as { id: string };

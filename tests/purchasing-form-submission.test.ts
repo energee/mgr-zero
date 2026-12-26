@@ -247,9 +247,22 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
   return { form, closure, view, controls };
 }
 describe("live receiving commands", () => {
+  it("says an untouched line posts the amount due, on a receipt and not on a correction", () => {
+    const rule = "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out.";
+    expect(receiptForm().view.props.model.info).toContain(rule);
+    expect(receiptForm({ ...receiptProps, model: { title: "Correct receipt", state: "correction" } }).view.props.model.info).not.toContain(rule);
+  });
   it.each(["received", "cancelled"])("refuses a receipt submission in %s state", state => {
     receiptForm({ ...receiptProps, model: { title: "Closed PO", state } }).form.props.onSubmit({ preventDefault() {} });
     expect(harness.run).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["draft", "ordered 4 sack · $1,450.00/sack"],
+    ["received", "ordered 4 sack · received 4 sack · still due 0 sack · $1,450.00/sack"],
+  ])("prices each line of a %s order (#2466)", (state, detail) => {
+    const line = { ...receiptProps.lines[0], qty_ordered: 4, qty_received: state === "draft" ? 0 : 4, qty_open: state === "draft" ? 4 : 0, unit_cost_cents: 145000, expected_lot_code: null };
+    const { view } = receiptForm({ ...receiptProps, model: { title: "PO-0001", state }, lines: [line] });
+    expect(view.props.model.lines[0]).toMatchObject({ detail, total: "$5,800.00" });
   });
   it("does not post just the valid lines when another count has a fifth decimal", () => {
     const input = { ...receiptProps, lines: [...receiptProps.lines, { ...receiptProps.lines[0], id: "second" }] };

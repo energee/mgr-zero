@@ -24,6 +24,7 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
   // Like the keg pool, Orderable from stock is sent only when it changed.
   const edit = skuUpdateCommand({ skuId: sku.id, active, upc, batchSharePercent, ...(portalFromStock !== sku.portal_from_stock ? { portalFromStock } : {}), ...(packageType === "keg" && kegPool !== (sku.keg_pool_id ?? "") ? { kegPoolId: kegPool || null } : {}) });
   const form = useCommandForm(edit.name, {
+    target: sku.id,
     build: () => edit.input, reset,
     // Neither screen that opens this sheet shows every field. The brand page's Sells as row shows the format,
     // price and on/off switch; the SKU list row adds the UPC and a missing keg pool. A change to the batch share
@@ -38,11 +39,7 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
           model={{ ...initial, active, portalFromStock, upc, kegPool, batchSharePercent }}
           controls={{ active: setActive, portalFromStock: setPortalFromStock, upc: setUpc, kegPool: setKegPool, batchSharePercent: setBatchSharePercent }}
           locked
-          messages={<>
-            <p className="text-sm">Create another SKU to use a different format.{packageType === "keg" && " Changing the keg pool affects future orders only."}</p>
-            <p className="text-sm text-muted-foreground">Inactive SKUs leave inventory and order history intact and cannot be added to new orders. Clear UPC to remove it.</p>
-            <CommandFormMessage error={form.error} />
-          </>}
+          messages={<CommandFormMessage error={form.error} />}
           footer={<CommandFormFooter>{E.submit("Save SKU", { submitting: form.submitting, reason: edit.reason })}</CommandFormFooter>}
         />
       </form>

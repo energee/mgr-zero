@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { qboCompanyName, qboEnvironment, toAccountingViewProps } from "../lib/mgr/accounting-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { helpTexts } from "./help-texts";
 import { AccountingView, QboConnectionView, QboDefaultsView, DisconnectQuickBooksView } from "../components/mgr/views/accounting";
 
 it("names the company once and hides the self-renewing token expiry (#1509)", () => {
@@ -40,14 +41,16 @@ it("preserves unavailable setup, errors, and explicit payment settings", () => {
   expect(defaults).toContain('aria-checked="true"');
   // A switch saves when tapped (#1509): there is no separate Save.
   expect(defaults).not.toContain("Save push defaults");
-  // Matches OnlinePaymentsRow: turning both off affects new invoices only.
-  expect(defaults).toContain("invoices pushed earlier keep theirs");
-  expect(defaults).not.toContain("cannot pay online at all");
+  // Matches OnlinePaymentsRow: with both off the portal takes no payment at all, though QuickBooks keeps what earlier invoices were sent with.
+  expect(defaults).toContain("With both off, customers cannot pay any invoice in the portal, earlier ones included.");
+  const model = toAccountingViewProps({ connected: true, state: "connected", realmLabel: null, lastError: null });
+  expect(helpTexts(createElement(AccountingView, { model }))["Push defaults"]).toBe("How new invoices can be paid online. In QuickBooks, invoices sent earlier keep the options they were sent with.");
 });
 
 it("offers the disconnect action by default and does not leak fixture paths", () => {
   const html = renderToStaticMarkup(createElement(DisconnectQuickBooksView, { status: "available" }));
   expect(html).toContain("Disconnect QuickBooks");
+  expect(html).toContain("Connecting a different company clears the mappings and every invoice’s QuickBooks link and payment status.");
   expect(html).not.toContain("already disconnected");
   const model = toAccountingViewProps({ connected: false, state: "disconnected", realmLabel: null, lastError: null });
   const account = renderToStaticMarkup(createElement(AccountingView, { model, connection: null, defaults: null }));
@@ -118,14 +121,14 @@ it("reads connection statuses, online payments and portal logins as sentences (#
   expect(recovery).not.toContain("Connect QuickBooks first");
   expect(disconnected).toContain("All customers have a portal login email");
   // The section heading names Push defaults; the locked card under it does not repeat it.
-  expect(disconnected.match(/Push defaults/g)).toHaveLength(1);
+  expect(disconnected.match(/>Push defaults</g)).toHaveLength(1);
   const connected = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1" }, 1));
   expect(connected).toContain("Through each invoice’s QuickBooks payment link");
   expect(connected).not.toContain("Not available");
   expect(connected).toContain("1 customer has no portal login email");
-  // OnlinePaymentsRow: both options off means customers cannot pay new invoices online.
+  // OnlinePaymentsRow: both options off means customers cannot pay in the portal, earlier invoices included.
   const bothOff = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1", allowAch: false, allowCard: false }));
-  expect(bothOff).toContain("Bank transfer and card are off for new invoices");
+  expect(bothOff).toContain("Bank transfer and card are off, so customers cannot pay in the portal");
   expect(bothOff).toContain(">Off<");
   expect(bothOff).not.toContain("Through each invoice’s QuickBooks payment link");
   const achOnly = render(toAccountingViewProps({ ...health, connected: true, state: "connected", connectionId: "c1", allowAch: true, allowCard: false }));

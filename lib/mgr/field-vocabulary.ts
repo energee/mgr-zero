@@ -87,7 +87,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   pickup: { meaning: "True means the customer collects the order, so it is never routed." },
   qtyPicked: { meaning: "How many units the short line was counted at.", unit: "SKU units" },
   resolution: { meaning: "The one way to resolve a short pick: adjust_down lowers the order to the count." },
-  shortReason: { meaning: "Why a line shipped below its picked count." },
+  shortReason: { meaning: "Why a line shipped below its ordered quantity." },
   carrier: { meaning: "The shipping carrier's name." },
   tracking: { meaning: "The carrier's tracking number." },
   invoiceTiming: { meaning: "When the invoice is created: now at shipping, or on_delivery when confirm_delivery closes the stop." },
