@@ -43,15 +43,21 @@ defineQuery({
   },
 });
 
+/** How long a change nobody decided stays listed, so a Friday request is still seen on Monday. */
+const EXPIRED_LISTED_MS = 7 * 24 * 60 * 60 * 1000;
+
 defineQuery({
   name: "list_agent_proposals", agentHidden: true,
-  description: "Proposed changes waiting for your approval",
+  description: "Proposed changes waiting for your approval, and those that expired undecided in the last 7 days",
   input: z.object({}),
   roles: STAFF_ROLES,
-  handler: (ctx) => completeRows("Proposal list", start => ctx.db.from("agent_proposals")
-    .select("id, client_id, command, input, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name", { count: "exact" })
-    .eq("brewery_id", ctx.breweryId).eq("status", "pending").gt("expires_at", new Date().toISOString())
-    .order("created_at").order("id").range(start, start + PAGE_SIZE - 1)),
+  handler: async (ctx) => {
+    const rows = await completeRows("Proposal list", start => ctx.db.from("agent_proposals")
+      .select("id, client_id, command, input, status, created_at, expires_at, slack_channel, slack_thread_ts, slack_requester_name, slack_agent_name", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("status", "pending").gt("expires_at", new Date(Date.now() - EXPIRED_LISTED_MS).toISOString())
+      .order("created_at").order("id").range(start, start + PAGE_SIZE - 1));
+    return rows.map(row => ({ ...row, status: shownStatus(row) }));
+  },
 });
 
 /** A person's edits are checked before the proposal is begun, because once begun a refusal fails it for good.

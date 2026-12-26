@@ -267,14 +267,14 @@ isOneToOne: false
                   ]
                 },"bins": {
                   Row: {
-                    "brewery_id": string,"created_at": string,"id": string,"location_id": string,"name": string
+                    "brewery_id": string,"created_at": string,"for_taproom": boolean,"id": string,"location_id": string,"name": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brewery_id": string,"created_at"?: string,"id"?: string,"location_id": string,"name": string
+                    "brewery_id": string,"created_at"?: string,"for_taproom"?: boolean,"id"?: string,"location_id": string,"name": string
                   }
                   Update: {
-                    "brewery_id"?: string,"created_at"?: string,"id"?: string,"location_id"?: string,"name"?: string
+                    "brewery_id"?: string,"created_at"?: string,"for_taproom"?: boolean,"id"?: string,"location_id"?: string,"name"?: string
                   }
                   Relationships: [
                     {
@@ -4252,7 +4252,7 @@ isOneToOne: false
                   ]
                 },"contract_balances": {
                   Row: {
-                    "brewery_id": string,"contract_id": string,"material_id": string,"qty_available": number | null,"qty_committed": number,"qty_on_order": number | null,"qty_received": number | null,"vendor_id": string
+                    "brewery_id": string,"contract_id": string,"material_id": string,"qty_available": number | null,"qty_committed": number,"qty_on_order": number,"qty_received": number,"vendor_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4304,7 +4304,7 @@ isOneToOne: false
                   ]
                 },"inventory_value": {
                   Row: {
-                    "brewery_id": string,"uncosted_qty": number | null,"value_cents": number | null
+                    "brewery_id": string,"uncosted_qty": number | null,"value_cents": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4380,7 +4380,7 @@ isOneToOne: false
                   ]
                 },"invoice_totals": {
                   Row: {
-                    "brewery_id": string,"collected_cents": number | null,"customer_id": string,"invoice_id": string,"kind": Database["public"]['Enums']["invoice_kind"],"local_credit_cents": number | null,"local_paid_cents": number | null,"paid_at": string | null,"qbo_balance_cents": number | null,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"subtotal_cents": number | null
+                    "brewery_id": string,"collected_cents": number | null,"customer_id": string,"invoice_id": string,"kind": Database["public"]['Enums']["invoice_kind"],"local_credit_cents": number | null,"local_paid_cents": number | null,"paid_at": string | null,"qbo_balance_cents": number | null,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"subtotal_cents": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4534,7 +4534,7 @@ isOneToOne: false
                   ]
                 },"label_needs": {
                   Row: {
-                    "available": number | null,"brand_id": string,"brewery_id": string,"draft_po_id": string | null,"due": boolean | null,"late": boolean | null,"material_id": string | null,"on_hand": number | null,"on_order": number | null,"open_po_id": string | null,"order_by": string | null,"planned_on": string,"qty_drafted": number | null,"qty_needed": number | null,"qty_through": number | null,"qty_to_order": number | null,"warning_expected_on": string | null,"warning_po_id": string | null
+                    "available": number | null,"brand_id": string,"brewery_id": string,"draft_po_id": string | null,"due": boolean,"late": boolean,"material_id": string | null,"on_hand": number,"on_order": number,"open_po_id": string | null,"order_by": string | null,"planned_on": string,"qty_drafted": number,"qty_needed": number | null,"qty_through": number | null,"qty_to_order": number | null,"warning_expected_on": string | null,"warning_po_id": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4624,7 +4624,7 @@ isOneToOne: false
                   ]
                 },"material_last_cost": {
                   Row: {
-                    "brewery_id": string,"created_at": string | null,"material_id": string,"unit_cost_cents": number | null
+                    "brewery_id": string,"created_at": string,"material_id": string,"unit_cost_cents": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4778,7 +4778,7 @@ isOneToOne: false
                   ]
                 },"material_receipt_costs": {
                   Row: {
-                    "brewery_id": string,"cost_at": string | null,"cost_order_key": string | null,"lot_id": string | null,"material_id": string,"movement_id": string,"unit_cost_cents": number | null
+                    "brewery_id": string,"cost_at": string,"cost_order_key": string,"lot_id": string | null,"material_id": string,"movement_id": string,"unit_cost_cents": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4810,7 +4810,7 @@ isOneToOne: false
                   ]
                 },"material_requirements": {
                   Row: {
-                    "base_uom": Database["public"]['Enums']["uom"],"brewery_id": string | null,"buy_by": string | null,"contract_id": string | null,"contract_qty_available": number | null,"contract_unit_cost_cents": number | null,"label": boolean | null,"lead_time_days": number | null,"material_id": string | null,"material_name": string,"needed_by": string | null,"on_hand": number | null,"on_order": number | null,"out_of_reach": boolean | null,"projected": number | null,"purchase_units_short": number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"required": number | null,"short": number | null,"vendor_id": string | null,"vendor_name": string | null
+                    "base_uom": Database["public"]['Enums']["uom"],"brewery_id": string | null,"buy_by": string | null,"contract_id": string | null,"contract_qty_available": number | null,"contract_unit_cost_cents": number | null,"label": boolean | null,"lead_time_days": number | null,"material_id": string | null,"material_name": string,"needed_by": string | null,"on_hand": number,"on_order": number,"out_of_reach": boolean,"projected": number | null,"purchase_units_short": number | null,"purchase_uom": Database["public"]['Enums']["uom"],"purchase_uom_factor": number,"required": number | null,"short": number | null,"vendor_id": string | null,"vendor_name": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4890,7 +4890,7 @@ isOneToOne: false
                   ]
                 },"order_line_cogs": {
                   Row: {
-                    "brewery_id": string,"cost_cents": number | null,"order_id": string | null,"qty": number | null,"sku_id": string,"uncosted_qty": number | null
+                    "brewery_id": string,"cost_cents": number,"order_id": string | null,"qty": number | null,"sku_id": string,"uncosted_qty": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4916,7 +4916,7 @@ isOneToOne: false
                   ]
                 },"packaging_run_requirements": {
                   Row: {
-                    "brewery_id": string,"material_id": string | null,"on_hand": number | null,"on_order": number | null,"required": number | null,"run_id": string,"short": number | null
+                    "brewery_id": string,"material_id": string | null,"on_hand": number,"on_order": number,"required": number | null,"run_id": string,"short": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4930,7 +4930,7 @@ isOneToOne: false
                   ]
                 },"packaging_run_yields": {
                   Row: {
-                    "bbl_drawn": number | null,"bbl_packaged": number | null,"brewery_id": string,"loss_bbl": number | null,"run_id": string
+                    "bbl_drawn": number | null,"bbl_packaged": number,"brewery_id": string,"loss_bbl": number | null,"run_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -4944,7 +4944,7 @@ isOneToOne: false
                   ]
                 },"po_open_balances": {
                   Row: {
-                    "brewery_id": string,"contract_id": string | null,"material_id": string,"po_id": string,"po_line_id": string,"qty_open": number | null,"qty_ordered": number,"qty_received": number | null
+                    "brewery_id": string,"contract_id": string | null,"material_id": string,"po_id": string,"po_line_id": string,"qty_open": number | null,"qty_ordered": number,"qty_received": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5080,7 +5080,7 @@ isOneToOne: false
                   ]
                 },"product_volume_requirements": {
                   Row: {
-                    "brand_id": string,"brand_name": string,"brew_bbl": number | null,"brewery_id": string,"demand_bbl": number | null,"supply_bbl": number | null
+                    "brand_id": string,"brand_name": string,"brew_bbl": number | null,"brewery_id": string,"demand_bbl": number,"supply_bbl": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5108,7 +5108,7 @@ isOneToOne: false
                   ]
                 },"recipe_version_costs": {
                   Row: {
-                    "brewery_id": string,"cost_cents_per_bbl": number | null,"recipe_version_id": string,"uncosted_material_ids": (string)[] | null,"unreceived_material_ids": (string)[] | null
+                    "brewery_id": string,"cost_cents_per_bbl": number | null,"recipe_version_id": string,"uncosted_material_ids": (string)[],"unreceived_material_ids": (string)[]
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5162,7 +5162,7 @@ isOneToOne: false
                   ]
                 },"route_loads": {
                   Row: {
-                    "brewery_id": string,"customer_id": string | null,"order_id": string,"qty": number | null,"route_id": string,"shipment_id": string | null,"sku_id": string,"stop_no": number
+                    "brewery_id": string,"customer_id": string | null,"order_id": string,"qty": number,"route_id": string,"shipment_id": string | null,"sku_id": string,"stop_no": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5214,7 +5214,7 @@ isOneToOne: false
                   ]
                 },"sku_inventory_value": {
                   Row: {
-                    "brewery_id": string,"sku_id": string,"uncosted_qty": number | null,"value_cents": number | null
+                    "brewery_id": string,"sku_id": string,"uncosted_qty": number,"value_cents": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5270,7 +5270,7 @@ isOneToOne: false
                   ]
                 },"taproom_replenishment": {
                   Row: {
-                    "brewery_id": string,"location_id": string,"on_hand_qty": number | null,"par_qty": number,"sku_id": string,"suggested_qty": number | null
+                    "brewery_id": string,"location_id": string,"on_hand_qty": number,"par_qty": number,"sku_id": string,"suggested_qty": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5302,7 +5302,7 @@ isOneToOne: false
                   ]
                 },"vendor_lead_times": {
                   Row: {
-                    "avg_first_lead_days": number | null,"avg_late_days": number | null,"avg_lead_days": number | null,"brewery_id": string,"n": number | null,"sent_via": string | null,"vendor_id": string
+                    "avg_first_lead_days": number | null,"avg_late_days": number | null,"avg_lead_days": number | null,"brewery_id": string,"n": number,"sent_via": string | null,"vendor_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5608,6 +5608,9 @@ isOneToOne: false
                            },
 "correct_taproom_count":
 { Args: { "p_brewery": string,"p_corrections": Json,"p_count": string,"p_reason": string,"p_request_id": string }; Returns: Json
+                           },
+"count_unanswered_slack_requests":
+{ Args: { "p_brewery": string }; Returns: number
                            },
 "count_undelivered_order_emails":
 { Args: Record<PropertyKey, never>; Returns: number
@@ -6397,6 +6400,9 @@ isOneToOne: false
 "reserve_slack_post":
 { Args: { "p_brewery": string,"p_message": string,"p_proposal"?: string,"p_reaction": boolean,"p_text": string }; Returns: Json
                            },
+"reserve_slack_run_notice":
+{ Args: { "p_run": string,"p_text": string }; Returns: Json
+                           },
 "resolve_chat_actor":
 { Args: { "p_external_installation_id": string,"p_external_user_id": string,"p_provider": string }; Returns: Json
                            },
@@ -6583,6 +6589,9 @@ isOneToOne: false
                            },
 "set_standing_allocation":
 { Args: { "p_location": string,"p_qty": number,"p_request_id": string,"p_sku": string }; Returns: Json
+                           },
+"set_taproom_bin":
+{ Args: { "p_bin": string,"p_brewery": string,"p_location": string,"p_request_id": string }; Returns: Json
                            },
 "set_taproom_par":
 { Args: { "p_brewery": string,"p_location": string,"p_par_qty": number,"p_request_id": string,"p_sku": string }; Returns: Json

@@ -1,6 +1,5 @@
 // tests/replenishment-confirmation.test.ts — a created replenishment order says
-// so. The suggestions come from taproom stock, which an unshipped order does not
-// change, so the page is identical afterwards and a second tap made a duplicate.
+// so and links the order. Without that, a second tap made a duplicate.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -18,7 +17,7 @@ import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 
 it("toasts that the order was created, with a way to open it", () => {
   renderToStaticMarkup(createElement(ReplenishForm, {
-    model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: true },
+    model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, onOrder: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: true },
     skus: [],
     workHrefs: {},
   }));

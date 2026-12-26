@@ -96,6 +96,18 @@ it("keeps explicit shipped movement IDs, and omits sources only for legacy invoi
   ]);
 });
 
+it("takes the whole line from its only shipped source, and only what was entered from several (#2463)", () => {
+  const rows = [{ id: "line", kind: "sku" as const, skuId: "sku", label: "Actual line", qty: 3 }];
+  const source = (id: string, qty: number) => ({ id, sku_id: "sku", qty: -qty, package_type: "keg" as const, lot_id: null, location_id: "wh", lots: null, bins: null });
+  const sent = (sources: ReturnType<typeof source>[], typed: Record<string, string>) => buildReturnLines(rows, { line: "1.5" }, sources, typed, "bin", "shipment")[0].sources;
+  expect(sent([source("only", 3)], {})).toEqual([{ movementId: "only", binId: "bin", qty: 1.5 }]);
+  const split = [source("a", 2), source("b", 1)];
+  expect(sent(split, {})).toEqual([]);
+  expect(sent(split, { a: "1.5", b: "0" })).toEqual([{ movementId: "a", binId: "bin", qty: 1.5 }]);
+  // A negative entry stays in, so the form adds up what the person sees.
+  expect(sent(split, { a: "-1", b: "1.5" })).toEqual([{ movementId: "a", binId: "bin", qty: -1 }, { movementId: "b", binId: "bin", qty: 1.5 }]);
+});
+
 it("rounds credits at captured line prices and does not preselect a live reason", () => {
   const snapshot = { invoice: { invoice_no: 35 }, locations: [], lines: [{ id: "line", qty_shipped: 2, qty_returning: 0.5, unit_price_cents: 101, skus: null }] };
   expect(toReturnCreditViewProps({ ...snapshot, reason: "unsold" }).tape.at(-1)?.[1]).toBe("−$0.51");

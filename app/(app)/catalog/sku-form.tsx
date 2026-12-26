@@ -38,11 +38,7 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
           model={{ ...initial, active, portalFromStock, upc, kegPool, batchSharePercent }}
           controls={{ active: setActive, portalFromStock: setPortalFromStock, upc: setUpc, kegPool: setKegPool, batchSharePercent: setBatchSharePercent }}
           locked
-          messages={<>
-            <p className="text-sm">Create another SKU to use a different format.{packageType === "keg" && " Changing the keg pool affects future orders only."}</p>
-            <p className="text-sm text-muted-foreground">Inactive SKUs leave inventory and order history intact and cannot be added to new orders. Clear UPC to remove it.</p>
-            <CommandFormMessage error={form.error} />
-          </>}
+          messages={<CommandFormMessage error={form.error} />}
           footer={<CommandFormFooter>{E.submit("Save SKU", { submitting: form.submitting, reason: edit.reason })}</CommandFormFooter>}
         />
       </form>

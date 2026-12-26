@@ -5,22 +5,14 @@ import { describe, expect, it } from "vitest";
 import { MATERIAL_CATEGORIES } from "@/lib/mgr/enums";
 import {
   confidentChoice,
-  isDecisionModelConfigured,
-  MATERIAL_CATEGORY_CRITERIA,
-  materialCategoryQuestion,
+  MATERIAL_CATEGORY_QUESTION,
   resolveDecisionModel,
 } from "@/lib/mgr/material-category-suggestion";
 import { suggestMaterialCategory } from "@/lib/suggest-material-category";
 
 describe("material kind question", () => {
   it("has one criterion per kind, in the enum's order", () => {
-    expect(Object.keys(MATERIAL_CATEGORY_CRITERIA)).toEqual([...MATERIAL_CATEGORIES]);
-    expect(Object.keys(materialCategoryQuestion().criteria)).toEqual([...MATERIAL_CATEGORIES]);
-    expect(materialCategoryQuestion().type).toBe("choice");
-  });
-
-  it("reverses the criteria order for the order control", () => {
-    expect(Object.keys(materialCategoryQuestion(true).criteria)).toEqual([...MATERIAL_CATEGORIES].reverse());
+    expect(Object.keys(MATERIAL_CATEGORY_QUESTION.criteria)).toEqual([...MATERIAL_CATEGORIES]);
   });
 });
 
@@ -45,7 +37,7 @@ describe("decision model IDs", () => {
     expect(typeof model === "object" && [model.provider, model.modelId]).toEqual([expect.stringContaining("typesafe"), "jev-1.14.0"]);
   });
 
-  // The product passes the brewery's saved key; the environment is the experiment script's alone.
+  // The product passes the brewery's saved key, never one from the environment.
   it("never falls back to TYPESAFE_API_KEY from the environment", () => {
     const before = process.env.TYPESAFE_API_KEY;
     process.env.TYPESAFE_API_KEY = "from-env";
@@ -58,13 +50,6 @@ describe("decision model IDs", () => {
 
   it("passes any other ID through as a Gateway model string", () => {
     expect(resolveDecisionModel("typesafe-ai/jev-1.14.0", undefined)).toBe("typesafe-ai/jev-1.14.0");
-  });
-
-  it("is configured only when that ID's own credentials are set", () => {
-    expect(isDecisionModelConfigured("typesafe:jev-1.14.0", { TYPESAFE_API_KEY: "k" })).toBe(true);
-    expect(isDecisionModelConfigured("typesafe:jev-1.14.0", { AI_GATEWAY_API_KEY: "g" })).toBe(false);
-    expect(isDecisionModelConfigured("typesafe-ai/jev-1.14.0", { AI_GATEWAY_API_KEY: "g" })).toBe(true);
-    expect(isDecisionModelConfigured("typesafe-ai/jev-1.14.0", { TYPESAFE_API_KEY: "k" })).toBe(false);
   });
 });
 

@@ -6,7 +6,6 @@
 import { useId, type ReactNode } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import { FieldDescription } from "@/components/ui/field";
 import { poLineErrors } from "@/lib/mgr/new-po-view";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -73,13 +72,10 @@ export function ContractView({ model, controls = {}, messages, footer, remove }:
     <>
       <ContractSelect id={`${id}-vendor`} label="Vendor" value={model.vendorId} options={model.vendorOptions} onChange={controls.vendorId} empty={NO_VENDORS} />
       <ContractSelect id={`${id}-material`} label="Material" value={model.materialId} options={model.materialOptions} onChange={controls.materialId} empty={noMaterialsPick("/materials")} />
-      <div className="flex min-w-0 flex-col gap-2">
-        {E.inline(
-          E.edit("Contract quantity", model.quantity, "number", undefined, { id: `${id}-quantity`, onChange: controls.quantity, onBlur: () => touched.touch(QUANTITY), error: touched.shown(QUANTITY) ? quantityError : undefined, required: Boolean(controls.quantity), min: 0, step: "any", "aria-describedby": `${id}-number-help` }),
-          E.edit("Unit cost ($) · optional", model.unitCost, "number", undefined, { id: `${id}-cost`, onChange: controls.unitCost, onBlur: () => touched.touch(UNIT_COST), error: touched.shown(UNIT_COST) ? costError : undefined, min: 0, "aria-describedby": `${id}-number-help` }),
-        )}
-        <FieldDescription id={`${id}-number-help`}>Quantity is in the material’s purchase unit and may be fractional, stored to four decimal places. Unit cost decimals are rounded to the nearest cent.</FieldDescription>
-      </div>
+      {E.inline(
+        E.edit("Contract quantity", model.quantity, "number", undefined, { id: `${id}-quantity`, onChange: controls.quantity, onBlur: () => touched.touch(QUANTITY), error: touched.shown(QUANTITY) ? quantityError : undefined, required: Boolean(controls.quantity), min: 0, step: "any", note: "In purchase units." }),
+        E.edit("Unit cost ($) · optional", model.unitCost, "number", undefined, { id: `${id}-cost`, onChange: controls.unitCost, onBlur: () => touched.touch(UNIT_COST), error: touched.shown(UNIT_COST) ? costError : undefined, min: 0, note: "Saved to the nearest cent." }),
+      )}
       {model.received && E.fld("Received", model.received)}
       {model.onOrder && E.fld("On order", model.onOrder)}
       {model.available && E.fld("Available to release", model.available)}

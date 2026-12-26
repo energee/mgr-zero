@@ -15,12 +15,14 @@ export function FormatRowsView({ kind, rows, options, valid, onChange, confirmCl
   confirmClear: boolean;
   onConfirmClear: (value: boolean) => void;
   disabled?: boolean;
+  /** Where to add a missing option. Without it the hint is plain text: New format is itself a sheet on Catalog. */
   addHref?: string;
 }) {
   const bom = kind === "bom";
+  const addLabel = bom ? "Add a material" : "Create a package format";
   const update = (index: number, patch: Partial<FormatRow>) => onChange(rows.map((row, n) => n === index ? { ...row, ...patch } : row));
   return <>
-    {options.length === 0 ? <p className="text-sm text-muted-foreground">{bom ? "No materials have been added yet. " : "No eligible smaller packages exist yet. "}<Link className="underline" href={addHref ?? "#"}>{bom ? "Add a material" : "Create a package format"}</Link>, then return here.</p> : <p className="text-sm text-muted-foreground">{bom ? "Materials used for each complete package. Save materials separately from sizing." : "Smaller packages inside this one. Save contents to calculate its volume."}</p>}
+    {options.length === 0 ? <p className="text-sm text-muted-foreground">{bom ? "No materials have been added yet. " : "No eligible smaller packages exist yet. "}{addHref ? <Link className="underline" href={addHref}>{addLabel}</Link> : addLabel}, then return here.</p> : <p className="text-sm text-muted-foreground">{bom ? "Used for each complete package." : "Smaller packages inside this one; the volume comes from them. A package built from other packages is not listed."}</p>}
     <fieldset disabled={disabled} className="flex flex-col gap-4">
       {rows.map((row, index) => <div key={index} className="flex flex-col gap-2 pb-3" role="group" aria-label={`${bom ? "Material" : "Package"} ${index + 1}`}>
         {E.pick(`${bom ? "Material" : "Package"} ${index + 1}`, row.id, [
