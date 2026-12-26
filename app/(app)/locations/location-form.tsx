@@ -17,7 +17,8 @@ export function LocationForm({ location }: { location?: { id: string; name: stri
   const [name, setName] = useState(location?.name ?? "");
   const [uses, setUses] = useState<LocationUse[]>(location?.uses ?? []);
   const form = useCommandForm(location ? "update_location" : "create_location", {
-    target: location?.id,
+    // The prefix keeps this apart from the Taproom bin pick, which saves under the bare location id.
+    target: location && `edit-location:${location.id}`,
     build: () => (location ? { locationId: location.id, name, uses } : { name, uses }),
     reset: () => { setName(location?.name ?? ""); setUses(location?.uses ?? []); },
   });

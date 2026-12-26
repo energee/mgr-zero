@@ -454,9 +454,10 @@ it("scopes existing-row edit sheets and row actions to their row; creates stay u
     ["catalog/water-profiles/water-profile-form.tsx", "target: profile?.id"],
     ["customers/customer-detail-form.tsx", "{ target: customerId }"],
     ["kegs/pool-form.tsx", "target: pool?.id"],
-    ["locations/location-form.tsx", "target: location?.id"],
+    // These two pages also save another action under the bare id (Taproom bin, Submit), and that one stays independent.
+    ["locations/location-form.tsx", "target: location && `edit-location:${location.id}`"],
     ["materials/material-form.tsx", "target: material?.id"],
-    ["orders/[id]/order-date-and-po-form.tsx", "target: orderId"],
+    ["orders/[id]/order-date-and-po-form.tsx", "target: `order-date-and-po:${orderId}`"],
     ["pricing/group-form.tsx", "target: groupId,"],
     ["vendors/vendor-form.tsx", "target: vendor?.id"],
   ]) expect(src(path), path).toContain(target);
