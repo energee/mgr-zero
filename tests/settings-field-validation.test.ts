@@ -88,7 +88,7 @@ describe("Oct 23 settings field validation (#1121)", () => {
     for (const value of ["20", "-1", "NaN", "Infinity"]) expect(waterPhError(value)).toBe("Enter a water pH from 0 to 14.");
     for (const value of ["", "0", "7.85", "7.855", "14"]) expect(waterPhError(value)).toBeUndefined();
     const html = renderToStaticMarkup(createElement(WaterProfileView, { fields: { ...toWaterProfileFields(), water_ph: "20" } }));
-    expectAssociatedError(html, "Water pH", "Enter a water pH from 0 to 14.");
+    expectAssociatedError(html, "Water pH · optional", "Enter a water pH from 0 to 14.");
   });
 
   it("keeps controlled fields quiet until blur or attempted submit, with blur handlers on the actual controls", () => {

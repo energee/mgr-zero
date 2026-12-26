@@ -31,7 +31,7 @@ describe("composer conversation surface", () => {
     const render = (props: Parameters<typeof ComposerConversationView>[0]) =>
       renderToStaticMarkup(createElement(ComposerConversationView, props));
     expect(render({ messages: [] })).toContain(welcome);
-    expect(render({ messages: [] })).toContain("Review and confirm any proposed work before MGR records it.");
+    expect(render({ messages: [] })).toContain("Nothing is recorded until you confirm it.");
     expect(render({ messages: [{ id: "user", role: "user", content: "Hello" }] })).not.toContain(welcome);
     expect(render({ messages: [], activity: "Opening your conversation…" })).not.toContain(welcome);
     expect(render({ messages: [], error: "Setup failed" })).not.toContain(welcome);

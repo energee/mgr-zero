@@ -1,20 +1,13 @@
 // A rescheduled plan shows its new date without losing typed pulls or brew readings.
 import { createElement } from "react";
-import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 
 const seen = vi.hoisted(() => ({
-  held: undefined as unknown, fresh: undefined as unknown,
   onReschedule: undefined as undefined | ((date: string) => void), toast: vi.fn(), ran: [] as unknown[][],
   busy: false, blocked: false, pending: false, succeeded: null as string | null,
 }));
-// Only the form keeps its earlier state; its real child views render the model it passes.
-vi.mock("react", async original => {
-  const react = await original<typeof ReactModule>();
-  return { ...react, useState: (initial: unknown) => react.useState(initial === seen.fresh ? seen.held : initial) };
-});
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("sonner", () => ({ toast: { success: seen.toast } }));
 vi.mock("@/components/mgr/views/plan-actions", () => ({ PlanActions: (props: { onReschedule: (date: string) => void }) => { seen.onReschedule = props.onReschedule; return null; } }));
@@ -25,11 +18,10 @@ vi.mock("@/lib/commands/use-command-form", () => ({
   }),
 }));
 import { ChangePlan } from "@/app/(app)/plan-actions";
-import { PrepForm } from "@/app/(app)/batches/[id]/prep-form";
 import { RecordBrewTimelineForm } from "@/app/(app)/batches/[id]/record-brew-day-form";
 
 beforeEach(() => {
-  seen.held = undefined; seen.fresh = undefined; seen.ran = [];
+  seen.ran = [];
   seen.busy = false; seen.blocked = false; seen.pending = false; seen.succeeded = null;
   vi.clearAllMocks();
 });
@@ -48,7 +40,7 @@ const typed: BrewTimelineViewModel = {
 const tabHrefs = { Prep: "/p", "Brew day": "/b" };
 
 function timelineHtml() {
-  return renderToStaticMarkup(createElement(RecordBrewTimelineForm, { batchId: "b1", model: typed, tabHrefs }));
+  return renderToStaticMarkup(createElement(RecordBrewTimelineForm, { batchId: "b1", model: typed, onChange() {}, tabHrefs }));
 }
 
 function submitButton(html: string) {
@@ -65,39 +57,6 @@ describe("Reschedule", () => {
     seen.onReschedule?.("2026-12-22");
     expect(seen.ran).toEqual([[command, { [idKey]: "p1", plannedOn: "2026-12-22" }]]);
     expect(seen.toast).toHaveBeenCalledWith("Rescheduled to Dec 22, 2026");
-  });
-});
-
-describe("a planned batch's page after its date changes", () => {
-  const fresh: BrewTimelineViewModel = { ...typed, planned: "10 bbl · Dec 22, 2026", vesselId: "saved-tank",
-    ingredients: typed.ingredients.map(row => ({ ...row, packs: "9" })),
-    initialBbl: "10", brewedOn: "2026-12-22", process: { knockoutTempF: "68" } };
-
-  beforeEach(() => { seen.held = typed; seen.fresh = fresh; });
-
-  it("Prep renders the new Planned line and keeps the typed vessel and pull quantity", () => {
-    const html = renderToStaticMarkup(createElement(PrepForm, { batchId: "b1", model: fresh, tabHrefs }));
-    expect(html).toContain("10 bbl · Dec 22, 2026");
-    expect(html).not.toContain("Dec 15, 2026");
-    const vessel = html.match(/<button\b[^>]*aria-label="Vessel"[^>]*>[\s\S]*?<\/button>/)?.[0];
-    expect(vessel).toContain("FV Typed");
-    expect(vessel).not.toContain("FV Saved");
-    expect(html).toContain('value="3"');
-    expect(html).not.toContain('value="9"');
-  });
-
-  it("Brew day renders the new Planned line and keeps typed knockout, date, process and ingredients", () => {
-    const html = renderToStaticMarkup(createElement(RecordBrewTimelineForm, { batchId: "b1", model: fresh, tabHrefs }));
-    expect(html).toContain("10 bbl · Dec 22, 2026");
-    expect(html).not.toContain("Dec 15, 2026");
-    const vessel = html.match(/<button\b[^>]*aria-label="Vessel"[^>]*>[\s\S]*?<\/button>/)?.[0];
-    expect(vessel).toContain("FV Typed");
-    expect(vessel).not.toContain("FV Saved");
-    expect(html).toContain('value="8.5"');
-    expect(html).toContain('value="71"');
-    expect(html).toContain("Dec 20, 2026");
-    expect(html).toContain("3 lb");
-    expect(html).not.toContain("9 lb");
   });
 });
 

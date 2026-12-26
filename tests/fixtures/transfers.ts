@@ -1,6 +1,6 @@
 import { LOC_WAREHOUSE, LOC_TAPROOM, SKU_HAZY, SKU_PILS } from "./demo";
 import type { TransfersSnapshot } from "@/lib/mgr/transfers-view";
-import type { NewTransferSnapshot } from "@/lib/mgr/new-transfer-view";
+import type { NewTransferViewModel } from "@/lib/mgr/new-transfer-view";
 import type { TransferDetailSnapshot } from "@/lib/mgr/transfer-detail-view";
 
 const LOC_STORAGE = { id: "00000000-0000-4000-8000-000000000003", name: "Storage" };
@@ -30,7 +30,7 @@ export const transfersList: TransfersSnapshot = {
   ],
 };
 
-export const newTransferDraft: NewTransferSnapshot = {
+export const newTransferDraft: NewTransferViewModel = {
   from: LOC_WAREHOUSE.name,
   fromOptions: [LOC_WAREHOUSE.name, LOC_TAPROOM.name, LOC_STORAGE.name],
   fromBin: "Walk-in",
@@ -39,6 +39,7 @@ export const newTransferDraft: NewTransferSnapshot = {
   toOptions: [LOC_TAPROOM.name, LOC_STORAGE.name],
   toBin: "Cold",
   toBinOptions: ["Walk-in", "Cold", "Dry"],
+  skuOptions: [SKU_HAZY, SKU_PILS].map(sku => ({ value: sku.name, label: sku.name })),
   lines: [
     { title: SKU_HAZY.name, qty: 2 },
     { title: SKU_PILS.name, qty: 4 },
