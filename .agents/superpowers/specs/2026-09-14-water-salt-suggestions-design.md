@@ -1,119 +1,67 @@
-# Water salt suggestions — design
+# Water salt suggestions: design
 
-Decided 2026-09-14. The Water screen of a recipe version suggests brewing-salt
-additions that bring the source water closest to the target profile, lets the
-brewer adjust them, and shows where every ion lands against target. Source of
-truth for the screen: `components/mgr/screens.tsx` (Water record).
+Status: decided 2026-09-14, half built. The calculation, the draft helpers and
+the Water view shipped in #396. The live Water sheet hides the button and the
+read-out, because no material says which salt it is. Turning them on is deferred
+to post-v1 (v1 completeness audit D8, 2026-09-27).
 
-## Scope
+A recipe's Water sheet suggests the brewing salts that bring the source water
+closest to the target profile. The brewer can change any amount. The sheet shows
+where each of the six ions lands against the target.
 
-- One pure calculation module in the registry layer, used by the editor
-  preview and by any server read. Nothing computed is stored.
-- The Water screen gains a Suggest additions verb and a six-ion read-out.
-- Materials gain an optional `salt` identity so the calculation knows which
-  chemistry a material carries. This is a schema change and is gated: the
-  screen, the calculation and its tests ship first; the live sheet draws the
-  verb and read-out gated until the migration and command changes land.
+## Rules
 
-Out of scope: mash pH prediction, acids (they stay hand-entered and are left
-alone by the solver), kettle-only targets, per-stage targets.
+- **One formula.** `waterChemistry` and `suggestSalts` in `lib/water-chemistry.ts`
+  serve the editor preview and any server read. Nothing computed is stored.
+- **Never guess a salt from a material's name.** Only the material's own `salt`
+  value identifies it.
+- **Volume basis.** Total brewing water is mash plus sparge gallons. Every
+  addition counts toward that one total, whatever its stage.
+- **Units.** Grams count as entered and ounces are converted. mL counts as
+  grams; it is there for acids, which the solver ignores.
+- **Suggestion.** Least squares over the six ions, no amount below zero, using
+  only the salts the brewery stocks. Amounts round to 0.1 g and zeros drop. A
+  small fixed-cap descent is enough, so this needs no dependency.
+- **Split.** Each salt is divided between mash and sparge by volume. A stage that
+  rounds to zero folds into the other.
+- **Suggest additions replaces only the salts.** Acids and unknown materials stay
+  where they were.
+- **Read-out.** One row per ion, such as "180 of 200 ppm · −20". A row warns when
+  it is more than 20 ppm off. Salts only add ions, so an ion the source already
+  has too much of stays over the target.
+- **Hide it until it works.** The button and the read-out are not drawn before
+  materials carry a salt (#1481). An earlier version drew them locked.
 
-## Data
+Out of scope: mash pH prediction, acid suggestions, kettle-only targets and
+per-stage targets.
 
-`materials.salt text null check (salt in ('gypsum','calcium_chloride',
-'epsom_salt','baking_soda','chalk','table_salt','magnesium_chloride'))`.
-The Material sheet gets a "Salt · optional" pick with those seven labels;
-`create_material`/`update_material` accept `salt`; `list_materials` returns it.
-Migration file `supabase/migrations/<stamp>_material_salt.sql`, then
-`bun run migrations:lock`. Until it lands: `SCHEMA-GATE` on the live sheet's
-verb and read-out (drawn with `E.gated`), never on the Water record's `writes`.
+## The seven salts
 
-## Calculation (`lib/water-chemistry.ts`, pure)
+The ppm each salt adds is in `SALT_PPM_PER_G_PER_L` in `lib/water-chemistry.ts`.
+Correct it there only. The numbers assume these forms:
 
-Ion table, ppm per gram per liter of water. One place; correct it here only.
+| `salt` value | Label | Form |
+| --- | --- | --- |
+| `gypsum` | Gypsum | CaSO4·2H2O |
+| `calcium_chloride` | Calcium chloride | CaCl2·2H2O |
+| `epsom_salt` | Epsom salt | MgSO4·7H2O |
+| `baking_soda` | Baking soda | NaHCO3 |
+| `chalk` | Chalk | CaCO3 |
+| `table_salt` | Table salt | NaCl |
+| `magnesium_chloride` | Magnesium chloride | MgCl2·6H2O |
 
-| salt | Ca | Mg | Na | SO4 | Cl | HCO3 |
-| --- | --- | --- | --- | --- | --- | --- |
-| gypsum (CaSO4·2H2O) | 232.8 | | | 557.7 | | |
-| calcium chloride (CaCl2·2H2O) | 272.6 | | | | 482.3 | |
-| Epsom salt (MgSO4·7H2O) | | 98.6 | | 389.6 | | |
-| baking soda (NaHCO3) | | | 273.7 | | | 726.3 |
-| chalk (CaCO3) | 400.5 | | | | | 1219.7 |
-| table salt (NaCl) | | | 393.4 | | 606.6 | |
-| magnesium chloride (MgCl2·6H2O) | | 119.5 | | | 348.7 | |
+## Left to build
 
-Volume basis: total brewing water = mash gal + sparge gal, in liters. Every
-addition, whatever its stage (mash, sparge, kettle), contributes to that one
-total. Units: grams as entered; `oz` × 28.3495; `mL` is treated as grams
-(acids, which the solver ignores anyway).
+`docs/plans/recipe-mash-ph.md` (not approved) needs the same `materials.salt`
+column and would turn this feature on. Build the column once.
 
-```ts
-type Ions = { calcium: number; magnesium: number; sodium: number; sulfate: number; chloride: number; bicarbonate: number };
-type Salt = "gypsum" | "calcium_chloride" | "epsom_salt" | "baking_soda" | "chalk" | "table_salt" | "magnesium_chloride";
-
-waterChemistry(input: { source: Ions; target?: Ions; mashGal: number; spargeGal: number;
-  additions: { salt: Salt | null; grams: number }[] }): { ion: keyof Ions; source: number; added: number; result: number; target?: number; delta?: number }[]
-
-suggestSalts(input: { source: Ions; target: Ions; totalGal: number; salts: Salt[] }): { salt: Salt; grams: number }[]
-```
-
-`suggestSalts` minimizes Σ(result − target)² over the six ions with grams ≥ 0,
-using only the salts passed (the ones the brewery stocks as materials with a
-`salt`). Projected gradient descent with a fixed iteration cap is enough at
-this size; no dependency. Results round to 0.1 g and drop zeros. The caller
-splits each salt into a mash and a sparge addition by volume ratio; a salt
-that rounds to 0 in either stage is added to the other.
-
-Both functions throw on negative volumes and return an empty read-out when
-total water is 0.
-
-## Screen (Water)
-
-Below the additions list:
-
-- `E.btn("Suggest additions", "g")`, disabled when there is no target
-  profile or the total water is 0. On tap it replaces the salt additions
-  (materials with a `salt`) with the solver's mash/sparge split and leaves
-  every other addition (acids, unknown materials) in place.
-- Six rows, one per ion, in profile order: title "Sulfate", detail
-  "180 of 200 ppm · −20"; class `w` when |delta| > 20 ppm. Absent when no
-  target is picked. Recomputed on every edit of an addition or a volume.
-- Spec text on the record replaces "ion deltas … are calculations this slice
-  does not build" with the shared-formula rule: the preview and the server
-  call `waterChemistry`.
-
-Fixture: Municipal Denver → Hazy target, three salts stocked, additions
-trimmed by hand so Calcium and Chloride warn; Bicarbonate warns too, since
-salts only add ions and Denver starts 70 ppm over the target.
-
-## Live binding
-
-`WaterSheet` (recipes/[id]/schedule-sheets.tsx) passes each material's
-`salt` (from `list_materials`) into the shared `WaterView`; the view holds the
-read-out and the verb. Until `materials.salt` exists the view receives no
-salts and draws `E.gated("Suggest additions", …)` and
-`E.gated("Ion read-out", …)` in their places. Nothing invents a salt from a
-material's name.
-
-The brewery's default source water is a Settings value; PR B passes it
-through `sourceDefault` so a version that does not override its source still
-gets the verb and the read-out.
-
-## Testing
-
-- `tests/water-chemistry.test.ts`: 1 g gypsum in 10 L adds 23.28 ppm Ca and
-  55.77 ppm SO4; a hand-worked two-salt case reproduces its grams within
-  0.1 g; the solver never returns negatives; zero water yields an empty
-  read-out; `oz` converts.
-- `tests/mgr-screens.test.ts` additions: the Water record shows the verb and
-  the six ions; the warning row carries `w`.
-- `tests/recipe-process-view.test.ts`: the mash/sparge split and the
-  "replace only salts" merge.
-- Source test: `WaterSheet` mounts `WaterView` with salts from materials and
-  draws no read-out of its own.
-
-## Delivery
-
-Two PRs. PR A: calculation, screen, fixture, view, live gated, docs
-(`staff-guide.mdx` Water paragraph). PR B, on request: migration, lock,
-Material sheet Salt pick, command changes, gate lifted, API docs regenerated.
+1. Add `materials.salt text`, null allowed, with a check for the seven values.
+2. `upsert_material` accepts `salt` and `list_materials` returns it. The Material
+   sheet gets a **Salt · optional** pick with the seven labels.
+3. Carry `salt` through `toRecipeMaterial` in `lib/mgr/recipe-process-view.ts`,
+   and set `chemistryKnown` to true in `WaterSheet`
+   (`app/(app)/recipes/[id]/schedule-sheets.tsx`).
+4. Add the brewery's default source water to Settings, so a recipe that picks no
+   source still gets suggestions. See D8 in `2026-09-07-mgr-recipe-builder.md`.
+5. Update the staff guide. It says the Water sheet does not suggest salts and
+   that Settings has no brewery-wide source default.
