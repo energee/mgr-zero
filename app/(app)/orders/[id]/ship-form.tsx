@@ -160,7 +160,10 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   const messages = <CommandFormMessage error={error} />;
   const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
-  return <form className="contents" onSubmit={event => {
+  // Shipping cannot be undone, so only the button ships: Enter in a box does not submit (#2459).
+  return <form className="contents" onKeyDown={event => {
+    if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault();
+  }} onSubmit={event => {
     event.preventDefault();
     if (busy || reason) return;
     const ship = buildShipLines(snapshot.lines, qtys, allocations, available, reasons);
