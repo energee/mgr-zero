@@ -235,8 +235,8 @@ a gap to close, not a convention to trust.
    `brewery_id`, `name`, `sale_channel_id`). Membership discovery uses this
    projection too, not a base-table embed. `customers`, `brands`, `formats`
    and `channel_prices` have no customer SELECT policies (#793).
-   A unique index allows one QuickBooks customer per MGR customer within a
-   brewery and realm; legacy rows with a NULL realm sit outside that uniqueness.
+   A unique index links each QuickBooks customer to at most one MGR customer
+   within a brewery and realm; legacy rows with a NULL realm sit outside that uniqueness.
    Customer, order, invoice, price and compliance reads admit only the staff
    roles of the commands that read them, via
    `brewery_id in (select my_staff_brewery_ids(array[...]))`; a brewer gets none
