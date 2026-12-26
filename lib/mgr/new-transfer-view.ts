@@ -26,22 +26,6 @@ export type NewTransferViewModel = {
   lines: NewTransferLineView[];
 };
 
-export type NewTransferSnapshot = {
-  from: string;
-  fromOptions: string[];
-  fromBin: string;
-  fromBinOptions: string[];
-  to: string;
-  toOptions: string[];
-  toBin: string;
-  toBinOptions: string[];
-  lines: NewTransferLineView[];
-};
-
-export function toNewTransferViewProps(s: NewTransferSnapshot): NewTransferViewModel {
-  return { ...s, skuOptions: [...new Set(s.lines.map(line => line.title))].map(title => ({ value: title, label: title })) };
-}
-
 /** What Create transfer waits for: both locations, a bin at each, and every
  *  entered line sendable. The form picks a location's first bin itself, so a
  *  missing bin means the location has none: that is setup, named as such. */

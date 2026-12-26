@@ -1,11 +1,14 @@
 // Shared settings controls bind only the existing authorized commands here.
 "use client";
 
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ChatHealth, ChatLinkIntent, ChatPreferences, ChatLinkedPerson, SlackBotSettings } from "@/lib/commands/chat";
+import { formatDateTime } from "@/lib/date-format";
+import { plural } from "@/lib/mgr/plural";
+import { slackThreadHref } from "@/lib/mgr/slack-thread";
 import type { ChatSettingSave } from "@/lib/mgr/chat-save-feedback";
 import { ChatConnectionView, ChatDisableView, ChatDisconnectView, ChatLinkedPeopleView, ChatLinkConsentView, ChatSettingsFieldsView, ChatDeliveryView, ChatPersonalPreferencesView } from "@/components/mgr/views/chat";
 import { PosRouteSheet as ChatRouteSheet } from "@/components/mgr/views/pos-controls";
@@ -16,7 +19,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
 
-export function SlackBotControls({ settings, configured, agentConfigured, defaultChannel }: { settings: SlackBotSettings; configured: boolean; agentConfigured: boolean; defaultChannel: string }) {
+export function SlackBotControls({ settings, configured, agentConfigured, defaultChannel, timeZone }: { settings: SlackBotSettings; configured: boolean; agentConfigured: boolean; defaultChannel: string; timeZone: string }) {
   const id = useId();
   const action = useCommandAction();
   const [saved, setSaved] = useState(settings);
@@ -50,6 +53,12 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
           name={<>Disconnect the MGR bot from <strong>{saved.channel}</strong>? It stops reading the channel and replying, and automatic Claude work is cancelled.</>}
           warning={configured ? "To undo, connect the bot again. Its switches start off, and it will not read messages sent while it was disconnected." : "The bot is not configured for this brewery, so it cannot be connected again here."} />}
       </div>
+    </>}
+    {settings.channel && settings.unanswered.length > 0 && <>
+      {E.note(`Claude did not answer ${plural(settings.unanswered.length, "request")} in the last 7 days. Check Changes to approve first. Then ask again in the thread, or do the work in MGR.`, "alert")}
+      {settings.unanswered.map(({ thread, askedAt }) => <Fragment key={thread}>
+        {E.row(`Asked ${formatDateTime(askedAt, timeZone)}`, <a href={slackThreadHref(settings.channel!, thread)} target="_blank" rel="noopener noreferrer" className="underline">View Slack thread</a>)}
+      </Fragment>)}
     </>}
     {connected && <>
       {E.row("Bot replies and reactions", "When off, agents can still read messages.", E.sw(saved.repliesEnabled, "Bot replies and reactions", repliesEnabled => save({ connected: true, channel: saved.channel!, repliesEnabled, agentEnabled: saved.agentEnabled }), action.busy || (!configured && !saved.repliesEnabled)))}

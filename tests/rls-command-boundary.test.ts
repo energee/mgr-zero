@@ -627,7 +627,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       command: "set_order_date_and_po", rpc: "set_order_date_and_po", allowed: ["admin", "sales"],
       input: async () => {
         const orderId = await submittedOrder();
-        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO" }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_clear_requested: false, p_po: "matrix PO" } };
+        return { command: { orderId, requestedShipDate: "2030-01-17", poNumber: "matrix PO", shipToId }, rpc: { p_order: orderId, p_requested: "2030-01-17", p_clear_requested: false, p_po: "matrix PO", p_ship_to: shipToId } };
       },
     },
     {
@@ -671,6 +671,10 @@ describe("registered staff mutation role × RPC matrix", () => {
           rpc: { p_brewery: brewery.id, p_location: loc.id, p_counted_on: snapshot.counted_on, p_revision: snapshot.revision, p_lines: [] },
         };
       },
+    },
+    {
+      command: "set_taproom_bin", rpc: "set_taproom_bin", allowed: ["admin"],
+      input: async () => ({ command: { locationId: taproomId, binId: null }, rpc: { p_brewery: brewery.id, p_location: taproomId, p_bin: null } }),
     },
     {
       command: "correct_taproom_count", rpc: "correct_taproom_count", allowed: ["admin"],

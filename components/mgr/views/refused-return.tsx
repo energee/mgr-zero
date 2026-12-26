@@ -83,8 +83,8 @@ export function RefusedReturnFormView({ model, busy, blocked = false, error, onS
   }
   return <>
     {E.back("Confirm delivery", model.title, undefined, model.backHref)}
-    {E.note("Record only beer physically received. Choose its shipped source and destination bin. Damaged beer is checked in and posted as loss together.")}
-    {blocked && E.note("An earlier check-in may have completed. Use Retry saved request before changing quantities or checking in again.")}
+    {E.note("Record only beer physically received.")}
+    {blocked && E.note("An earlier attempt may have gone through. Use Retry saved request before changing anything here.")}
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-2">
     {E.pick("Return location", locationId, model.locations, { onChange: (id) => { setLocationId(id); setEntries(defaultRefusedEntries(model, id)); }, required: true })}
     {model.lines.map((l) => <Fragment key={l.id}>

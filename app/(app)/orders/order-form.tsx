@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import Link from "next/link";
 import { CommandFormMessage } from "@/components/mgr/command-form";
-import { E } from "@/components/mgr/e";
-import { Button } from "@/components/ui/button";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { readRecoveries } from "@/lib/commands/recovery";
-import { useCommandForm } from "@/lib/commands/use-command-form";
+import { useCommandAction } from "@/lib/commands/use-command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
@@ -31,7 +30,16 @@ const UNANSWERED = "This order was sent, but no answer came back, so it may be s
 const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
 const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
-/** The typed order is kept in this tab as it changes (lib/mgr/order-draft.ts) and cleared by a save. */
+/** Why a save or submit failed, led by what became of the order. `unsubmitted` is null after Save draft; after Save
+ *  and submit it is the saved order's id, or "" when the save itself failed. `lost` means no answer came, so it may have worked. */
+function failureText(error: string, lost: boolean, unsubmitted: string | null) {
+  if (unsubmitted) return `The order is saved, but it ${lost ? "may not have been" : "was not"} submitted: ${error}`;
+  if (unsubmitted === "" && lost) return `The order may be saved as a draft, but it was not submitted: ${error}`;
+  return error;
+}
+
+/** The typed order is kept in this tab as it changes (lib/mgr/order-draft.ts) and cleared by a save.
+ *  Save draft opens the draft; Save and submit also submits it and opens Review and confirm. */
 export function OrderForm({
   customers,
   locations,
@@ -136,25 +144,33 @@ export function OrderForm({
       .filter(line => !isBlankLine(line))
       .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
   });
-  const form = useCommandForm("create_order", {
-    build,
-    // Runs once the save has answered. An order started since then stays kept.
-    reset: () => {
-      if (readKept()?.sent === JSON.stringify(build())) sessionStorage.removeItem(key);
-      setDraft({ order: blank, notice: null });
-    },
-    onSuccess: data => router.push(`/orders/${(data as { order_id: string }).order_id}`),
-  });
+  const action = useCommandAction();
+  // What Save and submit has not submitted: the saved order's id, or "" until it is saved.
+  const [unsubmitted, setUnsubmitted] = useState<string | null>(null);
 
   /** Marks the order as sent before sending it, so a reload mid-send knows. A refused save was not
    *  sent, so its mark comes off again. */
-  async function save(event: FormEvent) {
-    keep(order, JSON.stringify(build()));
-    await form.submit(event);
+  async function save(andSubmit = false) {
+    if (blocked) return;
+    const input = build();
+    let orderId = "";
+    setUnsubmitted(andSubmit ? "" : null);
+    keep(order, JSON.stringify(input));
+    await action.run("create_order", input, data => {
+      orderId = (data as { order_id: string }).order_id;
+      // An order started since this one was sent stays kept.
+      if (readKept()?.sent === JSON.stringify(input)) sessionStorage.removeItem(key);
+      // The order is saved, so the form must not offer to save it again, nor keep a copy if it is changed.
+      setDraft({ order: blank, notice: null });
+      if (!andSubmit) router.push(`/orders/${orderId}`);
+    }, { refresh: !andSubmit });
     try {
       const kept = readKept();
       if (kept?.sent !== undefined && !unanswered(kept.sent)) writeOrderDraft(sessionStorage, key, { ...kept, sent: undefined });
     } catch { setDraft(current => ({ ...current, notice: NOT_KEPT })); }
+    if (!andSubmit || !orderId) return;
+    setUnsubmitted(orderId);
+    await action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`), { target: orderId });
   }
 
   function updateLine(index: number, patch: Partial<OrderDraft["lines"][number]>) {
@@ -169,13 +185,14 @@ export function OrderForm({
 
   return (
     <form onSubmit={event => {
-      // Guard keyboard/programmatic submits too; a disabled button alone is not the boundary.
-      if (blocked) { event.preventDefault(); event.stopPropagation(); return; }
-      void save(event);
+      event.preventDefault();
+      event.stopPropagation();
+      // save() refuses a blocked order too: a disabled button alone does not stop the keyboard.
+      return save();
     }} className="contents" aria-describedby={readiness.hint ? "order-form-hint" : undefined}>
       <NewOrderView feedback={<>
         {feedback}
-        {notice && E.info(<>{notice} {restored && <Button type="button" variant="ghost" size="sm" onClick={startOver}>Start over</Button>}</>, restored ? "note" : "alert")}
+        {notice && <DraftNotice onStartOver={restored ? startOver : undefined}>{notice}</DraftNotice>}
       </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
@@ -191,13 +208,15 @@ export function OrderForm({
         shipTo: shipToId => change({ shipToId }), source: fromLocationId => change({ fromLocationId }), destination: toLocationId => change({ toLocationId }),
         requestedShip: requestedShipDate => change({ requestedShipDate }), po: poNumber => change({ poNumber }), note: note => change({ note }), pickup: pickup => change({ pickup }),
         lineSku: (index, skuId) => updateLine(index, { skuId }), lineQty: (index, qty) => updateLine(index, { qty }),
-        addLine, removeLine,
+        addLine, removeLine, saveAndSubmit: () => save(true),
       }} messages={<>
         {readiness.hint && <p id="order-form-hint" className="text-sm text-muted-foreground">
           {readiness.hint} {readiness.goTo.map(part => typeof part === "string" ? part : <Link key={part.href} href={part.href} className="underline">{part.label}</Link>)}
         </p>}
-        <CommandFormMessage error={form.error} />
-      </>} submitting={form.submitting} disabled={blocked} reason={readiness.reason} />
+        {action.busy && unsubmitted && <p role="status" className="text-sm text-muted-foreground">The order is saved. Submitting it…</p>}
+        <CommandFormMessage error={action.error && failureText(action.error, action.failure?.kind === "unknown", unsubmitted)} />
+        {action.error && unsubmitted && <Link className="text-sm underline" href={`/orders/${unsubmitted}`}>Open the order</Link>}
+      </>} submitting={action.busy} disabled={blocked} reason={readiness.reason} />
     </form>
   );
 }

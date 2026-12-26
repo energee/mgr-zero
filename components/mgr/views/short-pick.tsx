@@ -16,12 +16,16 @@ export function ShortPickView({ model, footer, reason, reasonValue = "", onReaso
   countedValue?: string; onCounted?: (value: string) => void;
   messages?: ReactNode; submitting?: boolean; disabled?: boolean;
 }) {
+  const counted = countedValue ?? String(model.counted);
   return <>
     {E.fld("Order · source", model.source)}
-    {E.row(model.lineName, model.orderedLabel, <OrderQuantity label="Counted" value={countedValue ?? model.counted} onChange={onCounted} />, "w")}
+    {E.row(model.lineName, model.orderedLabel, <OrderQuantity label="Counted" value={counted} onChange={onCounted} />, "w")}
     {reason !== undefined ? reason : E.edit("Reason", reasonValue, "text", undefined, { onChange: onReason, required: true, "aria-label": "Reason" })}
     {E.ttl(model.resolveTitle)}
-    {E.info(<>Preview: order line {model.ordered} {E.arrow()} {model.counted}. Customer sees “adjusted”. The missing quantity is cancelled, not backordered. For a zero count, ask Sales or Admin to remove the line or cancel the order.</>)}
+    {/* A count of zero cannot be saved here (shortPickNeeds), so say who can clear the line. A blank count previews nothing. */}
+    {counted && E.info(Number(counted) === 0
+      ? "Nothing to pick? Ask Sales or Admin to remove the line or cancel the order."
+      : <>Order line {model.ordered} {E.arrow()} {counted}. The missing quantity is cancelled, not backordered, and the customer sees “adjusted”.</>)}
     {messages}
     {E.sp()}
     {footer !== undefined ? footer : E.pin(E.submit(model.verb, { reason: needs, submitting, disabled }))}

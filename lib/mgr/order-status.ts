@@ -57,7 +57,7 @@ export const ORDER_MOVES = {
   record_pick: ["confirmed", "picked"],
   ship_order: ["picked"],
   set_order_pickup: UNSHIPPED,
-  // A draft's date and PO change through update_draft_order.
+  // A draft's date, PO and ship-to change through update_draft_order.
   set_order_date_and_po: ["submitted", "confirmed", "picked"],
   cancel_order: UNSHIPPED,
 } satisfies Record<string, readonly OrderStatus[]>;

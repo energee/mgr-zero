@@ -2,6 +2,7 @@
 // a withheld submit names what is missing (#1122, #1128), an empty picker says
 // where to add the record (#1123), and a bad value is marked at its field
 // (#1121). Pure reason builders first, then the shared controls' aria wiring.
+import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -293,12 +294,12 @@ describe("per-form reasons", () => {
     ] };
     const qtys = { a: "3", b: "2", c: "4", d: "1" };
     const defaults = defaultShipAllocations(lines, qtys, available);
-    expect(defaults).toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "tap" }] });
+    expect(defaults).toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "tap" }], b: [], c: [], d: [] });
     expect(shipmentSourceNeeds(lines, qtys, defaults, available, true)).toEqual([
       "a source bin and lot for SKU b", "a source bin and lot for SKU c", "recorded stock of SKU d in a bin at the ship-from location",
     ]);
     expect(defaultShipAllocations(lines, qtys, { ...available, destinationBins: [...available.destinationBins, { id: "keg", name: "Keg room", location_id: "taproom" }] }))
-      .toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "" }] });
+      .toEqual({ a: [{ key: "cold:lot", qty: "3", toBinId: "" }], b: [], c: [], d: [] });
   });
 });
 
@@ -373,6 +374,26 @@ describe("field error", () => {
       expect(markup).toMatch(/id="cost-error"[^>]*>Enter a cost of zero or more\.</);
       expect(markup).not.toMatch(/ error="/);
     }
+  });
+
+  it("E.edit describes the field with its note, until an error replaces it", () => {
+    for (const type of ["text", "number"]) {
+      const field = (error?: string) => html(E.edit("Quantity", "5", type, undefined, { id: "qty", onChange: () => {}, note: "In purchase units.", error }));
+      expect(field()).toMatch(/<input[^>]*aria-describedby="qty-note"/);
+      expect(field()).toMatch(/<p[^>]*id="qty-note"[^>]*>In purchase units\.</);
+      expect(field("Enter a quantity.")).toMatch(/<input[^>]*aria-describedby="qty-error"/);
+      expect(field("Enter a quantity.")).not.toContain("In purchase units.");
+    }
+  });
+
+  it("marks a required field the same with an ⓘ beside its label", () => {
+    // globals.css prints "(required)" after the label it finds; an ⓘ moves the label one level down, into [data-help].
+    const css = readFileSync("app/globals.css", "utf8");
+    const marked = css.slice(0, css.indexOf('content: " (required)"')).split("}").at(-1)!;
+    for (const field of ['[data-slot="field"]:has(:required)', '[data-slot="field"][data-required="true"]']) {
+      for (const beside of ["", " > [data-help]"]) expect(marked).toContain(`${field}${beside} > [data-slot="field-label"]::after`);
+    }
+    expect(html(E.edit("Terms", "", "text", undefined, { required: true, help: "Days until due." }))).toMatch(/data-slot="field"[^>]*><div[^>]*data-help[^>]*><label[^>]*data-slot="field-label"/);
   });
 
   it("E.pick marks the field and links its message", () => {

@@ -40,9 +40,8 @@ function ChatPreviewGallery({ fixtures }: { fixtures: readonly ChatPreviewFixtur
  *  `fields`, `connection` and `delivery` slots draw the built-in view when
  *  left undefined and draw nothing when given `null`. `people` is the Linked
  *  people section (ChatLinkedPeopleView), drawn while Slack is connected (#1509).
- *  Reading overdue after is shown read-only and links back to Settings
- *  (`backHref`), because Brewery details owns it: it drives Today as well as
- *  Slack. The sample preview waits for a connected Slack (#1509). */
+ *  Reading overdue after is shown read-only and links to Production defaults,
+ *  which owns it: it drives Today as well as Slack. The sample preview waits for a connected Slack (#1509). */
 export function ChatSettingsView({ health, timezone, readingDueHours, configured = true, fields, connection, delivery, people, bot, previewFixtures = [], oauthError = false, installed = false, backHref, healthHref, disconnectHref, preferencesHref, channels = null, channel = "" }: {
   health: ChatHealth; timezone: string; readingDueHours: number; configured?: boolean; fields?: ReactNode; connection?: ReactNode; delivery?: ReactNode; people?: ReactNode; bot?: ReactNode; previewFixtures?: readonly ChatPreviewFixture[]; oauthError?: boolean; installed?: boolean;
   backHref?: string; healthHref?: string; disconnectHref?: string; preferencesHref?: string; channels?: { id: string; name: string }[] | null; channel?: string;
@@ -65,7 +64,7 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
       {health.destinations.map(destination => <div key={destination.id}>{E.row(`Operations channel · ${destination.channelId}`, `${destination.privacy.replaceAll("_", " ")} · ${destination.state}${destination.reason ? ` · ${destination.reason.replaceAll("_", " ")}` : ""}`)}</div>)}
       {decision.channelIssue && E.note(decision.recovery, "alert")}
       {fields !== undefined ? fields : <ChatSettingsFieldsView installation={installation} timezone={timezone} start={installation.quietStart?.slice(0, 5) ?? ""} end={installation.quietEnd?.slice(0, 5) ?? ""} channels={channels} channel={channel} configured={configured} delivery={null} />}
-      {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Brewery details`, "", undefined, backHref)}
+      {E.nav("Reading overdue after", `${plural(readingDueHours, "hour")} · set in Production defaults`, "", undefined, "/settings/production")}
       {E.nav("Health", `${health.queue.retrying ?? "unavailable"} retrying · ${health.queue.queued ?? "unavailable"} queued`, "", undefined, healthHref)}
       {people}
     </>}

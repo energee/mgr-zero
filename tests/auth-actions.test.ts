@@ -96,6 +96,11 @@ describe("set new password", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 
+  it.each([["/portal", "/reset?expired=1&portal=1"], ["/orders", "/reset?expired=1"]])("asks for a new link on the right side when the session has ended (next=%s)", async (next, destination) => {
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: { code: "session_not_found" } });
+    await expect(savePassword(changeForm({ next }))).rejects.toThrow(new Error(`redirect:${destination}`));
+  });
+
   it("refuses mismatched confirmation before reauthentication or update", async () => {
     await expect(savePassword(changeForm({ confirmPassword: "a typo" }))).rejects.toThrow(new Error("redirect:/password?error=confirmPassword"));
     expect(verifyCurrentPassword).not.toHaveBeenCalled();

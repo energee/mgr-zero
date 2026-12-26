@@ -3,18 +3,17 @@ title: "Customer portal"
 description: "The operations a customer portal user may call."
 ---
 
-Callers with the `customer` role are portal users, not staff. They see only
-their own customer's data, and these are the only operations that role can call.
-The scope is enforced server-side, not by which operations the client chooses
-to show.
+Callers with the `customer` role are portal users, not staff. These are the only
+operations that role can call, and the server limits them to their own customer's
+data.
 
 A portal user sees their customer's id and name, its ship-to addresses, and the
 prices for their own catalog. Customer bookkeeping, tax, license, and payment terms,
 and the brewery's full price grid, are never returned to a portal user.
 
-Portal orders are wholesale orders shipped from the brewery's warehouse, and
-they move through the same lifecycle staff orders do. A portal user drafts,
-updates, and submits. Confirming, picking, and shipping stay with the brewery.
+Portal orders are wholesale orders shipped from the brewery's warehouse, with the
+same lifecycle as [staff orders](/docs/api/orders). A portal user drafts, updates and
+submits. The brewery confirms, picks and ships.
 
 `get_portal_account` returns `fulfillmentSource: null` if the brewery has not
 selected a shipping location or the selected location is no longer a warehouse.
@@ -22,11 +21,14 @@ Do not offer a new save or submission until the brewery selects a valid source.
 
 Order and invoice history queries support cursor or numbered paging; see [History paging](/docs/api#history-paging).
 
-Portal invoice results expose legacy `paid_at` only as a confirmation/state marker. Do not render it as a settlement date: older values may be invoice edit times, and new confirmations use sync time. Use current balance and remote state for payable status. Partial payments remain due, and credit-only closure is settled rather than paid. The portal supplies no actual payment date for one or multiple payments. For an invoice paid in full by payments the brewery recorded in MGR, `paid_at` is the brewery-local start of the day the last payment was received.
+`paid_at` marks payment, not a settlement date; see [Invoice balances and payment state](/docs/api/orders#invoice-balances). Do not show it as a payment date. The exception is an invoice paid in full by payments the brewery recorded in MGR: `paid_at` is then the brewery-local start of the day the last payment was received. The payment page opens through [Portal invoice payment](/docs/api#pay-invoice).
 
-`settled_without_payment` is `true` for a credit-only closure: credit memos alone cover the invoice, no cash payment is recorded in MGR, and QuickBooks holds no copy of the invoice. It is `false` otherwise, including for a written-off invoice or one with a pending or pushed QuickBooks push. The field appears on each invoice in `portal_invoices`, on `portal_invoice`, and on the invoice inside `portal_order`'s shipment. Show `Settled` when it is `true`.
+Two flags appear on each invoice in `portal_invoices`, on `portal_invoice`, and on the invoice inside `portal_order`'s shipment:
 
-`no_payment_due` appears in the same three responses. It is `true` for a live, no-charge invoice managed by MGR with no payments or credits applied. Show **No payment due**, not **Paid** or **Unpaid**. A credit balance or accounting review takes precedence. A missing QuickBooks balance alone does not mean there is nothing to pay.
+- `settled_without_payment`: show `Settled` when it is `true`. Credit memos alone cover the invoice, no cash payment is recorded in MGR, and QuickBooks holds no copy of it. It is `false` otherwise, including for a written-off invoice or one with a pending or pushed QuickBooks push.
+- `no_payment_due`: show **No payment due**, not **Paid** or **Unpaid**, when it is `true`. It marks a live, no-charge invoice managed by MGR with no payments or credits applied. A credit balance or accounting review takes precedence. A missing QuickBooks balance alone does not mean there is nothing to pay.
+
+Each order line in `portal_orders` and `portal_order` carries its frozen keg charges, in cents per keg: `one_way_fee_cents`, and `deposit_cents` with `deposit_name`. They are `null` when the line has none. Deposits are set when the order is submitted, so a draft has none yet. Once the order is invoiced, `one_way_fee_cents` is `null` on a line with accepted kegs whose invoice billed no fee.
 
 {/* ops:portal */}
 

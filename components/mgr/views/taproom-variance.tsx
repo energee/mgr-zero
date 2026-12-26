@@ -8,11 +8,11 @@ import { VARIANCE_WEEK_TABS, varianceBbl as bbl, varianceReason as reason, type 
 export function TaproomVarianceView({ model }: { model: TaproomVarianceViewModel }) {
   const report = model.report;
   return <>
-    <TaproomHeader title="Variance by brand" backHref={model.backHref} countHref={model.countHref} boardHref={model.boardHref} locations={model.locations} location={model.location} />
+    <TaproomHeader title="Variance by brand" help={E.help("Variance is expected minus actual. A dash means a value is unavailable.")} backHref={model.backHref} countHref={model.countHref} boardHref={model.boardHref} locations={model.locations} location={model.location} />
     <TabBar names={[...VARIANCE_WEEK_TABS]} on={model.weeks === 12 ? 1 : 0} cls="w-full" hrefs={model.weekHrefs} label="Report window" />
     {!report ? noTaproomLocations(model.locationsHref) : <>
       {report.rows.length === 0 ? E.blank(report.reason === "no_completed_periods" ? "No completed count periods in this window" : "No comparable brand totals yet") : E.tbl(["Brand", "Expected", "Actual", "Destroyed", "Variance"], report.rows.map(row => [row.brand_name, bbl(row.expected_bbl), bbl(row.actual_bbl), bbl(row.destroyed_bbl), bbl(row.variance_bbl)]), ["l", "r", "r", "r", "r"])}
-      <p className="text-sm text-muted-foreground">Completed count endings {formatDate(report.window_start)} through {formatDate(report.window_end)} · as of <time dateTime={report.as_of}>{formatDateTime(report.as_of, model.timeZone)}</time>. Variance is expected minus actual.</p>
+      <p className="text-sm text-muted-foreground">Completed count endings {formatDate(report.window_start)} through {formatDate(report.window_end)} · as of <time dateTime={report.as_of}>{formatDateTime(report.as_of, model.timeZone)}</time></p>
       {report.rows.map(row => <div key={row.brand_id} className="rounded-xl border p-3 text-sm">
         <p className="font-medium">{row.brand_name} · {plural(row.compared_periods, "completed period")}</p>
         <p className="text-muted-foreground">{bbl(row.excluded_bbl)} excluded outside inventory · {bbl(row.unattributed_bbl)} unattributed{row.split ? " · overlapping taps split expected volume" : ""}</p>
@@ -21,12 +21,11 @@ export function TaproomVarianceView({ model }: { model: TaproomVarianceViewModel
       {report.periods.length > 0 && <section aria-labelledby="periods-heading"><h2 id="periods-heading" className="text-lg font-semibold">Count periods</h2>
         {report.periods.map(period => <article key={period.count_id} className="border-b py-3 text-sm">
           <p className="font-medium">Count {formatDate(period.counted_on)}</p>
-          <p className="text-muted-foreground">{period.starts_at ? <><time dateTime={period.starts_at}>{formatDateTime(period.starts_at, model.timeZone)}</time> (exclusive)</> : "No starting count"} through <time dateTime={period.ends_at}>{formatDateTime(period.ends_at, model.timeZone)}</time> (inclusive){period.starts_before_window ? " · period begins before this report window" : ""}</p>
-          <p>Expected {bbl(period.expected_bbl)} · actual frozen count depletion {bbl(period.actual_bbl)} · destroyed {bbl(period.destroyed_bbl)} · variance {bbl(period.expected_bbl === null ? null : Number(period.expected_bbl) - Number(period.actual_bbl))}</p>
+          <p className="text-muted-foreground">{period.starts_at ? <time dateTime={period.starts_at}>{formatDateTime(period.starts_at, model.timeZone)}</time> : "No starting count"} through <time dateTime={period.ends_at}>{formatDateTime(period.ends_at, model.timeZone)}</time>{period.starts_before_window ? " · period begins before this report window" : ""}</p>
+          <p>Expected {bbl(period.expected_bbl)} · actual {bbl(period.actual_bbl)} · destroyed {bbl(period.destroyed_bbl)} · variance {bbl(period.expected_bbl === null ? null : Number(period.expected_bbl) - Number(period.actual_bbl))}</p>
           <p className="text-muted-foreground">{reason(period.reason)} · coverage {period.coverage_complete ? "complete" : "incomplete"} · {plural(period.unmapped_lines, "unmapped POS line")}</p>
         </article>)}
       </section>}
-      {E.info("A dash means a value is unavailable.")}
     </>}
   </>;
 }
