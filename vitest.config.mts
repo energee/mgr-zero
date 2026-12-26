@@ -44,6 +44,7 @@ const pureTests = [
   "tests/delivery-action-target.test.ts",
   "tests/production-workflow.test.ts",
   "tests/production-form-lifecycle.test.ts",
+  "tests/brew-day-tabs.test.ts",
   "tests/schedule-run-link.test.ts",
   "tests/reporting-workflow.test.ts",
   "tests/supply-workflow.test.ts",
