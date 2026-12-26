@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { PackagingRunsView } from "../components/mgr/views/packaging-runs";
 import { PackagingCloseFields, PackagingCountCorrection } from "../components/mgr/views/close-packaging-run";
 import { PackagingMaterialActuals, PackagingMaterialCorrection } from "../components/mgr/views/packaging-materials";
@@ -535,21 +536,21 @@ describe("packaging views", () => {
   });
 
   // #1125: copy and labels only; repack has no damage input.
-  it("labels the Repack fields and says plainly that repack records no damage", () => {
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
+  it("labels the Repack fields and says on the page that repack records no damage", () => {
+    const view = createElement(RepackView, { model: repackCase, footer: null });
+    const html = htmlOf(view);
     const forId = /<label[^>]*for="([^"]+)"[^>]*>Packages to repack<\/label>/.exec(html)?.[1];
     expect(forId).toBeTruthy();
     expect(html).toMatch(new RegExp(`<input[^>]*id="${forId}"`));
     expect(html).toMatch(/>Package to break down</);
     expect(html).not.toMatch(/Damaged on break/);
-    expect(html).toContain("Repack doesn’t record damage");
+    expect(html).toMatch(/<input[^>]*aria-describedby="[^"]+-qty-note"/);
+    expect(html).toContain(">Repack does not record damage.<");
+    expect(helpTexts(view)["Packages to repack"]).toMatch(/Up to two decimal places, and what it makes must fit two as well\.$/);
   });
 
-  it("explains Untracked stock where the Lot picker offers it, tied to the picker", () => {
+  it("explains Untracked stock beside the Lot picker that offers it", () => {
     // The inventory fixture carries the lot list, so the frame shows the picker and its help.
-    const html = htmlOf(createElement(RepackView, { model: repackCase, footer: null }));
-    const id = /<p[^>]*id="([^"]+)"[^>]*>Untracked stock is stock recorded without a lot\./.exec(html)?.[1];
-    expect(id).toBeTruthy();
-    expect(html).toMatch(new RegExp(`<button[^>]*aria-label="Lot"[^>]*aria-describedby="${id}"|<button[^>]*aria-describedby="${id}"[^>]*aria-label="Lot"`));
+    expect(helpTexts(createElement(RepackView, { model: repackCase, footer: null })).Lot).toBe("Untracked stock was recorded without a lot. If this bin holds lotted packages, pick their lot.");
   });
 });

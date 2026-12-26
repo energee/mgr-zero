@@ -18,7 +18,8 @@ export function KegBalanceView({
 }) {
   return (
     <>
-      {E.back("Keg fleet", model.customer, undefined, model.backHref)}
+      {/* Record return sits on each row, so its note waits for one. */}
+      {E.back("Keg fleet", model.customer, undefined, model.backHref, !model.empty && E.help("Record return takes back empty kegs. Beer coming back uses Return shipment."))}
       {E.num(model.kegs, model.deposits)}
       {model.empty
         ? E.blank(model.empty)
@@ -38,8 +39,6 @@ export function KegBalanceView({
         ))}
       {model.rows.some(row => row.warning) && E.info(KEG_DEPOSIT_RECOVERY)}
       {footer}
-      {/* Record return sits on each row, so the note waits for one. */}
-      {!model.empty && E.info("Beer returns use Return shipment. Record return records empty kegs coming back.")}
     </>
   );
 }
