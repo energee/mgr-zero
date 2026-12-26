@@ -341,6 +341,60 @@ describe("a change that replaces every line of a record", () => {
     expect(rows.find(r => r.field === "lines[0].unitCostCents")).toMatchObject({ value: "Contract price", before: 450 });
   });
 
+  describe("a purchase order line's contract and expected lot", () => {
+    let numbered: string, unnumbered: string, otherUnnumbered: string, linePoId: string;
+    const contract = async (extra: object) => ((await runCommand("upsert_material_contract", { vendorId, materialId: floorMaltId, qtyCommitted: 100, unitCostCents: 400, ...extra }, adminCtx)) as { id: string }).id;
+    const label = async (line: object) => labelProposal(adminCtx, "update_purchase_order", { poId: linePoId, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, ...line }] });
+    const compared = (rows: Awaited<ReturnType<typeof labelProposal>>, field: string) => {
+      const row = rows.find(r => r.field === field);
+      return row && { value: row.value, before: row.before };
+    };
+
+    beforeAll(async () => {
+      numbered = await contract({ contractNo: "C-9" });
+      unnumbered = await contract({});
+      otherUnnumbered = await contract({});
+      linePoId = ((await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" }] }, adminCtx)) as { id: string }).id;
+    });
+
+    it("shows an omitted contract, lot and cost as cleared, and no contract price for a line that loses its contract", async () => {
+      const rows = await label({});
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: null, before: "C-9 · Floor malt from Line vendor" });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: null, before: "LOT-A" });
+      expect(compared(rows, "lines[0].unitCostCents")).toEqual({ value: null, before: 450 });
+    });
+
+    it("names both contracts and lots when they change", async () => {
+      const rows = await label({ unitCostCents: 450, contractId: unnumbered, expectedLotCode: "LOT-B" });
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: "Contract · Floor malt from Line vendor", before: "C-9 · Floor malt from Line vendor" });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: "LOT-B", before: "LOT-A" });
+    });
+
+    it("tells a different contract of the same name from an unchanged one", async () => {
+      const po = await runCommand("create_purchase_order", { vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: unnumbered }] }, adminCtx) as { id: string };
+      const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ materialId: floorMaltId, qtyOrdered: 10, contractId: otherUnnumbered }] });
+      expect(compared(rows, "lines[0].contractId")).toEqual({ value: "Contract · Floor malt from Line vendor", before: "Contract · Floor malt from Line vendor (a different record)" });
+    });
+
+    it("reads an unchanged line as unchanged", async () => {
+      const rows = await label({ unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" });
+      for (const name of ["qtyOrdered", "unitCostCents", "contractId", "expectedLotCode"]) {
+        const row = compared(rows, `lines[0].${name}`)!;
+        expect(row.before, name).toBe(row.value);
+      }
+      expect(removed(rows)).toEqual([]);
+    });
+
+    it("pairs lines that match exactly before any other line of the same material and quantity", async () => {
+      const first = { materialId: floorMaltId, qtyOrdered: 10, unitCostCents: 450, contractId: numbered, expectedLotCode: "LOT-A" };
+      const second = { ...first, expectedLotCode: "LOT-B" };
+      const po = await runCommand("create_purchase_order", { vendorId, lines: [first, second] }, adminCtx) as { id: string };
+      const rows = await labelProposal(adminCtx, "update_purchase_order", { poId: po.id, vendorId, lines: [{ ...first, expectedLotCode: "LOT-C" }, first] });
+      expect(compared(rows, "lines[0].expectedLotCode")).toEqual({ value: "LOT-C", before: "LOT-B" });
+      expect(compared(rows, "lines[1].expectedLotCode")).toEqual({ value: "LOT-A", before: "LOT-A" });
+    });
+  });
+
   it("lists a packaging run's removed outputs, but only when the change replaces them", async () => {
     const run = await runCommand("schedule_packaging_run", { brandId, plannedOn: "2027-01-05", outputs: [{ skuId, qtyPlanned: 24 }] }, adminCtx) as { id: string };
     const emptied = await labelProposal(adminCtx, "update_packaging_run", { runId: run.id, outputs: [] });

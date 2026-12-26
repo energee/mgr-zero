@@ -142,14 +142,17 @@ const ORDER_LINES_REPLACED: LinesReplaced = { record: "orderId", list: "lines", 
 const LINES_REPLACED: Record<string, LinesReplaced> = {
   update_draft_order: ORDER_LINES_REPLACED,
   adjust_order_lines: ORDER_LINES_REPLACED,
-  update_purchase_order: { record: "poId", list: "lines", item: "materialId", quantity: "qtyOrdered", columns: { qtyOrdered: "qty_ordered", unitCostCents: "unit_cost_cents" } },
+  update_purchase_order: {
+    record: "poId", list: "lines", item: "materialId", quantity: "qtyOrdered",
+    columns: { qtyOrdered: "qty_ordered", unitCostCents: "unit_cost_cents", contractId: "contract_id", expectedLotCode: "expected_lot_code" },
+  },
   update_packaging_run: { record: "runId", list: "outputs", item: "skuId", quantity: "qtyPlanned", columns: { qtyPlanned: "qty_planned" } },
 };
 
 /** The current lines read with each kind of record LINES_REPLACED edits, as its `lines`. */
 const CURRENT_LINES: Record<string, string> = {
   order: "lines:order_lines(sku_id, qty_ordered)",
-  po: "lines:purchase_order_lines(material_id, qty_ordered, unit_cost_cents)",
+  po: "lines:purchase_order_lines(material_id, qty_ordered, unit_cost_cents, contract_id, expected_lot_code)",
   packaging_run: "lines:packaging_run_outputs(sku_id, qty_planned)",
 };
 
@@ -172,27 +175,43 @@ function editedRecord({ command, input, before = true }: Proposal) {
   return before && typeof id === "string" && kind ? { id, kind } : null;
 }
 
+/** Whether an input's id and a stored one name the same record. The database compares ids in any letter case. */
+const sameId = (id: unknown, stored: unknown) => (typeof id === "string" ? id.toLowerCase() : null) === stored;
+
 /** Matches each proposed line to the current line it replaces. `befores` holds what each compared field is now, by its
  * place in the input ("lines[0].qty"). `omitted` are the filled fields a kept line leaves out. `removed` are the current
- * lines left unmatched. A purchase order may hold one material twice, so a line of the same quantity matches first. */
+ * lines left unmatched. A purchase order may hold one material twice, so every exact match is paired first, then lines
+ * of the same quantity, then the rest in order. Two changed lines alike in material and quantity may therefore each
+ * show the other's old contract or lot. The number of lines removed is right either way. */
 function compareLines({ list, item, quantity, columns }: LinesReplaced, input: Row, record: Row) {
   const befores = new Map<string, unknown>();
   const omitted: { at: string; name: string; value: unknown }[] = [];
   const proposed = input[list] as Row[] | undefined;
   if (!proposed) return { befores, omitted, removed: [] };
+
+  const stored = { [item]: column(item), ...columns };
+  const isSame = (line: Row, current: Row, name: string) =>
+    (isIdField(name) ? sameId(line[name], current[stored[name]]) : (line[name] ?? null) === current[stored[name]]);
   const unmatched = [...record.lines as Row[]];
-  proposed.forEach((line, index) => {
-    const sameItem = unmatched.filter(current => current[column(item)] === String(line[item]).toLowerCase());
-    const current = sameItem.find(current => current[columns[quantity]] === line[quantity]) ?? sameItem[0];
-    if (!current) return;
-    unmatched.splice(unmatched.indexOf(current), 1);
-    for (const [name, stored] of Object.entries(columns)) {
-      const at = `${list}[${index}].${name}`;
-      befores.set(at, current[stored]);
-      // Only a purchase order line's cost is optional. Its contract sets a cost left out; without one the cost is lost.
-      if (line[name] === undefined && current[stored] !== null) omitted.push({ at, name, value: line.contractId ? "Contract price" : null });
+  const matches = new Map<number, Row>();
+  for (const names of [[item, ...Object.keys(columns)], [item, quantity], [item]]) {
+    for (const [index, line] of proposed.entries()) {
+      const current = matches.has(index) ? undefined : unmatched.find(candidate => names.every(name => isSame(line, candidate, name)));
+      if (!current) continue;
+      matches.set(index, current);
+      unmatched.splice(unmatched.indexOf(current), 1);
     }
-  });
+  }
+
+  for (const [index, current] of matches) for (const name of Object.keys(columns)) {
+    const at = `${list}[${index}].${name}`;
+    const line = proposed[index];
+    const held = current[columns[name]];
+    befores.set(at, held);
+    // A purchase order line's cost, contract and expected lot are optional, and the save clears one left out.
+    // The exception is a cost: a line that names a contract takes the contract's price.
+    if (line[name] === undefined && held !== null) omitted.push({ at, name, value: name === "unitCostCents" && line.contractId ? "Contract price" : null });
+  }
   return { befores, omitted, removed: unmatched.map(line => ({ id: line[column(item)] as string, qty: line[columns[quantity]] })) };
 }
 
@@ -271,7 +290,10 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
   // `kinds` says which records can name the before, when it is an id.
   const beforeOf = (at: string): { before?: unknown; kinds: string[] } => {
     if (at === "id" || !record) return { kinds: [] };
-    if (lines?.befores.has(at)) return { before: lines.befores.get(at), kinds: [] };
+    if (lines?.befores.has(at)) {
+      const name = at.split(".").at(-1)!;
+      return { before: lines.befores.get(at), kinds: isIdField(name) ? idFieldKinds(commandName, name) : [] };
+    }
     if (column(at) in record) return { before: record[column(at)], kinds: isIdField(at) ? idFieldKinds(commandName, at) : [] };
     const viaId = `${column(at)}_id`;
     return viaId in record && at in LABELS ? { before: record[viaId], kinds: [at] } : { kinds: [] };
@@ -306,7 +328,10 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
         if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
         if (id === null) return row;
         const name = nameIn(idFieldKinds(commandName, field.name), id);
-        return name ? { ...row, value: name } : { ...row, value: `Unrecognised record ${id}`, warning: true };
+        if (!name) return { ...row, value: `Unrecognised record ${id}`, warning: true };
+        // Two records can share a name, as contracts with no number do. The card must not call that unchanged.
+        if (row.before === name && !sameId(id, held)) row.before = `${name} (a different record)`;
+        return { ...row, value: name };
       });
       const removedRows = (lines?.removed ?? []).map(({ id, qty }, index): ProposalRow => {
         const quantity = leaves.find(leaf => leaf.name === replaced.quantity)!;
