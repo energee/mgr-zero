@@ -1,0 +1,114 @@
+// tests/new-recipe-draft.test.ts — a recipe being created is kept in the tab like a saved recipe's
+// changes (#2467): fields and sheet come back, Discard and creating it clear them, and a recipe whose
+// sheet failed to save is kept under the recipe that now exists, so New recipe cannot create it twice.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type * as ReactModule from "react";
+import type { ReactElement } from "react";
+
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), setError: vi.fn() }));
+vi.mock("react", async importOriginal => ({
+  ...await importOriginal<typeof ReactModule>(),
+  // State kept between renders of one editor; `slots = []` is a fresh visit to the page.
+  useState: (initial: unknown) => {
+    const slot = harness.next++;
+    if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
+    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
+  },
+  useEffect: (effect: () => void) => { harness.effects.push(effect); },
+}));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, replace: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
+
+import { RecipeEditor } from "@/app/(app)/recipes/[id]/recipe-version-form";
+import { NewRecipeFieldsView, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
+import { RecipeView } from "@/components/mgr/views/recipe";
+
+type Node = ReactElement<Record<string, unknown> & { children?: unknown }>;
+/** The first drawn element of `type` under `node`. */
+function find(node: unknown, type: unknown): Node | undefined {
+  if (Array.isArray(node)) return node.map(child => find(child, type)).find(Boolean);
+  if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+  const element = node as Node;
+  return element.type === type ? element : find(element.props.children, type);
+}
+/** The words drawn under `node`, without rendering its components. */
+function words(node: unknown): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(words).join(" ");
+  return node && typeof node === "object" && "props" in node ? words((node as Node).props.children) : "";
+}
+type Props = Parameters<typeof RecipeEditor>[0];
+const page: Props = { title: "New recipe", backHref: "/recipes", brands: [{ id: "b1", name: "Hazy IPA" }], materials: [], profiles: [], unit: "plato", costs: {}, measurements: [] };
+
+function render(props: Props = page) {
+  harness.next = 0;
+  harness.effects = [];
+  const view = find(RecipeEditor(props), RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
+  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void } | undefined;
+  const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
+  return { fields, ferment, controls: view.controls!, notice: words(view.parentForm) };
+}
+/** Open the page again in the same tab: new state, then what runs once it has loaded. */
+function visit(props?: Props) {
+  harness.slots = [];
+  render(props);
+  harness.effects.forEach(effect => effect());
+  return render(props);
+}
+const primary = { name: "Primary", kind: "primary", tempF: 66, days: 7 };
+const typed: NewRecipeValues = { name: "Harvest ale", brandId: "", note: "Wet hops", baseId: "" };
+const kept = () => [...tab.keys()];
+let tab: Map<string, string>;
+
+beforeEach(() => {
+  tab = new Map();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
+  harness.run.mockReset(); harness.push.mockReset(); harness.setError.mockReset();
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it("restores the fields and the sheet of a new recipe, and says so", () => {
+  visit().fields!.onChange(typed);
+  render().ferment.onChange([primary]);
+  const again = visit();
+  expect(again.fields!.values).toEqual(typed);
+  expect(again.ferment.stages).toEqual([primary]);
+  expect(again.notice).toContain("Restored your unsaved changes");
+});
+
+it("keeps nothing for an untouched page, which offers no Discard", () => {
+  const { controls, notice } = visit();
+  expect(kept()).toEqual([]);
+  expect(controls.onDiscard).toBeUndefined();
+  expect(notice).not.toContain("Restored");
+});
+
+it("Discard clears the kept recipe, so the page starts blank", () => {
+  visit().fields!.onChange(typed);
+  render().controls.onDiscard!();
+  expect(kept()).toEqual([]);
+  expect(render().fields!.values.name).toBe("");
+  expect(visit().fields!.values.name).toBe("");
+});
+
+it("clears the kept recipe once it is created", async () => {
+  visit().fields!.onChange(typed);
+  harness.run.mockImplementation(async (name: string, _input: unknown, done: (data: unknown) => void) => { done(name === "create_recipe" ? { id: "r1" } : {}); return true; });
+  render().controls.onSubmit();
+  await vi.waitFor(() => expect(harness.push).toHaveBeenCalledWith("/recipes/r1"));
+  expect(kept()).toEqual([]);
+});
+
+it("moves the sheet to the created recipe when only the sheet fails to save", async () => {
+  visit().fields!.onChange(typed);
+  render().ferment.onChange([primary]);
+  harness.run.mockImplementation(async (name: string, _input: unknown, done: (data: unknown) => void) => { if (name === "create_recipe") done({ id: "r1" }); return name === "create_recipe"; });
+  render().controls.onSubmit();
+  await vi.waitFor(() => expect(harness.run).toHaveBeenCalledTimes(2));
+  // New recipe is blank again, so it cannot create the same recipe twice.
+  expect(visit().fields!.values.name).toBe("");
+  const created = visit({ ...page, title: "Harvest ale", recipeId: "r1" });
+  expect(created.ferment.stages).toEqual([primary]);
+  expect(created.notice).toContain("Restored your unsaved changes");
+});

@@ -5,8 +5,10 @@
 // so it has its own schema. The editor starts as the current saved copy
 // (versionToDraft), so the sheet counts as changed only once it differs from
 // that copy (shouldKeepDraft): that is when the page shows its save bar, when
-// the draft is kept, and whether Use this again has anything to load.
+// the draft is kept, and whether Use this again has anything to load. A recipe
+// being created is kept too, with the fields above its sheet (#2467).
 import { z } from "zod";
+import type { NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
 import { INGREDIENT_STAGES } from "./recipe-process-view";
 import type { RecipeDraft } from "./recipe-view";
@@ -28,26 +30,28 @@ const draftShape = z.object({
     additions: z.array(z.object({ materialId: z.string(), qty: z.number(), unit: z.string(), stage: z.string() })),
   }),
 }) satisfies z.ZodType<RecipeDraft>;
-const keptDraft = z.object({ baseVersionId: z.string().nullable(), draft: draftShape });
+// The fields above a new recipe's sheet; a saved recipe keeps none.
+const parentShape = z.object({ name: z.string(), brandId: z.string(), note: z.string(), baseId: z.string() }) satisfies z.ZodType<NewRecipeValues>;
+const keptDraft = z.object({ baseVersionId: z.string().nullable(), draft: draftShape, parent: parentShape.optional() });
 type DraftStorage = Pick<Storage, "setItem">;
 
-/** A kept draft is private to this actor, brewery, recipe and browser tab. */
-export function recipeDraftKey(context: CommandContextExpectation, recipeId: string) {
+/** A kept draft is private to this actor, brewery, recipe and browser tab. A recipe not created yet has no id: "new". */
+export function recipeDraftKey(context: CommandContextExpectation, recipeId = "new") {
   return `mgr:recipe-draft:${context.actorId}:${context.breweryId}:${recipeId}`;
 }
 
 /** The kept draft, or null when nothing is stored. A draft started from another
  *  version comes back with stale: true, so the form can say so rather than drop
  *  the brewer's work. A malformed record throws; the form decides what to do. */
-export function readRecipeDraft(saved: string | null, baseVersionId: string | null): { draft: RecipeDraft; stale: boolean } | null {
+export function readRecipeDraft(saved: string | null, baseVersionId: string | null): { draft: RecipeDraft; parent?: NewRecipeValues; stale: boolean } | null {
   if (saved === null) return null;
   const kept = keptDraft.parse(JSON.parse(saved));
-  return { draft: kept.draft, stale: kept.baseVersionId !== baseVersionId };
+  return { draft: kept.draft, parent: kept.parent, stale: kept.baseVersionId !== baseVersionId };
 }
 
 /** Keep the draft with the version it started from. Storage errors reach the form. */
-export function writeRecipeDraft(storage: DraftStorage, key: string, baseVersionId: string | null, draft: RecipeDraft) {
-  storage.setItem(key, JSON.stringify({ baseVersionId, draft }));
+export function writeRecipeDraft(storage: DraftStorage, key: string, baseVersionId: string | null, draft: RecipeDraft, parent?: NewRecipeValues) {
+  storage.setItem(key, JSON.stringify({ baseVersionId, draft, parent }));
 }
 
 /** True once the brewer has changed the draft from the copy it started as. An untouched

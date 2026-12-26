@@ -25,8 +25,9 @@
 // Recipe name sheet, whose Save runs update_recipe and says it saved; the
 // note keeps the source record id the page hides (storedRecipeNote). An unsaved change is kept in sessionStorage per actor, brewery
 // and recipe (lib/mgr/recipe-draft.ts), written as each change is made,
-// restored with a notice on return, and cleared on save; /recipes/new keeps
-// none, since there is no recipe to key it by yet. Use this again arrives as
+// restored with a notice on return, and cleared on save. /recipes/new keeps its
+// sheet and parent fields the same way, until create_recipe has saved the
+// recipe: from then on the sheet is kept under that recipe. Use this again arrives as
 // `loaded`: an earlier copy shown as an unsaved change, kept like any other,
 // with ?from dropped from the address so a reload restores it. Save changes
 // runs create_recipe_version, disabled with draftBlocker's reason until the
@@ -62,7 +63,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
 import { RecipeView } from "@/components/mgr/views/recipe";
-import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand } from "@/components/mgr/views/new-recipe";
+import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { brandPickOptions } from "@/lib/mgr/labels";
@@ -127,7 +128,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const nameAction = useCommandAction();
   const baseAction = useCommandAction();
   const context = useCommandContext();
-  const key = recipeId === undefined ? null : recipeDraftKey(context, recipeId);
+  const key = recipeDraftKey(context, recipeId);
+  const creating = recipeId === undefined;
   const start = initial ?? BLANK_DRAFT;
   const [parent, setParent] = useState(BLANK_RECIPE);
   const [draft, setDraft] = useState(loaded?.draft ?? start);
@@ -139,7 +141,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
 
   const { setError } = action;
   useEffect(() => {
-    if (key === null) return;
     const settle = () => {
       if (loaded) {
         // Use this again: keep the loaded copy as this tab's unsaved change, then drop ?from from the address,
@@ -160,32 +161,51 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         // A record that cannot be read is dropped; starting from the saved recipe is safe,
         // because that is what the brewer started the change from.
         sessionStorage.removeItem(key);
-        setError("Your unsaved changes could not be read; starting from the saved recipe.");
+        setError(creating ? "Your unsaved recipe could not be read; starting from a blank one." : "Your unsaved changes could not be read; starting from the saved recipe.");
         return;
       }
       if (!kept) return;
       setDraft(kept.draft);
+      if (kept.parent) setParent(kept.parent);
       // The Use this again notice stays: this also runs once ?from is dropped, on the copy it just kept.
       const restored = kept.stale ? "Restored your unsaved changes. The recipe has been saved again since you made them." : "Restored your unsaved changes";
       setNotice((shown) => shown ?? restored);
     };
     settle();
-  }, [key, baseVersionId, loaded, recipeId, router, setError]);
+  }, [key, baseVersionId, creating, loaded, recipeId, router, setError]);
 
-  // Every change goes through here and is kept as it is made, so mounting writes only for Use this again.
+  // A parent that saved before its sheet failed is kept, so a retry writes
+  // only the sheet instead of a second recipe; the parent fields lock at
+  // that point, and the name and note are edited on the recipe's own page.
+  const [createdId, setCreatedId] = useState(recipeId);
+  const parentLocked = creating && createdId !== undefined;
+
+  /** Whether the brewer has changed anything: the sheet, or a field above a recipe not created yet. */
+  function changed(sheet: RecipeDraft, fields: NewRecipeValues) {
+    return shouldKeepDraft(start, sheet) || Object.values(fields).some(Boolean);
+  }
+  // Every change is kept as it is made, so mounting writes only for Use this again.
   // An untouched copy is not kept: its key is removed, so returning shows no notice.
+  function keep(sheet: RecipeDraft, fields: NewRecipeValues, id = createdId) {
+    const keptAt = recipeDraftKey(context, id);
+    try {
+      if (changed(sheet, fields)) writeRecipeDraft(sessionStorage, keptAt, baseVersionId, sheet, id === undefined ? fields : undefined);
+      else sessionStorage.removeItem(keptAt);
+    } catch { setError(NOT_KEPT); }
+  }
   function change(patch: Partial<RecipeDraft>) {
     const next = { ...draft, ...patch };
     setDraft(next);
-    if (key === null) return;
-    try {
-      if (shouldKeepDraft(start, next)) writeRecipeDraft(sessionStorage, key, baseVersionId, next);
-      else sessionStorage.removeItem(key);
-    } catch { setError(NOT_KEPT); }
+    keep(next, parent);
+  }
+  function changeParent(next: NewRecipeValues) {
+    setParent(next);
+    keep(draft, next);
   }
   function discard() {
-    if (key !== null) sessionStorage.removeItem(key);
+    sessionStorage.removeItem(key);
     setDraft(start);
+    setParent(BLANK_RECIPE);
     setNotice(null);
     // A failed save's message, or the warning that the change could not be kept, is about the change just dropped.
     setError(null);
@@ -209,7 +229,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   }
   // A brand made in the New brand sheet: a saved recipe links it at once, a new one picks it for its create.
   function brandCreated(id: string) {
-    if (recipeId === undefined) { setParent((p) => ({ ...p, brandId: id })); toast.success("Brand created"); return; }
+    if (recipeId === undefined) { changeParent({ ...parent, brandId: id }); toast.success("Brand created"); return; }
     void brandAction.run("set_recipe_brand", { recipeId, brandId: id }, () => toast.success("Brand created and saved"));
   }
 
@@ -234,26 +254,27 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   /** What the sheet as it stands predicts from current Materials. */
   const live: RecipeFigures = { ogPlato: preview?.ogPlato ?? null, fgPlato: preview?.fgPlato ?? null, abv: preview?.abv ?? null, ibu: draftIbu(validLines, preview?.ogPlato ?? null, materials) };
 
-  const creating = recipeId === undefined;
   // A final recipe starts from a base: its base is picked in the parent fields while it is being created, else saved.
   const final = creating ? parent.baseId !== "" : Boolean(page?.startsFrom);
-  // A parent that saved before its sheet failed is kept, so a retry writes
-  // only the sheet instead of a second recipe; the parent fields lock at
-  // that point, and the name and note are edited on the recipe's own page.
-  const [createdId, setCreatedId] = useState(recipeId ?? "");
   async function submit() {
     let id = createdId;
     if (!id) {
       const ok = await action.run("create_recipe", { name: parent.name || undefined, brandId: parent.brandId || undefined, note: parent.note || undefined, baseRecipeId: parent.baseId || undefined }, (d) => {
         const got = (d as { id?: unknown } | null)?.id;
-        if (typeof got === "string") { id = got; setCreatedId(got); }
+        if (typeof got !== "string") return;
+        id = got;
+        setCreatedId(got);
+        // The recipe exists now, so its sheet is kept under it: New recipe must not offer to create it again.
+        sessionStorage.removeItem(key);
+        keep(draft, parent, got);
       });
       if (!ok) return;
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
     }
     // A save on the recipe's own page stays there: run() refreshes the page, which remounts this editor on the new copy.
+    const savedKey = recipeDraftKey(context, id);
     await action.run("create_recipe_version", versionInput(id, draft, final), (d) => {
-      if (key !== null) sessionStorage.removeItem(key);
+      sessionStorage.removeItem(savedKey);
       const moved = movedBatchesText((d as { moved_batches?: number } | null)?.moved_batches);
       if (moved) toast.success(moved);
       if (creating) router.push(`/recipes/${id}`);
@@ -264,6 +285,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const blockedReason = draftBlocker({ name: creating && !parent.brandId ? parent.name : undefined, lines, mashSchedule, fermentationSchedule, numbers, batchBbl, water, efficiency: numbers.efficiency, attenuation: numbers.attenuation, final });
   // A recipe being created has nothing saved to differ from: its bar is always up.
   const dirty = creating || shouldKeepDraft(start, draft);
+  const touched = changed(draft, parent);
   // An unchanged saved sheet shows what its copy froze; a changed or unsaved one shows the live preview.
   const frozen = !dirty && savedFigures !== undefined;
   // Refresh is offered only on a sheet that can be saved as it stands. A line whose material the page cannot find
@@ -272,7 +294,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const refreshText = frozen && !final && !blockedReason
     ? materialsNowGive(savedFigures, lines.every((l) => material.get(l.materialId)) ? live : null, unit)
     : undefined;
-  const parentLocked = creating && createdId !== "";
   // The page loads inactive materials so every line reads its name; a picker offers one only while its own list uses it.
   const sheetMaterials = offeredMaterials(materials, lines.map((l) => l.materialId)).map((m) => ({ id: m.id, name: m.name, unit: m.base_uom, category: m.category, packSize: Number(m.purchase_uom_factor), packName: m.pack_name }));
   // What both Ingredient sheets take: the materials with their packs, the timing limits, and the batch size a line
@@ -320,8 +341,9 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         cost: recipeCostTable(lines, costs, material, batchSize(batchBbl)),
       }}
       parentForm={creating ? <>
-        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={setParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked} />
         {/* The row lays the parent fields out side by side; a notice takes a whole row of it. */}
+        {notice && touched ? <div className="basis-full">{E.info(notice)}</div> : null}
+        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked} />
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
       </> : notice && dirty
         // The notice is about an unsaved change, so it goes once the sheet is back to what is saved.
@@ -332,8 +354,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         setNote: creating ? undefined : (value) => change({ notes: value }),
         onSubmit: () => void submit(), busy: action.busy, blockedReason, error: action.error,
         dirty,
-        // A recipe being created has nothing saved to go back to.
-        onDiscard: creating ? undefined : discard,
+        // A new recipe has something to discard once a field is filled in, until its fields are saved and lock.
+        onDiscard: creating && (!touched || parentLocked) ? undefined : discard,
         refresh: refreshText ? { text: refreshText, onRefresh: () => void submit() } : undefined,
         submitLabel: creating && !parentLocked ? "Create recipe" : undefined,
         onOpen: setSheetOpen,
