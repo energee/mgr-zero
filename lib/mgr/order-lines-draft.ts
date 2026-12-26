@@ -28,7 +28,7 @@ export function linesBasis(lines: SavedLine[]): string {
   return JSON.stringify(lines.map(line => [line.id, line.sku_id, Number(line.qty_ordered)]));
 }
 
-/** Each SKU and its quantity, whatever the line ids and order: a save replaces every line. */
+/** Each SKU and its quantity, whatever the line ids and order: an added line gets its id only when it is saved. */
 function skuQuantities(pairs: [string, number][]): string {
   return JSON.stringify(pairs.map(([skuId, qty]) => `${skuId}:${qty}`).sort());
 }

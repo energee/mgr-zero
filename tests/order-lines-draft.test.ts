@@ -135,8 +135,8 @@ it("says nothing when the order now holds the change: a save whose answer was lo
   const key = render().view.lineEdit!.added[0].key;
   render().view.lineEdit!.onSku!(key, "sku-lager");
   render().view.onQuantity!(key, "3");
-  // adjust_order_lines replaces every line, so the ids are new; their order is not promised.
-  const again = visit([{ id: "new-2", sku_id: "sku-lager", qty_ordered: 3 }, { id: "new-1", sku_id: "sku-ipa", qty_ordered: 60 }]);
+  // A kept SKU keeps its line id and an added one gets a new id; their order is not promised.
+  const again = visit([{ id: "new-2", sku_id: "sku-lager", qty_ordered: 3 }, { id: "ipa", sku_id: "sku-ipa", qty_ordered: 60 }]);
   expect(again.bar).toBeUndefined();
   expect(kept()).toEqual([]);
 });
