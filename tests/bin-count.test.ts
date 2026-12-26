@@ -78,6 +78,28 @@ it("refuses a beer a started packaging run is making, until the run closes or is
   expect(await count([line(stout, 5, 4)])).toEqual({ counted: 1, adjusted: 1 });
 });
 
+it("refuses a beer whose emptied tank still has packaging to reconcile", async () => {
+  const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: stout.brandId, planned_on: day(9), planned_bbl: 10, created_by: ctx.userId });
+  const vessel = await ins("vessels", { brewery_id: breweryId, name: "BT1", kind: "brite", capacity_bbl: 20 });
+  const stay = await ins("vessel_occupancies", { brewery_id: breweryId, vessel_id: vessel.id, batch_id: batch.id, initial_bbl: 10,
+    started_at: `${day(5)}T12:00:00Z`, ended_at: `${day(1)}T12:00:00Z`, packaging_pending_on: day(1) });
+  await expect(count([line(stout, 6, 26)])).rejects.toThrow("Stout case may be in a tank's packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.");
+  expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
+  await admin.from("vessel_occupancies").update({ packaging_pending_on: null }).eq("id", stay.id);
+  expect(await count([line(stout, 6, 5)])).toEqual({ counted: 1, adjusted: 1 });
+});
+
+it("refuses a beer that left this bin on a transfer nobody has received", async () => {
+  const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
+  const transfer = await ins("stock_transfers", { brewery_id: breweryId, from_location_id: place.locationId, to_location_id: taproom.id, created_by: ctx.userId, status: "in_transit" });
+  await ins("stock_transfer_lines", { brewery_id: breweryId, transfer_id: transfer.id, sku_id: stout.skuId, qty: 2, qty_picked: 2, from_bin_id: place.binId, to_bin_id: taproom.binId });
+  await expect(count([line(stout, 6, 4)])).rejects.toThrow("Stout case left on a transfer that is not received yet. Receive it first, or leave this beer blank.");
+  expect(await count([line(pils, 4, 3)])).toEqual({ counted: 1, adjusted: 1 });
+  // Picked but still here: the shelf and the books agree.
+  await admin.from("stock_transfers").update({ status: "picked" }).eq("id", transfer.id);
+  expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
+});
+
 it("dates a late count the day it was taken, unless that beer moved since", async () => {
   expect(await count([line(stout, 6, 5)], { countedOn: day(2) })).toEqual({ counted: 1, adjusted: 1 });
   expect(adjustments()).toEqual([`${stout.skuId}|none|-1|${day(2)}|Bin count`]);

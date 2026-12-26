@@ -28,7 +28,7 @@ begin
   end if;
 
   for v_line in
-    select line.*, sku.name, sku.active, row_number() over () as line_no
+    select line.*, sku.name, sku.active, sku.brand_id, row_number() over () as line_no
     from jsonb_to_recordset(p_lines) as line(sku_id uuid, lot_id uuid, qty_before numeric, qty numeric)
     left join public.skus sku on sku.id = line.sku_id and sku.brewery_id = p_brewery
   loop
@@ -46,6 +46,19 @@ begin
       where run.brewery_id = p_brewery and run.started_at is not null and run.closed_at is null and run.cancelled_at is null
         and output.sku_id = v_line.sku_id) then
       raise exception '% is on a packaging run that is still open. Close the run first, or leave this beer blank.', v_line.name;
+    end if;
+    -- So can the packages from an emptied tank: reconciling it adds them. Its beer is the batch's, or its run's.
+    if exists (select 1 from public.vessel_occupancies stay join public.batches batch on batch.id = stay.batch_id
+      left join public.packaging_runs run on run.occupancy_id = stay.id and run.closed_at is null and run.cancelled_at is null
+      where stay.brewery_id = p_brewery and stay.packaging_pending_on is not null
+        and coalesce(batch.intended_brand_id, run.brand_id) = v_line.brand_id) then
+      raise exception '% may be in a tank''s packaging that is not reconciled yet. Reconcile it first, or leave this beer blank.', v_line.name;
+    end if;
+    -- Beer on its way stays in this bin's stock until it is received, which takes it out.
+    if exists (select 1 from public.stock_transfers transfer join public.stock_transfer_lines moving on moving.transfer_id = transfer.id
+      where transfer.brewery_id = p_brewery and transfer.status = 'in_transit'
+        and moving.from_bin_id = p_bin and moving.sku_id = v_line.sku_id) then
+      raise exception '% left on a transfer that is not received yet. Receive it first, or leave this beer blank.', v_line.name;
     end if;
     -- The difference is measured from stock now, so it fits an earlier day only if nothing moved since.
     if exists (select 1 from public.inventory_movements where brewery_id = p_brewery and bin_id = p_bin

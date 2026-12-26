@@ -17,7 +17,7 @@ export function countedWeekly(bin: Bin, bins: Bin[], taproom: boolean): boolean 
 const countKey = (row: BinMoveStock) => `${row.stock_id}:${row.lot_id ?? ""}:${row.qty}`;
 
 /** `counts` holds what was typed, by each line's `key`. A blank line is not counted and is not sent. `day` is Counted on. */
-export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<string, string>, day: string, today: string) {
+export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<string, string>, day: string) {
   const inBin = stock.filter(row => row.bin_id === binId && row.kind === "sku")
     .sort((a, b) => a.name.localeCompare(b.name) || binStockIdentity(a).localeCompare(binStockIdentity(b)));
   const beer = inBin.map(row => {
@@ -28,7 +28,7 @@ export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<
   const wrong = counted.filter(line => !line.valid);
   return {
     lines: beer.map(({ row, typed, qty, valid }) => ({
-      key: countKey(row), name: row.name, unit: row.unit, typed,
+      key: countKey(row), name: row.name, typed,
       detail: `${binStockIdentity(row)} · MGR has ${row.qty} · ${valid ? differenceText(qty - row.qty) : "not counted"}`,
     })),
     reason: submitReason([
@@ -36,7 +36,7 @@ export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<
       ...(day ? [] : ["a counted date"]),
     ]),
     input: {
-      binId, ...(day !== today && { countedOn: day }),
+      binId, countedOn: day,
       lines: counted.map(({ row, qty }) => ({ skuId: row.stock_id, lotId: row.lot_id, qtyBefore: Number(row.qty), qty })),
     },
   };

@@ -18,7 +18,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   const [pickedDay, setPickedDay] = useState<string>();
   const today = breweryDate(timeZone);
   const day = pickedDay ?? today;
-  const count = toBinCount(stock, bin.id, counts, day, today);
+  const count = toBinCount(stock, bin.id, counts, day);
   const form = useCommandForm("record_bin_count", {
     build: () => count.input,
     // Closing by accident must not lose a long count, so only a saved one clears the fields.
@@ -36,10 +36,12 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
     <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
       {E.edit("Counted on", day, "date", undefined, { onChange: setPickedDay, max: today, required: true })}
-      <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order that has not shipped. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
+      {day < today && E.info("Leave a beer blank if any of it moved after you counted, even later that same day.")}
+      <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order or transfer that has not left. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
         {E.row(line.name, line.detail, E.edit("Counted", line.typed, "number", undefined, {
           "aria-label": `Counted · ${line.name} · ${line.detail.split(" · ")[0]}`, min: 0, step: "1", inputMode: "numeric", placeholder: "Blank",
-          onChange: value => setCounts(current => ({ ...current, [line.key]: value })),
+          // The first count typed fixes the day, so a sheet left open past midnight keeps the day it was counted.
+          onChange: value => { setCounts(current => ({ ...current, [line.key]: value })); setPickedDay(day); },
         }))}
       </div>)}</div>
       <CommandFormMessage error={form.error} />

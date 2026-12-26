@@ -579,7 +579,7 @@ On an **Adjustment**, set **Counted on** to the day you counted. Reports count t
 
 For example, you count on December 31 and enter the differences on January 2. With **Counted on** set to December 31, they land in the old quarter. The new quarter then begins at the counted stock, unless you also enter a late loss, sample or other movement in step 1.
 
-To enter a whole bin, use [Count](#bin-count) with that day in **Counted on**. It works out each difference for beer that has not moved since.
+To enter a whole bin, use [Count](#bin-count) with that day in **Counted on**. It works out each difference for beer that has not moved since you counted, even later that same day.
 
 No screen shows what was on hand on a past day. For beer that moved, work out each difference in this order:
 
@@ -1224,9 +1224,12 @@ Receipt records both sides of the move together. Stock changes location without 
 
 Count a whole bin at once and MGR works out the differences. Admin and Warehouse open the location from **Locations** and choose **Count** on the bin's row. A bin with no beer has no **Count**.
 
-1. First close or cancel any open packaging run, and ship the orders that have left. A beer on an open run is refused, because closing the run adds its packages. To count the rest now, leave that beer blank.
-2. Check **Counted on**. It starts on today.
-3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order that has not shipped. Enter 0 for none. Each row shows what MGR has and the difference.
+1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
+   - Close or cancel open packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses those beers, because finishing the paperwork adds their packages.
+   - Ship the orders and receive the transfers that have left. MGR refuses a beer on a transfer that is marked in transit.
+   - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).
+2. Check **Counted on**. It starts on today, and the first count you type keeps that day.
+3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order or transfer that has not left. Enter 0 for none. Each row shows what MGR has and the difference.
 4. Leave a row blank to skip it. Its stock stays as it is.
 5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
 
@@ -1234,7 +1237,7 @@ Each row that differs posts an **Adjustment** with the note *Bin count*. A row t
 
 - **Stock changed while you counted** means a shipment or another entry moved that beer. MGR reads the stock again and blanks each row that changed. Count those again, then select **Record count**. The other rows keep what you typed.
 - A beer that is in the bin but not listed has no stock recorded there. Use **Record movement** to add it as an **Adjustment**.
-- For an earlier **Counted on**, a beer that moved after that day is refused. Leave it blank and [work out its difference](#count-late).
+- For an earlier **Counted on**, a beer that moved after that day is refused. MGR cannot tell when on that day you counted, so also leave blank any beer that moved later the same day. [Work out the difference](#count-late) for both.
 - A retired beer can match, but its stock cannot change. Restore it in Catalog first, or leave it blank.
 
 A bin that shows **Weekly count** instead holds the taproom's beer. That count records what is missing as sold. At a location used as a taproom, this is the [taproom bin](#taproom-bin), or every bin until an Admin names one.
