@@ -87,6 +87,6 @@ Every screen handles these states:
 - No notification history until a schema and a registered query own it.
 - No generic Undo, persisted truck-loaded flag, allocation priority field, vessel status column, or report view standing in for generator code.
 - No `container_source` editor: the SKU's keg pool derives it (#809).
-- Deferred on purpose: portal order-change requests, a finished-goods cycle count for the warehouse, required carrier or tracking, pick waves, CBMA settings, keg cleaning (CIP) status, a DTC shipping flow, and free-form credit memos.
+- Deferred on purpose: portal order-change requests, required carrier or tracking, pick waves, CBMA settings, keg cleaning (CIP) status, a DTC shipping flow, and free-form credit memos.
 - Not built: printing keg-collar or lot labels after a packaging run closes. Printing is presentation after the commit, not a write.
 - Ask MGR is for platform super admins only (#1912), and the portal has none. Voice input is a possible future transport.
