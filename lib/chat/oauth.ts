@@ -1,6 +1,6 @@
 import type { Database } from "@/lib/supabase/database";
 // lib/chat/oauth.ts — Slack installation lifecycle services: OAuth intent start,
-// callback completion, reconciliation, and disconnect. Provider I/O goes through
+// callback completion and disconnect. Provider I/O goes through
 // SlackOAuthPort so tests run against a fake; durable state lives in the
 // chat_installations lifecycle RPCs (baseline § chat installation lifecycle).
 import { randomUUID } from "node:crypto";
@@ -9,10 +9,9 @@ import { readAppUrl } from "@/lib/env/server-parser";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
-import { chatCredentialHasOtherOwner, cleanupChatInstallation, failChatCredentialStore, serviceClient, withChatLifecycleLock } from "./jobs";
+import { cleanupChatInstallation, failChatCredentialStore, serviceClient, withChatLifecycleLock } from "./jobs";
 import { integrationFailureCause } from "@/lib/integration-failure";
 
-export const PROVIDER = "slack";
 export const REQUIRED_SLACK_SCOPES = ["chat:write", "im:write", "groups:read", "users:read"] as const;
 const CHAT_ENV = ["APP_URL", "SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET", "SLACK_SIGNING_SECRET", "CHAT_SDK_ENCRYPTION_KEY", "CHAT_STATE_DATABASE_URL"] as const;
 
@@ -74,7 +73,7 @@ async function beginIntent(ctx: Ctx, redirectUri: string, installationId: string
   const name = installationId === null ? "begin_chat_installation" : "begin_chat_reauthorization";
   const common = { p_brewery: ctx.breweryId, p_request_id: requestId, p_redirect_uri: redirectUri, p_state_hash: sha256(state) };
   const result = await unwrap(installationId === null
-    ? ctx.db.rpc("begin_chat_installation", { ...common, p_provider: PROVIDER })
+    ? ctx.db.rpc("begin_chat_installation", { ...common, p_provider: "slack" })
     : ctx.db.rpc("begin_chat_reauthorization", { ...common, p_installation: installationId }));
   if (!result) throw new CommandError(`${name} returned nothing`, 404);
   return { installationId: result.installation_id, authorizeUrl: url };
@@ -143,32 +142,6 @@ async function completeSlackInstallLocked(db: SupabaseClient<Database>, request:
     return failChatCredentialStore(intent.installation_id);
   }
   return { installationId: result.installation_id, breweryId: intent.brewery_id, replayed: result.replayed };
-}
-
-// Reconciler entry point for a partial install: the token exists but the MGR
-// row never activated. Runs with the service-role client from a job.
-export async function reconcileSlackInstall(db: SupabaseClient<Database>, installationId: string, port: SlackOAuthPort) {
-  return withChatLifecycleLock(() => reconcileSlackInstallLocked(db, installationId, port));
-}
-
-async function reconcileSlackInstallLocked(_db: SupabaseClient<Database>, installationId: string, port: SlackOAuthPort) {
-  const r = await unwrap<{ state: string; external_installation_id: string } | null>(
-    serviceClient().rpc("get_chat_installation_lifecycle", { p_installation: installationId }),
-  );
-  if (!r) throw new CommandError("installation not found", 404);
-  if (await chatCredentialHasOtherOwner(r.external_installation_id)) return { credentialDeleted: false };
-  let credentialDeleted = false;
-  if (r.state !== "active" && !r.external_installation_id.startsWith("pending:")) {
-    credentialDeleted = await port
-      .deleteInstallation(r.external_installation_id)
-      .then(() => true, () => false);
-  }
-  await unwrap(serviceClient().rpc("reconcile_chat_installation", {
-    p_installation: installationId,
-    p_credential_deleted: credentialDeleted,
-    p_failure_code: credentialDeleted ? null : "credential_delete_failed",
-  }));
-  return { credentialDeleted };
 }
 
 // Disable-first: the RPC marks the row disconnected and invalidates links,

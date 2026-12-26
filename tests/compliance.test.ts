@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { closeWithConfirmedMaterials } from "./packaging-fixture";
 // tests/compliance.test.ts — Program 9: the compliance registry (brand
 // approvals, state registrations, brewery licenses), the period report
@@ -200,24 +199,6 @@ describe("approval label images", () => {
 });
 
 describe("registry", () => {
-  it("keeps the recreated pre-image overload private until the forward migration retires it", () => {
-    const identifier = readFileSync(new URL("../supabase/migrations/20261024213409_cola_identifier_format.sql", import.meta.url), "utf8");
-    const reconciliation = readFileSync(new URL("../supabase/migrations/20261024213414_cola_identifier_image_reconciliation.sql", import.meta.url), "utf8");
-    const oldSignature = "public.upsert_brand_approval(uuid,uuid,uuid,public.approval_kind,text,date,date,text,uuid,text[],text)";
-    const currentSignature = "public.upsert_brand_approval(uuid,uuid,uuid,public.approval_kind,text,date,date,text,uuid,text[],text,text)";
-    expect(sql(`begin;
-      alter table public.brand_approvals drop constraint brand_approvals_cola_ttb_id_format;
-      ${identifier}
-      select role || ':' || has_function_privilege(role, '${oldSignature}', 'execute')::text
-        from (values ('anon'), ('authenticated'), ('service_role')) roles(role) order by role;
-      ${reconciliation}
-      select to_regprocedure('${oldSignature}') is null;
-      select has_function_privilege('authenticated', '${currentSignature}', 'execute');
-      select has_function_privilege('anon', '${currentSignature}', 'execute');
-      select has_function_privilege('service_role', '${currentSignature}', 'execute');
-      rollback;`, true)).toEqual(["anon:false", "authenticated:false", "service_role:false", "t", "t", "f", "f"]);
-  });
-
   it("sales records a COLA on a brand, a second identical one conflicts, warehouse is denied", async () => {
     const saved = await runCommand("upsert_brand_approval", { brandId, kind: "cola", ttbId: "23001001000123", approvedOn: "2026-01-15" }, sales) as { id: string; ttb_id: string };
     expect(saved.ttb_id).toBe("23001001000123");

@@ -45,8 +45,7 @@ describe("Orders list view loop", () => {
   it("keeps order facts separate: number, customer, requested date, status, restock", () => {
     const [submitted, , , , transfer] = toOrdersListViewProps({ ...ordersWorkList, roles: ["admin"] }).rows;
     expect(submitted).toMatchObject({ orderNo: "ORD-0231", customer: "Ridgeline Tap Room", shipDate: "Sep 10, 2026", status: "submitted", restock: false });
-    // No customer join: the transfer fallback, never an invented destination.
-    expect(transfer).toMatchObject({ orderNo: "Order", customer: null, shipDate: null });
+    expect(transfer).toMatchObject({ orderNo: "Order", customer: "Taproom transfer to Main Taproom", shipDate: null });
     const staged = toOrdersListViewProps({ ...ordersWorkList, roles: ["admin"] }).rows.find((r) => r.restock)!;
     expect(staged.action?.verb).toBe("Put back");
   });

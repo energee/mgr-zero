@@ -61,7 +61,7 @@ If MGR asks “Which warehouse?”, reply in the same thread. Send corrections a
 
 ## Who gets the proposal? [#approval]
 
-Check **Today → Changes to approve** or **Me → Agents → Changes to approve** in MGR. Choose **View Slack thread** to compare the proposal with the request. **Approve** runs the change under your MGR account. **Decline** rejects it. Pending proposals expire after 24 hours.
+Check **Today → Changes to approve** or **Me → Agents → Changes to approve** in MGR. Choose **View Slack thread** to compare the proposal with the request. **Approve** runs the change under your MGR account. **Decline** rejects it. Pending proposals expire after 24 hours. For the next 7 days they are listed under **Expired** in **Changes to approve**. If the change is still needed, ask for it again in Slack.
 
 MGR then tells the thread what you decided, in the words it used to propose the change:
 
@@ -104,7 +104,7 @@ In **Settings → AI and agents**, check **Allow outside agents**. Choose a chan
 
 - **Automatic Claude agent** starts work on new messages. Turn it off to cancel queued work and stop further automatic actions. A Claude session already running may stay open. Manual access remains available.
 - **Bot replies and reactions** controls posting, including manual replies. The automatic agent also needs it on to propose changes; while it is off, a request for a change stays unhandled for someone to answer. Turning it off does not stop message collection or reading. Turn both switches on for automatic replies.
-- **Claude did not answer** lists requests from the last 7 days that got no reply and no check mark. Open the thread. Ask again there, or do the work in MGR. Check [Changes to approve](/proposals) first, because a proposal can exist without a reply. A request leaves the list when MGR answers in that thread, when an agent marks it handled, or after 7 days. It also leaves if you change the channel, disconnect the bot, or turn off **Automatic Claude agent** while the request is waiting or Claude is still working on it. An empty list then does not mean the request was answered. If more keep appearing, check the task and its usage limits in Claude.
+- **Claude did not answer** lists requests from the last 7 days that got no reply and no check mark. Open the thread. Ask again there, or do the work in MGR. Check [Changes to approve](/proposals) first, because a proposal can exist without a reply. While replies are off, the note starts with **Bot replies are off** instead. The bot can’t answer in the thread then, so after you check Changes to approve, open each thread and do the work in MGR. A request leaves the list when MGR answers in that thread, when an agent marks it handled, or after 7 days. It also leaves if you change the channel, disconnect the bot, or turn off **Automatic Claude agent** while the request is waiting or Claude is still working on it. An empty list then does not mean the request was answered. If more keep appearing, check the task and its usage limits in Claude.
 - **Disconnect MGR bot** stops the channel connection. It doesn’t uninstall the Slack app or erase the audit history.
 
 If you use a Claude Code routine, give it only the **MGR Slack** connector. MGR starts the routine with a specific thread to work on. **Run now** and an hourly watch don’t supply that assignment. Use the regular **MGR** connector for manual requests in Claude, not the routine connector.

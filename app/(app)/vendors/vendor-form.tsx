@@ -31,6 +31,7 @@ export function VendorForm({ vendor }: { vendor?: Vendor }) {
   });
   const similar = useSimilarNames("vendor", vendor);
   const form = useCommandForm("upsert_vendor", {
+    target: vendor?.id,
     validationFields: ["name", "email", "phone", "leadTimeDays"],
     build,
     reset: () => { setName(vendor?.name ?? ""); setEmail(vendor?.email ?? ""); setPhone(vendor?.phone ?? ""); setTerms(vendor?.payment_terms ?? "net30"); setLead(vendor?.lead_time_days?.toString() ?? ""); setValidationAttempted(false); },
