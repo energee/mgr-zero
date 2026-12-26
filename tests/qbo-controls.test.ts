@@ -53,6 +53,11 @@ describe("QuickBooks control boundaries", () => {
     expect(harness.refresh).not.toHaveBeenCalled();
   });
 
+  it("tells Write off what is still owed", () => {
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "INV-0005", kind: "invoice", actions: ["write_off"], owedCents: 38900 });
+    expect(controls.props.writeOff.owedCents).toBe(38900);
+  });
+
   it("requires a separate company-wide confirmation before saving Beer Sales", () => {
     const save = vi.fn();
     const props = {
