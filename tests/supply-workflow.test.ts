@@ -99,6 +99,12 @@ describe("material decisions", () => {
     expect(action(supplyWorkflow("get_material_requirements", [label]), "draft_purchase_order_from_requirements")?.blockedBy).toBe("no_draftable_requirements");
   });
 
+  it("does not offer a material again while a draft holds it", () => {
+    const held = { ...gap, drafts: [{ poId: "po", poNumber: "PO-0012", qty: 1 }] };
+    expect(canDraftMaterialRequirement(held)).toBe(false);
+    expect(canDraftMaterialRequirement({ ...held, drafts: [] })).toBe(true);
+  });
+
   it("does not subtract open orders from a contract's already-net available commitment again", () => {
     const contract = { id: "contract", contract_no: null, material_name: "Hops", qty_committed: 100, qty_received: 20, qty_on_order: 70, qty_available: 10 };
     expect(contractRowView(contract).warning).toBe(false);

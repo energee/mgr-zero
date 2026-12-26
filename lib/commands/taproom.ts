@@ -200,7 +200,7 @@ defineQuery({
 
 const COUNT_ROLES = ["admin", "warehouse", "taproom"] as const;
 defineQuery({
-  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; includes zero buckets, safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
+  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
   input: z.object({ locationId: z.string().uuid() }), roles: [...COUNT_ROLES],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count_snapshot", { p_brewery: ctx.breweryId, p_location: i.locationId })),
 });

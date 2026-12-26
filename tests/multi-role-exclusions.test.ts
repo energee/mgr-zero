@@ -20,6 +20,7 @@ import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
 import TapBoardPage from "../app/(app)/taproom/board/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
+import { RefreshOnReturn } from "../components/mgr/refresh-on-return";
 import { SearchSheet } from "../components/mgr/search-palette";
 import type * as PageQuery from "../lib/mgr/page-query";
 
@@ -141,8 +142,10 @@ describe("live page exclusion decisions", () => {
     expect(pageState.calls).toContain("get_taproom_count");
     for (const draftRead of ["get_taproom_count_snapshot", "get_taproom_print_labels", "get_taproom_draft_projection"]) expect(pageState.calls).not.toContain(draftRead);
     pageState.calls = [];
-    await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
+    const worksheet = await TaproomPage({ searchParams: Promise.resolve({ location: "tap" }) });
     expect(pageState.calls).toContain("get_taproom_count_snapshot");
+    // Someone back from asking Warehouse about an over-count sees the corrected stock.
+    expect(includesElement(worksheet.props.draft, RefreshOnReturn)).toBe(true);
   });
 
   it("names our kegs on tap above today's worksheet, and not once today is counted", async () => {

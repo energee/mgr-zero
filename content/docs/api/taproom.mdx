@@ -5,8 +5,8 @@ description: "Taproom counts, taps, kegs and replenishment."
 
 ### Physical counts
 
-1. **Prepare.** `get_taproom_count_snapshot` returns every SKU and lot bucket in the location's taproom
-   bin, or in every bin when none is named, with a `revision`.
+1. **Prepare.** `get_taproom_count_snapshot` returns every SKU and lot bucket whose recorded stock is
+   not zero in the location's taproom bin, or in every bin when none is named, with a `revision`.
    `lotId: null` names untracked stock, never automatic allocation.
 2. **Print, if needed.** `get_taproom_print_labels` takes that exact `revision`, refuses a changed one,
    and returns only current positive Taproom stock. Each bucket keeps its row number from the complete
@@ -194,7 +194,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, taproom
 
-Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; includes zero buckets, safe brand/package-volume labels, prior count and revision, without POS or lot-label access
+Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access
 
 | Field | Type | Required |
 | --- | --- | --- |
