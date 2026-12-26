@@ -66,6 +66,7 @@ export function OrderView({
   reasonCode,
   onReasonCode,
   lineActions,
+  detailsEdit,
   pickup,
   onReorderRefused,
   reordering = false,
@@ -90,6 +91,8 @@ export function OrderView({
   onReasonCode?: (value: string) => void;
   /** Save lines and Discard changes, or the saved lines' ATP warnings, drawn under the lines (and Reason). */
   lineActions?: ReactNode;
+  /** Opens the ship-to, date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
+  detailsEdit?: ReactNode;
   /** Present only when staff may change fulfillment before shipping. */
   pickup?: { value: boolean; onChange?: (value: boolean) => void; busy?: boolean; error?: string | null };
   onReorderRefused?: () => void;
@@ -135,17 +138,21 @@ export function OrderView({
         </div>
       </header>
 
-      {model.restockNote || model.repickNote || complianceNote ? (
+      {model.restockNote || model.repickNote || model.emailNote || complianceNote ? (
         <div className="flex flex-col gap-2">
           {model.restockNote ? E.note(model.restockNote) : null}
           {model.repickNote ? E.note(model.repickNote) : null}
+          {model.emailNote ? E.note(model.emailNote) : null}
           {complianceNote ? E.note(complianceNote) : null}
         </div>
       ) : null}
 
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:gap-8">
         <section aria-labelledby="order-details" className="min-w-0">
-          <h2 id="order-details" className={H2}>Order details</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="order-details" className={H2}>Order details</h2>
+            {detailsEdit}
+          </div>
           <FactsGrid facts={model.facts} />
           {pickup ? (
             <div className="mt-4">
@@ -257,19 +264,16 @@ export function OrderView({
       ) : null}
 
       <section aria-labelledby="order-history" className="border-t pt-5">
-        <h2 id="order-history" className={H2}>History</h2>
+        <div className="flex items-center gap-1"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
         {model.events.length === 0 ? <div className="mt-2">{E.blank("No events yet")}</div> : (
-          <>
-            <ol className="mt-2 flex flex-col gap-3">
-              {model.events.map((event) => (
-                <li key={event.key} className="grid gap-0.5 text-sm md:grid-cols-[11rem_minmax(0,1fr)] md:gap-4">
-                  <span className="text-xs text-muted-foreground md:pt-0.5">{event.at}</span>
-                  <span>{event.event}{event.by ? ` by ${event.by}` : null}{event.detail ? <span className="text-muted-foreground"> · {event.detail}</span> : null}</span>
-                </li>
-              ))}
-            </ol>
-            <p className={cn(LEGEND, "mt-3")}>Times shown in brewery time · {model.timeZone}</p>
-          </>
+          <ol className="mt-2 flex flex-col gap-3">
+            {model.events.map((event) => (
+              <li key={event.key} className="grid gap-0.5 text-sm md:grid-cols-[11rem_minmax(0,1fr)] md:gap-4">
+                <span className="text-xs text-muted-foreground md:pt-0.5">{event.at}</span>
+                <span>{event.event}{event.by ? ` by ${event.by}` : null}{event.detail ? <span className="text-muted-foreground"> · {event.detail}</span> : null}</span>
+              </li>
+            ))}
+          </ol>
         )}
       </section>
 

@@ -18,6 +18,8 @@ vi.mock("@/components/mgr/command-form", async (original) => {
 it("freezes the shared bucket controls while keeping exact retry available", () => {
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Actual keg", brand_id: "brand", brand_name: "Actual brand", bbl_per_unit: 0.5, lot_id: "private-lot-id", qty_before: 3 }] }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   state = updateCountQuantity(state, state.draft.lines[0].key, "2");
+  const saving = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state: beginCountAttempt(state, "frozen-request"), roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
+  expect(saving).toContain("Recording…");
   state = failCountAttempt(beginCountAttempt(state, "frozen-request"), "unknown", "No response");
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
   expect(html).toContain("Retry unchanged count");
@@ -83,6 +85,15 @@ it("leaves a zero-recorded bucket unanswered until zero is entered explicitly", 
   expect(html).toContain("0 of 1 counted");
   expect(html).toMatch(/<input[^>]*value=""/);
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Record count<\/button>/);
+});
+
+it("asks for empty kegs to be kicked before the count, naming what is on tap", () => {
+  const render = (model: object) => renderToStaticMarkup(createElement(WeeklyCountView, { model: { ...weeklyCount, receipt: undefined, boardHref: "/taproom/board", ...model } }));
+  const html = render({ onTap: ["2 Porter", "1 Pils"] });
+  expect(html).toContain("On tap now: 2 Porter, 1 Pils.");
+  expect(html).toMatch(/Kick any empty keg on the <a[^>]*href="\/taproom\/board"/);
+  expect(render({ onTap: [] })).not.toContain("On tap now");
+  expect(render({})).not.toContain("On tap now");
 });
 
 it("keeps correction permission and explicit slot suppression in the shared page", () => {

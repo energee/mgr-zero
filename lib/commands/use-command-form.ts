@@ -126,7 +126,7 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
       // A refusal on retry says nothing about the original write. Do not
       // invite edits to fields that must stay frozen until recovery.
       const presentation = saved?.resumed
-        ? { error: `${detail.message} The original result is still unknown. Check the record before starting over.`, fieldErrors: {} }
+        ? { error: `The original result is still unknown. Check the record before starting over. ${detail.message}`, fieldErrors: {} }
         : inputErrorPresentation(detail, validationFields);
       setFieldErrors(presentation.fieldErrors);
       setError(presentation.error);
@@ -148,9 +148,6 @@ export function useFields<T extends Record<string, string>>(initial: T) {
   const patch = (p: Partial<T>) => setV((s) => ({ ...s, ...p }));
   return { v, set, patch, reset: () => setV(initial) };
 }
-
-/** An optional field is sent only when filled. */
-export const orUndef = (s: string) => s || undefined;
 
 /**
  * reset runs on open as well as on close: an edit sheet's fields are seeded

@@ -1,12 +1,17 @@
 // lib/portal.ts — resolves which customer account this request operates as.
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCustomerMemberships, getRequestIdentity, type CustomerMembership } from "@/lib/auth/request-context";
 import { signInPath } from "@/lib/auth/password";
 import { buildContext } from "@/lib/commands/context";
+import { passwordReturnHref } from "@/lib/mgr/entry-view";
 
 export async function getActiveCustomer() {
-  if (!(await getRequestIdentity())) redirect(signInPath(true));
+  if (!(await getRequestIdentity())) {
+    // Sign in, then back to the page asked for, as getActiveBrewery does for staff.
+    const next = passwordReturnHref((await headers()).get("x-mgr-path") ?? undefined);
+    redirect(`${signInPath(true)}?${new URLSearchParams({ next })}`);
+  }
 
   const memberships = await getCustomerMemberships();
   if (!memberships.length) redirect("/no-membership");

@@ -6,7 +6,7 @@
 // included, so the staff order page and either invoice writer (ship_order now,
 // confirm_delivery on delivery) show and bill the fee the line was added with.
 import { describe, expect, it } from "vitest";
-import { orderLineBaseline, admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers"
+import { orderLineBaseline, admin, asUser, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCustomer, seedLocation } from "./helpers"
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -71,6 +71,10 @@ describe("one-way keg fee", () => {
     ]);
     const frozen = await admin.from("order_lines").select("one_way_fee_cents").eq("id", s.lineFor(f.oneWaySku)).single();
     expect(frozen.data).toEqual({ one_way_fee_cents: 1000 });
+    // The buyer's order shows the fee its invoice billed.
+    const buyer = await makeCustomerUser(f.customer.customerId);
+    const { data } = await (await asUser(buyer.email)).rpc("portal_order_rows", { p_order: s.orderId }).single().throwOnError();
+    expect(data!.order_lines).toEqual([expect.objectContaining({ one_way_fee_cents: 1000, qty_shipped: 3 })]);
   });
 
   it("sets the channel fee when the line is added, and a later channel fee change leaves it", async () => {
@@ -235,6 +239,23 @@ describe("one-way keg fee", () => {
     }, f.adminCtx) as { invoice_id: string };
     const lines = await invoiceLines(delivered.invoice_id);
     expect(lines.map(l => [l.kind, l.qty, l.unit_price_cents])).toEqual([["sku", 2, 9000], ["one_way_keg_fee", 2, 1000]]);
+  });
+
+  it("still shows the buyer the fee on a line they refused in full, which the invoice leaves out", async () => {
+    const f = await setup(1000);
+    const s = await ship(f, [{ skuId: f.oneWaySku, qty: 2 }, { skuId: f.returnableSku, qty: 1 }], "on_delivery");
+    const shipment = await admin.from("shipments").select("id").eq("order_id", s.orderId).single();
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-10-20", stops: [{ shipmentId: shipment.data!.id, stopNo: 1 }] }, f.adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, f.adminCtx);
+    const stop = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const delivered = await runCommand("confirm_delivery", {
+      deliveryId: stop.data!.id, signedBy: "Pat", reason: "customer_refused", refused: [{ orderLineId: s.lineFor(f.oneWaySku), qty: 2 }],
+    }, f.adminCtx) as { invoice_id: string };
+    expect((await invoiceLines(delivered.invoice_id)).filter(l => l.kind === "one_way_keg_fee")).toEqual([]);
+    const buyer = await makeCustomerUser(f.customer.customerId);
+    const { data } = await (await asUser(buyer.email)).rpc("portal_order_rows", { p_order: s.orderId }).single().throwOnError();
+    const refused = (data!.order_lines as { id: string; one_way_fee_cents: number | null }[]).find(l => l.id === s.lineFor(f.oneWaySku));
+    expect(refused).toMatchObject({ one_way_fee_cents: 1000, qty_refused: 2 });
   });
 
   it("refuses a QuickBooks push with a fee line until the fee item is mapped", async () => {

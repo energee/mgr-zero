@@ -26,6 +26,8 @@ import type * as PageQuery from "../lib/mgr/page-query";
 const pageState = vi.hoisted(() => ({
   roles: ["taproom"] as StaffRole[],
   calls: [] as string[],
+  taps: [] as { sku_id: string; sku_name: string }[],
+  priorCount: null as { id: string; counted_on: string } | null,
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: pageState.roles, timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }),
@@ -46,11 +48,11 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
     switch (name) {
       case "get_today": return [];
       case "get_beer_overview": return { fgShortages: 0, taproomBelowPar: 0, openTaps: 0, openOccupancies: 0, kegsOut: 0 };
-      case "list_open_taps": return [];
+      case "list_open_taps": return pageState.taps;
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
-      case "get_taproom_count_snapshot": return { revision: "revision" };
+      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
       case "get_taproom_draft_projection": return null;
       case "list_taproom_counts": return [];
@@ -70,7 +72,7 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => ({
   },
 }));
 
-beforeEach(() => { pageState.roles = ["taproom"]; pageState.calls = []; });
+beforeEach(() => { pageState.roles = ["taproom"]; pageState.calls = []; pageState.taps = []; pageState.priorCount = null; });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -141,6 +143,14 @@ describe("live page exclusion decisions", () => {
     expect(pageState.calls).toContain("get_taproom_count_snapshot");
     // Someone back from asking Warehouse about an over-count sees the corrected stock.
     expect(includesElement(worksheet.props.draft, RefreshOnReturn)).toBe(true);
+  });
+
+  it("names our kegs on tap above today's worksheet, and not once today is counted", async () => {
+    const params = { searchParams: Promise.resolve({ location: "tap" }) };
+    pageState.taps = [{ sku_id: "sku", sku_name: "Porter" }];
+    expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
+    pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
+    expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
   });
 
   it("reads invoice questions with the actual registry's union permission", async () => {

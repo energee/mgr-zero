@@ -66,15 +66,15 @@ export function QboMappingView({ kind, label, value, defaultValue = "", currentI
     {beerSales ? <>
       {E.fld("QuickBooks company", company ?? "Not available")}
       {E.fld("Saved Beer Sales item", currentId ? `QuickBooks item ${currentId}` : "Not mapped")}
-      {!confirming && E.info("Choose one active non-inventory item for all beer. Each line keeps its description, quantity and price. QuickBooks customer settings and item tax categories determine tax.")}
+      {!confirming && E.info("Choose one active non-inventory item for all beer. Each line keeps its description, quantity and price; QuickBooks works out the tax.")}
     </> : <>
       {label && E.fld("Mapping", label)}
-      {E.note(`${pick ? "Pick the intended record from the connected QuickBooks company." : "Verify the intended record in the connected QuickBooks company and enter its exact ID."} MGR never chooses automatically from a matching name.`)}
+      {E.note(`${pick ? "Pick the matching QuickBooks record." : "Find the matching record in QuickBooks and enter its exact ID."} MGR never guesses from a name.`)}
     </>}
-    {kind === "purchase_account" && E.info("One brewery-wide purchase account is used for every receipt Bill. Payments are managed only in QuickBooks.")}
-    {picker?.error && <CommandFormMessage error={`${picker.error}. ${beerSales ? "The saved mapping is unchanged. Close and reopen to try again." : "Enter the ID instead."}`} />}
+    {kind === "purchase_account" && E.info("Every receipt Bill uses this one purchase account. Pay Bills in QuickBooks.")}
+    {picker?.error && <CommandFormMessage error={`${beerSales ? "The saved mapping is unchanged. Close and reopen to try again." : "Enter the QuickBooks ID yourself."} ${picker.error}`} />}
     {confirming && selected
-      ? E.note(`Confirm ${selected.name} · ID ${remoteId} as Beer Sales for ${company}. This affects new invoices and credits, not already-pushed documents or exact retries. Check the income account and tax category first.`)
+      ? E.note(`Confirm ${selected.name} · ID ${remoteId} as Beer Sales for ${company}. This affects every invoice and credit not yet sent to QuickBooks. Exact retries are unchanged. Check the income account and tax category first.`)
       : pick
         ? E.searchPick(record, remoteId, picker.options.map(option => ({ value: option.id, label: `${option.name} · ID ${option.id}` })), { onChange: change, id, disabled: busy || picker.loading, placeholder: picker.loading ? `Loading ${record}s…` : `Choose a ${record}`, selectedLabel: `ID ${remoteId}` })
         : !beerSales && E.edit(`${record} ID`, remoteId, "text", undefined, { onChange: change, id, disabled: busy, required: true })}

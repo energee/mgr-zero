@@ -3,7 +3,7 @@
 # worktrees never fight over 3000. The main checkout keeps 3000; a worktree
 # under .agents/worktrees/<name> gets 3200 + cksum(<name>) % 800, the same
 # number every run. An explicit PORT wins. 3100 stays free for test:e2e.
-# ponytail: hash, no registry; on a rare clash Next still moves to the next free port and prints it.
+# ponytail: hash, no registry; on a rare clash Next exits with EADDRINUSE, so pass a free PORT.
 set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)

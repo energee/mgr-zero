@@ -15,7 +15,7 @@ import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { acceptInviteErrorPath, inviteAudience, inviteLanding, signInDestination } from "@/lib/auth/invite";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
-import { hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
+import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
 import { createServerClient, verifyCurrentPassword } from "@/lib/supabase/server";
 import { readAppUrl } from "@/lib/env/server-parser";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
@@ -67,7 +67,8 @@ export async function emailLogin(form: FormData) {
   redirect(`/login?sent=1${returnQuery}`);
 }
 
-export async function logout() {
+/** `portal` is set by the portal's Me sheet: a buyer signs in again on the portal's page. */
+export async function logout(form: FormData) {
   if (await hasMasquerade()) {
     try {
       await stopMasquerade();
@@ -80,7 +81,7 @@ export async function logout() {
   const { error } = await db.auth.signOut();
   // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
   if (error) await db.auth.signOut({ scope: "local" });
-  redirect("/login");
+  redirect(signInPath(form.has("portal")));
 }
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */
@@ -102,7 +103,7 @@ export async function savePassword(form: FormData) {
   const next = form.get("next");
   const returnQuery = typeof next === "string" ? `&${new URLSearchParams({ next: passwordReturnHref(next) })}` : "";
   const { data: { user }, error: identityError } = await db.auth.getUser();
-  if (identityError || !user) redirect("/reset?expired=1");
+  if (identityError || !user) redirect(expiredResetPath(String(next).startsWith("/portal")));
   const { data: verified, error: claimsError } = await db.auth.getClaims();
   const recovery = !claimsError && hasRecentRecovery(verified?.claims ?? null, user.id);
   const fields = {

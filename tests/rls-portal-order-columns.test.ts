@@ -90,6 +90,17 @@ describe("portal customers cannot read internal order and SKU columns", () => {
     expect(prices.data![0]).not.toHaveProperty("qbo_item_id");
   });
 
+  it("gives each line its frozen keg deposit and one-way fee, and nothing else of the deposit", async () => {
+    const feeLine = await admin.from("order_lines").update({ one_way_fee_cents: 700 }).eq("order_id", orderId).eq("sku_id", retiredSkuId);
+    if (feeLine.error) throw feeLine.error;
+    const { lines } = await runCommand("portal_order", { orderId }, custCtx) as { lines: Record<string, unknown>[] };
+    expect(lines).toEqual([
+      expect.objectContaining({ sku_id: retiredSkuId, one_way_fee_cents: 700, deposit_name: null, deposit_cents: null }),
+      expect.objectContaining({ sku_id: skuId, one_way_fee_cents: null, deposit_name: "Keg deposit", deposit_cents: 3000 }),
+    ]);
+    for (const line of lines) expect(Object.keys(line).filter(key => /pool|qbo|picked/.test(key))).toEqual([]);
+  });
+
   it("limits direct availability RPC ids to active prices on this customer's channel", async () => {
     const location = await seedLocation(custCtx.breweryId, { name: "Availability warehouse" });
     const unpriced = await seedCatalog(custCtx.breweryId, { product: "No price", sku: "Hidden unpriced", format: "unpriced case" });
