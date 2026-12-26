@@ -135,6 +135,17 @@ it.each([
   expect(enter({ process: { ...readings, knockoutTempF: "66" } }, now).notice).toContain("ingredient lines come from the new plan");
 });
 
+it("still says the plan changed when the batch was opened on Prep first, even with only ingredients entered", () => {
+  load();
+  enter({ ingredients: pulled(planned), confirmEmpty: false });
+  const now = page({ lines: [{ ...malt, per_bbl_qty: 60 }, hops] });
+  harness.slots = [];
+  prep(now);
+  const { model, notice } = load(now);
+  expect(model).toEqual(now);
+  expect(notice).toContain("ingredient lines come from the new plan");
+});
+
 it("keeps confirmed lines when only the stock they could come from changed", () => {
   enterAll();
   const restocked = page({ sources: [...planned.sources!, stock("h", "two")] });

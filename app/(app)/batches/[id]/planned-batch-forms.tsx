@@ -28,7 +28,8 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   const [draft, setDraft] = useState<BrewDayDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Adjusted during render (React's "derive state from props" pattern): lines entered against another plan never show.
-  if (draft?.basis !== undefined && draft.basis !== basis) {
+  // Only on Brew day, which says so: Prep shows no notice, so there the change waits.
+  if (tab === "brew-day" && draft?.basis !== undefined && draft.basis !== basis) {
     const entries = { ...draft.entries };
     delete entries.ingredients; delete entries.confirmEmpty;
     setDraft({ entries, basis });
