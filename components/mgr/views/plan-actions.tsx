@@ -10,15 +10,15 @@ import { onlyOccupancy } from "@/lib/mgr/cellar-transfer-view";
 /** The one notice a cancelled batch or packaging plan shows in place of its actions. `startedOn` is the day a run
  *  cancelled after its start was started. */
 export function PlanCancelled({ startedOn }: { startedOn?: string }) {
-  return E.info(startedOn ? `Started ${startedOn}, then cancelled with nothing packaged. This run remains in history and no longer creates demand.`
-    : "Cancelled. This plan remains in history and no longer creates demand.");
+  return E.info(startedOn ? `Started ${startedOn}, then cancelled with nothing packaged.`
+    : "Cancelled. It no longer creates demand.");
 }
 
 /** Cancels a run that was started by mistake. It sits below the close form, small, and is never the page's main action. */
 export function CancelStartedRun({ busy = false, error, onCancel }: { busy?: boolean; error?: string | null; onCancel?: () => Promise<boolean> }) {
   return <div className="flex md:justify-end">
-    <ConfirmDeleteControl title="Cancel run" name="Cancel this run? The record stays in history with its start time."
-      warning="For a run started by mistake. No stock or beer is moved. A run with recorded physical work cannot be cancelled."
+    <ConfirmDeleteControl title="Cancel run" name="Cancel this run?"
+      warning="No stock or beer moves. The run stays in history with its start time."
       busy={busy} error={error} onDelete={onCancel} dismissLabel="Keep run" busyLabel="Cancelling…" size="sm" />
   </div>;
 }
@@ -37,8 +37,8 @@ export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCa
     <div className="flex flex-wrap items-center gap-2 md:justify-end">
       {E.submit("Reschedule", { type: "button", size: "sm", disabled: busy, onClick: () => onReschedule?.(date),
         reason: submitReason(date && date !== plannedOn ? [] : ["a different planned date"]) })}
-      <ConfirmDeleteControl title="Cancel plan" name="Cancel this plan? The record stays in history."
-        warning="No stock or beer is moved. Plans with recorded physical work cannot be cancelled."
+      <ConfirmDeleteControl title="Cancel plan" name="Cancel this plan?"
+        warning="No stock or beer moves. The plan stays in history."
         busy={busy} error={error} onDelete={onCancel} dismissLabel="Keep plan" busyLabel="Cancelling…" size="sm" />
     </div>
   </section>;

@@ -83,7 +83,8 @@ Slack assistant: [operator setup](../operations/slack-setup.md) and
   Only that person can approve or decline; the connector owner cannot approve a
   requester-assigned proposal. The proposing agent can still track its own
   proposals.
-- **Q11 Proposal life.** 24 hours, then `expired`.
+- **Q11 Proposal life.** 24 hours, then `expired`. **Changes to approve** lists it
+  under **Expired** for 7 more days, and Today counts it. Slack hears nothing.
 - **Q12 Which brewery (settled 2026-11-05).** A Supabase grant holds only the
   client, scopes and date, so it cannot store a brewery. The token reaches every
   brewery of the person's where agents are on, and the consent page lists them.
@@ -296,7 +297,7 @@ improves.
 | R3 | Clients that finish a read and a proposal | 7 of 7 | 0 of 7 recorded on #1766 |
 | R4 | Hosted steps done: signing keys, hook, OAuth server | 3 of 3 | In use; see [hosted setup](../operations/agent-hosted-setup.md#state-on-production) |
 | U1 | Input field uses with a stated meaning | All | At target |
-| U2 | Operations described in 7 words or more | All | 366 of 367 on 2026-12-25; `list_agent_proposals` is short, and agents never see it |
+| U2 | Operations described in 7 words or more | All | At target |
 | U3 | Core concepts explained in a public guide | 16 of 16 | At target; `tests/docs.test.ts` lists the anchors |
 | U4 | Lifecycles explained in a public guide | 6 of 6 | At target; same test |
 | U5 | Commands that say how to undo them, or that they cannot be | All | At target |

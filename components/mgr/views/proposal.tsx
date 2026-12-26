@@ -1,6 +1,6 @@
 // components/mgr/views/proposal.tsx — one change an agent proposed: what it does,
 // its fields by name, how to undo it, and the person's decision. ProposalCard is
-// that change alone; the Changes to approve list shows one card per waiting change.
+// that change alone; the Changes to approve list shows one card per waiting or recently expired change.
 // A person may edit a field's value in place before approving (ProposalEditing).
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProposalCard, ProposalView } from "@/components/mgr/views/proposal";
 import { ProposalsView } from "@/components/mgr/views/proposals";
-import { proposalEdits, toProposalViewProps } from "@/lib/mgr/proposal-view";
+import { proposalEdits, proposalsNotice, toProposalViewProps } from "@/lib/mgr/proposal-view";
 
 const proposal = {
   agentName: "Claude", description: "Add a bin to a location", undo: "Reverse with delete_bin while it is empty.",
@@ -22,6 +22,36 @@ describe("when a change was proposed (#1966)", () => {
   it("shows on each card of Changes to approve and on Review change", () => {
     expect(renderToStaticMarkup(createElement(ProposalsView, { rows: [{ id: "p", model }] }))).toContain("From Claude · Dec 11, 2026, 3:14 PM");
     expect(renderToStaticMarkup(createElement(ProposalView, { model }))).toContain("Proposed by Claude · Dec 11, 2026, 3:14 PM");
+  });
+});
+
+describe("changes that expired undecided", () => {
+  const row = (id: string, status: string) => ({ id, model: toProposalViewProps({ ...proposal, status, slackChannel: "C0123456789", slackThreadTs: "1700000000.000006" }) });
+  const page = (rows: ReturnType<typeof row>[], expired: ReturnType<typeof row>[]) =>
+    renderToStaticMarkup(createElement(ProposalsView, { rows, expired, decide: () => "LIVE DECISION" }));
+
+  it("lists them under Expired with their Slack thread and no decision", () => {
+    const html = page([row("a", "pending")], [row("b", "expired")]);
+    const [waiting, expired] = html.split("Expired</h2>");
+    expect(waiting).toContain("LIVE DECISION");
+    expect(expired).toContain("View Slack thread");
+    expect(expired).toContain("Ask your agent to propose it again");
+    expect(expired).not.toMatch(/LIVE DECISION|Approve|Decline/);
+  });
+
+  it("still says when nothing is waiting, and leaves the heading out when nothing expired", () => {
+    expect(page([], [row("b", "expired")])).toContain("Nothing is waiting for your approval.");
+    expect(page([row("a", "pending")], [])).not.toContain("Expired");
+  });
+
+  it.each([
+    [[], ""],
+    [["pending"], "1 change to approve"],
+    [["expired"], "1 change expired"],
+    [["expired", "expired"], "2 changes expired"],
+    [["pending", "expired", "pending"], "2 changes to approve · 1 expired"],
+  ])("counts them on Today: %j", (statuses, text) => {
+    expect(proposalsNotice(statuses.map(status => ({ status })))).toBe(text);
   });
 });
 
