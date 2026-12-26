@@ -30,6 +30,14 @@ const UNANSWERED = "This order was sent, but no answer came back, so it may be s
 const NOT_RESTORED = "The order you had not saved could not be restored. Enter it again.";
 const NOT_KEPT = "This order could not be kept in this tab. It is lost if you leave the page before saving.";
 
+/** Why a save or submit failed, led by what became of the order. `unsubmitted` is null after Save draft; after Save
+ *  and submit it is the saved order's id, or "" when the save itself failed. `lost` means no answer came, so it may have worked. */
+function failureText(error: string, lost: boolean, unsubmitted: string | null) {
+  if (unsubmitted) return `The order is saved, but it ${lost ? "may not have been" : "was not"} submitted: ${error}`;
+  if (unsubmitted === "" && lost) return `The order may be saved as a draft, but it was not submitted: ${error}`;
+  return error;
+}
+
 /** The typed order is kept in this tab as it changes (lib/mgr/order-draft.ts) and cleared by a save.
  *  Save draft opens the draft; Save and submit also submits it and opens Review and confirm. */
 export function OrderForm({
@@ -137,8 +145,8 @@ export function OrderForm({
       .map((l) => ({ skuId: l.skuId, qty: Number(l.qty) })),
   });
   const action = useCommandAction();
-  // The order Save and submit saved but could not submit.
-  const [unsubmittedId, setUnsubmittedId] = useState<string | null>(null);
+  // What Save and submit has not submitted: the saved order's id, or "" until it is saved.
+  const [unsubmitted, setUnsubmitted] = useState<string | null>(null);
 
   /** Marks the order as sent before sending it, so a reload mid-send knows. A refused save was not
    *  sent, so its mark comes off again. */
@@ -146,7 +154,7 @@ export function OrderForm({
     if (blocked) return;
     const input = build();
     let orderId = "";
-    setUnsubmittedId(null);
+    setUnsubmitted(andSubmit ? "" : null);
     keep(order, JSON.stringify(input));
     await action.run("create_order", input, data => {
       orderId = (data as { order_id: string }).order_id;
@@ -161,8 +169,8 @@ export function OrderForm({
       if (kept?.sent !== undefined && !unanswered(kept.sent)) writeOrderDraft(sessionStorage, key, { ...kept, sent: undefined });
     } catch { setDraft(current => ({ ...current, notice: NOT_KEPT })); }
     if (!andSubmit || !orderId) return;
-    const submitted = await action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`));
-    if (!submitted) setUnsubmittedId(orderId);
+    setUnsubmitted(orderId);
+    await action.run("submit_order", { orderId }, () => router.push(`/orders/${orderId}/confirm`), { target: orderId });
   }
 
   function updateLine(index: number, patch: Partial<OrderDraft["lines"][number]>) {
@@ -205,11 +213,9 @@ export function OrderForm({
         {readiness.hint && <p id="order-form-hint" className="text-sm text-muted-foreground">
           {readiness.hint} {readiness.goTo.map(part => typeof part === "string" ? part : <Link key={part.href} href={part.href} className="underline">{part.label}</Link>)}
         </p>}
-        <CommandFormMessage error={unsubmittedId && action.error
-          // A lost answer leaves the outcome unknown: MGR may have submitted the order.
-          ? `The order is saved, but it ${action.failure?.kind === "unknown" ? "may not have been" : "was not"} submitted: ${action.error}`
-          : action.error} />
-        {unsubmittedId && <Link className="text-sm underline" href={`/orders/${unsubmittedId}`}>Open the order</Link>}
+        {action.busy && unsubmitted && <p role="status" className="text-sm text-muted-foreground">The order is saved. Submitting it…</p>}
+        <CommandFormMessage error={action.error && failureText(action.error, action.failure?.kind === "unknown", unsubmitted)} />
+        {action.error && unsubmitted && <Link className="text-sm underline" href={`/orders/${unsubmitted}`}>Open the order</Link>}
       </>} submitting={action.busy} disabled={blocked} reason={readiness.reason} />
     </form>
   );

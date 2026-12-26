@@ -7,7 +7,6 @@ import { RegistryDate, RegistryInput, RegistrySelect } from "@/components/mgr/vi
 import { approvalNumberError, approvalNumberLabel, colaUrl, type BrandApprovalViewModel } from "@/lib/mgr/brand-approval-view";
 import type { ColaRecord } from "@/lib/ttb/colas";
 import { Button } from "@/components/ui/button";
-import { FieldDescription } from "@/components/ui/field";
 import { ColaLabelChoices } from "@/components/mgr/views/cola-label-choices";
 import { ColaLabelImageView } from "@/components/mgr/views/cola-label-image";
 
@@ -66,7 +65,7 @@ export function BrandApprovalView({ model, controls = {}, messages, footer, imag
         maxLength: cola ? 14 : undefined, pattern: cola ? "[0-9]{14}" : undefined, inputMode: cola ? "numeric" : undefined,
         error: touched ? numberError : undefined,
         help: cola ? "TTB’s 14-digit ID, with its leading zeros. It is not your applicant serial number." : undefined,
-        note: cola && number.length >= 12 ? <FieldDescription>{number.length} / 14 digits</FieldDescription> : undefined,
+        note: cola && number.length >= 12 ? `${number.length} / 14 digits` : undefined,
       })}
       {cola && <>
         {E.btn(model.loadingCola ? "Loading COLA…" : "Load COLA by TTB ID", model.busy || Boolean(numberError) ? "g disabled" : "g", undefined, controls.loadCola)}

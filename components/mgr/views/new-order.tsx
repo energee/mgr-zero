@@ -153,8 +153,8 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       {messages}
       {/* One reason line serves both verbs: they wait on the same fields. */}
       {E.pin(<>
-        {E.submit("Save draft", { submitting, disabled, reason, variant: "secondary" })}
-        {E.submit("Save and submit", { type: "button", onClick: controls.saveAndSubmit, submitting, disabled: disabled || Boolean(reason) })}
+        {E.submit("Save draft", { id: `${errorPrefix}-save`, submitting, disabled, reason, variant: "secondary" })}
+        {E.submit("Save and submit", { type: "button", onClick: controls.saveAndSubmit, submitting, disabled: disabled || Boolean(reason), "aria-describedby": reason ? `${errorPrefix}-save-reason` : undefined })}
       </>)}
     </div>}
   </div>;

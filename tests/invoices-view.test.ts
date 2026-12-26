@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { InvoicesView } from "../components/mgr/views/invoices";
 import { QboStaffInvoiceLinkView } from "../components/mgr/views/accounting";
 import { invoiceStatusOptions, toInvoiceListRow, type InvoiceListRecord } from "../lib/mgr/invoices-view";
@@ -255,7 +256,7 @@ it("#1135 shows the sync only while QuickBooks is connected, and writes the emai
   const admin = draw(false);
   expect(admin).not.toContain("live sync");
   expect(admin).toContain('href="/settings/accounting"');
-  expect(admin).toContain("Payment status may be stale until you reconnect and sync QuickBooks.");
+  expect(admin).toContain("Payment status may be stale until QuickBooks is reconnected and synced.");
   expect(admin).not.toContain("invoice query");
   const sales = draw(false, false);
   expect(sales).not.toContain("live sync");
@@ -347,10 +348,11 @@ describe("Record payment from the register (#1506)", () => {
     const row = toInvoiceListRow({ ...ledger, local_paid_cents: 0 }, ["sales"], false, "UTC");
     expect(row.payment).toBe("Unpaid");
     expect(row.accounting).toBe("Not synced to QuickBooks");
-    const html = renderToStaticMarkup(createElement(InvoicesView, {
+    const view = createElement(InvoicesView, {
       rows: [row], connection: { connected: false, configured: false, detail: "Not connected", canConnect: true },
-    }));
-    expect(html).toContain('aria-label="About this page"');
+    });
+    const html = renderToStaticMarkup(view);
+    expect(helpTexts(view)["this page"]).toBe("A payment you record here stays in MGR. It is not sent to QuickBooks.");
     expect(html).not.toMatch(/>Connect</);
     expect(html).not.toContain("QuickBooks connection required");
     expect(html).toMatch(/<td[^>]*>(?:(?!<\/td>)[\s\S])*\$1,040\.00(?:(?!<\/td>)[\s\S])*Record payment(?:(?!<\/td>)[\s\S])*<\/td>/);

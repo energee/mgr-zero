@@ -21,7 +21,7 @@ export function LocationFields({ name, uses, controls = {} }: {
   return (
     <>
       {/* Required only when wired to a form; fixtures pass no controls. */}
-      {E.edit("Location name", name, "text", undefined, { id: nameId, onChange: controls.name, required: Boolean(controls.name), help: BINS_NOTE })}
+      {E.edit("Location name", name, "text", undefined, { id: nameId, onChange: controls.name, required: Boolean(controls.name), help: `Name the place, not a room in it. ${BINS_NOTE}` })}
       {E.picks("Uses", uses, LOCATION_USE_OPTIONS, {
         // The options are LOCATION_USES, so every picked value is a LocationUse.
         onChange: setUses ? (next) => setUses(next as LocationUse[]) : undefined,

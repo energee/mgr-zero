@@ -132,7 +132,8 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
   error?: string;
-  /** A line under a text or number field that is not an error, such as a near-duplicate name warning. An error replaces it. */
+  /** A line under a text or number field that is not an error; an error replaces it. A sentence describes the field, so
+   *  pass `id` too, to link it. A node, such as a near-duplicate name warning, says itself. */
   note?: ReactNode;
   /** What the field means, behind an ⓘ beside its label (E.help). Not drawn with `hideLabel`. */
   help?: ReactNode;
@@ -377,7 +378,9 @@ export const E = {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { onChange, hideLabel, compact, error: _error, note, help, ...rest } = controls ?? {};
     const error = fieldError(controls);
-    const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": error.describedBy };
+    const noteId = typeof note === "string" && rest.id && !error.message ? `${rest.id}-note` : undefined;
+    const message = error.message ?? (typeof note === "string" ? <FieldDescription id={noteId}>{note}</FieldDescription> : note);
+    const attributes = { ...rest, "aria-invalid": error.invalid, "aria-describedby": describedBy(error.describedBy, noteId) };
     if (type === "date") return <><DatePicker label={label} help={help && E.help(help, `About ${label}`)} defaultValue={value} value={onChange ? value : undefined} onChange={onChange} disabled={controls?.disabled} required={controls?.required} name={controls?.name} max={controls?.max === undefined ? undefined : String(controls.max)} invalid={error.invalid} aria-describedby={error.describedBy} />{error.message}</>;
     // A whole number (a contract quantity, an overdue threshold) is counted,
     // not typed: the same −/+ stepper Weekly count uses. Under its own label on
@@ -387,7 +390,7 @@ export const E = {
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && fieldLabel(label, help, { htmlFor: attributes.id, className: compact ? "font-normal text-muted-foreground text-xs" : undefined })}
           {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, step: controls?.step ?? "any", required: controls?.required ?? false })}
-          {error.message ?? note}
+          {message}
         </Field>
       );
     }
@@ -399,7 +402,7 @@ export const E = {
         {suggestions?.length
           ? <SuggestInput suggestions={suggestions} value={value} onChange={onChange} {...field} />
           : <Input {...field} {...(onChange ? { value, onChange: (event) => onChange(event.target.value) } : { defaultValue: value })} />}
-        {error.message ?? note}
+        {message}
       </Field>
     );
   },

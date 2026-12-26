@@ -7,13 +7,14 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { NewOrderView } from "@/components/mgr/views/new-order";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { PriceGroupView } from "@/components/mgr/views/price-group";
 import { BrandView } from "@/components/mgr/views/brand";
 import { SkuView } from "@/components/mgr/views/sku";
 import { CustomerView } from "@/components/mgr/views/customer";
-import { QboDefaultsView } from "@/components/mgr/views/accounting";
+import { QboConnectionView, QboDefaultsView } from "@/components/mgr/views/accounting";
 import { SaleChannelsView } from "@/components/mgr/views/sale-channels";
 import { ChannelView } from "@/components/mgr/views/channel";
 import { TaproomVarianceView } from "@/components/mgr/views/taproom-variance";
@@ -21,7 +22,12 @@ import { InventoryDetailView } from "@/components/mgr/views/inventory-detail";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
 import { CellarTransferView } from "@/components/mgr/views/cellar-transfer";
-import { PackagingMaterialActuals } from "@/components/mgr/views/packaging-materials";
+import { PackagingMaterialActuals, PackagingMaterialCorrection } from "@/components/mgr/views/packaging-materials";
+import { RepackView } from "@/components/mgr/views/repack";
+import { ReplenishmentQuantityView } from "@/components/mgr/views/replenishment-quantity";
+import { EditReleaseView } from "@/components/mgr/views/release";
+import { TapKegView } from "@/components/mgr/views/tap-board";
+import { VoidPaymentView } from "@/components/mgr/views/invoice";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ContractView } from "@/components/mgr/views/contract";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
@@ -31,9 +37,9 @@ import { pricingGrid } from "./fixtures/pricing";
 import { brandHazy, skuHazyHalf } from "./fixtures/catalog";
 import { customerRidgeline } from "./fixtures/customers";
 import { channelExport, saleChannelsList } from "./fixtures/settings-catalog";
-import { taproomVariance } from "./fixtures/taproom";
+import { kickKeg, taproomVariance } from "./fixtures/taproom";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
-import { schedulePackagingRun } from "./fixtures/packaging";
+import { repackCase, schedulePackagingRun } from "./fixtures/packaging";
 import { cellarTransferPils } from "./fixtures/production";
 import { contractEdit, draftPoCanSource } from "./fixtures/purchasing";
 import { toPriceGroupViewProps } from "@/lib/mgr/price-group-view";
@@ -55,10 +61,9 @@ describe("standing help removed where a field error already names the limit (#15
   });
 
   it("Edit price group keeps one short line per field and no stored ceiling", () => {
-    const html = text(createElement(PriceGroupView, { model: toPriceGroupViewProps(pricingGrid), footer: null }));
-    expect(html).not.toContain("21,474,836.47");
-    expect(html).not.toContain("Position starts at 1");
-    expect(html).not.toContain("Saving never moves a brand");
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(pricingGrid), footer: null });
+    expect(text(view)).not.toContain("21,474,836.47");
+    for (const help of Object.values(helpTexts(view))) expect(help).not.toMatch(/21,474,836\.47|starts at 1|never moves/);
   });
 
   it("Brand ABV has no range note; its field error states 0 to 99.99", () => {
@@ -88,10 +93,9 @@ describe("one line where the help ran to a paragraph (#1518)", () => {
 });
 
 describe("a note said twice is said once (#1518)", () => {
-  it("Accounting push defaults: the banner already says earlier invoices keep theirs", () => {
+  it("Accounting push defaults: what earlier invoices keep in QuickBooks is behind the ⓘ, not over the switches", () => {
     const html = text(createElement(QboDefaultsView, { allowAch: true, allowCard: true }));
-    expect(html).not.toContain("pushed earlier");
-    expect(html).not.toContain("never retroactively");
+    expect(html).not.toMatch(/earlier keep|never retroactively/);
   });
 
   it("Transfer states the source remainder once, in its own field", () => {
@@ -127,8 +131,9 @@ describe("shown only where it applies (#1518)", () => {
 
   it("Edit SKU mentions the keg pool only for a keg SKU", () => {
     for (const showKegPool of [true, false]) {
-      const html = renderToStaticMarkup(createElement(SkuView, { model: { ...toSkuViewProps(skuHazyHalf), showKegPool } }));
-      expect(html.includes('aria-label="About Keg pool"')).toBe(showKegPool);
+      const view = createElement(SkuView, { model: { ...toSkuViewProps(skuHazyHalf), showKegPool }, locked: true });
+      expect("Keg pool" in helpTexts(view)).toBe(showKegPool);
+      expect(/pool/i.test(text(view))).toBe(showKegPool);
     }
   });
 
@@ -144,29 +149,55 @@ describe("a caution about money, tax or stock is on the page, not behind an ⓘ"
   const can = { name: "16oz can", unit: "each", lotTracked: false };
   const planned = { revision: "1", planned: [{ ...can, materialId: "can", qty: 24 }], sources: [], materials: [{ ...can, id: "can" }], lots: [] };
   const turn = { title: "Batch", vesselId: "v", vessels: [], initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [] };
-  const channelRule = "A tax change applies to every order not yet shipped. A fee change applies only to lines saved later.";
+  const channelRule = "A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies only to lines added later.";
   const kegPoolRule = "Orders not yet shipped use the new pool; deposits on submitted orders stay.";
   const plannedRule = "Used starts at the planned amount. Change it to what the run used.";
+  const correction = { plan: planned, rows: [], locations: [], bins: [], reason: "" };
+  const closes = "A closed keg’s entry cannot be edited or deleted.";
+  const release = { qty: "10", ordersCloseOn: "" };
 
   it.each<[string, ReactNode, string]>([
     ["Edit channel", createElement(ChannelView, { model: toChannelViewProps(channelExport) }), channelRule],
     ["Edit SKU", createElement(SkuView, { model: kegSku, locked: true }), kegPoolRule],
     ["Edit draft", createElement(EditDraftOrderView, { model: editDraftOrder }), "Saving reprices every line at current prices."],
     ["Push defaults", createElement(QboDefaultsView, { allowAch: true, allowCard: true }), "With both off, customers cannot pay any invoice in the portal, earlier ones included."],
-    ["Mark sent", createElement(ReceivePoView, { model: draftPoCanSource, controls: {} as never }), "MGR does not email the vendor."],
+    ["Mark sent", createElement(ReceivePoView, { model: draftPoCanSource, controls: {} as never }), "Records that you sent it today. MGR does not email the vendor."],
     ["Edit contract", createElement(ContractView, { model: contractEdit }), "Saved to the nearest cent."],
-    ["Close packaging run", createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [] }), plannedRule],
-    ["Add brew turn", createElement(BrewDayView, { model: turn }), "Leave out dry hops and other later additions; record those on the tank."],
+    ["Close packaging run", createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [] }), `Used plus lost comes off stock. ${plannedRule}`],
+    ["Correct material actuals", createElement(PackagingMaterialCorrection, correction), "Later stock use, a completed batch or a filed report blocks a correction."],
+    ["Add brew turn", createElement(BrewDayView, { model: turn }), "Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit."],
+    ["Tap keg", createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }), "The fill is an estimate; it does not change stock."],
+    ["Kick keg", createElement(TapKegView, { sheet: kickKeg, skus: [], timeZone: "UTC" }), `The fill is an estimate; it does not change stock. ${closes}`],
+    ["Repack", createElement(RepackView, { model: repackCase }), "Repack does not record damage."],
+    ["Set standing allocation", createElement(ReplenishmentQuantityView, { kind: "standing", location: "Taproom", skus: [], skuId: "", qty: "4" }), "Holds stock for this taproom without an order, so there is less to promise elsewhere."],
+    ["Connect QuickBooks", createElement(QboConnectionView, {}), "Connecting does not push existing invoices."],
+    ["Edit release", createElement(EditReleaseView, { ...release, confirmed: 4 }), "4 already confirmed: the lowest it can go. Pre-orders above a lower quantity are flagged on Confirm order."],
+    ["Edit release, nothing confirmed", createElement(EditReleaseView, { ...release, confirmed: 0 }), "Pre-orders above a lower quantity are flagged on Confirm order."],
+    ["Void payment", createElement(VoidPaymentView, { paymentId: "p", amount: "$5.00" }), "An invoice that drops below its total is no longer paid."],
   ])("%s", (_screen, view, caution) => {
     expect(text(view)).toContain(caution);
+  });
+
+  it("keeps what the fields mean behind their ⓘ", () => {
+    expect(helpTexts(createElement(PackagingMaterialCorrection, correction)).corrections).toBe("The original record is kept, its material movements are reversed and these replace them. Packages and tank draw do not change.");
+    expect(helpTexts(createElement(EditReleaseView, { ...release, confirmed: 0, pool: { wholesaleBbl: "10" } }))["Open to wholesale (bbl)"]).toBe("Shared by every package of this batch.");
+    const quantity = (kind: "par" | "standing") => helpTexts(createElement(ReplenishmentQuantityView, { kind, location: "Taproom", skus: [], skuId: "", qty: "4" }));
+    expect(quantity("par")["Par quantity"]).toBe("The stock to keep at this taproom, to two decimal places. Zero removes the target.");
+    expect(quantity("standing")["Reserved quantity"]).toBe("To two decimal places. Zero releases it.");
   });
 
   it("leaves each out where nothing exists to change yet, or nothing was planned", () => {
     expect(text(createElement(ChannelView, { model: toChannelViewProps({ ...channelExport, id: "" }) }))).not.toContain(channelRule);
     expect(text(createElement(SkuView, { model: kegSku }))).not.toContain(kegPoolRule);
     expect(text(createElement(EditDraftOrderView, { model: { ...editDraftOrder, kind: "taproom_transfer" } }))).not.toContain("reprices");
-    // A correction starts from what was recorded, not from the plan.
-    expect(text(createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [], restoring: true }))).not.toContain(plannedRule);
+    // A correction starts from what was recorded, not from the plan; a plan without materials starts from nothing.
+    const actuals = (props: object) => text(createElement(PackagingMaterialActuals, { plan: planned, rows: [], locations: [], bins: [], ...props }));
+    expect(actuals({ restoring: true })).not.toContain(plannedRule);
+    expect(actuals({ plan: { ...planned, planned: [] } })).not.toMatch(/comes off stock|Used starts/);
+    const extra = { key: "extra", materialId: "can", locationId: "", binId: "", lotId: null, used: "1", loss: "", unused: "" };
+    expect(actuals({ plan: { ...planned, planned: [] }, rows: [extra] })).toMatch(/comes off stock\.(?! Used starts)/);
+    expect(text(createElement(TapKegView, { sheet: { ...kickKeg, kind: "tap", interval: null }, skus: [], timeZone: "UTC" }))).not.toContain(closes);
+    expect(text(createElement(ReplenishmentQuantityView, { kind: "par", location: "Taproom", skus: [], skuId: "", qty: "4" }))).not.toContain("promise elsewhere");
   });
 });
 

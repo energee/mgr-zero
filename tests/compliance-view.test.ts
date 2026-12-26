@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { BrandApprovalView } from "../components/mgr/views/brand-approval";
 import { ComplianceMonthsView } from "../components/mgr/views/compliance-months";
 import { LicensesView } from "../components/mgr/views/licenses";
@@ -228,7 +229,9 @@ describe("registry sheets", () => {
   });
 
   it("asks a COLA for its TTB ID and serial separately and never offers an expiry: COLAs do not expire", () => {
-    const html = htmlOf(createElement(BrandApprovalView, { model: brandApprovalStout }));
+    const view = createElement(BrandApprovalView, { model: brandApprovalStout });
+    expect(helpTexts(view)["TTB ID"]).toBe("TTB’s 14-digit ID, with its leading zeros. It is not your applicant serial number.");
+    const html = htmlOf(view);
     expect(html).toMatch(/TTB ID/);
     expect(html).toMatch(/Serial number · optional/);
     expect(html).not.toMatch(/COLA number/);

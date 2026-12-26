@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CellarTransferView } from "../components/mgr/views/cellar-transfer";
 import { cellarTransferPils, cellarTransferPlannedBatch } from "./fixtures/production";
+import { helpTexts } from "./help-texts";
 
 describe("cellar transfer preview", () => {
   it("shares the blend, remainder and explicit partial-loss controls without replacing the footer", () => {
@@ -153,7 +154,7 @@ describe("cellar transfer preview", () => {
     expect(offered).toContain("starts Dry-Hopped Pils · B-0420");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "" })).toContain("opens a new occupancy");
     expect(offered).toContain("Dry-Hopped Pils · B-0420");
-    expect(offered).toContain('aria-label="About Split into another batch"');
+    expect(helpTexts(createElement(CellarTransferView, { model: cellarTransferPlannedBatch, footer: null }))["Split into another batch"]).toBe("The beer moved becomes that batch.");
     expect(render({ ...cellarTransferPlannedBatch, toId: "bt1" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toId: "" })).not.toContain("Split into another batch");
     expect(render({ ...cellarTransferPlannedBatch, toBatchId: "", plannedBatches: [] })).toContain("Split into another batch");

@@ -2,10 +2,10 @@
 // the order it drafted, so the next steps (email it, mark it sent) are on screen.
 import { expect, it, vi } from "vitest";
 
-const harness = vi.hoisted(() => ({ answer: {} as unknown, pushed: [] as string[] }));
+const harness = vi.hoisted(() => ({ answer: {} as unknown, sent: [] as unknown[], pushed: [] as string[] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => { harness.pushed.push(href); } }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
-  busy: false, error: null, run: (_name: string, _input: unknown, onSuccess: (data: unknown) => void) => onSuccess(harness.answer),
+  busy: false, error: null, run: (name: string, input: unknown, onSuccess: (data: unknown) => void) => { harness.sent = [name, input]; onSuccess(harness.answer); },
 }) }));
 import { DraftButton } from "@/app/(app)/planning/draft-button";
 
@@ -17,5 +17,6 @@ it.each([
   harness.pushed = []; harness.answer = { purchaseOrderIds, skipped: [] };
   const [, button] = DraftButton({ materialIds: ["malt"] })!.props.children;
   button.props.onClick();
+  expect(harness.sent).toEqual(["draft_purchase_order_from_requirements", { materialIds: ["malt"] }]);
   expect(harness.pushed).toEqual([href]);
 });

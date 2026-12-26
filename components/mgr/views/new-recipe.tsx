@@ -122,7 +122,7 @@ export function NewBrandView({ values, abv, onChange, onSave, busy = false, erro
         onChange: (alias: string) => onChange?.({ ...values, alias }), id: `${id}-alias`, disabled: busy,
         help: "An informal name, such as a series number, shown after the brand's name.",
       })}
-      {abv ? <p className="text-muted-foreground text-sm">ABV {abv}, predicted by this recipe. Add the rest in Catalog.</p> : null}
+      {abv ? <p className="text-muted-foreground text-sm">The brand takes this recipe’s predicted ABV, {abv}. Add the rest in Catalog.</p> : null}
       <CommandFormMessage error={error} />
       <CommandFormFooter>
         {E.submit("Create brand", { type: "button", submitting: busy, reason: values.name.trim() ? undefined : "Enter a name.", onClick: onSave })}

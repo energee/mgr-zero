@@ -74,7 +74,7 @@ export function ContractForm({ contract, rowTitle, vendors, materials }: { contr
           model={model}
           controls={controls}
           messages={<>
-            {contract && <p className="text-sm text-muted-foreground">Once it is on a purchase order, its vendor and material cannot change.</p>}
+            {contract && <p className="text-sm text-muted-foreground">Once it is on a purchase order, its vendor and material cannot change. Set an end date and add a new contract instead.</p>}
             <CommandFormMessage error={form.error} />
           </>}
           footer={

@@ -92,7 +92,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     </FieldSet>
     {model.error && !fileRejected && <p role="alert" className="text-destructive">{model.error}</p>}
     {step === 0 && <>
-      <p className="text-sm">Save your spreadsheet as CSV. Columns named like these match themselves.</p>
+      <p className="text-sm">Save your spreadsheet as CSV. Columns with exactly these names match themselves; you match the rest in the next step.</p>
       {E.ttl(`${importKindLabel(kind)} columns`)}
       <ul className="space-y-1 text-sm">{fields.map(field => <li key={field.name}>{IMPORT_FIELD_LABELS[field.name]} · <code>{field.name}</code> · {columnRequirementLabel(field)}{field.lookup && " · name or ID"}</li>)}</ul>
       {E.btn("Download template", "g", undefined, () => downloadCsv(importTemplateName(kind), importTemplateCsv(kind)))}

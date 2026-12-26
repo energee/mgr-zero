@@ -158,7 +158,7 @@ If nothing fits, say what you checked before adding a control.
 | Icon | `Icon` (`icon.tsx`), or a QuickBooks, Square or Slack mark from `brand-icons.tsx`; `docs/plans/hugeicons.md` says where icons go and how to find a name | The Hugeicons package component directly, or Lucide where that plan does not allow it |
 | Nothing to show yet | `E.blank` for a whole list, `E.polite` for one empty section | An alert box |
 | What a page, section or field means | `E.help` beside a title or heading; the `help` option on `E.edit`, `E.pick`, `E.picks`, `E.searchPick` and `E.fld` | A standing paragraph |
-| Caution or consequence of an action | `E.note` (amber), `E.info` (blue), one visible sentence | `E.help`, which hides it |
+| Caution or consequence of an action | `E.note` (amber), `E.info` (blue), or the field's own `note` option; one visible sentence | `E.help`, which hides it |
 | Date, money, volume, document number | `lib/date-format.ts`, `lib/mgr/money.ts`, `lib/volume.ts`, `lib/mgr/doc-no.ts` | Local formatting |
 
 ## Iron rules

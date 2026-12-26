@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { OrderView } from "../components/mgr/views/order";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
@@ -19,7 +20,9 @@ describe("Order pallet fit", () => {
     // 4 + 3 sixtels across two brands; the third line's format has no fit.
     const model = toOrderViewProps(withFits);
     expect(model.palletFit.map((g) => [g.label, g.text])).toEqual([["⅙ bbl kegs", "7 of 20"]]);
-    const html = renderToStaticMarkup(createElement(OrderView, { model }));
+    const view = createElement(OrderView, { model });
+    expect(helpTexts(view).Layers).toBe("How full each layer is, the way the brewery loads. A guide only.");
+    const html = renderToStaticMarkup(view);
     expect(html).toContain("Layers");
     expect(html).toContain("7 of 20");
   });
@@ -541,7 +544,7 @@ describe("Order view loop", () => {
       const shipped = { ...orderConfirmedWholesale, order: { ...orderConfirmedWholesale.order, status: "shipped" as const } };
       const { summary } = toOrderViewProps(shipped);
       expect(summary.total).toEqual({ label: "Order amount · before tax", value: "$1,172.00" });
-      // The invoice bills what shipped, less what was refused on delivery.
+      // The invoice bills what shipped. One written at delivery leaves out refused beer; one issued at shipment bills it until Return and credit.
       expect(summary.note).toBe("What was ordered. The invoiced amount can differ.");
     });
 

@@ -41,7 +41,7 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
             {E.note(retry
               ? "Checks QuickBooks for this Bill, and sends the same one again only if it is missing. Later receipt corrections are not included."
               : corrected ? "Creates a new Bill from the current mappings and receipt."
-                : "Creates one Bill for this receipt, at each line's unit cost × counted quantity. Make later corrections in QuickBooks.")}
+                : "Creates one Bill for this receipt, at each line's unit cost × counted quantity. Pay it and make later corrections in QuickBooks.")}
             <CommandFormMessage error={error} />
             <CommandFormFooter><Button type="button" disabled={busy || !onPostBill} onClick={async () => {
               if (!busy && await onPostBill?.()) setConfirming(false);

@@ -55,7 +55,7 @@ export function RepackView({ model, footer, messages, onParent, onLocation, onBi
         : E.fld("Location · bin", model.location)}
       {/* The lot the cases come out of; empty is lot-less stock, which the RPC refuses when the bin holds lotted cases. */}
       {E.pick("Lot", model.lotId ?? "", [{ value: "", label: "Untracked stock" }, ...(model.lots ?? []).map((o) => ({ value: o.id, label: o.name }))], { onChange: onLot, disabled: !model.binId, "aria-label": "Lot", help: "Untracked stock was recorded without a lot. If this bin holds lotted packages, pick their lot." })}
-      {E.edit("Packages to repack", model.qty, "number", undefined, { id: `${id}-qty`, onChange: onQuantity, min: 0, step: "any", required: true, error: touched.shown(0) ? repackQuantityError(model.qty) : undefined, onBlur: () => touched.touch(0), help: `${model.unit ? `In ${model.unit}. ` : ""}Up to two decimal places, and what it makes must fit two as well. Repack does not record damage.` })}
+      {E.edit("Packages to repack", model.qty, "number", undefined, { id: `${id}-qty`, onChange: onQuantity, min: 0, step: "any", required: true, error: touched.shown(0) ? repackQuantityError(model.qty) : undefined, onBlur: () => touched.touch(0), help: `${model.unit ? `In ${model.unit}. ` : ""}Up to two decimal places, and what it makes must fit two as well.`, note: "Repack does not record damage." })}
       {E.tape(model.tape)}
       {E.info(model.preview)}
       </>}

@@ -31,8 +31,6 @@ function fillChips<Fill extends number>(label: string, options: readonly (readon
   return E.chips(options.map(([, text]) => text), options.findIndex(([fill]) => fill === value), { label, onChange: index => onChange(options[index][0]) });
 }
 
-const FILL_HELP = E.help("A rough estimate. It does not change finished-goods inventory.", "About the fill");
-
 const NO_KEG_SKUS = "No keg SKUs with a keg volume yet. Choose Guest keg under Identity to tap a guest without a packaged keg SKU.";
 /** Builds the keg SKU picker's empty state, shown when no active keg SKU has
  *  a keg volume. With `skusHref` (Catalog, for a user who may create a SKU) it
@@ -65,7 +63,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
       {sheet.interval && <>{E.ttl(sheet.kind === "kick" ? sheet.interval.tap_number === null ? VERBS.kick : `Kick tap ${sheet.interval.tap_number}` : "Coming off")}{E.fld(sheet.kind === "kick" ? "Coming off" : tapName(sheet.interval) ?? "Keg", `${tapLabel(sheet.interval)} · ${volume(sheet.interval.nominal_bbl)} · on since ${formatDateTime(sheet.interval.opened_at, timeZone)} · ${actor(sheet.interval.opened_by_label)}`)}</>}
       {sheet.kind !== "tap" && <>
         {E.pick("Reason", sheet.fields.reason, (["Kicked empty", "Flavor change", "Quality hold"].map(reason => ({ value: reason, label: reason }))), { id: `${idPrefix}-close-reason`, onChange: (nextValue: string) => edit({ reason: nextValue }) })}
-        {E.ttl("Remaining", undefined, FILL_HELP)}
+        {E.ttl("Remaining")}
         {fillChips("Remaining", CLOSING_FILLS, sheet.fields.closeFill, closeFill => edit({ closeFill }))}
       </>}
       {sheet.kind !== "kick" && <>
@@ -77,10 +75,11 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
           {E.edit("Guest nominal bbl", sheet.fields.guestNominalBbl, "number", undefined, { id: `${idPrefix}-guest-bbl`, onChange: (nextValue: string) => edit({ guestNominalBbl: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestNominalBbl: true })), error: fieldError("guestNominalBbl"), required: true, min: "0", step: "any" })}
         </>}
         {E.edit("Tap number · optional", sheet.fields.tapNumber, "text", undefined, { id: `${idPrefix}-tap-number`, inputMode: "numeric", onChange: (nextValue: string) => edit({ tapNumber: nextValue }), onBlur: () => setBlurred(current => ({ ...current, tapNumber: true })), error: fieldError("tapNumber"), maxLength: TAP_NUMBER_MAX_DIGITS, help: "Two kegs can share a number. A keg with no number sorts last." })}
-        {E.ttl("Opening fill", undefined, FILL_HELP)}
+        {E.ttl("Opening fill")}
         {fillChips("Opening fill", OPENING_FILLS, sheet.fields.openingFill, openingFill => edit({ openingFill }))}
       </>}
     </fieldset>
+    {E.info(`The fill is an estimate; it does not change stock.${sheet.kind === "tap" ? "" : " A closed keg’s entry cannot be edited or deleted."}`)}
     {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
     {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
     <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>

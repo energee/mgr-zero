@@ -6,9 +6,10 @@ import { createElement, type FormEvent } from "react";
 import type * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { KegFleetView, KegPoolFields } from "@/components/mgr/views/keg-fleet";
 import { kegEventOptions, kegEventValue, kegPoolValue, kegPoolVendors } from "./fixtures/kegs";
-import { kegEventReason, kegEventUnavailable, needsKegCustomer, toKegFleetViewProps, type KegEventValue, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
+import { kegEventReason, kegEventUnavailable, kegPoolFieldErrors, needsKegCustomer, toKegFleetViewProps, type KegEventValue, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
 import { toLocationBinsViewProps } from "@/lib/mgr/location-bins-view";
 import { LocationBinsView } from "@/components/mgr/views/location-bins";
 import { canRun, type Ctx } from "@/lib/commands/registry";
@@ -138,6 +139,9 @@ describe("unavailable reasons", () => {
 });
 
 describe("Keg fleet shared fields", () => {
+  const blankPool: KegPoolValue = { name: "A", kind: "owned", vendorId: "", perFill: "", deposit: "0.00", active: true };
+  const poolFields = (kind: KegPoolValue["kind"], perFillSaved = false) => createElement(KegPoolFields, { value: { ...blankPool, kind }, vendors: [], editing: perFillSaved, perFillSaved, onChange: () => {} });
+
   it("shows the reason in place of a hidden Record keg event", () => {
     const out = html(createElement(KegFleetView, {
       model: toKegFleetViewProps({ pools: [], navRows: [], eventUnavailable: "Add a keg pool in service first." }),
@@ -163,7 +167,7 @@ describe("Keg fleet shared fields", () => {
   });
 
   it("says which pools each money field applies to, and why an owned pool has no vendor (#1119)", () => {
-    const fields = (kind: KegPoolValue["kind"], editing = false) => html(createElement(KegPoolFields, { value: { name: "A", kind, vendorId: "", perFill: "", deposit: "0.00", active: true }, vendors: [], editing, onChange: () => {} }));
+    const fields = (kind: KegPoolValue["kind"]) => html(poolFields(kind));
     const owned = fields("owned");
     expect(owned).toContain("None · the brewery owns these kegs");
     expect(owned).not.toContain("owned pools have no vendor");
@@ -174,14 +178,25 @@ describe("Keg fleet shared fields", () => {
       expect(optional).toMatch(/id="pool-per-fill"[^>]*value=""/);
       expect(optional.match(/<input\b[^>]*id="pool-per-fill"[^>]*>/)?.[0]).not.toMatch(/\brequired(?:=|\s|>)/);
     }
-    expect(fields("pay_per_fill")).toContain("Per-fill cost ($) · required");
+    // The required field's own marker says "(required)", so the label does not.
+    expect(fields("pay_per_fill")).toMatch(/>Per-fill cost \(\$\)<\/label>/);
     expect(fields("pay_per_fill").match(/<input\b[^>]*id="pool-per-fill"[^>]*>/)?.[0]).toMatch(/\brequired(?:=|\s|>)/);
-    // update_keg_pool keeps a stored cost when the field is cleared, so Edit never says to leave it blank.
-    for (const kind of ["owned", "leased"] as const) {
-      const edit = fields(kind, true);
-      expect(edit).not.toContain("Leave it blank");
-    }
-    for (const label of ["Per-fill cost ($) · optional", "Deposit per keg ($)"]) expect(owned).toContain(`aria-label="About ${label}"`);
+    expect(helpTexts(poolFields("owned"))).toMatchObject({
+      "Per-fill cost ($) · optional": "Blank means not set, not $0.00.",
+      "Deposit per keg ($)": "Charged on wholesale orders for each keg from this pool. $0.00 is no deposit.",
+    });
+  });
+
+  it("asks for a per-fill cost that was saved before, since update_keg_pool keeps the old one when it gets none", () => {
+    const saved = poolFields("owned", true);
+    expect(html(saved)).toMatch(/<input(?=[^>]*id="pool-per-fill")[^>]* required=""/);
+    expect(helpTexts(saved)["Per-fill cost ($)"]).toBe("What each fill costs. Enter 0.00 only if the cost is known to be zero.");
+    // Until then the page warns that saving one is for good.
+    expect(html(poolFields("owned"))).toContain("Once saved, it can be changed but not cleared.");
+    expect(html(saved)).not.toContain("Once saved");
+    expect(kegPoolFieldErrors(blankPool, true).perFill).toBe("Enter the per-fill cost.");
+    expect(kegPoolFieldErrors(blankPool).perFill).toBeUndefined();
+    expect(kegPoolFieldErrors({ ...blankPool, perFill: "0.00" }, true)).toEqual({});
   });
 
   it("shows a known-zero per-fill cost as a value, not missing cost", () => {

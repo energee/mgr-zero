@@ -24,7 +24,7 @@ export function CommandRecoveryView({ rows, busy, error, onRetry, onDiscard }: {
 }) {
   if (!rows.length && !error) return null;
   return <section aria-label="Unresolved requests" className="space-y-3 rounded-xl border p-4">
-    {E.note("An earlier request may have completed. Retry or discard it before you repeat that action.")}
+    {E.note("An earlier request may have completed. Retry or discard it before you repeat that action. It is kept in this tab only.")}
     <CommandFormMessage error={error} />
     {rows.map(row => <div key={row.requestId} className="space-y-2">
       <p>{sentenceCase(row.name.replace(/^upsert_/, "save_"))} · {row.path}</p>

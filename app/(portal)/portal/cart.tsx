@@ -267,7 +267,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   }
   const feedback = <>
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
-    {attempt && E.info("Your last request may have gone through. Retry confirms it without ordering twice.")}
+    {attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
     {attempt && <Button type="button" disabled={busy} onClick={() => run(attempt.purpose)}>Retry order request</Button>}
   </>;

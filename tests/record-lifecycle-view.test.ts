@@ -1,6 +1,7 @@
 import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { helpTexts } from "./help-texts";
 import { BrandView } from "../components/mgr/views/brand";
 import { LocationsView } from "../components/mgr/views/locations";
 import { WaterProfilesView } from "../components/mgr/views/water-profiles";
@@ -48,23 +49,26 @@ describe("record lifecycle availability (#1311)", () => {
 
   // The owner kept these notes (#1311); each sits behind the ⓘ (E.help) of the title it is about, not in a box.
   it.each([
-    ["Brand", createElement(BrandView, { model: toBrandViewProps(brandHazy) })],
-    ["Water profiles", createElement(WaterProfilesView, { model: toWaterProfilesViewProps({ profiles: waterProfiles }) })],
-    ["Locations", createElement(LocationsView, { model: toLocationsViewProps(locationsList) })],
-  ] as const)("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", (_name, view) => {
+    ["Brand", createElement(BrandView, { model: toBrandViewProps(brandHazy) }), "To stop selling a format, switch it off under Sells as."],
+    ["Water profiles", createElement(WaterProfilesView, { model: toWaterProfilesViewProps({ profiles: waterProfiles }) }), "edit a mistaken one instead"],
+    ["Locations", createElement(LocationsView, { model: toLocationsViewProps(locationsList) }), "an admin can rename one or change its uses"],
+  ] as const)("%s keeps its lifecycle rule behind the title's ⓘ, without a fake removal control", (name, view, instead) => {
     const html = renderToStaticMarkup(view);
     expect(html).toMatch(/<\/h1><button[^>]*aria-label="About this page"/);
+    const rule = helpTexts(view)["this page"];
+    expect(rule).toContain(`${name === "Brand" ? "Brands" : name} cannot be deleted or archived`);
+    expect(rule).toContain(instead);
     expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
   it("says that a vendor is deactivated, not deleted, behind the Vendor status ⓘ", () => {
-    expect(renderToStaticMarkup(createElement(VendorView, { model: vendorEdit }))).toContain('aria-label="About Vendor status"');
+    expect(helpTexts(createElement(VendorView, { model: vendorEdit }))["Vendor status"]).toBe("Vendors cannot be deleted. Deactivate one to drop it from new purchase orders.");
   });
 
   it("explains the history boundary behind the Recent history ⓘ", () => {
-    const html = renderToStaticMarkup(createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: DEMO_TIME_ZONE, navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } }));
-    expect(html).toContain('aria-label="About Recent history"');
-    expect(html).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
+    const board = createElement(TapBoardView, { state: tapBoard, skus: tapBoardSkus, timeZone: DEMO_TIME_ZONE, navigation: { locations: [{ value: "taproom", label: "Taproom" }], location: "taproom" } });
+    expect(helpTexts(board)["Recent history"]).toBe("Closed tap entries cannot be edited or deleted: variance reads them.");
+    expect(renderToStaticMarkup(board)).not.toMatch(/<button[^>]*>\s*(Delete|Archive)\s*<\/button>/);
   });
 
   it.each([true, false])("an %s-active vendor uses the shared confirmation before requesting the opposite status", async active => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
+import { helpTexts } from "./help-texts";
 import { brewCorrectionModel, brewedAsPlanned, brewPlanActuals, brewRecordPayload, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 
 describe("brew actual confirmation", () => {
@@ -131,7 +132,9 @@ describe("ingredients pending", () => {
       recordId: "pending", confirmEmpty: false, actuals: [{ materialId: "m", locationId: "l", binId: "b", lotId: null, qty: 5, stage: "mash" }],
     });
     expect(canRecordBrewDay({ ...weighed, confirmEmpty: true })).toBe(false);
-    const html = renderToStaticMarkup(createElement(BrewDayView, { model: correction }));
+    const view = createElement(BrewDayView, { model: correction });
+    expect(helpTexts(view)["reconciling ingredients"]).toBe("Saving adds a new revision and keeps the recorded process. Packages already closed stay uncosted. If nothing was used, remove every line and confirm it.");
+    const html = renderToStaticMarkup(view);
     expect(html).toContain("Reconcile ingredients");
     expect(html).toContain("Correction reason");
     expect(html).toContain("Confirm no ingredients used");

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { qboCompanyName, qboEnvironment, toAccountingViewProps } from "../lib/mgr/accounting-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { helpTexts } from "./help-texts";
 import { AccountingView, QboConnectionView, QboDefaultsView, DisconnectQuickBooksView } from "../components/mgr/views/accounting";
 
 it("names the company once and hides the self-renewing token expiry (#1509)", () => {
@@ -40,13 +41,16 @@ it("preserves unavailable setup, errors, and explicit payment settings", () => {
   expect(defaults).toContain('aria-checked="true"');
   // A switch saves when tapped (#1509): there is no separate Save.
   expect(defaults).not.toContain("Save push defaults");
-  // Matches OnlinePaymentsRow: turning both off affects new invoices only (the ⓘ on Push defaults says so).
-  expect(defaults).not.toContain("cannot pay online at all");
+  // Matches OnlinePaymentsRow: with both off the portal takes no payment at all, though QuickBooks keeps what earlier invoices were sent with.
+  expect(defaults).toContain("With both off, customers cannot pay any invoice in the portal, earlier ones included.");
+  const model = toAccountingViewProps({ connected: true, state: "connected", realmLabel: null, lastError: null });
+  expect(helpTexts(createElement(AccountingView, { model }))["Push defaults"]).toBe("How new invoices can be paid online. In QuickBooks, invoices sent earlier keep the options they were sent with.");
 });
 
 it("offers the disconnect action by default and does not leak fixture paths", () => {
   const html = renderToStaticMarkup(createElement(DisconnectQuickBooksView, { status: "available" }));
   expect(html).toContain("Disconnect QuickBooks");
+  expect(html).toContain("Connecting a different company clears the mappings and every invoice’s QuickBooks link and payment status.");
   expect(html).not.toContain("already disconnected");
   const model = toAccountingViewProps({ connected: false, state: "disconnected", realmLabel: null, lastError: null });
   const account = renderToStaticMarkup(createElement(AccountingView, { model, connection: null, defaults: null }));

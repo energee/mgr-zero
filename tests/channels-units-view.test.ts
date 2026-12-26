@@ -7,6 +7,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { ChannelView } from "../components/mgr/views/channel";
 import { DeleteChannelControl } from "../components/mgr/views/delete-channel";
 import { SaleChannelsView } from "../components/mgr/views/sale-channels";
@@ -223,6 +224,7 @@ describe("Channel view", () => {
     const html = htmlOf(createElement(ChannelView, { model: toChannelViewProps(channelExport) }));
     expect(html).toMatch(/Channel name/);
     expect(html).toMatch(/>Tax treatment</);
+    expect(helpTexts(createElement(ChannelView, { model: toChannelViewProps(channelExport) }))["Tax treatment"]).toBe("A customer can override this; a sale without a customer uses it. Filed months stay as they were.");
     // The hint changes with the selection, so it sits in a status region.
     expect(html).toContain('role="status"');
     expect(html).toMatch(/value="Export"/);
@@ -231,7 +233,6 @@ describe("Channel view", () => {
     expect(html).toMatch(/>Vessel supplies</);
     expect(html).toMatch(/>Research</);
     expect(html).toMatch(/>Transfer in bond</);
-    expect(html).toContain('aria-label="About Tax treatment"');
     // The sheet has no Delete, so it states no delete rule (#1149).
     expect(html).not.toMatch(/cannot be deleted/);
     expect(html).toMatch(/>Save channel</);

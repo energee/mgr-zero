@@ -9,6 +9,7 @@ import { openTapBoardSheet, editTapBoardSheet, beginTapBoardAttempt, fillLabel, 
 import { TapBoard } from "../app/(app)/taproom/board/tap-board";
 import type { CommandFailureDetail } from "../lib/commands/client";
 import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
+import { helpTexts } from "./help-texts";
 
 // Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
 const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn() }));
@@ -182,8 +183,7 @@ describe("Tap keg sheet feedback (#1114)", () => {
     for (const label of ["25%", "50%", "60%", "Full"]) expect(html).toContain(`>${label}</button>`);
     for (const fraction of ["¼", "½"]) expect(html).not.toContain(`>${fraction}</button>`);
     expect(html).toContain("Tap number · optional");
-    expect(html).toContain('aria-label="About Tap number · optional"');
-    expect(html).not.toContain("may repeat");
+    expect(helpTexts(createElement(TapKegView, { sheet: tap, skus: tapBoardSkus, timeZone: "America/New_York" }))["Tap number · optional"]).toBe("Two kegs can share a number. A keg with no number sorts last.");
   });
 });
 

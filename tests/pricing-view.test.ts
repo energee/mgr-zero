@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { DeletePriceGroupControl, PriceGroupView } from "../components/mgr/views/price-group";
 import { PriceCellInput, PriceGroupsView } from "../components/mgr/views/price-groups";
 import { priceGroupTwo, pricingGrid } from "./fixtures/pricing";
@@ -254,13 +255,16 @@ describe("Price group view", () => {
   });
 
   it("marks Group name required, says what Position does, and marks Cost ceiling optional (#1133)", () => {
-    const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(pricingGrid), footer: null }));
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(pricingGrid), footer: null });
+    const html = htmlOf(view);
     expect(inputTag(html, "price-group-name")).toContain('required=""');
-    expect(html).toContain('aria-label="About Position"');
+    expect(helpTexts(view).Position).toBe("This group’s row in the price grid: lower numbers sit higher.");
     expect(html).toContain("Cost ceiling ($/bbl) · optional");
     expect(inputTag(html, "price-group-ceiling")).not.toContain("required");
-    expect(html).toContain('aria-label="About Cost ceiling ($/bbl) · optional"');
-    expect(html).not.toContain("never moved");
+    // What the ceiling does; what saving it does not do is left out.
+    const ceiling = helpTexts(view)["Cost ceiling ($/bbl) · optional"];
+    expect(ceiling).toContain("whose ceiling is at or above the brand’s recipe cost");
+    expect(ceiling).not.toMatch(/never move/);
   });
 
   it("maps group 2's ceiling, previous none, and the Hazy featured cell", () => {
@@ -302,7 +306,9 @@ describe("Price group view", () => {
   });
 
   it("renders the inventory edits and Prices line", () => {
-    const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) }));
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) });
+    expect(helpTexts(view).Barcodes).toBe("Every SKU on this group scans as the group's code for its format, unless the SKU has its own. Kegs usually have none.");
+    const html = htmlOf(view);
     expect(html).toMatch(/Group name/);
     expect(html).toMatch(/Position/);
     expect(html).toMatch(/Cost ceiling/);
@@ -314,10 +320,11 @@ describe("Price group view", () => {
   });
 
   it("keeps Delete price group in its own section after Save price group", () => {
-    const html = htmlOf(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo), footer: "Save price group", remove: createElement(DeletePriceGroupControl, { group: "2" }) }));
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo), footer: "Save price group", remove: createElement(DeletePriceGroupControl, { group: "2" }) });
+    const html = htmlOf(view);
     const section = /<section aria-label="Delete price group"[^>]*>([\s\S]*?)<\/section>/.exec(html);
     expect(section?.[1]).toMatch(/aria-label="Delete 2"/);
-    expect(section?.[1]).toContain('aria-label="About Delete price group"');
+    expect(helpTexts(view)["Delete price group"]).toBe("Only a group with no brands, prices or pours can be deleted.");
     expect(html.indexOf("Save price group")).toBeLessThan(html.indexOf('aria-label="Delete price group"'));
   });
 

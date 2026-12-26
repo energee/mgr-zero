@@ -12,7 +12,7 @@ export function readingValidation(values: { observedAt: string; tempF: string; g
   const ph = values.ph.trim() === "" ? undefined : Number(values.ph);
   const gravityHelp = unit === "sg"
     ? "Enter a gravity like 1.050 or 1050, or leave it blank."
-    // The form's standing hint already says negative °P is valid, so the error does not repeat it.
+    // The field's ⓘ already says negative °P is valid, so the error does not repeat it.
     : "Enter a gravity in °P like 12.5, or leave it blank.";
   const errors = {
     tempF: !isNumber(values.tempF) || tempF < READING_BOUNDS.tempF.min || tempF > READING_BOUNDS.tempF.max

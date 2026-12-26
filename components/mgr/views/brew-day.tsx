@@ -149,8 +149,8 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {value.ingredientsPending
         ? E.polite(INGREDIENTS_PENDING)
         : <>
-          {E.ttl("Confirm actual ingredients", undefined, E.help("Enter water additions in the material's stock unit.", "About actual ingredients"))}
-          {E.info("Leave out dry hops and other later additions; record those on the tank.")}
+          {E.ttl("Confirm actual ingredients")}
+          {E.info("Leave later fermentation, dry-hop and packaging additions out of this turn. Enter water in the material’s stock unit.")}
           {(value.actuals ?? []).map((row, index) => <fieldset key={row.key} disabled={busy} className="flex flex-col gap-2 rounded border p-3">
             {E.pick(`Material source ${index + 1}`, row.source, (value.sources ?? []).map(source => ({ value: brewSourceKey(source), label: `${source.material_name} · ${source.lot_code ?? "Untracked"} · ${source.location_name} / ${source.bin_name} · ${source.qty} ${source.unit} available` })), { required: true, forward: true, placeholder: "Choose exact source", onChange: source => patchActual(row.key, { source }) })}
             {E.pick("Stage", row.stage, INGREDIENT_STAGE_OPTIONS, { onChange: stage => patchActual(row.key, { stage: stage as IngredientStage }) })}

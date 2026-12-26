@@ -10,6 +10,7 @@ import { CHAT_PREVIEW_FIXTURES } from "../lib/chat/preview-fixtures";
 import { recipeIbu } from "../lib/recipe-ibu";
 import { figureStrip, outcomeSummary, outcomeTable, recipeHistory, type RecipeOutcome } from "../lib/mgr/recipe-view";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { AppShell } from "../components/mgr/app-shell";
 import { DatePicker } from "../components/mgr/date-picker";
 import { RecipeView } from "../components/mgr/views/recipe";
@@ -263,6 +264,10 @@ describe("Product views and shared controls", () => {
     expect(ingredientHtml).toMatch(/<input[^>]*aria-label="Quantity per bbl \(lb\)"[^>]*value="45"/);
   });
 
+  it("says when a material's own price is used", () => {
+    expect(helpTexts(createElement(MaterialView, { model: materialCitra }))["Price per purchase unit ($) · optional"]).toBe("Recipes cost this material at its last receipt. Until it has one, they use this price.");
+  });
+
   it("asks for alpha acid when editing a hop", () => {
     expect(plain(markup(createElement(MaterialView, { model: materialCitra })))).toContain("Alpha acid % · optional");
   });
@@ -321,15 +326,15 @@ describe("Product views and shared controls", () => {
 
   it("lets a recipe parent suggest a price group without pricing a version", () => {
     expect(plain(recipeHtml)).toContain("Default price group");
-    expect(recipeHtml).toContain('aria-label="About Default price group · optional"');
+    expect(helpTexts(createElement(RecipeView, { model: recipeHazyV4 }))["Default price group · optional"]).toBe("Fills in for the brand a batch packages into. Changing it does not change the recipe.");
   });
 
   it("gives a price group a position and a cost ceiling, and no prices of its own", () => {
-    const html = markup(createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) }));
-    const drawn = plain(html);
+    const view = createElement(PriceGroupView, { model: toPriceGroupViewProps(priceGroupTwo) });
+    const drawn = plain(markup(view));
     expect(drawn).toContain("Position");
     expect(drawn).toContain("Cost ceiling");
-    expect(html).toContain('aria-label="About Cost ceiling ($/bbl) · optional"');
+    expect(helpTexts(view)["Cost ceiling ($/bbl) · optional"]).toBe("A brand’s page suggests the first group, from the top row down, whose ceiling is at or above the brand’s recipe cost.");
     expect(drawn).toContain("none");
     expect(drawn).toContain("UPC · case · 24×16oz");
   });
@@ -957,6 +962,10 @@ describe("Product views and shared controls", () => {
     expect(firstRun).toContain(">Add location<");
   });
 
+  it("says Work is a short list, without naming tabs a wide window hides", () => {
+    expect(helpTexts(createElement(WorkView, { model: toWorkViewProps(workWarehouse) })).Queue).toBe("Only what needs attention, not every record.");
+  });
+
   it("uses tabs for Work kinds, multiple toggles for staff roles and a link for password recovery", () => {
     for (const [node, title] of [
       [createElement(WorkView, { model: toWorkViewProps(workWarehouse) }), "Work"],
@@ -980,7 +989,6 @@ describe("Product views and shared controls", () => {
     const member = markup(createElement(TeamMemberView, { name: "Brewer <brewer@example.test>", savedRoles: ["brewer"] }));
     expect(member).toContain('aria-label="Roles"');
     expect(member).toContain('data-slot="toggle-group-item"');
-    expect(member).toContain('aria-label="About Roles"');
     expect(member).not.toContain('data-slot="select-trigger"');
     expect(member).not.toContain('role="switch"');
     expect(markup(createElement(EntryView, { model: signIn }))).toMatch(/<a [^>]*>Forgot password\?<\/a>/);
@@ -1043,6 +1051,7 @@ describe("Product views and shared controls", () => {
       const html = markup(node);
       expect(html).toMatch(/<h1[^>]*>[^<]*<\/h1><button[^>]*aria-label="About this page"/);
       expect(html).not.toContain(intro);
+      expect(helpTexts(node)["this page"]).toContain(intro);
     }
   });
 
@@ -1096,6 +1105,7 @@ describe("Product views and shared controls", () => {
       deliveryOutcome: "delivered",
     });
     expect(markup(createElement(OrderView, { model: staff }))).toContain("Delivered");
+    expect(helpTexts(createElement(OrderView, { model: staff })).History).toBe(`Times are in brewery time, ${staff.timeZone}.`);
     expect(buyerStatus("shipped", "2026-09-10", "Sep 11, 2026")).toBe("Shipped Sep 11, 2026");
     expect(buyerStatus("cancelled", "2026-09-10")).toBe("Cancelled");
   });

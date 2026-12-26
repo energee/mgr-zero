@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { CustomerView } from "../components/mgr/views/customer";
 import { CustomersView } from "../components/mgr/views/customers";
 import { ShipToView } from "../components/mgr/views/ship-to";
@@ -308,8 +309,8 @@ describe("Release delay (days)", () => {
   });
 
   it("draws the field with its help under Trading terms", () => {
-    const html = renderToStaticMarkup(createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) }));
-    expect(html).toMatch(/Release delay \(days\)/);
-    expect(html).toContain('aria-label="About Release delay (days)"');
+    const view = createElement(CustomerView, { model: toCustomerViewProps(customerRidgeline) });
+    expect(renderToStaticMarkup(view)).toMatch(/Release delay \(days\)/);
+    expect(helpTexts(view)["Release delay (days)"]).toBe("Releases appear for this customer this many days after they open. 0 = right away.");
   });
 });

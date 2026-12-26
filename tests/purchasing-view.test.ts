@@ -9,6 +9,7 @@ import { ContractView } from "../components/mgr/views/contract";
 import { ContractsView } from "../components/mgr/views/contracts";
 import { CycleCountView, CycleCountFooter } from "../components/mgr/views/cycle-count";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { NONE } from "../components/ui/select";
 import { MaterialView } from "../components/mgr/views/material";
 import { MaterialsOnHandView } from "../components/mgr/views/materials-on-hand";
@@ -440,9 +441,21 @@ describe("receipt Bill presentation", () => {
     expect(bill.mappingHref).toBeUndefined();
     const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
     expect(html).toContain("Posting result unknown");
+    // The receipt's own note is drawn only when there is one.
+    const notes = (info: string) => htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, info } })).match(/role="note"/g)?.length ?? 0;
+    expect(notes("Quantities were corrected.")).toBe(notes("") + 1);
     expect(html).toContain("Retry exact Bill");
     expect(html).toContain("sends the same Bill only if it is missing");
     expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  it("says before posting how a Bill is worked out, and that it is paid and corrected in QuickBooks", () => {
+    const bill = receiptBillPresentation(receipt, admin);
+    expect(bill.action).toBe("post");
+    const note = vi.spyOn(E, "note");
+    htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill }, onPostBill: async () => true }));
+    expect(note.mock.calls.flat()).toContain("Creates one Bill for this receipt, at each line's unit cost × counted quantity. Pay it and make later corrections in QuickBooks.");
+    note.mockRestore();
   });
 
   it("makes a rejected Bill an explicit corrected attempt against the latest receipt, not an unknown retry", () => {
@@ -489,9 +502,10 @@ describe("receipt Bill presentation", () => {
     const bill = receiptBillPresentation({ ...receipt, qbo_bill_status: "pushed", qbo_bill_id: "731", qbo_bill_receipt_id: "original" }, admin);
     expect(bill.action).toBeUndefined();
     expect(bill.receiptId).toBe("original");
-    const html = htmlOf(createElement(ReceiptView, { model: { ...receiptPoPartial, bill } }));
+    const view = createElement(ReceiptView, { model: { ...receiptPoPartial, bill } });
+    const html = htmlOf(view);
     expect(html).toContain("Bill posted, adjust in QuickBooks");
-    expect(html).toContain('aria-label="About QuickBooks Bill"');
+    expect(helpTexts(view)["QuickBooks Bill"]).toBe("Pay the Bill in QuickBooks. MGR does not record or sync Bill payments.");
     expect(html).not.toContain("Post Bill to QuickBooks");
     expect(html).toContain("Correct receipt");
   });
@@ -622,6 +636,7 @@ describe("Materials", () => {
     expect(pick).toHaveBeenCalledWith("Purchase unit", "each", expect.anything(), expect.anything());
     expect(edit).toHaveBeenCalledWith("Base units per purchase unit", "44", "number", undefined, expect.anything());
     expect(help).toHaveBeenCalledWith(expect.stringContaining("For hops in 44 lb boxes: base unit lb, purchase unit each, 44 base units per purchase unit, sold by Box."), "About Base unit");
+    expect(help.mock.calls.join(" ")).not.toMatch(/schema/i);
     pick.mockRestore();
     edit.mockRestore();
     help.mockRestore();
@@ -793,7 +808,7 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(VendorView, { model: vendorEdit }));
     expect(html).toMatch(/>Save vendor</);
     expect(html).toMatch(/Phone/);
-    expect(html).toContain('aria-label="About Lead time (business days)"');
+    expect(helpTexts(createElement(VendorView, { model: vendorEdit }))["Lead time (business days)"]).toBe("Planning's buy-by date is the needed-by date less this many business days (Monday to Friday).");
   });
 
   it("the live vendor form mounts the shared controlled body", () => {

@@ -8,6 +8,7 @@ import "@/lib/commands/all";
 import { OfflineOutboxView } from "@/components/mgr/views/composer";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
 import { dateTimeInput, dateTimeInputInstant } from "@/lib/date-format";
+import { helpTexts } from "./help-texts";
 import {
   createReadingAttempt,
   readingOutboxRow,
@@ -623,11 +624,12 @@ describe("action-specific offline outbox", () => {
   });
 
   it("shares the truthful reading-only outbox view and wires capture before send", () => {
-    const markup = renderToStaticMarkup(createElement(OfflineOutboxView, { rows: [
+    const view = createElement(OfflineOutboxView, { rows: [
       { id: "reading-fv3", label: "Record fermentation reading · FV3", status: "response not confirmed", retryable: true, fixHref: "/cellar/fv3/reading" },
       { id: "reading-fv2", label: "Record fermentation reading · FV2", status: "your role changed from brewer · this will not be sent" },
-    ] }));
-    expect(markup).toContain('aria-label="About Pending readings"');
+    ] });
+    const markup = renderToStaticMarkup(view);
+    expect(helpTexts(view)["Pending readings"]).toBe("Only fermentation readings can wait here. Movements, picks and transfers need a live connection.");
     expect(markup).toContain("Record fermentation reading · FV3");
     expect(markup).not.toMatch(/Record movement ·|Record pick ·|Record cellar transfer ·/);
 

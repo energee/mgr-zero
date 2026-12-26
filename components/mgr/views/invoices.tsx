@@ -106,7 +106,7 @@ export function InvoicesView({ rows, backHref, connection, sync, pagination, sta
       </p>}
     </div>
     {customer && <CustomerScope {...customer} />}
-    {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until you reconnect and sync QuickBooks.</p>}
+    {connection && !connection.connected && connection.reconnect && <p className="text-sm text-muted-foreground">Payment status may be stale until QuickBooks is reconnected and synced.</p>}
     {rows.length ? <Register rows={rows} recordPayment={recordPayment} /> : emptyRegister(status, customer?.name, pagination?.currentPage ?? 1)}
     <HistoryNavigation {...pagination} />
     {quickbooks}

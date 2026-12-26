@@ -47,7 +47,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
           error={shown ? returnQuantityError(value, line) : undefined} onBlur={() => touched.touch(index)}
           onChange={onQuantity && (next => onQuantity(line.key, next))} />)}</div>;
     })}
-    {!model.returningBeer && model.lines.some(line => line.step === "1" && line.maxReturning > 0) && E.row("Check in empty kegs with this refund", "Leave off if the empty kegs were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
+    {!model.returningBeer && model.lines.some(line => line.step === "1" && line.maxReturning > 0) && E.row("Check in empty kegs with this refund", "Turn on only if empty kegs are arriving now, not if they were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
     {model.returningBeer && E.chips(model.reasons, selectedReason, onReason && { onChange: onReason, label: "Reason" })}
     {(model.returningBeer || returnEmptyKegs) && <>
       {E.pick("Return to", model.returnToId, model.returnToOptions.map(option => ({ value: option.id, label: option.label })), { onChange: onReturnTo, placeholder: "Select location", required: true })}

@@ -104,7 +104,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
             <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
             {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
           </div> : E.info(model.email.note))}
-          {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia, "aria-describedby": "po-sent-effect", description: <FieldDescription id="po-sent-effect">MGR does not email the vendor.</FieldDescription> })}
+          {E.pick("How it went out", model.sentVia ?? "mailto", [{ value: "mailto", label: "From my mail client" }, { value: "external", label: "Phoned, faxed, or vendor portal" }], { onChange: controls.sentVia, "aria-describedby": "po-sent-effect", description: <FieldDescription id="po-sent-effect">Records that you sent it today. MGR does not email the vendor.</FieldDescription> })}
         </>}
       </fieldset>
       {receiving && <aside aria-label="Receipt preview" className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">

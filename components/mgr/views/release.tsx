@@ -69,8 +69,8 @@ export function EditReleaseView({ qty, ordersCloseOn, confirmed, pool, controls 
       {E.edit("Open to wholesale (bbl)", pool.wholesaleBbl, "number", undefined, { onChange: controls.wholesaleBbl, min: 0.01, max: pool.plannedBbl ?? undefined, step: 0.01, required: true, help: "Shared by every package of this batch." })}
       {pool.plannedBbl != null ? <p className="text-sm text-muted-foreground">Of {bbl(pool.plannedBbl)} bbl planned</p> : null}
     </> : null}
-    {E.edit(pool ? "Package limit · optional" : "Quantity", qty, "number", undefined, { onChange: controls.qty, min: Math.max(confirmed, 1), step: 1, required: !pool, help: "Pre-orders above a lower quantity are flagged on Confirm order." })}
-    {confirmed ? <p className="text-sm text-muted-foreground">{confirmed} already confirmed: the lowest it can go.</p> : null}
+    {E.edit(pool ? "Package limit · optional" : "Quantity", qty, "number", undefined, { onChange: controls.qty, min: Math.max(confirmed, 1), step: 1, required: !pool })}
+    <p className="text-sm text-muted-foreground">{confirmed ? `${confirmed} already confirmed: the lowest it can go. ` : ""}Pre-orders above a lower quantity are flagged on Confirm order.</p>
     {E.edit("Order by · optional", ordersCloseOn, "date", undefined, { onChange: controls.ordersCloseOn })}
     {messages}
     {footer !== undefined ? footer : E.btn("Save release")}

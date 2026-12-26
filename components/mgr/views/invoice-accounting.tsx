@@ -36,7 +36,7 @@ export function WriteOffInvoiceView({ reason: controlledReason, onReasonChange, 
   const [draft, setDraft] = useState("");
   const reason = controlledReason ?? draft;
   return <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); if (!busy && reason.trim()) onSubmit?.(event); }}>
-    <p className="text-sm text-muted-foreground">This marks the invoice in MGR only. QuickBooks does not change.</p>
+    <p className="text-sm text-muted-foreground">This marks the invoice in MGR only. It does not change QuickBooks, record cash or create a credit.</p>
     {E.edit("Reason", reason, "text", undefined, { id: "qbo-write-off-reason", onChange: onReasonChange ?? setDraft, required: true, maxLength: 500, disabled: busy })}
     <CommandFormMessage error={error} />
     <CommandFormFooter>{E.submit("Confirm write-off", { variant: "destructive", submitting: busy, busy: "Writing off…", reason: submitReason(reason.trim() ? [] : ["a reason"]) })}</CommandFormFooter>

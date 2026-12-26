@@ -41,7 +41,7 @@ export function ChannelView({
       <div role="status">{E.polite(model.taxHint)}</div>
       {E.edit("One-way keg fee ($)", model.oneWayKegFee, "number", undefined, { onChange: controls.oneWayKegFee, id: feeId, min: 0, max: 21474836.47, step: 0.01, error: feeError, help: "Charged for each one-way keg on this channel's wholesale orders; blank or 0 is no fee. A saved draft keeps its fee until it is saved again or its buyer submits it." })}
       {E.row("Ships on pallets", "Off hides pallet figures from this channel's portal buyers", E.sw(model.pallets, "Ships on pallets", controls.pallets))}
-      {model.saved && E.info("A tax change applies to every order not yet shipped. A fee change applies only to lines saved later.")}
+      {model.saved && E.info("A tax change applies to every order not yet shipped, unless the customer has their own treatment. A fee change applies only to lines added later.")}
       {messages}
       {footer !== undefined ? footer?.(save) : save}
     </>

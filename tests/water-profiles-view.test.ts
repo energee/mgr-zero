@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { helpTexts } from "./help-texts";
 import { WaterProfileView } from "@/components/mgr/views/water-profile";
 import { WaterProfilesView } from "@/components/mgr/views/water-profiles";
 import { IONS, ionLine, toWaterProfileFields, toWaterProfileInput, toWaterProfilesViewProps, waterProfilesBack, waterProfileSaveReason, type WaterProfile } from "@/lib/mgr/water-profiles-view";
@@ -40,6 +41,7 @@ describe("water profiles view", () => {
     const sheet = renderToStaticMarkup(createElement(WaterProfileView, { fields: toWaterProfileFields(hazy) }));
     for (const [, label] of IONS) expect(sheet).toContain(`${label} (ppm)`);
     expect(sheet.match(/aria-label="About Ions"/g)).toHaveLength(1);
+    expect(helpTexts(createElement(WaterProfileView, { fields: toWaterProfileFields(hazy) })).Ions).toBe("ppm is the same as mg/L. Enter 0 to 999,999.9; values are kept to one decimal place.");
   });
   it("sends Brewer back to Recipes, since Brewer cannot open Catalog", () => {
     expect(waterProfilesBack(["brewer"])).toEqual({ label: "Recipes", href: "/recipes" });
@@ -108,7 +110,7 @@ describe("water profiles view", () => {
   it("labels the optional fields so water pH cannot be read as mash pH", () => {
     const sheet = renderToStaticMarkup(createElement(WaterProfileView, { fields: toWaterProfileFields(denver) }));
     for (const label of ["Alkalinity as CaCO3 (ppm)", "Water pH", "Notes"]) expect(sheet).toContain(`>${label} · optional</label>`);
-    expect(sheet).toContain('aria-label="About Water pH · optional"');
+    expect(helpTexts(createElement(WaterProfileView, { fields: toWaterProfileFields(denver) }))["Water pH · optional"]).toBe("The water’s own pH, 0 to 14, not a recipe’s target mash pH.");
     const ph = sheet.match(/<input[^>]*aria-label="Water pH · optional"[^>]*>/)?.[0];
     expect(ph).toBeDefined();
     expect(ph).not.toContain('required=""');

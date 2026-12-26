@@ -27,7 +27,7 @@ export function LotTraceView({
       {E.fld("Drawn", model.drawn)}
       {E.ttl("Ingredients")}
       {model.pendingTurns.length > 0 && <>
-        {E.note("Ingredient trace incomplete. These turns have unreconciled ingredients, so material lots may be missing from this list.")}
+        {E.note("Ingredient trace incomplete. These turns have unreconciled ingredients, so material lots may be missing from this list. Reconcile them before relying on it.")}
         {model.pendingTurns.map(row => <Fragment key={row.key}>{E.fld(row.title, row.detail ?? "")}</Fragment>)}
       </>}
       {model.ingredients.length ? model.ingredients.map(row => <Fragment key={row.key}>{row.tracked ? E.nav(row.title, row.detail, "", undefined, row.href) : E.fld(row.title, row.detail ?? "")}</Fragment>) : E.blank("No recorded ingredient lots")}

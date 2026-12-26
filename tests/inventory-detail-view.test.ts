@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { canReverseMovement, countsOn, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
+import { canReverseMovement, countsOn, movementCountHref, movementSourceHref, movementTypeLabel, opensSource, toInventoryDetailViewProps } from "@/lib/mgr/inventory-detail-view";
 import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -43,10 +43,15 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: "t1", ref_kind: "transfer" })).toBe("/transfers/t1");
   expect(movementSourceHref({ ref: "i1", ref_kind: "invoice" })).toBe("/invoices/i1");
   expect(movementSourceHref({ ref: "d1", ref_kind: "delivery" })).toBe("/work/deliveries/d1");
-  // A weekly count has no page of its own; an unresolved or missing ref links nowhere.
+  // A weekly count is not a document page (movementCountHref); an unresolved or missing ref links nowhere.
   expect(movementSourceHref({ ref: "c1", ref_kind: "count" })).toBeUndefined();
   expect(movementSourceHref({ ref: "x", ref_kind: null })).toBeUndefined();
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
+});
+it("finds the saved count a depletion came from, where a wrong one is corrected", () => {
+  expect(movementCountHref({ ref: "c1", ref_kind: "count", location_id: "taproom" })).toBe("/taproom?location=taproom&count=c1#saved-count");
+  expect(movementCountHref({ ref: "r1", ref_kind: "run", location_id: "taproom" })).toBeUndefined();
+  expect(movementCountHref({ ref: null, ref_kind: null, location_id: "taproom" })).toBeUndefined();
 });
 it("labels a compensating entry a correction but keeps its reporting type (inventory-L164, L176)", () => {
   expect(movementTypeLabel({ type: "production_in", compensates_id: null })).toBe("Production in");

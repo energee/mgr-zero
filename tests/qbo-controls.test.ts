@@ -67,7 +67,7 @@ describe("QuickBooks control boundaries", () => {
     const confirmation = QboMappingView(props);
     const html = renderToStaticMarkup(confirmation);
     expect(html).toContain("Approved Beer Sales · ID 20 as Beer Sales for Actual company · Company ID 9341");
-    expect(html).toContain("This affects every invoice and credit not yet sent to QuickBooks.");
+    expect(html).toContain("This affects every invoice and credit not yet sent to QuickBooks. Exact retries are unchanged.");
     expect(html).toContain("Confirm Beer Sales mapping");
     confirmation.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
     expect(save).toHaveBeenCalledOnce();

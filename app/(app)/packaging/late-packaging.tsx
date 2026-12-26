@@ -24,8 +24,9 @@ export async function LatePackaging({ ctx, batchId, ...available }: Props) {
     available.brands ?? runPageQuery("list_brands", {}, ctx), available.skus ?? runPageQuery("list_skus", {}, ctx),
     available.locations ?? runPageQuery("list_locations", {}, ctx), available.bins ?? runPageQuery("list_bins", {}, ctx),
   ]) as [ScheduleRunData["brands"], ScheduleRunData["skus"], { id: string; name: string }[], { id: string; location_id: string; name: string }[]];
+  const awaitingCounts = sources.some(source => source.kind === "pending");
   return <section id={batchId ? undefined : "pending-reconciliation"} aria-label={batchId ? "Late packaging" : "Pending packaging reconciliation"} className="flex min-w-0 flex-col gap-3 scroll-mt-4">
-    {E.ttl(batchId ? "Late packaging" : "Pending packaging reconciliation", undefined, E.help("Record the actual packages from a tank that was already emptied. Do this before completing the batch or filing its report.", "About late packaging"))}
+    {E.ttl(batchId ? "Late packaging" : "Pending packaging reconciliation", undefined, E.help(`Record the actual packages from a tank that was already emptied.${awaitingCounts ? " Do this before completing the batch or filing its report." : ""}`, "About late packaging"))}
     {sources.map(source => <LatePackagingForm key={`${source.occupancyId}:${source.lossId ?? "residual"}`} source={source} brands={brands} skus={skus} locations={locations} bins={bins} />)}
   </section>;
 }

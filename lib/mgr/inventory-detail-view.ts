@@ -17,13 +17,17 @@ export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "
   return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }
 /** The staff page of the document a movement came from, by list_movements'
- *  ref_kind. A weekly count has no page of its own, so it links nowhere. */
+ *  ref_kind. A weekly count is not a document page: movementCountHref opens it. */
 const SOURCE_PATHS: Record<string, string> = {
   order: "/orders/", run: "/packaging/", transfer: "/transfers/", invoice: "/invoices/", delivery: "/work/deliveries/",
 };
 export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind">): string | undefined {
   const path = m.ref && m.ref_kind ? SOURCE_PATHS[m.ref_kind] : undefined;
   return path && path + m.ref;
+}
+/** The saved taproom count a movement came from, on Weekly count, where a wrong count is corrected. */
+export function movementCountHref(m: Pick<InventoryMovement, "ref" | "ref_kind" | "location_id">): string | undefined {
+  return m.ref && m.ref_kind === "count" ? `/taproom?location=${m.location_id}&count=${m.ref}#saved-count` : undefined;
 }
 /** Whether SKU detail's action for this movement is the link to its source
  *  document. That link already names the ref, so the meta line leaves it out.

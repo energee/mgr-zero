@@ -39,7 +39,7 @@ export function CellarReleaseForm({ source, today, onClose }: { source: Transfer
       <fieldset className="flex flex-col gap-3" disabled={form.submitting}>
         {E.fld(source.vessel_name ?? "Source tank", occupancyIdentity(source))}
         {E.fld("Balance awaiting reconciliation", balance)}
-        <p>This frees the tank without recording a loss or packaged beer. Reconcile the final counts in <Link href="/packaging#pending-reconciliation" className="text-primary underline">Packaging</Link> before completing the batch or filing this period.</p>
+        <p>This frees the tank without recording a loss or packaged beer. Reconcile the final counts in <Link href="/packaging#pending-reconciliation" className="text-primary underline">Packaging</Link> before completing the batch or filing a report covering this date.</p>
         {E.edit("Emptied on", emptiedOn, "date", undefined, { max: today, required: true, onChange: day => { setEmptiedOn(day); setConfirmed(false); } })}
         <label className="flex items-center justify-between gap-3">
           {source.vessel_name} is physically empty. Its full {balance} balance is awaiting packaging reconciliation, not loss.

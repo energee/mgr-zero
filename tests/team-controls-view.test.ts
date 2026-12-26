@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { InviteView, TeamMemberView } from "../components/mgr/views/team-controls";
 import { E } from "../components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
 
 type Element = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
@@ -36,14 +37,14 @@ it("extends the shared multiple picker with controlled values, labels and disabl
 
 it("offers every staff role in enum order and returns several canonical role values", () => {
   const onRolesChange = vi.fn();
-  const { html, nodes } = member({ roles: ["sales", "brewer"], onRolesChange });
+  const { nodes } = member({ roles: ["sales", "brewer"], onRolesChange });
   const group = nodes.find(node => node.type === ToggleGroup)!;
   expect(group.props.type).toBe("multiple");
   expect(group.props.value).toEqual(["sales", "brewer"]);
   expect(nodes.filter(node => node.type === ToggleGroupItem).map(node => node.props.children)).toEqual(["Admin", "Sales", "Warehouse", "Brewer", "Taproom"]);
   (group.props.onValueChange as (values: string[]) => void)(["brewer", "sales", "sales"]);
   expect(onRolesChange).toHaveBeenCalledWith(["sales", "brewer"]);
-  expect(html).toContain('aria-label="About Roles"');
+  expect(helpTexts(createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"] })).Roles).toBe("Each role adds its permissions. Admin includes them all.");
   expect(nodes.find(node => node.props.type === "submit")?.props.disabled).toBe(false);
 });
 
@@ -103,7 +104,7 @@ it("explains both invitation paths behind the Email ⓘ (#1153)", () => {
   expect(html).not.toContain("Keep this page open");
 });
 
-it("reports a sent invitation in a neutral status line that matches the dialog note (#1153)", () => {
+it("reports a sent invitation in a neutral status line, saying whether an email went out (#1153)", () => {
   const src = readFileSync("app/(app)/settings/team/invite-form.tsx", "utf8");
   expect(src).not.toContain('tone="warning"');
   expect(src).toContain('<div role="status">{E.polite(sent)}</div>');
@@ -118,9 +119,11 @@ it("keeps the sent email while the sheet closes, so the empty-email error never 
 });
 
 it("locks both membership actions during either pending write and retains errors", () => {
-  const html = renderToStaticMarkup(createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"], removing: true, error: "Cannot remove the last admin" }));
+  const view = createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"], removing: true, error: "Cannot remove the last admin" });
+  const html = renderToStaticMarkup(view);
   expect(html).toContain("Cannot remove the last admin");
   expect(html).toMatch(/<section aria-label="Remove member"[^>]*>[\s\S]*About Remove member[\s\S]*Remove Actual Brewer[\s\S]*<\/section>/);
+  expect(helpTexts(view)["Remove member"]).toMatch(/^Removing Actual Brewer.* ends this brewery membership\.$/);
   // Remove opens the confirm sheet; its trigger is held while either write runs.
   expect(html).toContain("Remove Actual Brewer");
   expect(html).not.toContain("/mock/");

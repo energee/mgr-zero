@@ -97,7 +97,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     {hasRefusal && <>
       {E.pick("Refusal reason", reason, REFUSAL_REASONS.map((value) => ({ value, label: REFUSAL_LABEL[value] })), { onChange: setReason, required: true })}
       {E.edit("Refusal note", note, "text", undefined, { onChange: setNote, required: reason === "other" })}
-      {E.note("Refused beer closes on this order. Check it in to return the stock; redelivery needs a new order.")}
+      {!transfer && E.note("Refused beer closes on this order. Stock returns only after it is checked in; redelivery needs a new order.")}
     </>}
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: setSignedBy, required: !fullRefusal })}
     {error && E.status(error, "w")}

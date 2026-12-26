@@ -13,7 +13,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 /** Keep the lexical error on the input as well as on screen, including uncontrolled fixtures. */
 function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: string | undefined, initialValue = "") {
@@ -31,7 +31,8 @@ function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: str
 /** The same stepper for controlled forms and uncontrolled inventory fields. `compact` draws the input without its
  *  −/+ buttons, for a dense sheet of short numbers (Recipe numbers); the same input, bounds and notation error.
  *  The −/+ buttons say which field they step ("Decrease Line 1 quantity"), named from the input's own name. They are
- *  not Tab stops: the arrow keys step the input, so Tab goes from one field to the next. */
+ *  not Tab stops: the arrow keys step the input by one, as the buttons do. A compact input has no buttons to match, so
+ *  its arrow keys keep the field's own `step`. */
 export function StepQuantity({ label, value, defaultValue, onChange, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
   const input = useRef<HTMLInputElement>(null);
   // The input's accessible name: an explicit aria-label replaces the label on the input below.
@@ -45,6 +46,11 @@ export function StepQuantity({ label, value, defaultValue, onChange, compact, ..
     if (onChange) onChange(next);
     else field.value = next;
   };
+  const stepOnArrow = (event: KeyboardEvent) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    step(event.key === "ArrowUp" ? 1 : -1);
+  };
   // Grows with its digits (field-sizing) so a long quantity is not cut off (#493).
   // eslint-disable-next-line no-restricted-syntax -- Shared E numeric primitive; native spinners are hidden.
   const control = <Input ref={input} type="number" inputMode="decimal" step="any" aria-label={label} {...attributes}
@@ -52,6 +58,7 @@ export function StepQuantity({ label, value, defaultValue, onChange, compact, ..
     aria-describedby={[attributes["aria-describedby"], notationError ? notation.errorId : undefined].filter(Boolean).join(" ") || undefined}
     value={onChange ? value : undefined} defaultValue={onChange ? undefined : value ?? defaultValue}
     onChange={event => { notation.changed(event.target.value); onChange?.(event.target.value); }}
+    onKeyDown={compact ? undefined : stepOnArrow}
     className={cn("field-sizing-content [appearance:textfield] text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none", compact ? "w-full min-w-16 tabular-nums" : "w-auto min-w-14")} />;
   return <div className="flex flex-col gap-2">{compact ? control : <ButtonGroup className="rounded-lg bg-muted [&>*]:h-7 [&>*]:border-0 [&>button]:w-9 [&>input]:bg-foreground/10! [&>input]:tabular-nums [&>button:disabled]:text-muted-foreground [&>button:disabled]:opacity-100">
     <Button type="button" variant="ghost" size="icon" tabIndex={-1} aria-label={`Decrease ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.min !== undefined && Number(value) <= Number(attributes.min))} onClick={() => step(-1)}>−</Button>

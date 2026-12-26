@@ -74,7 +74,7 @@ export function QboMappingView({ kind, label, value, defaultValue = "", currentI
     {kind === "purchase_account" && E.info("Every receipt Bill uses this one purchase account. Pay Bills in QuickBooks.")}
     {picker?.error && <CommandFormMessage error={`${beerSales ? "The saved mapping is unchanged. Close and reopen to try again." : "Enter the QuickBooks ID yourself."} ${picker.error}`} />}
     {confirming && selected
-      ? E.note(`Confirm ${selected.name} · ID ${remoteId} as Beer Sales for ${company}. This affects every invoice and credit not yet sent to QuickBooks. Check the income account and tax category first.`)
+      ? E.note(`Confirm ${selected.name} · ID ${remoteId} as Beer Sales for ${company}. This affects every invoice and credit not yet sent to QuickBooks. Exact retries are unchanged. Check the income account and tax category first.`)
       : pick
         ? E.searchPick(record, remoteId, picker.options.map(option => ({ value: option.id, label: `${option.name} · ID ${option.id}` })), { onChange: change, id, disabled: busy || picker.loading, placeholder: picker.loading ? `Loading ${record}s…` : `Choose a ${record}`, selectedLabel: `ID ${remoteId}` })
         : !beerSales && E.edit(`${record} ID`, remoteId, "text", undefined, { onChange: change, id, disabled: busy, required: true })}

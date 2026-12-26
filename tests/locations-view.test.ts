@@ -6,6 +6,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
+import { helpTexts } from "./help-texts";
 import { BinView, RemoveBinControl } from "../components/mgr/views/bin";
 import { LocationFields, LocationView } from "../components/mgr/views/location";
 import { LocationBinsView } from "../components/mgr/views/location-bins";
@@ -149,7 +150,8 @@ describe("Location detail", () => {
   it("the location fields say what a bin is and where bins are kept (#1148)", () => {
     const help = vi.spyOn(E, "help");
     htmlOf(createElement(LocationFields, { name: "", uses: ["warehouse"] }));
-    expect(help).toHaveBeenCalledWith(BINS_NOTE, "About Location name");
+    expect(help).toHaveBeenCalledWith(`Name the place, not a room in it. ${BINS_NOTE}`, "About Location name");
+    expect(help).toHaveBeenCalledWith("One place can be all three. A warehouse can ship portal orders. A taproom gets the tap board, weekly count, variance and Replenishment, and is where Taproom staff see stock.", "About Uses");
     help.mockRestore();
   });
 
@@ -322,7 +324,9 @@ describe("Bin sheet", () => {
   });
 
   it("Remove sits in its own section after Save, stating the delete_bin rule (#1154)", () => {
-    const html = htmlOf(createElement(BinView, { model: toBinViewProps(binCold) }));
+    const view = createElement(BinView, { model: toBinViewProps(binCold) });
+    expect(helpTexts(view)["Remove bin"]).toBe("Only an unused bin, never the last one, can be removed.");
+    const html = htmlOf(view);
     const section = /<section aria-label="Remove bin"[^>]*>([\s\S]*?)<\/section>/.exec(html);
     expect(section?.[1]).toMatch(/<h2[^>]*>Remove bin<\/h2><button[^>]*aria-label="About Remove bin"/);
     expect(section?.[1]).not.toMatch(/data-slot="item-title"/);

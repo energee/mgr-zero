@@ -176,7 +176,7 @@ describe("Count sheet starting bin", () => {
     sheet(everything).onOpenChange(true);
     expect(view(everything).previewReason).toBe("Still needed: a counted quantity of zero or more.");
     const footer = renderToStaticMarkup(sheet(everything).footer);
-    expect(footer).toContain("disabled");
+    expect(footer).toMatch(/<button[^>]* disabled=""[^>]*>Record count</);
     expect(footer).not.toContain("Still needed");
   });
 

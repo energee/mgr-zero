@@ -16,13 +16,15 @@ export const QUANTITY_KINDS = {
     qtyLabel: "Par quantity",
     qtyKey: "parQty",
     help: "The stock to keep at this taproom, to two decimal places. Zero removes the target.",
+    note: undefined,
   },
   standing: {
     title: "Set standing allocation",
     command: "set_standing_allocation",
     qtyLabel: "Reserved quantity",
     qtyKey: "qty",
-    help: "Holds stock for this taproom without an order, so there is less to promise elsewhere. To two decimal places; zero releases it.",
+    help: "To two decimal places. Zero releases it.",
+    note: "Holds stock for this taproom without an order, so there is less to promise elsewhere.",
   },
 } as const;
 
@@ -48,7 +50,7 @@ export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, on
   return <fieldset disabled={submitting} className="flex flex-col gap-4">
     {E.fld("Taproom", location)}
     {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: noSkus(catalogHref) })}
-    {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), help: spec.help })}
+    {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), help: spec.help, note: spec.note })}
   </fieldset>;
 }
 

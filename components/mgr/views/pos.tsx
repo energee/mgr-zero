@@ -163,7 +163,8 @@ export function PosSaleDetailView({ title, sale, revisions, backHref, backLabel 
     {E.fld("Item", sale.label)}
     {E.fld("Source identity", sale.source)}
     {E.fld("Quantity", sale.quantity)}
-    {E.fld("Expected consumption", sale.expected, E.help("What this sale should have poured. It moves no inventory.", "About Expected consumption"))}
+    {E.fld("Expected consumption", sale.expected, E.help("What this sale or return should have used.", "About Expected consumption"))}
+    {E.polite("This sale or return moved no inventory.")}
     {workflow.recovery && E.note(workflow.recovery)}
     {E.ttl("Source revisions")}
     {revisions.map(revision => <div key={revision.id}>{E.row(revision.label, revision.detail, revision.current ? E.status("Current", "ok") : E.status("History"), revision.current ? "ok" : "")}</div>)}

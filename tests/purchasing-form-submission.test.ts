@@ -248,7 +248,7 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
 }
 describe("live receiving commands", () => {
   it("says an untouched line posts the amount due, on a receipt and not on a correction", () => {
-    const rule = "Every line starts at the amount due and posts unless you change or clear it.";
+    const rule = "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out.";
     expect(receiptForm().view.props.model.info).toContain(rule);
     expect(receiptForm({ ...receiptProps, model: { title: "Correct receipt", state: "correction" } }).view.props.model.info).not.toContain(rule);
   });

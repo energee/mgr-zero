@@ -46,6 +46,7 @@ export function QboSyncView({ busy = false, disabled = false, error, onSync, sta
 
 export function QboConnectionView({ configured = true, reconnect = false, busy = false, error, onConnect }: { configured?: boolean; reconnect?: boolean; busy?: boolean; error?: string | null; onConnect?: () => void }) {
   return <div className="flex flex-col gap-2">
+    {E.polite("Connecting does not push existing invoices.")}
     {E.pin(<SubmitButton label={reconnect ? "Reconnect QuickBooks" : "Connect QuickBooks"} type="button" data-variant="irreversible" className="bg-irreversible text-irreversible-foreground hover:bg-irreversible/90" submitting={busy} busy="Opening QuickBooks…" reason={configured ? null : integrationUnavailableReason.quickbooks} onClick={onConnect} />)}
     <CommandFormMessage error={error} />
   </div>;
@@ -84,7 +85,7 @@ function missingEmailsDetail(count?: number) {
 export function AccountingView({ model, connection, disconnect, defaults, messages, sync, onDefaultsChange }: { model: AccountingViewModel; connection?: ReactNode; disconnect?: ReactNode; defaults?: ReactNode; messages?: ReactNode; sync?: ReactNode; onDefaultsChange?: (ach: boolean, card: boolean) => void }) {
   return <>
     {E.back("Settings", "Accounting", undefined, model.backHref)}
-    {E.ttl("QuickBooks", undefined, E.help("QuickBooks remains the accounting record. Connecting does not push existing invoices.", "About QuickBooks"))}{messages}
+    {E.ttl("QuickBooks", undefined, E.help("QuickBooks remains the accounting record.", "About QuickBooks"))}{messages}
     {E.row(model.company, model.status, model.canDisconnect ? disconnect ?? E.act("Disconnect", "destructive") : "", model.connected ? "ok" : "w", QuickBooksMark)}
     {model.error && E.note(`Last connection error: ${model.error}`, "alert")}
     {!model.connected && (connection !== undefined ? connection : <QboConnectionView reconnect={model.reconnect} />)}
@@ -95,7 +96,7 @@ export function AccountingView({ model, connection, disconnect, defaults, messag
     {defaults !== undefined ? defaults : model.defaults ? <QboDefaultsView {...model.defaults} disabled={!model.connected} onChange={onDefaultsChange} /> : E.gated("Bank transfer (ACH) and card", "Connect QuickBooks to read and save the company's payment options.")}
     {E.ttl("Portal logins")}
     {E.row("Customers missing a portal login email", missingEmailsDetail(model.missingEmails), model.missingEmails !== 0 && E.act("Review", "primary", model.customersHref), model.missingEmails ? "w" : "")}
-    {model.remoteRevocationUnresolved && E.note("MGR is disconnected, but QuickBooks could not confirm it. Reconnect to continue.", "alert")}
+    {model.remoteRevocationUnresolved && E.note("MGR is disconnected, but QuickBooks could not confirm it removed MGR's access. Reconnect to continue.", "alert")}
   </>;
 }
 

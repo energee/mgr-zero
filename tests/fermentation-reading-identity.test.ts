@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FermentationReadingView, readingIdentity } from "@/components/mgr/views/fermentation-reading";
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { helpTexts } from "./help-texts";
 
 const values = { observedAt: "", tempF: "", gravity: "", ph: "", note: "" };
 const render = (identity: { vessel: string; batch?: string }) =>
@@ -51,7 +52,7 @@ describe("fermentation reading identity (#716)", () => {
     const typed = { ...values, observedAt: "2026-10-25T10:00:00", tempF: "66", gravity: "abc" };
     expect(readingValidation(typed, "plato").reason).toBe("Still needed: a valid gravity in °P or a blank gravity.");
     expect(readingValidation(typed, "sg").reason).toBe("Still needed: a valid gravity in SG or a blank gravity.");
-    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", values: typed, identity: { vessel: "FV3" } }));
-    expect(html).toContain('aria-label="About Gravity (°P) · optional"');
+    const view = createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", values: typed, identity: { vessel: "FV3" } });
+    expect(helpTexts(view)["Gravity (°P) · optional"]).toBe("Fermented beer can read below 0 °P.");
   });
 });

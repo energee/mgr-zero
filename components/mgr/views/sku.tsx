@@ -1,6 +1,6 @@
 // components/mgr/views/sku.tsx — SKU sheet drawing, shared by sku-form.tsx (create), SkuEditForm (edit) and pour-form.tsx (a pour, locked). The live forms
 // pass `controls` to take the fields over; everything visible is drawn here.
-// Help is a short description under its own field, never a standing note (#1518).
+// A field's help is behind its ⓘ; only what a change does to orders already placed is written out (#1518).
 "use client";
 
 import type { ReactNode } from "react";
