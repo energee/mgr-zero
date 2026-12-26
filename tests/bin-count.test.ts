@@ -114,6 +114,13 @@ it("refuses a beer on a transfer nobody has received, in the bin it left and the
   // On a route that has not departed, it is still here.
   const route = await ins("routes", { brewery_id: breweryId, delivery_date: day(0) });
   await ins("deliveries", { brewery_id: breweryId, route_id: route.id, stock_transfer_id: transfer.id, stop_no: 1 });
+  // Left for a later route, it stays in transit but waits here again until the new route departs.
+  await admin.from("stock_transfers").update({ status: "in_transit" }).eq("id", transfer.id).throwOnError();
+  await expect(count([line(stout, 6, 6)])).resolves.toEqual({ counted: 1, adjusted: 0 });
+  await admin.from("routes").update({ departed_at: new Date().toISOString() }).eq("id", route.id).throwOnError();
+  await expect(count([line(stout, 6, 6)])).rejects.toThrow("Stout case is on a transfer that is not finished.");
+  // Receiving moves nothing for a line the pick left out.
+  await admin.from("stock_transfer_lines").update({ qty_picked: null }).eq("id", moving.id).throwOnError();
   expect(await count([line(stout, 6, 6)])).toEqual({ counted: 1, adjusted: 0 });
 });
 
