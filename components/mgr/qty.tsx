@@ -31,9 +31,9 @@ function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: str
 /** The same stepper for controlled forms and uncontrolled inventory fields. `compact` draws the input without its
  *  −/+ buttons, for a dense sheet of short numbers (Recipe numbers); the same input, bounds and notation error.
  *  The −/+ buttons say which field they step ("Decrease Line 1 quantity"), named from the input's own name. They are
- *  not Tab stops: the arrow keys step the input by one, as the buttons do. A compact input has no buttons to match, so
- *  its arrow keys keep the field's own `step`. */
-export function StepQuantity({ label, value, defaultValue, onChange, compact, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
+ *  not Tab stops: the arrow keys step the input as the buttons do, by one, or by the field's own `step` with `fineStep`.
+ *  A compact input has no buttons to match, so its arrow keys keep the field's own `step`. */
+export function StepQuantity({ label, value, defaultValue, onChange, compact, fineStep, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
   const input = useRef<HTMLInputElement>(null);
   // The input's accessible name: an explicit aria-label replaces the label on the input below.
   const name = attributes["aria-label"] ?? label;
@@ -42,7 +42,8 @@ export function StepQuantity({ label, value, defaultValue, onChange, compact, ..
   const step = (direction: -1 | 1) => {
     const field = input.current;
     if (!field || field.matches(":disabled") || field.readOnly || notation.error) return;
-    const next = stepQuantity(field.value, direction, attributes.min === undefined ? undefined : Number(attributes.min), attributes.max === undefined ? undefined : Number(attributes.max));
+    const change = direction * (fineStep ? Number(attributes.step) : 1);
+    const next = stepQuantity(field.value, change, attributes.min === undefined ? undefined : Number(attributes.min), attributes.max === undefined ? undefined : Number(attributes.max));
     if (onChange) onChange(next);
     else field.value = next;
   };

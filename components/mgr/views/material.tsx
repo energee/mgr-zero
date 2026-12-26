@@ -99,7 +99,7 @@ export function MaterialView({ model, controls = {}, messages, footer, nameNote 
         }),
       )}
       {EXTRACT_KINDS.has(model.kind.toLowerCase())
-        ? E.edit("Extract potential · optional", model.extractPotential ?? "", "number", undefined, { onChange: controls.extractPotential, min: 1, max: 1.05, step: 0.001, inputMode: "decimal" })
+        ? E.edit("Extract potential · optional", model.extractPotential ?? "", "number", undefined, { onChange: controls.extractPotential, min: 1, max: 1.05, step: 0.001, fineStep: true, inputMode: "decimal" })
         : null}
       {ALPHA_KINDS.has(model.kind.toLowerCase())
         ? E.edit("Alpha acid % · optional", model.alphaAcid ?? "", "number", undefined, { onChange: controls.alphaAcid, min: 0.01, max: 30, step: 0.01, inputMode: "decimal" })

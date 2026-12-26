@@ -272,6 +272,16 @@ describe("Product views and shared controls", () => {
     expect(plain(markup(createElement(MaterialView, { model: materialCitra })))).toContain("Alpha acid % · optional");
   });
 
+  it("steps extract potential and mash pH by their own small step, because one jumps across the range", () => {
+    const edit = vi.spyOn(E, "edit");
+    markup(createElement(MaterialView, { model: { ...materialCitra, kind: "Malt" } }));
+    markup(createElement(WaterView, { water: WATER_HAZY, profiles: [], materials: [] }));
+    const controls = Object.fromEntries(edit.mock.calls.map(call => [call[0], call[4]]));
+    edit.mockRestore();
+    expect(controls["Extract potential · optional"]).toMatchObject({ step: 0.001, fineStep: true });
+    expect(controls["Target mash pH"]).toMatchObject({ step: "0.01", fineStep: true });
+  });
+
   it("draws the recipe's IBU beside its prediction, and states what a gap reads", () => {
     expect(plain(recipeHtml)).toMatch(/74\s+IBU/);
     // The line under the figures says what the figure leaves out, and never the figure again.

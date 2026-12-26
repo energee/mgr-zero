@@ -8,11 +8,14 @@ vi.mock("react", async original => ({ ...await original<typeof import("react")>(
 }));
 import { StepQuantity } from "@/components/mgr/qty";
 
-function press(key: string, compact = false) {
+function press(key: string, props: Partial<Parameters<typeof StepQuantity>[0]> = {}) {
   const onChange = vi.fn(), preventDefault = vi.fn();
-  const [drawn] = StepQuantity({ label: "Price", value: "2.5", step: 0.01, compact, onChange }).props.children;
-  const field = compact ? drawn : drawn.props.children[1];
-  field.props.onKeyDown?.({ key, preventDefault });
+  input.value = props.value ?? "2.5";
+  const [drawn] = StepQuantity({ label: "Price", value: input.value, step: 0.01, onChange, ...props }).props.children;
+  const [minus, field, plus] = props.compact ? [undefined, drawn] : drawn.props.children;
+  if (key === "−") minus.props.onClick();
+  else if (key === "+") plus.props.onClick();
+  else field.props.onKeyDown?.({ key, preventDefault });
   return { value: onChange.mock.calls[0]?.[0], leftToBrowser: preventDefault.mock.calls.length === 0 };
 }
 
@@ -23,5 +26,11 @@ it("steps by one on the up and down arrows, as the −/+ buttons do, and leaves 
 });
 
 it("leaves a compact number, such as a recipe's, to the browser's own small step", () => {
-  expect(press("ArrowUp", true)).toEqual({ value: undefined, leftToBrowser: true });
+  expect(press("ArrowUp", { compact: true })).toEqual({ value: undefined, leftToBrowser: true });
+});
+
+it("moves a fine-step field by its own step, on the arrows and on −/+, where one would jump to a limit", () => {
+  const extract = { value: "1.04", min: 1, max: 1.05, step: 0.001, fineStep: true };
+  for (const key of ["ArrowUp", "+"]) expect(press(key, extract).value, key).toBe("1.041");
+  for (const key of ["ArrowDown", "−"]) expect(press(key, extract).value, key).toBe("1.039");
 });
