@@ -86,8 +86,14 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       const planned = saved.outputs.filter(row => row.sku_id !== skuId).map(row => ({ skuId: row.sku_id, qtyPlanned: row.qty_planned }));
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
-      setPlan(current);
-      if (plannedAmounts(current) !== plannedAmounts(plan)) setError(PLAN_CHANGED);
+      if (plannedAmounts(current) !== plannedAmounts(plan)) {
+        setPlan(current);
+        setError(PLAN_CHANGED);
+        return;
+      }
+      // Materials already on the form keep the stock they were suggested from, so no reviewed lot changes unannounced.
+      const onForm = (source: { materialId: string }) => plan.planned.some(material => material.materialId === source.materialId);
+      setPlan({ ...current, sources: [...plan.sources.filter(onForm), ...current.sources.filter(source => !onForm(source))] });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the package");
     } finally {

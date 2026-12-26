@@ -295,6 +295,23 @@ it("keeps the sources it sent when the close is refused, even if a different lot
   expect(form().model.actuals).toEqual(shown);
 });
 
+it("keeps the sources already on the form when a package is added, and offers stock for its new material", async () => {
+  const form = () => closeRun({ packages: [{ id: "extra", name: "Hazy sixtel" }] }).props;
+  const shown = form().model.actuals;
+  const [source, ...others] = hazyCloseFields.plan.sources;
+  const cap = { materialId: "cap", name: "Sixtel cap", unit: "each", lotTracked: false, qty: 0, bom: [{ skuId: "extra", qtyPerUnit: 1 }] };
+  const capStock = { ...source, materialId: "cap", lotId: null, lotCode: null };
+  vi.mocked(command).mockResolvedValueOnce({ outputs: [] }).mockResolvedValueOnce({
+    ...hazyCloseFields.plan, revision: "next", planned: [...hazyCloseFields.plan.planned, cap],
+    sources: [{ ...source, lotId: "earlier", lotCode: "EARLIER" }, source, ...others, capStock],
+  });
+  action.run.mockResolvedValueOnce(true);
+  await form().onAddPackage("extra");
+  const added = form().model.actuals;
+  expect(added.slice(0, shown.length)).toEqual(shown);
+  expect(added.slice(shown.length)).toMatchObject([{ materialId: "cap", locationId: source.locationId, binId: source.binId, used: "" }]);
+});
+
 it("leaves the materials alone when adding a package is refused", async () => {
   vi.mocked(command).mockResolvedValueOnce({ outputs: [] });
   action.run.mockResolvedValueOnce(false);
