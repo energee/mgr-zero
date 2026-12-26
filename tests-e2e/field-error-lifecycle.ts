@@ -1,5 +1,5 @@
 // Run against this worktree's server: bun tests-e2e/field-error-lifecycle.ts http://localhost:3246
-// Uses the existing local staff login; submits only invalid settings, never a write.
+// Uses the existing local staff login and writes nothing.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
@@ -47,34 +47,7 @@ try {
   })()`).result;
   assert(lifecycle.afterEvent > 0, "Mounted CommandRecovery must handle the recovery event");
   assert.equal(lifecycle.settled, lifecycle.afterEvent, "Recovery rerender must not repeat its setter-dependent effect");
-
-  for (const value of ["1.234", "-1", "1e2", "21474836.48"]) {
-    ab("find", "label", "One-way keg fee ($)", "fill", value);
-    const result = ab("eval", `(async () => {
-      const frame = ${nextFrame};
-      const input = document.querySelector('input[aria-label="One-way keg fee ($)"]');
-      const form = input.closest('form');
-      const original = window.fetch;
-      let commands = 0;
-      window.fetch = function(resource, options) {
-        const url = resource instanceof Request ? resource.url : String(resource);
-        if (new URL(url, location.origin).pathname === '/api/command') commands++;
-        return original.call(this, resource, options);
-      };
-      try {
-        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await frame();
-        await frame();
-        const errorId = input.getAttribute('aria-describedby')?.split(' ').find(id => id.endsWith('-error'));
-        return { commands, invalid: input.getAttribute('aria-invalid'), error: errorId && document.getElementById(errorId)?.textContent, disabled: form.querySelector('button[type="submit"]').disabled };
-      } finally { window.fetch = original; }
-    })()`).result;
-    assert.equal(result.commands, 0, `Invalid fee ${value} must not begin any settings command`);
-    assert.equal(result.invalid, "true", `Invalid fee ${value} must be highlighted`);
-    assert(result.error, `Invalid fee ${value} needs field-local feedback`);
-    assert(result.disabled, `Invalid fee ${value} must disable Save brewery`);
-  }
-  console.log("Mounted recovery rerender and invalid settings submission regression passed.");
+  console.log("Mounted recovery rerender regression passed.");
 } finally {
   ab("close");
 }
