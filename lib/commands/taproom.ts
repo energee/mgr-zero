@@ -200,7 +200,7 @@ defineQuery({
 
 const COUNT_ROLES = ["admin", "warehouse", "taproom"] as const;
 defineQuery({
-  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
+  name: "get_taproom_count_snapshot", description: "Prepare today's complete taproom count of the location's taproom bin, or of every bin when none is named (set_taproom_bin), by bin, SKU and explicit lot UUID or null; leaves out buckets at zero and includes safe brand/package-volume labels, prior count and revision, without POS or lot-label access",
   input: z.object({ locationId: z.string().uuid() }), roles: [...COUNT_ROLES],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count_snapshot", { p_brewery: ctx.breweryId, p_location: i.locationId })),
 });
@@ -222,7 +222,7 @@ defineQuery({
   handler: (ctx, i) => unwrap(ctx.db.rpc("list_taproom_counts", { p_brewery: ctx.breweryId, p_location: i.locationId })),
 });
 defineCommand({
-  name: "record_taproom_count", description: "Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Persist matching counts without movements; shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete, duplicate and overcounts are refused",
+  name: "record_taproom_count", description: "Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Persist matching counts without movements; shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete, duplicate and overcounts are refused, and so is a count that takes a beer below its own kegs on tap: kick the empty ones first",
   compensation: "Reverse with correct_taproom_count while it is the latest count and its stock is unused.",
   input: z.object({ locationId: z.string().uuid(), countedOn: isoDate, revision: z.string().min(1),
     lines: z.array(z.object({ binId: z.string().uuid(), skuId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot counted; null for stock with no lot"), qtyCounted: z.number().int().nonnegative().describe("Whole units left in this bin for this SKU and lot"), disposition: z.enum(["sold", "destroyed"]).optional().describe("What happened to missing units: sold by default, or destroyed") })) }),
@@ -234,7 +234,7 @@ defineCommand({
   })),
 });
 defineCommand({
-  name: "correct_taproom_count", description: "Admin-only replacement for the latest uncorrected Taproom count. Send changed root-line quantities in either direction plus a reason; the original stays immutable and linked depletion entries preserve reporting",
+  name: "correct_taproom_count", description: "Admin-only replacement for the latest uncorrected Taproom count. Send changed root-line quantities in either direction plus a reason; the original stays immutable and linked depletion entries preserve reporting. Refused when it would take a beer below its own kegs on tap now",
   compensation: "Cannot be undone; a count can be corrected only once.",
   input: z.object({ countId: z.string().uuid(), corrections: z.array(z.object({ lineId: z.string().uuid().describe("The root count line to correct"), qtyCounted: z.number().int().nonnegative().describe("The corrected count, in whole units") })).min(1), reason: z.string().trim().min(1).describe("Why the count is corrected") }),
   roles: ["admin"],
@@ -256,20 +256,20 @@ const kegIdentity = z.union([
 const tapNumber = z.string().trim().min(1).max(80).optional();
 defineCommand({
   name: "tap_keg", description: "Open a keg interval at an owned taproom. keg is {skuId} for an own packaged keg or {label, nominalBbl} for a guest; freezes size and flags absent stock. Optional tap numbers may repeat. Does not change inventory",
-  compensation: "Reverse with kick_keg.",
+  compensation: "Reverse with kick_keg at closeFill .25 or .5, which leaves stock alone. closeFill 0 would remove a keg.",
   input: z.object({ locationId: z.string().uuid(), keg: kegIdentity, tapNumber, openingFill }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("tap_keg", { p_brewery: ctx.breweryId, p_location: i.locationId, p_sku: i.keg.skuId ?? null,
     p_label: i.keg.label ?? null, p_nominal_bbl: i.keg.nominalBbl ?? null, p_tap_number: i.tapNumber ?? null, p_opening_fill: i.openingFill, p_request_id: e.requestId })),
 });
 defineCommand({
-  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An already-closed conflict returns its safe closer label and timestamp. Does not change inventory",
-  compensation: "Reverse by opening a new interval with tap_keg.",
+  name: "kick_keg", description: "Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp",
+  compensation: "Reverse the stock with reverse_inventory_movement on movement_id, and open a new interval with tap_keg.",
   input: z.object({ openIntervalId: z.string().uuid(), closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("kick_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason, p_request_id: e.requestId })),
 });
 defineCommand({
-  name: "swap_keg", description: "Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is {skuId} or {label, nominalBbl}; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. Does not change inventory",
-  compensation: "Reverse with another swap_keg back to the outgoing keg.",
+  name: "swap_keg", description: "Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is {skuId} or {label, nominalBbl}; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. An own outgoing keg closed empty leaves finished goods as in kick_keg, with its depletion in outgoing.movement_id; the incoming keg changes no inventory",
+  compensation: "Reverse the stock with reverse_inventory_movement on outgoing.movement_id, then use another swap_keg back to the outgoing keg, with closeFill .25 or .5 so it removes nothing.",
   input: z.object({ openIntervalId: z.string().uuid(), incomingKeg: kegIdentity.optional(), tapNumber, incomingOpeningFill: openingFill,
     closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("swap_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason,

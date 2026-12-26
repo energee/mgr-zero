@@ -26,9 +26,6 @@ export type CatalogItem = {
   packageType?: string | null; kegSize?: string | null; unitsPerCase?: number | null; palletFit?: number | null; palletFitMixed?: number | null; bblPerUnit?: number | null; packagingLb?: number | null; heightIn?: number | null;
 };
 export type ShipToOption = { id: string; label: string; country: string; is_default?: boolean };
-export function submissionFailureMessage(message: string, draftId: string | null) {
-  return draftId ? `Order saved, but submission could not be confirmed (${message}). View the order status before retrying, or contact the brewery.` : message;
-}
 
 type CartProps = {
   items: CatalogItem[];

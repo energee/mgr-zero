@@ -1025,3 +1025,85 @@ it("structurally rejects foreign count-line references and NULL-bucket duplicate
   expect(() => insertFixture("taproom_count_lines", line)).not.toThrow();
   expect(() => insertFixture("taproom_count_lines", line)).toThrow(/SQLSTATE 23505/);
 });
+
+const tapKeg = async (f: Fixture) => {
+  const r = await f.ctx.db.rpc("tap_keg", { p_brewery: f.brewery.id, p_location: f.location.id, p_sku: f.cat.skuId, p_label: null, p_nominal_bbl: null, p_tap_number: null, p_opening_fill: 1, p_request_id: crypto.randomUUID() });
+  expect(r.error).toBeNull(); assert(r.data !== null);
+  return r.data.id;
+};
+const kickKeg = async (f: Fixture, id: string) => expect((await f.ctx.db.rpc("kick_keg", { p_brewery: f.brewery.id, p_interval: id, p_closing_fill: 0, p_reason: "Kicked empty", p_request_id: crypto.randomUUID() })).error).toBeNull();
+/** The location's other bin, which stands in for the warehouse. */
+const warehouseBin = async (f: Fixture) => (await admin.from("bins").select("id").eq("location_id", f.location.id).neq("id", f.location.binId).limit(1).single()).data!.id;
+const stockWarehouse = async (f: Fixture) => ins("inventory_movements", { brewery_id: f.brewery.id, location_id: f.location.id, bin_id: await warehouseBin(f), sku_id: f.cat.skuId, qty: 9, type: "opening_balance", created_by: f.ctx.userId });
+const nameTaproomBin = async (binId: string) => expect((await admin.from("bins").update({ for_taproom: true }).eq("id", binId)).error).toBeNull();
+const countAs = async (f: Fixture, qty: number) => { const input = await args(f); input.p_lines[0].qty_counted = qty; return f.ctx.db.rpc("record_taproom_count", input); };
+
+it("counts only the named taproom bin, on the worksheet and its printed labels", async () => {
+  const f = await fixture(2);
+  await stockWarehouse(f);
+  expect((await prepare(f)).lines).toHaveLength(2);
+  await nameTaproomBin(f.location.binId);
+  const snapshot = await prepare(f);
+  expect(snapshot.lines).toMatchObject([{ bin_id: f.location.binId, qty_before: 2 }]);
+  const labels = await f.ctx.db.rpc("get_taproom_print_labels", { p_brewery: f.brewery.id, p_location: f.location.id, p_revision: snapshot.revision });
+  expect(labels.data).toMatchObject([{ bin_id: f.location.binId, qty: 2 }]);
+  expect((await countAs(f, 1)).error).toBeNull();
+  expect((await admin.from("inventory_movements").select("qty,bin_id").eq("brewery_id", f.brewery.id).eq("type", "depletion")).data).toEqual([{ qty: -1, bin_id: f.location.binId }]);
+});
+
+it("lists only the named taproom bin's lots that still have stock", async () => {
+  const f = await fixture(2), empty = await lot(f, "EMPTY");
+  await movement(f, 3, empty); await movement(f, -3, empty);
+  await stockWarehouse(f);
+  await nameTaproomBin(f.location.binId);
+  expect((await prepare(f)).lines.map(line => [line.bin_id, line.lot_id, line.qty_before])).toEqual([[f.location.binId, null, 2]]);
+  expect((await countAs(f, 1)).error).toBeNull();
+});
+
+it("refuses a count that leaves fewer kegs than are on tap, and saves nothing", async () => {
+  const f = await fixture(1); await tapKeg(f);
+  const before = state(f);
+  const refused = await countAs(f, 0);
+  expect(refused.error?.message).toMatch(/1 keg of IPA case is on tap here, and this leaves 0 in stock\. Kick any empty keg first/);
+  expect(state(f)).toEqual(before);
+});
+
+it("a keg on tap that stock never had does not block a count that matches", async () => {
+  const f = await fixture(1); await tapKeg(f); await tapKeg(f);
+  expect((await countAs(f, 1)).error).toBeNull();
+});
+
+it("a keg on tap is judged by the taproom bin, not by warehouse stock beside it", async () => {
+  const f = await fixture(1); await tapKeg(f);
+  await stockWarehouse(f);
+  await nameTaproomBin(f.location.binId);
+  expect((await countAs(f, 0)).error?.message).toMatch(/on tap here/);
+});
+
+it("checks a correction against today's stock and today's taps", async () => {
+  const f = await fixture(3), first = await tapKeg(f); await tapKeg(f);
+  const saved = await countAs(f, 3);
+  expect(saved.error).toBeNull(); assert(saved.data !== null);
+  await kickKeg(f, first);
+  await stockWarehouse(f);
+  const owner = await makeStaffCtx(f.brewery.id, "admin"), before = state(f);
+  const correctTo = (qtyCounted: number) => runCommand("correct_taproom_count", { countId: saved.data!.id, corrections: [{ lineId: saved.data!.lines[0].id, qtyCounted }], reason: "Misread" }, owner);
+  // Three counted, one kicked since: correcting to 1 would leave none for the keg still on tap.
+  await expect(correctTo(1)).rejects.toThrow(/on tap here/);
+  // Naming another bin since does not excuse the bin that was counted, however much that one holds.
+  await nameTaproomBin(await warehouseBin(f));
+  await expect(correctTo(1)).rejects.toThrow(/on tap here/);
+  expect(state(f)).toEqual(before);
+  await correctTo(2);
+});
+
+it("judges a correction to a count of every bin by the taproom bin named since", async () => {
+  const f = await fixture(1); await tapKeg(f);
+  await stockWarehouse(f);
+  const saved = await f.ctx.db.rpc("record_taproom_count", await args(f));
+  expect(saved.error).toBeNull(); assert(saved.data !== null);
+  await nameTaproomBin(f.location.binId);
+  const owner = await makeStaffCtx(f.brewery.id, "admin"), line = saved.data.lines.find(row => row.bin_id === f.location.binId)!;
+  await expect(runCommand("correct_taproom_count", { countId: saved.data.id, corrections: [{ lineId: line.id, qtyCounted: 0 }], reason: "Misread" }, owner))
+    .rejects.toThrow(/on tap here/);
+});

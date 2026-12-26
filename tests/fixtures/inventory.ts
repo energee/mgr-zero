@@ -1,7 +1,9 @@
 import { SKU_HAZY, SKU_PILS, SKU_STOUT, LOC_WAREHOUSE, LOC_TAPROOM } from "./demo";
 import { movementBbl, type FinishedGoodsMovements, type FinishedGoodsSnapshot } from "@/lib/mgr/finished-goods-view";
-import type { RecordMovementSnapshot } from "@/lib/mgr/record-movement-view";
+import type { RecordMovementViewModel } from "@/lib/mgr/record-movement-view";
 import type { ReverseMovementSnapshot } from "@/lib/mgr/reverse-movement-view";
+import { MOVEMENT_KIND_LABELS } from "@/lib/movement-form";
+import { formatVolume } from "@/lib/volume";
 import { formatDayHeader, formatTimeOfDay } from "@/lib/date-format";
 import { DEMO_TIME_ZONE } from "./settings";
 
@@ -14,18 +16,26 @@ export const finishedGoodsList: FinishedGoodsSnapshot = {
   ],
 };
 
-export const recordMovementFestival: RecordMovementSnapshot = {
-  kind: "festival_removal",
+const FESTIVAL_BBL = "0.50000000";
+
+export const recordMovementFestival: RecordMovementViewModel = {
+  kind: "Festival removal",
+  kindOptions: MOVEMENT_KIND_LABELS,
   sku: SKU_HAZY.name,
+  skuOptions: [{ value: SKU_HAZY.name, label: SKU_HAZY.name }],
   location: LOC_WAREHOUSE.name,
   locationOptions: [LOC_WAREHOUSE.name, LOC_TAPROOM.name],
   bin: "Cold",
   binOptions: ["Cold", "Dry", "Walk-in"],
   channel: "Taproom",
+  channelOptions: ["Wholesale", "Taproom", "DTC", "Export"],
   destState: "PA · where the beer is poured",
   destStateOptions: ["PA · where the beer is poured", "OH · where the beer is poured"],
-  qty: 1,
-  bbl: "0.50000000",
+  qty: "1",
+  preview: `Preview: −1 SKU unit · ${formatVolume(FESTIVAL_BBL)} · Festival removal · PA · amounts are entered positive`,
+  lot: "No lot (untracked)",
+  lotId: "",
+  lotOptions: [{ value: "", label: "No lot (untracked)" }],
 };
 
 export const reverseMovementAdjustment: ReverseMovementSnapshot = {
@@ -43,7 +53,7 @@ export const finishedGoodsMovements: FinishedGoodsMovements = {
     {
       key: "festival-removal",
       title: `-${recordMovementFestival.qty} ${SKU_HAZY.name}`,
-      detail: `Festival removal · ${recordMovementFestival.location} · ${recordMovementFestival.bin} · ${movementBbl(recordMovementFestival.bbl)} · PA · ${recordMovementFestival.channel} · Community festival`,
+      detail: `Festival removal · ${recordMovementFestival.location} · ${recordMovementFestival.bin} · ${movementBbl(FESTIVAL_BBL)} · PA · ${recordMovementFestival.channel} · Community festival`,
       day: formatDayHeader("2026-09-10T14:00:00Z", DEMO_TIME_ZONE),
       time: formatTimeOfDay("2026-09-10T14:00:00Z", DEMO_TIME_ZONE),
       outbound: true,
