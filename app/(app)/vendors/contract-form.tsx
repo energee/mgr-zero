@@ -74,7 +74,7 @@ export function ContractForm({ contract, rowTitle, vendors, materials }: { contr
           model={model}
           controls={controls}
           messages={<>
-            {contract && <p className="text-sm text-muted-foreground">Once a contract is on a purchase order, keep its vendor and material. You can still edit quantity, cost, dates and contract number. Set an end date and add a new contract for a different vendor or material.</p>}
+            {contract && <p className="text-sm text-muted-foreground">Once it is on a purchase order, its vendor and material cannot change. Set an end date and add a new contract instead.</p>}
             <CommandFormMessage error={form.error} />
           </>}
           footer={

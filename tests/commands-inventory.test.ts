@@ -135,7 +135,7 @@ describe("inventory commands", () => {
     expect(await runCommand("list_movements", { skuId: sku.id, limit: 50 }, ctx)).toEqual({ rows: [
       expect.objectContaining({
         sku_id: sku.id, qty: 3, type: "opening_balance",
-        locations: { name: "Historical warehouse" }, bins: { name: "Historical rack" },
+        locations: { name: "Historical warehouse", uses: ["storage"] }, bins: { name: "Historical rack" },
       }),
     ], nextCursor: null });
     await expect(runCommand("delete_bin", { binId: bin.id }, ctx))
