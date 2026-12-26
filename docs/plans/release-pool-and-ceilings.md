@@ -1,6 +1,7 @@
 # Release pools, customer ceilings, weekly digest and suggested orders
 
-Status: shipped in #1903 (merged 2026-11-22), all five stages
+Status: shipped in #1903 (merged 2026-11-22), all five stages:
+1 pools split by ship date, 2 ceilings, 3 weekly digest, 4 suggested orders, 5 shares earned from stock
 (`20261119160000_release_pool_ceilings.sql`, `20261119170000_release_digest.sql`,
 `20261119180000_pallet_rules.sql`, `20261121120000_release_review_fixes.sql`).
 Builds on Phase A of `docs/plans/portal-release-windows.md` and replaces its

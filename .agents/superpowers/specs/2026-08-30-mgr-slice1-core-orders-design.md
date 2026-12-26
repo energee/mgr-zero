@@ -70,7 +70,7 @@ Voice is a possible later transport over the same loop. Nothing is built for it.
 - Row links to a record page do not prefetch (owner, 2026-10-29, #1606).
 - Speed limits are in `docs/plans/hosted-latency.md` (owner, 2026-10-28). They replace the first targets of
   300 ms for a page and 100 ms for a save. Regressions are bugs, not backlog items.
-- Common tasks take ≤2 interactions. The UI layout plan's tap audit says where
+- Common tasks take ≤2 interactions. "Counting taps" in the UI layout plan says where
   that promise applies.
 
 ### Deployment modes

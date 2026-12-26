@@ -20,7 +20,7 @@ It ran on a local stack with provider fixtures, so it proves nothing about live 
 | O08 | A beer credit always writes a stock return. `return_shipment` can then post damaged beer to loss. A price-only credit, or a credit for beer that never came back, cannot be recorded. Product and Finance must decide whether to support one. | `create_credit_memo` and `return_shipment` in `lib/commands/orders.ts` |
 | P04 | If a price, address, source or deposit changes after cart review, submit is refused and the buyer must review again. The message does not name what changed. | `portal_submit_quote` |
 | R05 | A purchase receipt cannot record damaged quantity or what the supplier will do about it. A test pins the missing columns until this is designed. | `tests/purchasing.test.ts` |
-| X10 | Confirming an order does not warn when a brand has no registration in the ship-to state. Record movement does. | `app/(app)/orders/[id]/confirm/page.tsx` |
+| X10 | Confirming an order does not warn when a brand has no registration in the ship-to state. Ask MGR's Record movement proposal does; the Record movement form does not. | `app/(app)/orders/[id]/confirm/page.tsx` |
 
 ## Never checked by hand
 

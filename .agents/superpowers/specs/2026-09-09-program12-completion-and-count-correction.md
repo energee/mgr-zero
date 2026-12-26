@@ -16,9 +16,10 @@ Rules for every part:
 
 ## A. Narrow Taproom print projection
 
-- `get_taproom_print_labels({ locationId, revision })` is the only way Taproom sees lot
-  codes. Taproom has no read access to `lots`. All three count roles use this query.
-- It returns only current positive stock, for one exact count snapshot. A different
+- Taproom has no read access to `lots`. It sees lot codes through two queries only:
+  `get_taproom_print_labels({ locationId, revision })` for the count sheet, and
+  `get_taproom_count` for the lines of a saved count. All three count roles use both.
+- The print query returns only current positive stock, for one exact count snapshot. A different
   revision is refused with `MG409`.
 - Row numbers come from the full worksheet before empty rows are removed. A printed row
   number therefore matches the count screen.
@@ -76,7 +77,8 @@ Rules for every part:
   tax. `loss` and `destruction` have neither tax nor state.
 - `volume_adjustments.bbl` is an unlimited `numeric` with at most eight fractional digits.
   A ninth digit is refused, never rounded.
-- `affects_occupancy = false` marks a completion or reclassification row. Packaging already
+- `affects_occupancy = false` marks a completion or reclassification row, or packages
+  recovered from a completion loss (`private.recover_packaging_loss`). Packaging already
   took `bbl_drawn` out of the tank, while completion compares frozen packaged output. Such
   a row must not lower the tank volume a second time.
 - `batches.completion_adjustment_id` points to the loss that completion posted. It is the
@@ -124,8 +126,10 @@ threshold  = greatest(0.05 BBL, baseline * 0.005)
 
 - `private.lock_cellar_workflow(brewery)` lets one cellar writer run at a time per
   brewery. Take it after the request replay and before any row lock, source check or write.
-- Every new command that writes cellar volume, occupancies or packaging runs must take it.
-  Private helpers never do.
+- Every new command that writes cellar volume, occupancies or packaging runs must take it,
+  itself or through its helper. `private.lock_unrecorded_packaging_run`,
+  `private.lock_unstarted_batch` and `private.recover_packaging_loss` take it for their
+  callers, so keep the lock when you redefine one.
 - `complete_batch` then takes the brewery's inventory ledger lock, then its batch and
   occupancy rows. Commands that only touch inventory do not take the cellar lock.
 

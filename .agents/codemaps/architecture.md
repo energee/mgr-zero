@@ -71,7 +71,8 @@ Route groups: `(app)` staff, `(portal)` customers, `(auth)` sign-in and invitati
 
 ## External services
 
-`.env.example` lists every variable; `lib/env/` parses them.
+`.env.example` lists every variable. `lib/env/` parses most of them; the Slack channel bot, Claude
+routine and GitHub values are read from `process.env` in `lib/agent/` and `lib/chat/mgr-bot.ts`.
 
 | Service | Use | Code | Env |
 | --- | --- | --- | --- |

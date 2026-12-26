@@ -31,7 +31,7 @@ link customers one at a time in **Fix mapping**. Duplicates are likely.
 - `lib/qbo.ts`: `queryCustomers`, `createCustomer` and `updateCustomer`. Only
   `queryCustomers` has a caller, the mapping picker. Nothing writes snapshots or decisions.
 
-Open before the next PRs:
+Still open when it was dropped:
 
 - Intuit's `requestid` is supported, but how long a replay is honored is not verified.
   Creating a customer safely on retry depends on it.
@@ -46,7 +46,7 @@ billing address. Drift and the field review compare exactly these.
 
 Matching, the import list and drift read snapshots, never QuickBooks directly.
 
-## To build
+## Dropped design, never built
 
 ### Snapshot refresh
 

@@ -20,7 +20,7 @@ restriction applies only to a taproom-only member (#797,
 | --- | --- | --- | --- |
 | Tap board: `tap_intervals` | yes | `tap_keg`, `swap_keg`, `kick_keg` | whole brewery |
 | Weekly count: `taproom_counts`, `taproom_count_lines` | yes, with the effective correction's receipt, author, time and reason | `record_taproom_count`; never the Admin-only `correct_taproom_count` | whole brewery |
-| Lot codes for the count sheet | `get_taproom_print_labels` only: current positive stock at one exact snapshot revision | none | one taproom |
+| Lot codes | `get_taproom_print_labels`: current positive stock at one exact snapshot revision. `get_taproom_count`: the lines of a saved count | none | one taproom |
 | `locations`, `bins`, `taproom_pars`, and the quantities in `on_hand` and `keg_bin_on_hand` | yes | none | locations whose `uses` include `taproom` |
 | Catalog: `brands`, `formats`, `format_components`, `skus`, `keg_pools` | yes | none | whole brewery |
 | COLA rows of `brand_approvals` | yes, like every staff role (#965, owner-approved); formula approvals stay Admin and Sales | none | whole brewery |

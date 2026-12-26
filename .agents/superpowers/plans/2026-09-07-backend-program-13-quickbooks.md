@@ -1,7 +1,7 @@
 # Program 13 — QuickBooks: invoices out, payments back
 
 Status: shipped. Code: `lib/qbo.ts` and `lib/commands/qbo.ts`. Item mapping is in
-`docs/plans/qbo-beer-sales.md`. Customer matching is in
+`docs/plans/qbo-beer-sales.md`. Customer matching was dropped on 2026-12-25; its design is in
 `../specs/2026-10-11-qbo-customer-reconciliation-design.md`.
 
 ## Decisions

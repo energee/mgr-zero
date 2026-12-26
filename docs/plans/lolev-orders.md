@@ -84,7 +84,8 @@ inventory transactions.
   the beer's tier. A line with no price cell is reported, not imported.
 - Derive each request id from the customer and pickup day, so a rerun replays
   instead of duplicating.
-- The runner writes unless it is given `--dry-run`. Run that first.
+- The runner writes unless it is given `--dry-run`. Run that first. The first design was
+  the other way round, with `--apply` to write; the built script has no `--apply`.
 - Fail closed: an unmapped customer or beer name stops the pass. So does a block
   with two pickup dates. Report an ambiguous date cell; never invent a date.
 - Match a beer by name or alias, then by series number. The owner resolves

@@ -49,7 +49,7 @@ these were:
 | Function | Latest definition | Change |
 |---|---|---|
 | `public.create_recipe_version` | `20261215052200_recipe_base.sql` | Same signature. The ingredient insert also writes `m.color_lovibond` to `color_snapshot`. |
-| `public.upsert_material` | `20261216024024_fractional_cent_prices.sql` | New `p_color_lovibond`, so drop the old signature and re-grant. An omitted value keeps the saved one. |
+| `public.upsert_material` | `20261216024024_fractional_cent_prices.sql`, then patched in place by `20261216030159` and `20261217180514`. Copy the body from `pg_get_functiondef` on a migrated database, or their guards are lost. | New `p_color_lovibond`, so drop the old signature and re-grant. An omitted value keeps the saved one. |
 
 Give `p_color_lovibond` a default and put it last, and add it to the replay
 payload only when it is sent, as `p_pack_name` does. The app still running

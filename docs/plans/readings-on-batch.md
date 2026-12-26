@@ -22,7 +22,9 @@ have marked every past batch as dumped.
   is refused.
 - With only a batch, the batch must be brewed and not cancelled. It must also be
   open, or historical: closed, with no tank stay. That exception lets an import
-  record readings before or after the close. A live closed batch refuses.
+  record readings after `record_historical_batch`, which sets the brew and close
+  dates together. Before that call the batch is unbrewed, so a reading is refused.
+  A live closed batch refuses.
 - The 25 °F floor in `READING_BOUNDS` applies on both paths. v1's 32 °F floor
   rejected cold-crash readings.
 - Sort by `at`, never by insert order, because imported readings sit beside live

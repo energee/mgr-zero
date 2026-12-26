@@ -226,7 +226,8 @@ Mash and fermentation schedules, `mash_temp_f`, `water_profiles` and `recipe_wat
 - **`vessels`** has no status column. `active = false` is a retired vessel: `delete_vessel` retires
   one that has history. A retired vessel holds no beer, and its name is free again.
 - **`batches`** state is derived: planned, active, closed or cancelled. Only an unbrewed batch can be
-  cancelled, and only an unstarted packaging run (`cancelled_at`, `20260928040000`).
+  cancelled. A packaging run can be cancelled while nothing is recorded on it, started or not, and it
+  keeps its `started_at` (`20261224096110`). Rescheduling still needs an unstarted run.
 - **`vessel_occupancies`** allows one open stay per vessel (exclusion constraint). A blend is a
   transfer *into* the surviving stay, so lineage is the `transfers` chain. Trace rules are in
   `brewing-domain.md`, "Blended lot trace membership".
@@ -247,7 +248,7 @@ A Taproom removal freezes its tax treatment from the channel whose immutable
 `complete_batch` closes every open tank of the batch at one time and reconciles what is left. It
 appends one nonphysical loss row only when the residual reaches `greatest(0.05, baseline * 0.005)`.
 A deferred constraint proves that row belongs to exactly one completed batch. It refuses an
-unbrewed or completed batch, a missing stay, a nonpositive baseline, an open packaging run, a
+unbrewed or completed batch, a missing stay, a negative baseline, an open packaging run, a
 negative residual, and unconfirmed beer still in a tank (`brewing-domain.md`, "Loss accounting").
 Rows with `affects_occupancy = false` do not change tank volume.
 
@@ -594,8 +595,9 @@ zero up to its quantity before the count. Lowering it is refused once that stock
 original stays and linked entries preserve reporting (`20261030031130`; contract in
 `2026-09-09-program12-completion-and-count-correction.md` §B).
 
-**Lot codes for Taproom.** `get_taproom_print_labels` is the only way the Taproom role sees a lot code. It
-returns current positive stock for one exact count revision, and no history.
+**Lot codes for Taproom.** The Taproom role sees lot codes through two queries only.
+`get_taproom_print_labels` returns current positive stock for one exact count revision, and no history.
+`get_taproom_count` returns the lines of a saved count.
 
 ### 16.16 Open questions (resolved)
 

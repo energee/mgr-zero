@@ -40,7 +40,7 @@ Worker throughput is in [`worker-capacity-local-2026-10-23.md`](../operations/wo
 
 **Rate limit (owner, 2026-10-16, #759)**
 
-- `consume_command_admission` writes one row per request: 120 a minute per signed-in user, one budget for every entry point that calls `lib/commands/admission.ts`. It fails closed with a 503.
+- `consume_command_admission` allows 120 requests a minute per signed-in user. Each request updates that user's single row, so one user's parallel requests wait on each other. It is one budget for every entry point that calls `lib/commands/admission.ts`. It fails closed with a 503.
 - Counting only some requests was not chosen, because a burst can pass the limit before it trips. Dropping the limit is not advised before release.
 - `/api/command` runs it beside the membership read. A request refused for membership (403) or a changed context (409) counts against the limit; a request with no session (401) does not. The owner accepted that on 2026-12-15.
 - `get_cola_image` is counted only on a cache miss, inside its handler.

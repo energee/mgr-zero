@@ -3,7 +3,7 @@
 Date: 2026-08-31
 Status: Built. The screen inventory it once described was retired 2026-12-13 (#2012, `docs/plans/screen-inventory-retirement.md`). The live routes own layout, `lib/mgr/nav.ts` owns navigation, `lib/commands/registry.ts` owns operations, and `.agents/ARCHITECTURE.md` "Choosing a screen control" owns which control to use. This file keeps the reasons and rules those do not state.
 
-Code comments and `brewing-domain.md` cite these section numbers, so they stay. §4 (area table) and §7 (build order) shipped and were removed.
+The section numbers are the original ones. §4 (area table) and §7 (build order) shipped and were removed.
 
 ## 1. Who is holding the device, and where
 

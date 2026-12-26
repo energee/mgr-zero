@@ -16,7 +16,8 @@ Not repeated here:
 1. **Portal onboarding.** Staff invite a buyer by email against a customer
    (`invite_customer_user`). There is no self-signup.
 2. **Edit rules.** Staff may add, remove or change lines while an order is
-   `confirmed` or `picked`. Allocations change in the same transaction. Portal
+   `submitted`, `confirmed` or `picked`. Allocations change in the same transaction; a
+   submitted order has none until it is confirmed. Portal
    users edit only their own `draft` orders; the portal is read-only after submit.
    - An added or raised line returns a picked order to `confirmed` (#811).
    - `orders.needs_restock` means beer picked for the order must go back. It is

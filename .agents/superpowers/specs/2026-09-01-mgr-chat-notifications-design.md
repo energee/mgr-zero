@@ -106,7 +106,7 @@ Cleanup deletes expired rows but never subscriptions.
 - The team id comes from Slack's `oauth.v2.access` response, never from a caller. The token store key is always `slack:installation:<team id>`.
 - `APP_URL` is required. The request Host is never a fallback.
 - Granted scopes must match the requested set exactly.
-- Token storage and MGR activation cannot share a transaction. The durable intent records each step, so a reconciler can finish a partial install or delete an orphaned credential.
+- Token storage and MGR activation cannot share a transaction. MGR activates the installation first, then saves the Slack credential. If that save fails, it marks the installation as needing reauthorization.
 - An Admin can stop every Slack send at once from the Chat settings, even when Slack cannot be reached (`disable_chat_installation`). Delivery starts again only after the Admin reauthorizes in Slack.
 - Disconnect is local first: mark it disconnected, stop queued sends and invalidate action intents, then delete provider credentials. A failed credential deletion can be retried and never restarts delivery. Links are unlinked and destinations blocked. A tombstone without secrets stays.
 

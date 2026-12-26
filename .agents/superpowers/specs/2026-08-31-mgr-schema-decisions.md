@@ -15,7 +15,7 @@ Enums stay conservative: adding a value later is one line; a wrong one is foreve
 | Kegs | Counts per customer, not serials. Pools by ownership: owned / leased / pay-per-fill. One-way kegs are materials | `keg_pools`, `keg_events` append-only count ledger; deposits reference the pool |
 | Readings | Manual entry only | `fermentation_readings`: batch, optional occupancy that must hold it. No devices table |
 | Premises | One per brewery | The TTB registry number stays on `breweries` |
-| Material lots | Per-material `lot_tracked` flag. A tracked material's movements must name a lot; an untracked one's must not | Trigger-enforced `material_movements.lot_id` |
+| Material lots | Per-material `lot_tracked` flag. A tracked material's movements must name a lot, except an opening balance; an untracked one's must not | Trigger-enforced `material_movements.lot_id` |
 | Consumption | Actual lots at brew time where tracked | Brew-day use names the lot it drew |
 | Tax | QuickBooks computes | No tax tables; invoices store QuickBooks totals after sync |
 | Recipes | Immutable versions; amounts per bbl, scaled at brew time | `recipes`, `recipe_versions`, `recipe_ingredients` |
