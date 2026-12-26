@@ -31,12 +31,14 @@ require a delivery."*
   not with application code.
 - `create_location` seeds `Walk-in`, `Cold` and `Dry` in the same transaction. They
   are ordinary bins: rename or delete them. No row is a "default".
-- `delete_bin` refuses three things:
+- `delete_bin` refuses four things:
   - the last bin of a location. It checks under a row lock on the location, so two
     concurrent deletes cannot empty it;
   - a bin that ever recorded stock, even at net zero. The ledgers are append-only
     and still reference the bin. Rename it instead;
-  - a bin a POS menu uses. The menu would cascade away with it (#421).
+  - a bin a POS menu uses. The menu would cascade away with it (#421);
+  - the location's taproom bin, while the location is a taproom. Admin picks
+    another taproom bin first.
 - A new or renamed bin may not match another at the location by case or outer
   spaces (#1265). The RPC checks this. There is no unique index on `lower(name)`,
   because older `Dry`/`dry` pairs must survive.

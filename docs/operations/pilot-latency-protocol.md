@@ -16,12 +16,12 @@ Nothing here may run until the owner records each item.
 | --- | --- |
 | Environment | Name the disposable environment, or name the pilot environment for read-only timing. |
 | Dataset source | Real pilot data as it accumulates, or an approved disposable copy. Name which. |
-| Timed writes | Name where order submission (T2) and confirmation (T3) may run. |
+| Timed writes | Decided 2026-12-26: T2 and T3 run on a local copy only, never on Production. |
 | Accounts | Name the staff and buyer accounts used for timing. |
 
 Fixed limits, not owner choices:
 
-- No production writes beyond those timed writes; no bulk load into production.
+- No production writes and no bulk load into production.
 - No hosted setting changes.
 - No new dependency or analytics package; a stopwatch or the browser's network panel is enough.
 

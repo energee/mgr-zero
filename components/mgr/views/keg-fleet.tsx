@@ -3,8 +3,7 @@
 // shared pool fields. The complete Record keg event surface lives in
 // keg-event-form.tsx, mounted by the live command adapter.
 "use client";
-import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { KEG_POOL_KINDS } from "@/lib/mgr/enums";
 import { KIND_LABEL } from "@/lib/mgr/keg-labels";
@@ -66,7 +65,7 @@ export function KegFleetView({
         {pool.bins.map((row) => <div key={row.key}>{E.row(row.title, row.detail, row.qty)}</div>)}
       </div>) : E.blank(model.empty)}
       {createAction && <div className="flex md:justify-end">{createAction}</div>}
-      {model.navRows.map((row) => <Link key={row.key} href={row.href}>{E.nav(row.title, row.detail)}</Link>)}
+      {model.navRows.map((row) => <Fragment key={row.key}>{E.nav(row.title, row.detail, "", undefined, row.href)}</Fragment>)}
       {note}
     </>
   );

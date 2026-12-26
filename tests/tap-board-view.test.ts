@@ -12,7 +12,8 @@ import { tapBoard, tapBoardSkus, kickKeg, swapKeg } from "./fixtures/taproom";
 import { helpTexts } from "./help-texts";
 
 // Runs the live tap board's own submit without a DOM: while `active`, its state lives in `values`.
-const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn() }));
+const live = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], run: vi.fn(), load: vi.fn(), warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { warning: live.warning } }));
 vi.mock("react", async original => {
   const react = await original<typeof React>();
   function slot(initial: unknown) {
@@ -35,6 +36,12 @@ vi.mock("../components/mgr/command-form", async original => ({
   ...await original<object>(), CommandForm: ({ open, children }: { open?: boolean; children: React.ReactNode }) => open ? children : null,
 }));
 vi.mock("../lib/commands/client", async original => ({ ...await original<object>(), command: live.load }));
+function drawBoard(initial = tapBoard.snapshot) {
+  live.active = true;
+  live.cursor = 0;
+  try { return TapBoard({ breweryId: "brewery", locationId: "taproom", initial, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }); }
+  finally { live.active = false; }
+}
 
 it("shares guest requirements and coarse fill controls without inventing own SKU volume", () => {
   const state = openTapBoardSheet({ open: [], history: [] }, "tap", null, "actual-location");
@@ -93,6 +100,26 @@ it("keeps the outgoing captured SKU selectable for an atomic same-SKU swap", () 
   expect(pick).toHaveBeenCalledWith("Identity", "same", expect.arrayContaining([{ value: "same", label: "Same own SKU", disabled: false }]), expect.anything());
   pick.mockRestore();
   expect(html).toContain('data-variant="irreversible"');
+});
+
+it("another reason clears Remaining, so a pulled keg is not recorded as sold", () => {
+  const pick = vi.spyOn(E, "pick"), onEdit = vi.fn();
+  renderToStaticMarkup(createElement(TapKegView, { sheet: kickKeg, skus: [], timeZone: "America/New_York", onEdit }));
+  const reason = pick.mock.calls.find(([label]) => label === "Reason")!;
+  pick.mockRestore();
+  reason[3]!.onChange!("Flavor change");
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith({ reason: "Flavor change", closeFill: null });
+});
+
+it("a kick that found no keg says so until it is read, and Back does not bring back an old count page", async () => {
+  live.values = [];
+  live.run.mockImplementation(async (_name: string, _input: unknown, done: (saved: unknown) => void) => { done({ movement_id: null }); return true; });
+  live.load.mockResolvedValue([]);
+  drawBoard().props.onOpen!("kick", kickKeg.interval);
+  await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+  expect(live.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no unpicked keg"), { duration: Infinity, closeButton: true });
+  // router.refresh() after the save is what drops the pages Next keeps for Back.
+  expect(live.run.mock.calls[0][3].refresh).not.toBe(false);
 });
 
 it("freezes kick fields while retaining the unchanged retry", () => {
@@ -290,15 +317,9 @@ describe("A swap refused because the board changed", () => {
       return false;
     });
     live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve([]));
-    const draw = () => {
-      live.active = true;
-      live.cursor = 0;
-      try { return TapBoard({ breweryId: "brewery", locationId: "taproom", initial, skus: tapBoardSkus, timeZone: "America/New_York", navigation: { locations: [], location: "taproom" } }); }
-      finally { live.active = false; }
-    };
-    draw().props.onOpen!("swap", interval);
-    await draw().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
-    return renderToStaticMarkup(draw());
+    drawBoard(initial).props.onOpen!("swap", interval);
+    await drawBoard(initial).props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+    return renderToStaticMarkup(drawBoard(initial));
   }
 
   it("says once who closed the keg and when, and that the swap was not saved", async () => {

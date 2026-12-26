@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { NewTransferView } from "../components/mgr/views/new-transfer";
 import { countDefaultBin } from "../lib/mgr/cycle-count-view";
 import { newTransferDraft } from "./fixtures/transfers";
-import { toNewTransferViewProps } from "../lib/mgr/new-transfer-view";
 import { transferDetailSubmitted } from "./fixtures/transfers";
 import { toTransferDetailViewProps, transferReceiveReason, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { toTransfersViewProps } from "../lib/mgr/transfers-view";
@@ -99,7 +98,7 @@ describe("transfer source allocation", () => {
 
 describe("New transfer sheet (inventory-L166, L191, L192)", () => {
   const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
-  const model = { ...toNewTransferViewProps(newTransferDraft), from: "", to: "" };
+  const model = { ...newTransferDraft, from: "", to: "" };
 
   it("picks each line's SKU from the order form's searchable picker", () => {
     const markup = html(createElement(NewTransferView, { model }));

@@ -105,8 +105,11 @@ never copy it into a second place.
 
 ### Taproom counts and Square sales
 
-- A count names explicit buckets and is durable. Tap intervals freeze nominal size,
-  never write inventory, and keep guest beer separate from own SKUs.
+- A count names explicit buckets and is durable. It covers the bin marked
+  `bins.for_taproom`, or every bin at the location when none is marked.
+- Tap intervals freeze nominal size and keep guest beer separate from own SKUs.
+  Closing an own keg at Empty posts one taproom depletion
+  (`private.remove_kicked_keg`). Nothing else about an interval writes inventory.
 - Brand variance compares the sold depletion frozen by a count with immutable
   `pos_sale_expectations`. Destruction is reported separately.
 - The draft projection reads expected consumption from the latest durable count
@@ -321,7 +324,8 @@ a gap to close, not a convention to trust.
   `agentHidden`. No preview hook is required. Approval rechecks eligibility and runs
   the command on the reviewer's session. See `docs/plans/agent-access.md` (Q4).
 - **Inventory correction needs durable identity.** An exact reversal of a hand-entered
-  adjustment or removal links through unique same-tenant `compensates_id`; the trigger
+  adjustment or removal, or of a kicked keg, links through unique same-tenant
+  `compensates_id`; the trigger
   preserves the original bucket, classification and frozen BBL. `source_movement_id`
   is shipped-return provenance only. A taproom count persists its header and explicit
   bin/SKU/lot lines, including zero variance; it rejects stale revisions, incomplete

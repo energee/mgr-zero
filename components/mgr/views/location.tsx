@@ -37,12 +37,15 @@ export function LocationView({
   footer,
   readOnly,
   bins,
+  taproomBinControl,
 }: {
   model: LocationViewModel;
   headerAction?: ReactNode;
   footer?: ReactNode;
   /** The location's Bins section, drawn last. */
   bins?: ReactNode;
+  /** Admin's Taproom bin pick, drawn in place of the read-only field. */
+  taproomBinControl?: ReactNode;
   /** Live detail is read-only; edits live in LocationForm. */
   readOnly?: boolean;
 }) {
@@ -54,6 +57,7 @@ export function LocationView({
         <>
           {E.fld("Uses", model.usesLabel)}
           {E.fld("Timezone", model.timezone)}
+          {taproomBinControl ?? (model.taproomBin && E.fld("Taproom bin", model.taproomBin))}
         </>
       ) : (
         <>
