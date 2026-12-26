@@ -87,6 +87,7 @@ const pureTests = [
   "tests/docs.test.ts",
   "tests/tap-board-state.test.ts",
   "tests/tap-board-view.test.ts",
+  "tests/taproom-bin-form.test.ts",
   "tests/date-format.test.ts",
   "tests/chat-failure.test.ts",
   "tests/chat-view.test.ts",

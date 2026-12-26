@@ -13,7 +13,7 @@ import { bblExact } from "@/lib/volume";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
-import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, tapSheetNeeds, tapSheetReason, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory } from "@/lib/mgr/tap-board-state";
+import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, CLOSING_REASONS, closingFields, tapSheetNeeds, tapSheetReason, tapStockNote, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory } from "@/lib/mgr/tap-board-state";
 import { TAP_NUMBER_MAX_DIGITS } from "@/lib/tap-number";
 
 export type TapSku = { id: string; name: string; nominalBbl: number };
@@ -28,7 +28,7 @@ const tapName = (tap: TapInterval) => tap.tap_number === null ? null : `Tap ${ta
 /** A closed keg's reason, then its remaining fill unless the reason already says it was empty. */
 const closedAs = (tap: TapHistory) => tap.close_reason === "Kicked empty" && Number(tap.closing_fill) === 0 ? tap.close_reason : `${tap.close_reason} · ${fillLabel(CLOSING_FILLS, tap.closing_fill)}`;
 
-function fillChips<Fill extends number>(label: string, options: readonly (readonly [Fill, string])[], value: Fill, onChange: (fill: Fill) => void) {
+function fillChips<Fill extends number>(label: string, options: readonly (readonly [Fill, string])[], value: Fill | null, onChange: (fill: Fill) => void) {
   return E.chips(options.map(([, text]) => text), options.findIndex(([fill]) => fill === value), { label, onChange: index => onChange(options[index][0]) });
 }
 
@@ -50,6 +50,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
   const locked = sheet.attempt.kind === "submitting" || sheet.attempt.kind === "unknown";
   const edit = (patch: Partial<TapSheetFields>) => { if (!locked) { if (onEdit) onEdit(patch); else setInternalSheet(current => ({ ...current, fields: { ...current.fields, ...patch } })); } };
   const needs = tapSheetNeeds(sheet);
+  const stockNote = tapStockNote(sheet);
   const fieldError = (field: "guestLabel" | "guestNominalBbl" | "tapNumber") => blurred[field] && needs[field] ? `Enter ${needs[field]}.` : undefined;
   // E.submit and IrreversibleSubmit show "Saving" themselves from submit.submitting.
   const label = sheet.attempt.kind === "unknown" ? "Retry unchanged" : VERBS[sheet.kind];
@@ -63,10 +64,11 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
     <fieldset disabled={locked} className="flex flex-col gap-3">
       {sheet.interval && <>{E.ttl(sheet.kind === "kick" ? sheet.interval.tap_number === null ? VERBS.kick : `Kick tap ${sheet.interval.tap_number}` : "Coming off")}{E.fld(sheet.kind === "kick" ? "Coming off" : tapName(sheet.interval) ?? "Keg", `${tapLabel(sheet.interval)} · ${volume(sheet.interval.nominal_bbl)} · on since ${formatDateTime(sheet.interval.opened_at, timeZone)} · ${actor(sheet.interval.opened_by_label)}`)}</>}
       {sheet.kind !== "tap" && <>
-        {E.pick("Reason", sheet.fields.reason, (["Kicked empty", "Flavor change", "Quality hold"].map(reason => ({ value: reason, label: reason }))), { id: `${idPrefix}-close-reason`, onChange: (nextValue: string) => edit({ reason: nextValue }) })}
+        {E.pick("Reason", sheet.fields.reason, CLOSING_REASONS, { id: `${idPrefix}-close-reason`, onChange: (nextValue: string) => edit(closingFields(nextValue)) })}
         {E.ttl("Remaining")}
         {fillChips("Remaining", CLOSING_FILLS, sheet.fields.closeFill, closeFill => edit({ closeFill }))}
       </>}
+      {stockNote && E.info(stockNote)}
       {sheet.kind !== "kick" && <>
         {E.ttl("Going on")}
         {sheet.fields.identity !== "guest" && E.pick("Packaged keg SKU", sheet.fields.identity === "same" ? sheet.interval?.sku_id ?? "" : sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), onChange: (nextValue: string) => edit({ identity: "own", skuId: nextValue }), required: true })}
@@ -83,7 +85,6 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, timeZone, o
         {fillChips("Opening fill", OPENING_FILLS, sheet.fields.openingFill, openingFill => edit({ openingFill }))}
       </>}
     </fieldset>
-    {E.info("Remaining is a rough observation. This action does not change finished-goods inventory.")}
     {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The request and fields are frozen; retry unchanged to recover the original result.</CommandFormMessage>}
     {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
     <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>

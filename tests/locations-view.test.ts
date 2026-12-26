@@ -138,6 +138,17 @@ describe("Location detail", () => {
     expect(html).not.toMatch(/Location name/);
   });
 
+  it("a taproom shows which bin holds its beer, and Admin's control replaces the field", () => {
+    const model = toLocationViewProps({ ...locationTaproom, taproomBin: "Cold" });
+    const html = htmlOf(createElement(LocationView, { model, readOnly: true }));
+    expect(html).toMatch(/Taproom bin/);
+    expect(html).toMatch(/Cold/);
+    const admin = htmlOf(createElement(LocationView, { model, readOnly: true, taproomBinControl: "PICK A BIN" }));
+    expect(admin).toMatch(/PICK A BIN/);
+    expect(admin).not.toMatch(/Taproom bin/);
+    expect(htmlOf(createElement(LocationView, { model: toLocationViewProps(locationTaproom), readOnly: true }))).not.toMatch(/Taproom bin/);
+  });
+
   it("the Location name label focuses its input (#1148)", () => {
     const html = htmlOf(createElement(LocationFields, { name: "Taproom", uses: ["taproom"] }));
     const labelFor = /<label[^>]*for="([^"]+)"[^>]*>Location name</.exec(html)?.[1];
@@ -334,6 +345,7 @@ describe("Bin sheet", () => {
     expect(warning).toMatch(/keeps at least one bin/);
     expect(warning).toMatch(/ever recorded stock cannot be removed; rename it instead/);
     expect(warning).toMatch(/POS menu uses cannot be removed until the menu uses another bin/);
+    expect(warning).toMatch(/taproom bin cannot be removed until the location uses another/);
     expect(warning).not.toMatch(/Only empty bins/);
   });
 

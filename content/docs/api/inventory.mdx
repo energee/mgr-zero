@@ -8,7 +8,7 @@ on-hand minus open allocations: show a salesperson that number before they promi
 stock. The [ledger is append-only](/docs/api#append-only), which is what makes the
 history admissible for excise reporting.
 
-`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
+`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
 
 `record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity.
 
@@ -268,7 +268,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Bins of one location (or all), alphabetical
+Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)
 
 | Field | Type | Required |
 | --- | --- | --- |
