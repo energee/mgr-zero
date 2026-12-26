@@ -453,7 +453,7 @@ describe("generate_compliance_report", () => {
     expect(sql(`select occurred_on from inventory_movements where id='${movement.id}'`, true)).toEqual(["2025-09-30"]);
   });
 
-  it("totals beer produced, returns and count differences on each side of a quarter's local midnight", async () => {
+  it("totals beer produced, returns, count differences and opening stock on each side of a quarter's local midnight", async () => {
     const brewery = await makeBrewery();
     expect(brewery.timezone).toBe("America/New_York");
     const owner = await makeStaffCtx(brewery.id);
@@ -470,6 +470,7 @@ describe("generate_compliance_report", () => {
       { ...base, qty: 8, type: "return_in", created_at: after },
       { ...base, qty: 12, type: "adjustment", created_at: after },
       { ...base, qty: -14, type: "adjustment", created_at: after },
+      { ...base, qty: 16, type: "opening_balance", created_at: after },
       // Removals that are not count differences.
       { ...base, qty: -3, type: "loss", created_at: before },
       { ...base, qty: -5, type: "destruction", created_at: after },
@@ -479,6 +480,7 @@ describe("generate_compliance_report", () => {
     // A reversed overage comes out of overage; it is not a shortage.
     const [mistake] = insertFixture<{ id: string }>("inventory_movements", { ...base, qty: 20, type: "adjustment", created_at: after });
     insertFixture("inventory_movements", { ...base, qty: -20, type: "adjustment", compensates_id: mistake.id, created_at: after });
+
 
     async function brew(brewedOn: string, initialBbl: number): Promise<string> {
       const vessel = await runCommand("upsert_vessel", { name: `FV ${brewedOn}`, kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
@@ -494,12 +496,12 @@ describe("generate_compliance_report", () => {
     const figures = async (periodStart: string, periodEnd: string) =>
       (await runCommand("generate_compliance_report", { jurisdiction: "TTB", periodStart, periodEnd }, owner) as Report).figures;
     const fourth = await figures("2025-10-01", "2025-12-31");
-    expect(fourth).toMatchObject({ beerProduced: 9, returnedToBrewery: 2, countOverage: 8, countShortage: 1, balances: true });
+    expect(fourth).toMatchObject({ beerProduced: 9, returnedToBrewery: 2, countOverage: 8, openingStock: 0, countShortage: 1, balances: true });
     const first = await figures("2026-01-01", "2026-03-31");
-    expect(first).toMatchObject({ beerProduced: 7, returnedToBrewery: 4, countOverage: 6, countShortage: 7, balances: true });
-    // With nothing packaged, returns and overage are all of In.
+    expect(first).toMatchObject({ beerProduced: 7, returnedToBrewery: 4, countOverage: 6, openingStock: 8, countShortage: 7, balances: true });
+    // With nothing packaged, returns, overage and opening stock are all of In.
     expect(fourth.lines.find(line => line.class === "can")!.in).toBe(10);
-    expect(first.lines.find(line => line.class === "can")!.in).toBe(10);
+    expect(first.lines.find(line => line.class === "can")!.in).toBe(18);
   });
 
   it("cross-foots every package class from the ledger and keys removals by frozen tax treatment", async () => {

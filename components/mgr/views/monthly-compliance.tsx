@@ -17,7 +17,7 @@ function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: C
       : "The report has blocking warnings. Review the package-class figures and warnings before filing. Figures are in barrels; cellar removals are included once in the totals below.")}
     {warnings.map((warning) => <Fragment key={warning}>{E.note(warning)}</Fragment>)}
     {E.row("Beer in process", model.inProcessAsOf ? `Shows beer remaining in tanks at the end of ${model.inProcessAsOf}, in the brewery's time zone.` : inProcessDetail, model.inProcess)}
-    {E.row("Packaged", "Shows production added to finished goods.", model.packaged)}
+    {E.row("Packaged", "Shows production added to finished goods. Included in In.", model.packaged)}
     {model.formFigures.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail, row.bbl)}</Fragment>)}
     {model.removals.map((row) => <Fragment key={row.key}>{row.key === "loss" ? E.fld(row.title, row.bbl) : E.row(row.title, "", row.bbl)}</Fragment>)}
     {model.cellarRemovals.length ? <>{E.info("Cellar removals breakdown is explanatory and is already included once in the filing removal totals above. Do not add it again.")}{model.cellarRemovals.map((row) => <Fragment key={row.key}>{E.fld(`${row.title} · already counted above`, row.bbl)}</Fragment>)}</> : null}
