@@ -71,6 +71,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
   };
   const fields = IMPORT_FIELDS[kind], ready = readyImportRows(rows, validation).length;
   const summaries = rows.map(row => importRowSummary(kind, row, lookups));
+  // The other kinds are summed up by several values, so a blank one is not a missing name.
   const blankName = (kind === "customers" || kind === "products_skus") && <span className="text-muted-foreground">(no name)</span>;
   const canReview = canReviewImport(kind, mapping, model.headers ?? [], rows);
   const fileRejected = step === 0 && !!model.fileName && !!model.error && !model.headers;
