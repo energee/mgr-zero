@@ -41,7 +41,7 @@ export default async function MasqueradePage({ searchParams }: {
         <h1 className="text-xl font-semibold">Switch user</h1>
         <Button variant="outline" asChild><Link prefetch={false} href="/">Back to MGR</Link></Button>
       </header>
-      <p className="text-sm text-muted-foreground">Choose a person and their brewery or customer account. You will use their permissions for up to 30 minutes. Changes are real and attributed to both of you.</p>
+      <p className="text-sm text-muted-foreground">You will use their permissions for up to 30 minutes. Changes are real, and recorded as both of you.</p>
       {params.error === "unavailable" && <Alert variant="destructive"><AlertDescription>This person or membership is no longer available. Search again and choose a current membership.</AlertDescription></Alert>}
       <form action="/masquerade" method="get">
         <FieldGroup>

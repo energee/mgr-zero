@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import PosSalePage from "@/app/(app)/settings/pos/sales/[id]/page";
 import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSaleDetailView, PosSyncActions } from "@/components/mgr/views/pos";
+import { helpTexts } from "./help-texts";
 import { classifyCommandFailure } from "@/lib/commands/client";
 import { isTerminalPublication, publicationNotice, readPublicationOutcome, reconcileBooleanChange, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, toPosMenuModel, toPosMenuSetup, toPosVariationRow } from "@/lib/mgr/pos-view";
 import { navFor, shippedNav, STAFF_NAV } from "@/lib/mgr/nav";
@@ -99,7 +100,9 @@ describe("POS UI truth", () => {
     // The excluded item only navigates: a row link, not an Open verb (#1026).
     expect(menu).toMatch(/<a[^>]*href="#"[^>]*>(?:(?!<\/a>)[\s\S])*Hazy · Pint/);
     expect(menu).not.toMatch(/>Open</);
-    const item = renderToStaticMarkup(createElement(PosItemView, { item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: false } }));
+    const itemView = createElement(PosItemView, { item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: false } });
+    expect(helpTexts(itemView)["Price override"]).toBe("Blank follows the format price.");
+    const item = renderToStaticMarkup(itemView);
     expect(item).not.toMatch(/<button[^>]*disabled=""[^>]*>Save and publish/);
   });
 
@@ -155,7 +158,7 @@ describe("POS UI truth", () => {
   });
 
   it("says what Point of sale does only until Square is connected (#1518)", () => {
-    const intro = "Publish what the taproom can sell";
+    const intro = "Publish the taproom menu to Square";
     expect(renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: false, merchant: "", state: "Not connected" } }))).toContain(intro);
     expect(renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: true, merchant: "Demo", state: "Connected" } }))).not.toContain(intro);
   });
@@ -163,7 +166,7 @@ describe("POS UI truth", () => {
   it("describes Square's own QuickBooks feed as taproom sales, not a second provider (#1151)", () => {
     // The connector note and its Accounting link sit on Point of sale itself; there is no separate sheet (#1518).
     const pos = renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: false, merchant: "", state: "Not connected" }, paths: { accounting: "/settings/accounting" } }));
-    expect(pos).toMatch(/Separate accounting feed[\s\S]*Square may already post taproom sales to QuickBooks Online[\s\S]*href="\/settings\/accounting"[^>]*>Open Accounting/);
+    expect(pos).toMatch(/Separate accounting feed[\s\S]*Square may already post taproom sales to QuickBooks\.[\s\S]*href="\/settings\/accounting"[^>]*>Open Accounting/);
     expect(pos).not.toContain("Taproom sales in QuickBooks");
     expect(pos).not.toContain("QuickBooks is not a POS provider");
     expect(existsSync("app/(app)/settings/pos/connector/page.tsx")).toBe(false);
@@ -196,8 +199,10 @@ describe("POS UI truth", () => {
     expect(quiet).not.toContain("Also in Square");
     const queued = { externalItemId: "i", externalVariationId: "v", label: "Guest cider · pint", disposition: "queued" as const, target: "" };
     const ignored = { externalItemId: "m", externalVariationId: "s", label: "Shirt · Large", disposition: "ignored" as const, target: "ignore" };
-    const selling = renderToStaticMarkup(createElement(PosMenuView, { model: { ...base, externalItems: [queued, ignored] },
-      targets: [{ value: "format:pint", label: "Pour · House · pint" }] }));
+    const sellingView = createElement(PosMenuView, { model: { ...base, externalItems: [queued, ignored] },
+      targets: [{ value: "format:pint", label: "Pour · House · pint" }] });
+    expect(helpTexts(sellingView)["Also in Square"]).toBe("Sold in Square, but not from MGR’s menu. Map each to a SKU or pour so its sales count toward variance, or ignore it.");
+    const selling = renderToStaticMarkup(sellingView);
     expect(selling).toMatch(/Also in Square[\s\S]*Guest cider · pint[\s\S]*Mapped or ignored[\s\S]*Shirt · Large/);
     // Only the row being saved shows its progress.
     const saving = renderToStaticMarkup(createElement(PosMenuView, { model: { ...base, externalItems: [queued, ignored] }, busy: true, savingKey: "m:s" }));
@@ -310,6 +315,11 @@ describe("Square sale page", () => {
     const html = renderToStaticMarkup(await PosSalePage({ params: Promise.resolve({ id: sale.id }) }));
     return html.replace(/(<[^>]*>)+/g, "|");
   }
+
+  it("says what Expected consumption means for a sale and a return", () => {
+    const sale = { id: "a", label: "", detail: "", amount: "", status: "mapped" as const, location: "", soldAt: "", quantity: "", expected: "", source: "" };
+    expect(helpTexts(createElement(PosSaleDetailView, { title: "Sale", sale, revisions: [] }))["Expected consumption"]).toBe("What this sale or return should have used.");
+  });
 
   it("names the Square item, so staff know which one to map", async () => {
     expect(await saleText(queued)).toContain("|Item|Hazy IPA · Pint|");

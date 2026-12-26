@@ -203,7 +203,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     adjusted: events.some((e) => e.event === "lines_adjusted") || changes.some((c) => c.reason_code === "short_pick") ? adjustment : undefined,
     changes: changes.map((c) => changedAfterConfirmText(c.reason_code, c.changes)),
     shortageExplanation: shortLines.length
-      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The unshipped ${plural(unshipped, "unit was", "units were")} cancelled when this order closed; no units remain to ship.`
+      ? `The brewery shipped less than ordered.${shortReasons.length ? ` Reason: ${shortReasons.join("; ")}.` : " A shortage reason was not recorded."} The other ${plural(unshipped, "unit was", "units were")} cancelled.`
       : undefined,
     invoice: invoice && invoiceStatus
       ? {

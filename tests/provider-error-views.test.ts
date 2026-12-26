@@ -7,6 +7,6 @@ it.each([true, false])("explains failed OAuth with Connect on the page when conn
   const html = renderToStaticMarkup(createElement(PointOfSaleView, {
     model: { connected, merchant: "Seller", state: "connected", locations: "", lastSync: "", oauthFailed: true },
   }));
-  expect(html).toContain("Square authorization was cancelled or could not finish");
+  expect(html).toContain("Square authorization did not finish");
   expect(html).toContain(connected ? ">Reconnect Square</button>" : ">Connect Square</button>");
 });

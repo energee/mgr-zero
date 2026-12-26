@@ -9,6 +9,9 @@ import type { SlackBotSettings } from "@/lib/commands/chat";
 export type TaproomLineMovementType = Database["public"]["Enums"]["movement_type"] | null;
 
 type Row<Name extends keyof Database["public"]["Tables"]> = Database["public"]["Tables"][Name]["Row"];
+// movement_id is the keg an empty kick took out of stock: null when a partly
+// full or guest keg came off, or MGR had no such keg to remove.
+type ClosedTap = Row<"tap_intervals"> & { movement_id: string | null };
 export type TaproomCount = {
   id: string; root_id: string; effective_id: string; location_id: string;
   counted_on: string; observed_at: string; counted_by: string; created_at: string;
@@ -71,8 +74,8 @@ export type RpcResults = {
   record_taproom_count: TaproomCount;
   correct_taproom_count: TaproomCount;
   tap_keg: Row<"tap_intervals">;
-  kick_keg: Row<"tap_intervals">;
-  swap_keg: { outgoing: Row<"tap_intervals">; incoming: Row<"tap_intervals"> };
+  kick_keg: ClosedTap;
+  swap_keg: { outgoing: ClosedTap; incoming: Row<"tap_intervals"> };
   preview_inventory_movement: CommandPreview;
   upsert_format: Row<"formats">;
   create_sku: Row<"skus">;
