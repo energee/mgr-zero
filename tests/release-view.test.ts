@@ -5,7 +5,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-vi.mock("../lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: false, setOpen() {}, submitting: false, error: null, submit() {} }) }));
+const targets = vi.hoisted((): unknown[] => []);
+vi.mock("../lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, options: { target?: string }) => { targets.push(options.target); return { open: false, setOpen() {}, submitting: false, error: null, submit() {} }; } }));
 import { EditReleaseForm } from "../app/(app)/catalog/release-form";
 import { ReleaseView } from "../components/mgr/views/release";
 import { helpTexts } from "./help-texts";
@@ -25,6 +26,12 @@ it("names a release's Edit with its batch, so two releases of one SKU read apart
   const html = (row: ReleaseRow) => renderToStaticMarkup(createElement(EditReleaseForm, { release: row }));
   expect(html(release)).toContain('aria-label="Edit Release · Batch 12 · Stout · ⅙ bbl keg"');
   expect(html({ ...release, batch_id: null, batch_no: null })).toContain('aria-label="Edit Release · Packaged stock · Stout · ⅙ bbl keg"');
+});
+
+it("locks an unanswered edit on the batch, whose pool every release of it shares", () => {
+  targets.length = 0;
+  for (const row of [release, { ...release, id: "r2" }, { ...release, id: "r3", batch_id: null, batch_no: null }]) renderToStaticMarkup(createElement(EditReleaseForm, { release: row }));
+  expect(targets).toEqual(["batch-releases:b1", "batch-releases:b1", "r3"]);
 });
 
 describe("release form view-model", () => {

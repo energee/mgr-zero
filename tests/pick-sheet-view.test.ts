@@ -59,8 +59,11 @@ describe("Pick sheet view loop", () => {
       ["pils-case", "Case", "Pils", 13],
       ["hazy-half", "Half", "Hazy", 4],
     ]);
-    const cells = html(model).match(/<tr[\s\S]*?<\/tr>/g)!.slice(1).map(row => row.match(/<td[^>]*>([\s\S]*?)<\/td>/)![1].replace(/<[^>]+>/g, ""));
-    expect(cells).toEqual(["Case", "", "Half"]);
+    // Each format heads its beers once, and a beer's quantity shares its row: a table hid it off the side (#2458).
+    const markup = html(model);
+    expect(markup).not.toContain("<table");
+    const totals = markup.slice(markup.lastIndexOf("</p>")).split(/<[^>]+>/).filter(Boolean);
+    expect(totals).toEqual(["Case", "Hazy", "2", "Pils", "13", "Half", "Hazy", "4"]);
   });
 
   it("totals two-decimal quantities of one SKU exactly", () => {
