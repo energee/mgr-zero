@@ -19,6 +19,35 @@ async function fixture(qty = 7) {
 }
 
 describe("durable explicit taproom counts", () => {
+  it("keeps an excess for Warehouse without adding stock or losing a shortage", async () => {
+    const f = await fixture();
+    const tracked = await lot(f, "EXTRA");
+    await movement(f, 2, tracked);
+    const input = await args(f);
+    for (const line of input.p_lines) line.qty_counted = line.lot_id ? 3 : 5;
+    const destroyed = await f.ctx.db.rpc("record_taproom_count", { ...input,
+      p_lines: input.p_lines.map(line => ({ ...line, disposition: "destroyed" })) });
+    expect(destroyed.error?.message).toMatch(/shortage/);
+    const saved = await f.ctx.db.rpc("record_taproom_count", input);
+    expect(saved.error).toBeNull();
+    assert(saved.data);
+    expect(saved.data.lines).toMatchObject([
+      { qty_before: 7, qty_counted: 5, movement_type: "depletion" },
+      { qty_before: 2, qty_counted: 2, excess_counted: 3, movement_id: null },
+    ]);
+    expect((await f.ctx.db.rpc("record_taproom_count", input)).data).toEqual(saved.data);
+    expect((await prepare(f)).lines.map(line => line.qty_before)).toEqual([5, 2]);
+    const history = await f.ctx.db.rpc("list_taproom_counts", { p_brewery: f.brewery.id, p_location: f.location.id });
+    expect(history.data).toMatchObject([{ depleted_units: 2, excess_units: 1 }]);
+    const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+    expect(await runCommand("get_today", {}, warehouse)).toContainEqual(expect.objectContaining({
+      reason: "taproom_excess", safeLabel: expect.stringContaining("IPA"),
+      detail: expect.stringMatching(/Cold.*EXTRA.*recorded 2.*counted 3/),
+      href: `/taproom?location=${f.location.id}&count=${saved.data.id}#saved-count`,
+    }));
+    expect(await runCommand("get_today", {}, f.ctx)).not.toContainEqual(expect.objectContaining({ reason: "taproom_excess" }));
+    expect((await f.ctx.db.rpc("get_taproom_excesses", { p_brewery: f.brewery.id })).error).not.toBeNull();
+  });
   it("#814 posts a destroyed shortage without a sale channel or tax facts", async () => {
     const f = await fixture();
     const input = await args(f);
@@ -759,7 +788,7 @@ it("rejects every malformed or mismatched bucket atomically", async () => {
   const badLines: unknown[] = [null, {}, [], [line], [...input.p_lines, line],
     [...input.p_lines, { ...line, bin_id: line.bin_id.toUpperCase(), sku_id: line.sku_id.toUpperCase() }],
     [{ sku_id: f.cat.skuId, qty_counted: 5 }],
-    ...[-1, 1.5, 100, "NaN", "Infinity", null].map(qty_counted => [{ ...line, qty_counted }, input.p_lines[1]]),
+    ...[-1, 1.5, "NaN", "Infinity", null].map(qty_counted => [{ ...line, qty_counted }, input.p_lines[1]]),
     ...[{ lot_id: foreignLot }, { lot_id: crypto.randomUUID() }, { bin_id: wh.binId }, { bin_id: foreign.location.binId },
       { sku_id: otherSku.skuId }, { sku_id: foreign.cat.skuId }, { lot_id: undefined }].map(change => [{ ...line, ...change }, input.p_lines[1]])];
   for (const p_lines of badLines) {

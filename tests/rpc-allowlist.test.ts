@@ -22,6 +22,7 @@ const AUTHENTICATED_RPCS = [
   "trace_batch_lots(uuid,uuid)",
   "get_taproom_draft_projection(uuid,uuid)",
   "get_taproom_variance(uuid,uuid,integer)",
+  "get_taproom_excesses(uuid)",
   "tap_keg(uuid,uuid,uuid,text,numeric,text,numeric,uuid)",
   "kick_keg(uuid,uuid,numeric,text,uuid)",
   "swap_keg(uuid,uuid,numeric,text,uuid,text,numeric,text,numeric,uuid)",

@@ -27,7 +27,7 @@ type OpenRoute = {
  *  `routeState` is set on a route's own row, so Work can tell a late delivery from a truck still to return. */
 export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; routeState?: RouteState; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
-const KIND: Record<TodayItem["reason"], WorkKind> = {
+const KIND: Record<Exclude<TodayItem["reason"], "taproom_excess">, WorkKind> = {
   submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", packaging_pending: "batches", ingredients_pending: "batches", packaging_overdue: "runs", shipped_not_invoiced: "orders", invoice_question: "orders",
 };
 /** Each role's default Work chips; explicit chip choices are remembered on the client. */
@@ -115,14 +115,15 @@ defineQuery({
     ]);
     const canPlan = canRun(ctx, "save_route");
     const rows: WorkRow[] = [
-      ...today.map((t) => ({
+      // A count discrepancy is a Today notice, not a transfer or other Work document.
+      ...today.flatMap((t) => t.reason === "taproom_excess" ? [] : [{
         kind: KIND[t.reason], id: t.subjectId,
         ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}),
         ...(t.customerName ? { customerName: t.customerName } : {}),
         label: t.safeLabel,
         detail: t.reason === "ingredients_pending" ? `${TODAY_STATE[t.reason]} · ${t.detail}` : t.detail,
         href: t.href, ...todayAction(t), dueAt: t.dueAt,
-      })),
+      }]),
       ...pos.map((p) => {
         const poNumber = poNo(p.po_no);
         const supplierName = p.vendor_name ?? "vendor";

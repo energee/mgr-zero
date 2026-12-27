@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
-import { packageName } from "@/lib/mgr/brand-lines";
 import { bblExact } from "@/lib/volume";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
@@ -226,9 +225,13 @@ export function worksheetGroups<L extends Pick<CountDraftLine, "skuName" | "binN
   return [...groups.values()].sort((a, b) => a.brandName.localeCompare(b.brandName));
 }
 
-/** What a saved count found, for its history row: units sold and destroyed, or that everything matched. */
-export function countOutcome(count: { observations: number; depleted_units: number; destroyed_units: number }) {
-  const found = [count.depleted_units > 0 && `${count.depleted_units} sold`, count.destroyed_units > 0 && `${count.destroyed_units} destroyed`].filter(Boolean);
+/** What a saved count found, for its history row. */
+export function countOutcome(count: { observations: number; depleted_units: number; destroyed_units: number; excess_units?: number }) {
+  const found = [
+    count.depleted_units > 0 && `${count.depleted_units} sold`,
+    count.destroyed_units > 0 && `${count.destroyed_units} destroyed`,
+    count.excess_units && `${count.excess_units} more than recorded`,
+  ].filter(Boolean);
   const outcome = found.length > 0 ? found : count.observations > 0 ? ["all matched"] : [];
   return [`${count.observations} counted`, ...outcome].join(" · ");
 }
@@ -250,13 +253,9 @@ export function isShortage(line: Pick<CountDraftLine, "quantity" | "qtyBefore">)
   return /^\d+$/.test(line.quantity) && Number.isSafeInteger(Number(line.quantity)) && Number(line.quantity) < line.qtyBefore;
 }
 
-/** What is wrong with one bucket's entry. A count above recorded stock is named in full, so Taproom can pass
- *  it on to Warehouse; `lot` is the bucket's lot as the reader's label shows it. */
-export function countQuantityError(line: Pick<CountDraftLine, "quantity" | "qtyBefore" | "brandName" | "skuName" | "binName">, lot?: string): string | undefined {
+export function countQuantityError(line: Pick<CountDraftLine, "quantity">): string | undefined {
   if (line.quantity === "") return "Count every displayed bucket explicitly, including zero.";
   if (!/^\d+$/.test(line.quantity) || !Number.isSafeInteger(Number(line.quantity))) return "Count remaining whole packaged units; a partial keg counts as one until gone.";
-  const over = Number(line.quantity) - line.qtyBefore;
-  if (over > 0) return `${[line.brandName, packageName(line.brandName, line.skuName), line.binName, lot].filter(Boolean).join(" · ")}: counted ${Number(line.quantity)}, recorded ${line.qtyBefore}, ${over} over. Ask Warehouse to investigate.`;
 }
 
 export function countSubmitReason(state: TaproomCountState): string | null {
@@ -327,7 +326,7 @@ export function countBrandComparison(state: TaproomCountState): CountBrandCompar
     const group = grouped.get(line.brandId) ?? { brandName: line.brandName, actualBbl: 0, complete: true };
     const valid = !countQuantityError(line);
     group.complete &&= valid;
-    if (valid && line.disposition !== "destroyed") group.actualBbl += (line.qtyBefore - Number(line.quantity)) * line.bblPerUnit;
+    if (valid && line.disposition !== "destroyed") group.actualBbl += Math.max(0, line.qtyBefore - Number(line.quantity)) * line.bblPerUnit;
     grouped.set(line.brandId, group);
   }
   const ids = new Set([...grouped.keys(), ...projected.keys()]);
