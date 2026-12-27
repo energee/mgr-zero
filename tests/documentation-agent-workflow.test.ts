@@ -2196,7 +2196,7 @@ describe("documentation agent workflow", () => {
     ["documentation-agent", "edit", "documentation/user-guide", guides[1], guides[2]],
     ["documentation-agent", "rename", "documentation/user-guide", "docs/setup.md", guides[2]],
     ["http-api-agent", "edit", "docs/http-api", "content/docs/api/orders.mdx", "content/docs/api/team.mdx"],
-  ])("%s keeps daily triage on clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
+  ])("%s reviews clean dev after a conflicting %s without publishing over the PR", (file, change, branch, path, other) => {
     const root = mkdtempSync(join(tmpdir(), "docs-conflict-"));
     try {
       const repo = join(root, "repo");
@@ -2219,13 +2219,11 @@ describe("documentation agent workflow", () => {
       git(repo, "switch", "dev");
       writeFileSync(join(root, "gh"), `#!/bin/sh\necho 33:${tip}:dev\n`, { mode: 0o755 });
       const { maintain, publish } = load(readFileSync(`.github/workflows/${file}.yml`, "utf8")).jobs;
-      const pending = maintain.steps.find(step => step.id === "pending")!;
-      const daily = new Function("github", `return (${pending.env!.DAILY.slice(3, -2)});`);
       const output = join(root, "output");
       const summary = join(root, "summary");
-      const prepare = (schedule: string) => spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", branch], {
+      const prepare = () => spawnSync("bash", [resolve("scripts/rolling-docs.sh"), "prepare", branch], {
         cwd: repo, encoding: "utf8", env: { ...env, PATH: `${root}:${env.PATH}`, RUNNER_TEMP: root,
-          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary, DAILY: String(daily({ event: { schedule } })) },
+          GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
       });
       const canPublish = new Function("needs", "cancelled", `return (${publish.if});`);
       function publishAfterEdit() {
@@ -2237,7 +2235,7 @@ describe("documentation agent workflow", () => {
         return canPublish({ maintain: { result: "success", outputs: job } }, () => false);
       }
 
-      const clean = prepare("17 11 * * *");
+      const clean = prepare();
       expect(clean.status, clean.stderr).toBe(0);
       expect(readFileSync(join(repo, other), "utf8")).toBe("Independent pending correction\n");
       expect(publishAfterEdit()).toBe(true);
@@ -2247,16 +2245,14 @@ describe("documentation agent workflow", () => {
       else writeFileSync(join(repo, path), "New instructions on dev\n");
       git(repo, "commit", "-am", "Overlapping change");
       rmSync(output);
-      const conflict = prepare("17 11 * * *");
+      const conflict = prepare();
       expect(conflict.status, conflict.stderr).toBe(0);
       expect(git(repo, "status", "--porcelain")).toBe("");
       expect(readFileSync(output, "utf8")).toContain(`tree=${git(repo, "rev-parse", "HEAD^{tree}")}\n`);
       expect(readFileSync(summary, "utf8")).toContain("#33");
       expect(publishAfterEdit()).toBe(false);
 
-      rmSync(output);
-      expect(prepare("0 10 * * 1").status).not.toBe(0);
-      expect(existsSync(output)).toBe(false);
+      expect(git(repo, "rev-parse", `refs/remotes/origin/${branch}`)).toBe(tip);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

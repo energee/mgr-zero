@@ -100,10 +100,13 @@ them all first. If the artifacts expired, the writer checks the named area
 against current behavior. Proposals for pages the writer may not edit stay in
 the run's `doc-findings` or `api-findings` artifact.
 
-If the pending guide or API PR conflicts with `dev`, daily triage works from
-`dev` alone and leaves the PR untouched. The run summary names the blocked PR.
-Validated corrections are in the `customer-guide` or `http-api-reference`
-artifact. Resolve the conflict before the next daily pass.
+If the pending guide or API PR conflicts with `dev`, the writer reviews `dev`
+alone and leaves the entire PR untouched. This applies to merge runs, daily
+triage and full audits. The run summary names the blocked PR. A successful
+review does not publish its changes. Check the `customer-guide` or
+`http-api-reference` artifact for validated corrections. Resolve the PR
+conflict, rerun the affected reviews and compare the result with each saved
+patch before merging. A later run does not automatically replay those patches.
 
 Each full guide audit also samples older changes. It skips the latest eight days
 and inspects one window of up to 32 first-parent commits. It picks at most one
@@ -125,8 +128,8 @@ code, and code with documentation. This is a sample, not full coverage.
   `AGENTS.md` and `.agents/ARCHITECTURE.md`. A plan in `docs/plans/` needs no link
   of its own.
 - The model jobs cannot push. A separate publisher keeps one
-  `documentation/user-guide` PR and one `docs/http-api` PR. Each run carries
-  forward the PR's pending edits. The PR body lists any non-guide file it edits.
+  `documentation/user-guide` PR and one `docs/http-api` PR. Each published
+  update carries forward the PR's pending edits. The PR body lists any non-guide file it edits.
   A person checks the cumulative diff and CI, then merges.
 
 ### Limits on one run
