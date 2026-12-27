@@ -12,9 +12,9 @@ export type InventoryMovement = {
   sale_channel_id: string | null; tax_treatment: string | null; dest_state: string | null;
   locations: { name: string; uses: string[] } | null; bins: { name: string } | null; lots: { code: string } | null;
 };
-/** Whether an entry typed on Record movement, or a kicked keg's depletion, can be
- *  reversed: reverse_inventory_movement's own rule. A document's or a count's
- *  entry carries its ref and is corrected there. */
+/** Whether an entry typed on Record movement, a bin count's adjustment, or a kicked
+ *  keg's depletion can be reversed: reverse_inventory_movement's own rule. A
+ *  document's or a taproom count's entry carries its ref and is corrected there. */
 export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "source_movement_id" | "compensates_id" | "reversed_by">) {
   return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }

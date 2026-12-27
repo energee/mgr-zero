@@ -34,7 +34,7 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
     upsert_material: ["material"], upsert_material_contract: ["material_contract"], save_route: ["route"], upsert_brand_approval: ["brand_approval"],
   },
   lotId: {
-    record_movement: ["lot"], ship_order: ["lot"], record_repack: ["lot"], record_taproom_count: ["lot"],
+    record_movement: ["lot"], ship_order: ["lot"], record_repack: ["lot"], record_taproom_count: ["lot"], record_bin_count: ["lot"],
     close_packaging_run: ["material_lot"], record_late_packaging: ["material_lot"], correct_packaging_material_record: ["material_lot"], record_batch_addition: ["material_lot"],
     record_brew_day: ["material_lot"], save_batch_pulls: ["material_lot"], correct_brew_record: ["material_lot"],
     receive_stock_transfer: ["lot", "material_lot"],
