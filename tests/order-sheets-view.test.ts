@@ -473,6 +473,7 @@ describe("Return and credit view", () => {
     expect(model.returnTo).toBe("Warehouse · original fulfillment source");
     expect(model.creditInfo).toMatch(/INV-1042/);
     expect(model.tape).toEqual([
+      ["1 Hazy IPA · ½ bbl keg · beer credit", "−$150.00"],
       ["+1 Hazy IPA · ½ bbl keg · return in", "Warehouse"],
       ["−1 Hazy IPA · ½ bbl keg · loss · damaged", "not sellable"],
       ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],

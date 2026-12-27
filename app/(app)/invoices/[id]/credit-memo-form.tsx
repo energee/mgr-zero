@@ -4,14 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
-import { RETURN_REASONS, returnCreditReason, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
+import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ReturnSource } from "@/lib/commands/orders";
 
 /** A creditable invoice line: beer (`sku`, returns as stock from its shipped
  *  sources) or a keg deposit (`keg_deposit`, refunded in whole kegs, no stock). */
-export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string } | { kind: "keg_deposit"; skuId: null });
+export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; depositLineId?: string | null } | { kind: "keg_deposit"; skuId: null });
 
 /** The return_shipment lines for every quantity above zero. A line's only
  *  shipped source takes the whole quantity, and several take what was typed.
@@ -41,7 +41,8 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const router = useRouter();
   const [sourceQtys, setSourceQtys] = useState<Record<string, string>>({});
   const [binId, setBinId] = useState("");
-  const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [typed, setQtys] = useState<Record<string, string>>({});
+  const { quantities: qtys, warning } = returnQuantities(lines, typed);
   const [locationId, setLocationId] = useState("");
   const [reason, setReason] = useState<"damaged" | "wrong_item" | "unsold" | "">("");
   const [returnEmptyKegs, setReturnEmptyKegs] = useState(false);
@@ -61,7 +62,7 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
     void run("return_shipment", { invoiceId, refusedDeliveryId, locationId: locationId || undefined, reason: returningBeer ? reason : undefined, returnEmptyKegs: checkInEmpty, binId: checkInEmpty ? binId : undefined, lines: returning },
       () => router.push(`/invoices/${invoiceId}`));
   }}>
-    <ReturnCreditView model={model} quantities={qtys} onQuantity={(id, value) => setQtys(prev => ({ ...prev, [id]: value }))}
+    <ReturnCreditView model={model} warning={warning} quantities={qtys} onQuantity={(id, value) => setQtys(prev => ({ ...prev, [id]: value }))}
       onReason={index => setReason(RETURN_REASONS[index]?.id ?? "")}
       onReturnTo={id => { setLocationId(id); setBinId(""); }}
       returnEmptyKegs={checkInEmpty} onReturnEmptyKegs={setReturnEmptyKegs}

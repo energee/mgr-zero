@@ -51,6 +51,24 @@ function submitReturn(shipped: Record<string, number>, typed: Record<string, str
   return surface.props.children.props.blockedReason;
 }
 
+it("previews and submits the same deposit with the full keg before any deposit edit", () => {
+  harness.values = [{}, "bin", { beer: "1" }, "warehouse", "unsold", false];
+  const form = CreditMemoForm({
+    invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment",
+    lines: [
+      { id: "beer", kind: "sku", skuId: "stout", label: "Stout", qty: 1, qtyReturnable: 1, unitPriceCents: 9000, depositLineId: "deposit" },
+      { id: "deposit", kind: "keg_deposit", skuId: null, label: "Deposit", qty: 1, qtyReturnable: 1, unitPriceCents: 3000 },
+    ],
+    locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
+    sources: [{ id: "source", sku_id: "stout", qty: -1, package_type: "keg", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
+  });
+  expect(form.props.children.props.model.tape.at(-1)[1]).toBe("−$120.00");
+  form.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
+  expect(harness.sent).toEqual([expect.objectContaining({ lines: [
+    expect.objectContaining({ invoiceLineId: "beer", qty: 1 }), { invoiceLineId: "deposit", qty: 1 },
+  ] })]);
+});
+
 // The invoice's own Return, and Return and credit from a refused stop, are the same form.
 describe.each([["an ordinary return", undefined], ["a refused delivery", "stop"]])("return sources on %s (#2463)", (_name, refusedDeliveryId) => {
   const sent = (sources: [string, number][]) => [expect.objectContaining({

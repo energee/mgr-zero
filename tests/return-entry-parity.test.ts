@@ -6,7 +6,7 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermiss
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
-import { toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
+import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
 const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment" };
@@ -15,6 +15,38 @@ const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg
 beforeEach(() => {
   query.mockReset(); permission.mockReset();
   query.mockImplementation(async name => name === "get_invoice" ? { invoice, lines: [line, deposit, { ...line, id: "adjustment", kind: "adjustment", sku_id: null }] } : []);
+});
+
+it.each([
+  ["fleet", "half_bbl", "deposit"],
+  ["other", "half_bbl", null],
+  ["fleet", "sixth_bbl", null],
+] as const)("matches the shipped shell to its own deposit by pool and size (%s, %s)", async (pool, size, expected) => {
+  const shell = { pool_id: "fleet", keg_size: "half_bbl", order_line_id: "order-line" };
+  const charge = { ...deposit, keg_pool_id: pool, keg_size: size, order_line_id: "order-line" };
+  query.mockImplementation(async name => {
+    if (name === "get_invoice") return { invoice, lines: [line, { ...charge, id: "other", order_line_id: "other" }, charge] };
+    if (name === "get_invoice_return_sources") return [{ sku_id: "sku", shell }];
+    return [];
+  });
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.lines[0].depositLineId).toBe(expected);
+  const result = returnQuantities(page.props.lines, { line: "1" });
+  if (expected) {
+    expect(result.quantities).toEqual({ line: "1", deposit: "1" });
+    expect(result.warning).toBeUndefined();
+  } else {
+    expect(result.quantities).toEqual({ line: "1" });
+    expect(result.warning).toBe("1 keg comes back but its deposit is not refunded");
+  }
+});
+
+it("caps only suggested refunds and preserves staff entries including zero", () => {
+  const lines = [{ id: "beer", depositLineId: "d", qtyReturnable: 4 }, { id: "d", qtyReturnable: 2 }];
+  expect(returnQuantities(lines, { beer: "3" }).quantities.d).toBe("2");
+  expect(returnQuantities(lines, { beer: "1" }).quantities.d).toBe("1");
+  for (const d of ["0", "1", ""]) expect(returnQuantities(lines, { beer: "3", d }).quantities.d).toBe(d);
+  expect(returnQuantities(lines, { beer: "" }).quantities.d).toBeUndefined();
 });
 
 it("guards deep links before loading invoice, sources and bins", async () => {
