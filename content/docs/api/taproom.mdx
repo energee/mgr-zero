@@ -77,7 +77,7 @@ closes its outgoing keg the same way and opens the replacement in one call.
 
 - Closing an own keg at `0` posts one taproom depletion of one unit of its beer. It comes from the location's
   taproom bin first, oldest lot first, then from another bin there. Stock already picked for an open order or
-  transfer is not used. If no other stock is free, nothing leaves.
+  transfer, and a keg another open tap holds, is not used. If no other stock is free, nothing leaves.
 - The response's `movement_id` names that depletion (`outgoing.movement_id` for `swap_keg`). It is `null` when no
   stock leaves: a partly full keg, a guest keg, or no free stock of that beer at the location. The interval still
   closes.
@@ -95,6 +95,9 @@ closes its outgoing keg the same way and opens the replacement in one call.
   refused.
 - The weekly count then lists only that bin, and a kick takes its keg from there first. `list_bins` shows the mark
   as `for_taproom`.
+- Once a bin is named, tapping an own keg moves one of that beer into it when the bin holds no spare: from another
+  bin at the location, oldest lot first, never a keg picked for an order or transfer or held by another tap.
+  `tap_keg`, and `swap_keg` for its incoming keg, do this. `not_in_inventory` is true when no keg is free to move.
 - Beer in other bins at the location is outside the count and outside the check against kegs on tap. Move the
   kegs on tap into this bin before you name it.
 - A bin marked as the taproom bin cannot be deleted while its location is a taproom. `delete_bin` refuses it.
