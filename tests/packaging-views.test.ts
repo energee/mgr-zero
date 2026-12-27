@@ -182,10 +182,16 @@ describe("packaging views", () => {
     const preview = htmlOf(createElement(PackagingCloseFields, { model: { ...hazyCloseFields, packagedBbl, bblDrawn: "0.774" } }));
     const closed = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, bblDrawn: 0.774,
       outputs: [{ sku_id: "cases", sku_name: "Cases", qty_actual: 6, bbl: packagedBbl }] } }));
-    const line = "Packaged 0.581 bbl · 0.193 bbl drawn but not packaged";
+    const line = "Packaged 0.581 bbl · 0.193 bbl drawn but not packaged on this run";
     expect(preview).toContain(line);
     expect(preview.indexOf(line)).toBeLessThan(preview.indexOf("Close packaging run"));
     expect(closed).toContain(line);
+  });
+
+  it("does not flag an untouched draw when a closed run lands on a half-thousandth", () => {
+    const closed = htmlOf(createElement(RunClosedView, { model: { ...runClosedHazy, bblDrawn: 9.168,
+      outputs: [{ sku_id: "kegs", sku_name: "Sixtels", qty_actual: 55, bbl: 9.1685 }] } }));
+    expect(closed).toContain("Packaged 9.168 bbl · 0 bbl drawn but not packaged on this run");
   });
 
   it("compares at draw precision without turning a short or missing draw into a loss", () => {

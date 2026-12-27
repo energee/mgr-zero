@@ -19,7 +19,7 @@ import { countedRequirements, emptyPackagingActual, followSuggestions, packaging
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { command } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
-import { finishedGoodsStart, onlyBinIn, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
+import { finishedGoodsStart, onlyBinIn, packagingCloseReason, suggestedDrawBbl } from "@/lib/mgr/close-packaging-run-view";
 import { plannedDrawBbl, plannedPackageQty } from "@/lib/mgr/schedule-packaging-run-view";
 
 type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
@@ -66,8 +66,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const retry = pending?.name === "close_packaging_run" && !busy;
   // The beer in the packages counted so far, not the planned ones.
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: plannedPackageQty(quantities[row.sku_id]), bblPerUnit: row.bbl_per_unit ?? undefined })));
-  // close_packaging_run records the draw to three decimals.
-  const fields = { ...typed, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(Number(draw.toFixed(3)))) };
+  const fields = { ...typed, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(suggestedDrawBbl(draw))) };
   const rowsFrom = (sources: PackagingClosePlan["sources"]) => followSuggestions(changed.rows, changed.edited, suggestedPackagingActuals({ planned: countedRequirements(plan.planned, quantities), sources }));
   const actuals = rowsFrom(plan.sources);
   /** Save rows changed by hand. Their materials stop following the counts. */

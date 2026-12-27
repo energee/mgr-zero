@@ -29,15 +29,18 @@ export type PackagingCloseFieldsModel = {
   plan: PackagingClosePlan; actuals: PackagingActualDraft[];
 };
 
-/** Compare at the draw's stored precision so rounding a package count doesn't suggest a loss. */
+/** Use the same three-decimal suggestion in the input and the balance, including half-thousandths. */
+export const suggestedDrawBbl = (packaged: number) => Number(packaged.toFixed(3));
+
 export function packagingBalance(packaged: number | undefined, drawn: string | number | null | undefined) {
   if (packaged === undefined) return "Packaged volume unavailable";
-  const label = `Packaged ${bblExact(packaged, 3)}`;
+  const volume = suggestedDrawBbl(packaged);
+  const label = `Packaged ${bblExact(volume, 3)}`;
   if (drawn == null || (typeof drawn === "string" && !isNumber(drawn)) || Number(drawn) < 0) return label;
-  const gap = (Math.round(Number(drawn) * 1000) - Math.round(packaged * 1000)) / 1000;
+  const gap = Math.round(Number(drawn) * 1000) / 1000 - volume;
   return gap < 0
     ? `${label} · ${bblExact(-gap, 3)} packaged above the draw`
-    : `${label} · ${bblExact(gap, 3)} drawn but not packaged`;
+    : `${label} · ${bblExact(gap, 3)} drawn but not packaged on this run`;
 }
 
 type FinishedGoodsBin = PackagingCloseFieldsModel["bins"][number];
