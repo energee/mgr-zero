@@ -3,10 +3,10 @@
 // location's bins (#1507). Timezone is the brewery's (Settings → Brewery details,
 // read from the membership). Bins come from list_bins, each with its stock
 // count from get_bin_move_stock for Warehouse or admin, who also get Add/Edit
-// via bin-form.tsx and Move stock via move-stock-form.tsx, or the reason it
-// is unavailable. ?moveStock=1, the taproom pages' link, opens that form. A
-// taproom also shows which bin holds its beer, which Admin picks via
-// taproom-bin-form.tsx.
+// via bin-form.tsx, Count via bin-count-form.tsx (Weekly count for the taproom's
+// beer) and Move stock via move-stock-form.tsx, or the reason it is unavailable.
+// ?moveStock=1, the taproom pages' link, opens that form. A taproom also shows
+// which bin holds its beer, which Admin picks via taproom-bin-form.tsx.
 import { LocationView } from "@/components/mgr/views/location";
 import { LocationBinsView } from "@/components/mgr/views/location-bins";
 import { EVERY_BIN, toLocationViewProps } from "@/lib/mgr/location-view";
@@ -17,8 +17,12 @@ import "@/lib/commands/all";
 import { LocationForm } from "../location-form";
 import { BinForm } from "../bin-form";
 import { MoveStockForm } from "../move-stock-form";
+import { BinCountForm } from "../bin-count-form";
+import { countedWeekly } from "@/lib/mgr/bin-count-view";
 import { TaproomBinForm } from "../taproom-bin-form";
 import { getLocationPageData } from "../location-data";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -47,7 +51,11 @@ export default async function LocationPage({ params, searchParams }: { params: P
     bins={<LocationBinsView
       model={toLocationBinsViewProps({ bins, stock, inventoryHref: `/inventory?recordMovement=1&locationId=${id}` })}
       createAction={canWrite ? <BinForm locationId={id} bins={bins} /> : null}
-      rowActions={Object.fromEntries(bins.map(b => [b.id, canWrite ? <BinForm locationId={id} bins={bins} bin={b} /> : null]))}
+      rowActions={Object.fromEntries(bins.map(b => [b.id, stock ? <div className="flex items-center gap-1">
+        {countedWeekly(b, bins, taproom) ? <Button asChild variant="ghost" size="sm"><Link href={`/taproom?location=${id}`}>Weekly count</Link></Button>
+          : stock.some(s => s.bin_id === b.id && s.kind === "sku") && <BinCountForm bin={b} stock={stock} timeZone={brewery.timeZone} />}
+        <BinForm locationId={id} bins={bins} bin={b} />
+      </div> : null]))}
       // An empty stock list still passes the form: belowRows draws the empty
       // state (or the two-bin gate) ahead of the footer.
       footer={stock ? <MoveStockForm bins={bins} stock={stock} autoOpen={moveStock === "1"} /> : null}
