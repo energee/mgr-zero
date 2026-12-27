@@ -11,7 +11,7 @@ import { backlog } from "../scripts/documentation-backlog";
 import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
-type Step = { id?: string; name?: string; uses?: string; run?: string; env?: Record<string, string>; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
+type Step = { id?: string; name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: { path?: string; ref?: string; "fetch-depth"?: number } };
 type Workflow = {
   on: { pull_request: { branches: string[] } };
   jobs: {
@@ -2157,6 +2157,28 @@ describe("documentation agent workflow", () => {
     expect(checkout(agent.jobs.report.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps).ref).toBe("dev");
     expect(checkout(agent.jobs.publish.steps)["fetch-depth"]).toBe(0);
+  });
+
+  it.each(["documentation-agent", "http-api-agent"])("%s alerts the watchdog only after saving a blocked non-daily patch", file => {
+    const { steps } = load(readFileSync(`.github/workflows/${file}.yml`, "utf8")).jobs.maintain;
+    const upload = steps.findIndex(step => step.uses?.startsWith("actions/upload-artifact"));
+    const patch = steps[upload];
+    const alert = steps.slice(upload + 1).find(step => step.id === "blocked")!;
+    const shouldUpload = new Function("steps", `return (${patch.if});`);
+    const shouldFail = new Function("steps", "github", `return (${alert.if});`);
+    for (const schedule of [undefined, "0 10 * * 1", "17 11 * * *"]) {
+      const github = { event: { schedule } };
+      function alerts(publishable: boolean, changed: boolean) {
+        const pending = { outputs: { publishable: String(publishable) } };
+        const validate = { outputs: { changed: String(changed) } };
+        const outcome = shouldUpload({ validate }) ? "success" : "skipped";
+        return shouldFail({ pending, [patch.id!]: { outcome } }, github);
+      }
+      expect(alerts(false, true)).toBe(schedule !== "17 11 * * *");
+      expect(alerts(false, false)).toBe(false);
+      expect(alerts(true, true)).toBe(false);
+    }
+    expect(command(process.cwd(), "bash", ["-ec", alert.run!]).status).toBe(1);
   });
 
   it("adds a new task without dropping another guide's pending correction or a later dev edit", () => {

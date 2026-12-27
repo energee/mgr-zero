@@ -40,7 +40,7 @@ if [ "$operation" = prepare ]; then
     git merge-tree --write-tree -X no-renames HEAD "$sha" >/dev/null || {
       status=$?
       [ "$status" = 1 ] || exit "$status"
-      message="Pending documentation PR #${open%%:*} conflicts with dev. This run will review dev and save any validated correction as an artifact only. Resolve the PR conflict and rerun before publishing."
+      message="Pending documentation PR #${open%%:*} conflicts with dev. This run will review dev and save any validated correction as an artifact only. Resolve the PR conflict and reconcile saved patches against current dev by hand. Do not rerun the old merge event."
       echo "::warning::$message"
       echo "$message" >> "$GITHUB_STEP_SUMMARY"
       tree=$(git rev-parse 'HEAD^{tree}')

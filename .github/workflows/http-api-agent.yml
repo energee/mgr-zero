@@ -175,12 +175,20 @@ jobs:
         run: bash "$RUNNER_TEMP/validate-docs.sh" api 2
 
       - name: Save the maintained reference
+        id: patch
         if: steps.validate.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: http-api-reference
           path: api-reference.patch
           if-no-files-found: error
+
+      - name: Alert the watchdog about an unpublished API correction
+        id: blocked
+        if: steps.patch.outcome == 'success' && steps.pending.outputs.publishable == 'false' && github.event.schedule != '17 11 * * *'
+        run: |
+          echo "::error::Publication blocked. Review the http-api-reference artifact and the pending PR named in the run summary."
+          exit 1
 
       # Report findings even if prose validation rejects this run's patch.
       - name: Save API documentation findings
