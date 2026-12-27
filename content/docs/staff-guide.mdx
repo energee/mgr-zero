@@ -1688,9 +1688,13 @@ MGR never guesses an alpha acid. A hop with no **Alpha acid**, a boil hop with n
 
 ### Batch size and packs [#batch-size-and-packs]
 
-**Batch size** is the batch the recipe is written for, in barrels. It is in the sentence under the recipe's name, as in *at 22 bbl*, or *no batch size yet*; select it to open **Recipe numbers**. It is optional and saved with **Save changes**. Each saved copy keeps its own batch size, so clearing the field saves the recipe without one. Amounts are still kept per barrel, so a batch of another size scales them as before. Until there is a batch size, the page says *Enter a batch size to see each amount for the batch.* A size in exponent notation, such as `1e1`, is marked at the field, shows no batch amounts, and stops the save until it is fixed or cleared.
+**Batch size** is the batch the recipe is written for, in barrels. It is in the sentence under the recipe's name, as in *at 22 bbl*, or *no batch size yet*; select it to open **Recipe numbers**. It is optional and saved with **Save changes**. Each saved copy keeps its own batch size, so clearing the field saves the recipe without one. A size in exponent notation, such as `1e1`, is marked at the field, shows no batch amounts, and stops the save until it is fixed or cleared.
 
-With a batch size, every row reads its amount for the batch. Without one, a row reads per barrel, such as *57.5 lb / bbl*. The recipe's water and salts are not per barrel, so they read the same either way.
+Changing the size from 15 to 30 bbl doubles the malt, hops, mash water, sparge water, salts and pre-boil volume. Check the totals under **Goes in on brew day**. Adjust water and salts in **Water** and the pre-boil volume in **Recipe numbers** before saving.
+
+Without a batch size, ingredient rows read per barrel, such as *57.5 lb / bbl*. Water, salts and pre-boil volume stay as entered and are marked **not scaled**. Entering the first size sets the basis for later changes.
+
+On **Brew day**, a batch planned for 10 bbl from a 15 bbl recipe calls for 80 g of a 120 g salt addition. The amount you confirm comes off stock. Without a recipe size, the full 120 g stays on the plan. Changing the recipe does not change batches already brewed.
 
 - **Whole packs** read as a count in the material's **Sold by** word, such as *23 bags*, *1 bottle* or *1 pitch*, or against its pack size when it has no word, such as *19 × 50 lb*. The row also shows the amount in the material's unit, such as *88 lb* for *2 boxes*. A material counted in *each* whose pack is one unit shows only its count.
 - **Any other amount** reads in the material's unit, such as *968 lb*. Under 100, an amount that is not a whole number reads to three significant digits, such as *0.253 lb*. That is only how the page reads: the amount per barrel is saved as you entered it.

@@ -130,10 +130,12 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const shared = { title, backHref: "/batches", overdue: batch.planned_on < today, ingredients: brewIngredients(plan.plan, plan.pulls, plan.sources, plannedBbl), sources: plan.sources, vesselId: plannedVessel, vessels, planned, note: batch.note ?? undefined, later: cellarPlanRows(plan.plan, plannedBbl) };
     const planActions = <ChangePlan kind="batch" id={batch.id} plannedOn={batch.planned_on} />;
     // Water additions are confirmed on Brew day only: Prep pulls recipe lines (#1508).
-    const water = waterAdditionRows(plan.plan, plan.sources);
+    const water = waterAdditionRows(plan.plan, plan.sources, plannedBbl);
+    const version = plan.plan.version;
+    const unscaledWater = !version?.batch_bbl && Boolean(plan.plan.waterAdditions?.length || version?.mash_water_gal || version?.sparge_water_gal || version?.pre_boil_bbl);
     // One component for both tabs: a tab switch then keeps what was typed on each.
     return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} prep={shared} brewDay={{
-      ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan), waterAdditions: water.reminders, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
+      ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan, plannedBbl), waterAdditions: water.reminders, unscaledWater, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
     }} />;
   }
   // A batch split over several tanks: name them all and let the brewer open one, never default to the oldest.

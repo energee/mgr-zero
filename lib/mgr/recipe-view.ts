@@ -47,7 +47,7 @@ import { submitReason } from "./submit-reason";
 import type { RecipeCostTable } from "./recipe-cost-view";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import {
-  ingredientTiming, isBrewDayStage, isAmount, lineReady, materialLookup, optionalNumber, perBblDisplay, scheduleDays, timingOutOfRange, toIngredientFields,
+  ingredientTiming, isBrewDayStage, isAmount, lineReady, materialLookup, optionalNumber, perBblDisplay, scaledVolume, scheduleDays, timingOutOfRange, toIngredientFields,
   type FermentationStage, type IngredientLine, type IngredientStage, type MashStep, type ProcessColumns, type RecipeMaterial, type WaterDraft,
 } from "./recipe-process-view";
 /** A line's per-bbl amount with its material's pack: its size (base units per pack), base unit and pack word (hasPack says whether it has one). */
@@ -193,6 +193,22 @@ export type RecipeDraft = {
   numbers: Record<RecipeNumberKey, string>; notes: string; lines: IngredientLine[];
   mashSchedule: MashStep[]; fermentationSchedule: FermentationStage[]; water: WaterDraft;
 };
+
+/** Scale batch totals at their stored precision. Ingredient lines already hold rates per barrel. */
+export function resizeRecipe(draft: RecipeDraft, batchBbl: string): RecipeDraft {
+  const from = batchSize(draft.batchBbl), to = batchSize(batchBbl);
+  if (!from || !to || from === to) return { ...draft, batchBbl };
+  const ratio = to / from;
+  const { numbers, water } = draft;
+  return {
+    ...draft, batchBbl,
+    numbers: { ...numbers, preBoil: scaledVolume(numbers.preBoil, ratio, 3) },
+    water: {
+      ...water, mashGal: scaledVolume(water.mashGal, ratio, 2), spargeGal: scaledVolume(water.spargeGal, ratio, 2),
+      additions: water.additions.map(a => ({ ...a, qty: batchQty(a.qty, ratio) })),
+    },
+  };
+}
 
 /** A stored number as its field text: "" when absent, and Number() drops a numeric's trailing zeros. */
 const text = (n: number | string | null | undefined) => (n === null || n === undefined ? "" : String(Number(n)));

@@ -58,7 +58,7 @@
 // saves on its own (set_recipe_base), as the brand pick does.
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
@@ -70,7 +70,7 @@ import { brandPickOptions } from "@/lib/mgr/labels";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
-import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, pctToFraction, RECIPE_NUMBERS, storedRecipeNote, versionInput, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
+import { batchSize, draftBlocker, draftIbu, figureStrip, gravityBlockerText, gristKey, gristShares, ingredientCells, ingredientPack, materialsNowGive, movedBatchesText, noMashText, pctToFraction, RECIPE_NUMBERS, resizeRecipe, storedRecipeNote, versionInput, waterFacts, type RecipeDraft, type RecipeFigures, type RecipeNumberKey, type RecipeViewModel } from "@/lib/mgr/recipe-view";
 import { EMPTY_WATER, lineReady, materialLookup, offeredMaterials, removeAt, scheduleDays, upsertAt, type RecipeMaterial, type MashStep, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 import { recipeCostTable, type MaterialCost } from "@/lib/mgr/recipe-cost-view";
 import { assumptionSuggestions, attenuationAfterMashChange, type BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
@@ -199,8 +199,17 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       else sessionStorage.removeItem(keptAt);
     } catch { setError(NOT_KEPT); }
   }
+  // Scale every keystroke from the same draft, even through a blank field or a rounded intermediate amount.
+  const resizeFrom = useRef<RecipeDraft | null>(null);
   function change(patch: Partial<RecipeDraft>) {
-    const next = { ...draft, ...patch };
+    let next: RecipeDraft;
+    if (patch.batchBbl !== undefined) {
+      resizeFrom.current ??= draft;
+      next = resizeRecipe(resizeFrom.current, patch.batchBbl);
+    } else {
+      resizeFrom.current = null;
+      next = { ...draft, ...patch };
+    }
     setDraft(next);
     keep(next, parent);
   }
@@ -340,7 +349,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     mashSchedule: steps,
     numbers: { ...numbers, attenuation: attenuationAfterMashChange(numbers.attenuation, mashRestF(mashSchedule), mashRestF(steps)) },
   });
-  const toggle = (sheet: "numbers" | "water") => (open: boolean) => setSheetOpen(open ? sheet : null);
+  const toggle = (sheet: "numbers" | "water") => (open: boolean) => {
+    if (!open) resizeFrom.current = null;
+    setSheetOpen(open ? sheet : null);
+  };
   // The new brand takes the sheet's predicted ABV, to a tenth of a percent, when it has one.
   const brandAbv = live.abv === null ? undefined : Math.round(live.abv * 10) / 10;
   return (<>

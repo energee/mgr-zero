@@ -84,6 +84,7 @@ export type BrewTimelineViewModel = {
   /** Planned water additions whose unit cannot become their material's base unit (waterAdditionRows' reminders),
    *  listed under Mash; recorded with Correct turn after the brew. The rest are confirmable rows in `ingredients`. */
   waterAdditions?: BrewWaterAddition[];
+  unscaledWater?: boolean;
   /** The recipe target shown in each stage heading, e.g. "152 °F · 60 min · pH 5.3". */
   targets: Partial<Record<TimelineStage, string>>;
   /** What happens after knockout, totalled for the planned barrels (cellarPlanRows). */
@@ -139,11 +140,13 @@ const WATER_STAGE: Record<string, BrewDayStage> = { mash: "mash", sparge: "mash"
 /** The plan's water additions as Brew day rows (#1508): each amount converted to its material's base unit and started at
  *  plan, with the only matching source. An addition whose unit cannot convert (mL of a material stocked by weight) stays a
  *  reminder, recorded with Correct turn after the brew. */
-export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[]): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
+export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
   const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [];
+  const ratio = plan.version?.batch_bbl ? plannedBbl / plan.version.batch_bbl : 1;
   for (const addition of plan.waterAdditions ?? []) {
-    const qty = convertUom(addition.qty, addition.unit, addition.baseUnit);
-    if (qty === null) { reminders.push(addition); continue; }
+    const amount = addition.qty * ratio;
+    const qty = convertUom(amount, addition.unit, addition.baseUnit);
+    if (qty === null) { reminders.push({ ...addition, qty: fromTicks(toTicks(amount)) }); continue; }
     const only = soleSource(sources, addition.material_id);
     rows.push({ ...startAtPlan({ key: addition.id, name: addition.materialName, materialId: addition.material_id, stage: WATER_STAGE[addition.stage],
       plan: fromTicks(toTicks(qty)), unit: addition.baseUnit, packSize: 1, source: only ? lineSource(only) : null }), water: true });
@@ -308,11 +311,16 @@ const joinParts = (...parts: (string | null)[]) => parts.filter(Boolean).join(" 
 const withUnit = (value: number | null | undefined, unit: string) => value == null ? null : `${value} ${unit}`;
 
 /** Each stage's recipe target from the pinned version, e.g. mash "152 °F · 60 min · pH 5.3"; a stage with nothing set is left out. */
-export function brewTargets(plan: BrewPlan): BrewTimelineViewModel["targets"] {
+export function brewTargets(plan: BrewPlan, plannedBbl?: number): BrewTimelineViewModel["targets"] {
   const v = plan.version ?? {};
+  // Frozen turn sheets show the original recipe, not a recalculated target.
+  const ratio = plannedBbl && v.batch_bbl ? plannedBbl / v.batch_bbl : 1;
+  const volume = (amount: number, digits: number) => Number((amount * ratio).toFixed(digits));
   const targets: Record<TimelineStage, string | undefined> = {
-    mash: joinParts(withUnit(v.mash_temp_f, "°F"), withUnit(totalMinutes(v.mash_schedule ?? []) || null, "min"), v.target_mash_ph == null ? null : `pH ${v.target_mash_ph}`),
-    lauter: joinParts(v.pre_boil_bbl == null ? null : `pre-boil ${v.pre_boil_bbl} bbl`),
+    mash: joinParts(plannedBbl && v.mash_water_gal != null ? `${volume(v.mash_water_gal, 2)} gal` : null,
+      withUnit(v.mash_temp_f, "°F"), withUnit(totalMinutes(v.mash_schedule ?? []) || null, "min"), v.target_mash_ph == null ? null : `pH ${v.target_mash_ph}`),
+    lauter: joinParts(plannedBbl && v.sparge_water_gal != null ? `sparge ${volume(v.sparge_water_gal, 2)} gal` : null,
+      v.pre_boil_bbl == null ? null : `pre-boil ${volume(v.pre_boil_bbl, 3)} bbl`),
     boil: joinParts(withUnit(v.boil_minutes, "min")),
     whirlpool: joinParts(withUnit(v.whirlpool_temp_f, "°F"), withUnit(v.whirlpool_minutes, "min"), withUnit(v.whirlpool_rest_minutes, "min rest")),
     knockout: joinParts(withUnit(v.knockout_temp_f, "°F")),

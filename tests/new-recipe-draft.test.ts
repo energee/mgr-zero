@@ -15,6 +15,7 @@ vi.mock("react", async importOriginal => ({
     if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
     return [slots[slot], (value: unknown) => { slots[slot] = typeof value === "function" ? value(slots[slot]) : value; }];
   },
+  useRef: (initial: unknown) => harness.slots[harness.next++] ??= { current: initial },
   // Runs after a render, on the first one and whenever a dependency changed.
   useEffect: (effect: () => void, deps: unknown[]) => {
     const slot = harness.next++, before = harness.slots[slot] as unknown[] | undefined;

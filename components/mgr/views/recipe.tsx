@@ -413,6 +413,8 @@ export function RecipeView({
           <section className="@container flex min-w-0 flex-col gap-2">
             <h2 className={heading}>Goes in on brew day</h2>
             {brewDayLine.length && !final ? <p className={quiet}>{facts(brewDayLine)}</p> : null}
+            {!final && !bbl && (model.preBoil || model.water?.mashGal || model.water?.spargeGal || model.water?.additions.length) ?
+              E.note("No batch size: water, salts and pre-boil volume are not scaled.") : null}
             {grain.length > 1 ? (
               <div role="img" aria-label={`Share of the grain bill by weight: ${andList(grain.map((row) => `${row.title} ${wholePercent(row.share!)}`))}`} className="mt-1 flex h-3 gap-0.5">
                 {grain.map((row, i) => <span key={row.key} style={{ flexGrow: row.share }} className={cn("rounded-sm", GRAIN_TINTS[Math.min(i, GRAIN_TINTS.length - 1)])} />)}
