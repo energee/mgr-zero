@@ -304,7 +304,7 @@ it("lists planned brews and open runs from the start of their brewery day for pr
     for (const now of ["2026-09-05T04:00:00Z", late]) {
       expect(await brews(actor, now)).toMatchObject([{
         subjectType: "batch", subjectId: planned.id, href: `/batches/${planned.id}`,
-        safeLabel: expect.stringMatching(/^B-\d+$/), dueAt: "2026-09-05T04:00:00+00:00",
+        safeLabel: expect.stringMatching(/^B-\d+ · No brand yet$/), dueAt: "2026-09-05T04:00:00+00:00",
       }]);
       expect((await runs(actor, now)).map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
     }
@@ -324,11 +324,19 @@ it("lists planned brews and open runs from the start of their brewery day for pr
     expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }),
     expect.objectContaining({ kind: "batches", id: planned.id, batchId: planned.id, href: `/batches/${planned.id}`, verb: "View batch" }),
   ]));
-  // Slack's scan and the read an older app version makes never carry the reason.
+  // During a migration-first rollout or rollback, the old app can render only late runs.
+  const legacy = (now: string) => production.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: now });
+  expect((await legacy("2026-09-05T04:00:00Z")).data).toEqual([]);
+  expect((await legacy(late)).data).toMatchObject([
+    { reason: "packaging_overdue", subject_id: waiting.id },
+    { reason: "packaging_overdue", subject_id: started.id },
+  ]);
+  // Slack's scan and the shared reader never carry production plans.
   expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason in ('packaging_overdue', 'brew_due')", [tenant.id, late])).rows).toEqual([]);
   expect((await production.db.rpc("get_today_items", { p_brewery: tenant.id, p_now: late })).data?.map((row) => (row as { reason: string }).reason)).not.toContain("packaging_overdue");
   // Another brewery's staff get nothing from the read itself.
   expect((await otherTenant.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
+  expect((await otherTenant.db.rpc("get_due_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
 
   // Once its tank is released to reconciliation, the pending packaging row stands for the run.
   await sql.query("update vessel_occupancies set ended_at = $2, packaging_pending_on = '2026-09-06' where id = $1", [occupancy.id, late]);

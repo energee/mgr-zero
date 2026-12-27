@@ -87,12 +87,21 @@ function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
 
 export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
   const icons: Record<WorkKind, NonNullable<WorkRowView["icon"]>> = { orders: "package", transfers: "package", batches: "thermo", runs: "package", POs: "truck", routes: "route" };
-  return { ...toWorkViewProps({ rows: rows.map(row => ({ key: `${row.kind}:${row.id}`, kind: row.kind, title: row.poNumber ?? row.label, detail: row.detail, verb: row.verb, tone: row.tone, warning: row.tone === "attention", href: row.href,
-    ...(row.orderId ? { orderId: row.orderId } : {}),
-    ...(row.customerName ? { customer: row.customerName } : {}),
-    ...(row.supplierName ? { supplier: row.supplierName } : {}),
-    ...(workOverdue(row, clock) ? { overdue: true } : {}),
-    icon: row.batchId ? "beer" : icons[row.kind] })) }), defaults };
+  const tasks = rows.map((row): WorkRowView => {
+    const overdue = workOverdue(row, clock);
+    const production = row.kind === "runs" || Boolean(row.batchId);
+    return {
+      key: `${row.kind}:${row.id}`, kind: row.kind, title: row.poNumber ?? row.label,
+      detail: row.detail, verb: row.verb, tone: row.tone, href: row.href,
+      warning: row.tone === "attention" || (production && overdue),
+      ...(row.orderId ? { orderId: row.orderId } : {}),
+      ...(row.customerName ? { customer: row.customerName } : {}),
+      ...(row.supplierName ? { supplier: row.supplierName } : {}),
+      ...(overdue ? { overdue } : {}),
+      icon: row.batchId ? "beer" : icons[row.kind],
+    };
+  });
+  return { ...toWorkViewProps({ rows: tasks }), defaults };
 }
 
 export function filterWorkRows(model: WorkViewModel, chip: string) {

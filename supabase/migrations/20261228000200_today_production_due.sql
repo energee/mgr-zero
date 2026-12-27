@@ -1,7 +1,8 @@
--- Today and Work include production from the planned brewery day. Slack uses a separate scan.
+-- Keep get_late_work_items unchanged for the running app and rollbacks: it cannot
+-- render brew_due. Only the new Today and Work reader calls this function.
 -- security-definer: justified — like get_today_items, it reads with its own rights and
 -- returns only rows whose brewery and roles match the caller's membership.
-create or replace function public.get_late_work_items(p_brewery uuid, p_now timestamptz)
+create function public.get_due_work_items(p_brewery uuid, p_now timestamptz)
 returns setof private.today_candidates language sql stable security definer set search_path = '' as $$
   select c.* from (
     -- A run whose tank was released is already listed as pending packaging.
@@ -22,7 +23,7 @@ returns setof private.today_candidates language sql stable security definer set 
     union all
     select batch.brewery_id, 'brew_due', 'batch', batch.id::text,
       md5(concat_ws('|', batch.planned_on, batch.intended_brand_id)),
-      concat_ws(' · ', private.doc_no('B', batch.batch_no), br.name),
+      private.doc_no('B', batch.batch_no) || ' · ' || coalesce(br.name, 'No brand yet'),
       'planned ' || to_char(batch.planned_on, 'Mon FMDD, YYYY'),
       batch.planned_on::timestamp at time zone b.timezone,
       '/batches/' || batch.id, array['admin','brewer']::text[], null, null, null
@@ -54,3 +55,5 @@ returns setof private.today_candidates language sql stable security definer set 
     and ('admin' = any(bu.roles) or bu.roles::text[] && c.recipient_roles)
   order by c.due_at nulls last, c.safe_label
 $$;
+revoke all on function public.get_due_work_items(uuid, timestamptz) from public, anon;
+grant execute on function public.get_due_work_items(uuid, timestamptz) to authenticated, service_role;

@@ -1,5 +1,5 @@
 // lib/commands/today.ts — registered `get_today`: the role-filtered Today
-// projection over get_today_items, get_late_work_items and the authorized pending packaging reader.
+// projection over get_today_items, get_due_work_items and the authorized pending packaging reader.
 // Due rules live in private.today_candidates, or in those two functions for reasons Slack never sends; pending packaging stays Today-only.
 // This layer maps columns and rechecks role visibility. No provider code enters it. Also
 // get_first_run_state, the four facts the First-run checklist reads.
@@ -50,15 +50,15 @@ defineQuery({
     if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
     // Pending packaging is Today-only. Keep it out of the shared Slack scan.
     // An occupancy-specific read is the Reading page, not the whole queue.
-    const [due, late, pending] = await Promise.all([
+    const [shared, work, pending] = await Promise.all([
       unwrap(query) as Promise<Row[]>,
-      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_late_work_items", clock)) as Promise<Row[]>,
+      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
       !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "brewer"])
         ? runCommand("list_late_packaging_sources", {}, ctx) as Promise<LatePackagingSource[]>
         : Promise.resolve([]),
     ]);
     // Each read is already earliest due first with undated rows last; keep that order across both.
-    const rows = [...due, ...late].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
+    const rows = [...shared, ...work].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
     // Uninvoiced beer links to Add to route; someone who cannot plan routes gets the order instead.
     const hrefFor = (r: Row) => r.reason === "shipped_not_invoiced" && !canRun(ctx, "save_route") ? `/orders/${r.subject_id}` : r.href;
     const items: TodayItem[] = rows.map((r) => ({

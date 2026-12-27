@@ -5807,6 +5807,14 @@ isOneToOne: false
 "get_chat_settings_installation":
 { Args: { "p_actor": string,"p_brewery": string,"p_installation": string }; Returns: Json
                            },
+"get_due_work_items":
+{ Args: { "p_brewery": string,"p_now": string }; Returns: unknown[]
+                          SetofOptions: {
+        from: "*"
+        to: "today_candidates"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "get_keg_report_aging":
 { Args: { "p_brewery": string }; Returns: Json
                            },
