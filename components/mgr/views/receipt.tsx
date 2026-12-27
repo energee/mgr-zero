@@ -18,6 +18,7 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
     <>
       {E.back(model.backTo ?? "Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
       {E.fld("Status", model.status)}
+      {model.destination && E.fld("Received into", model.destination)}
       {E.fld("Still owed", model.stillOwed)}
       {E.tape(model.tape)}
       {model.info && E.info(model.info)}

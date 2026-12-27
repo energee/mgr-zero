@@ -175,6 +175,7 @@ describe("Purchase orders", () => {
     const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 80, received: 20, due: 60, unit: "lb", lot: "" }] };
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));
     expect(html).toContain("45 lb remaining after this receipt");
+    expect(html.split('aria-label="Receipt preview"')[1]).toContain("Warehouse / Shelf");
     expect(html).toContain("Previously received");
     expect(html).toContain("Received this time (lb)");
     // app/globals.css adds "(required)" to a required field's label, so the label does not say it too.
@@ -428,10 +429,12 @@ it("posted receipt uses counted quantities, captured lot references and current 
   const snapshot = {
     id: "po-id", po_no: 42, status: "partially_received",
     lines: [{ id: "line-id", qty_open: 1, material: { name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" } }],
-    receipts: [{ id: "receipt-id", received_on: "2026-09-12", receipt_lines: [{ po_line_id: "line-id", qty_counted: 3, variance: -1, lot_id: "actual-lot-id", material_name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" }] }],
+    receipts: [{ id: "receipt-id", received_on: "2026-09-12", locations: { name: "Warehouse" }, bins: { name: "Dry" },
+      receipt_lines: [{ po_line_id: "line-id", qty_counted: 3, variance: -1, lot_id: "actual-lot-id", material_name: "Actual material", purchase_uom: "box", purchase_uom_factor: 10, base_uom: "kg" }] }],
   };
   const model = toPostedReceiptViewProps(snapshot, "receipt-id")!;
   expect(model.title).toContain("PO-0042");
+  expect(htmlOf(createElement(ReceiptView, { model }))).toContain("Warehouse / Dry");
   expect(model.title).toContain("Sep 12, 2026");
   expect(model.status).toBe("partially received");
   expect(model.stillOwed).toBe("1 box Actual material");

@@ -2257,11 +2257,11 @@ For **Mark sent**, choose how it went out, **From my mail client** or **Phoned, 
 
 **Receive an order.** A sent order's page is the receiving form.
 
-1. Choose the location and bin everything lands in and the received date. The bin starts on the one holding the most of the order's first material still due, or on the first location's first bin when none is on hand.
+1. Check **Received into**, **Bin** and the received date. MGR looks down the lines still due for the first material with stock and suggests the bin holding the most of it. If none has stock, choose a location and bin. With just one location, MGR fills it in and selects its first bin.
 2. For each line still due, type what you **counted**. It starts at the full quantity still due: if 60 lb are due and you enter 15 lb, 45 lb remain open. Over and short are both allowed and both recorded.
 3. For a lot-tracked line, enter the **lot code off the package**, an optional best-by date and an optional **Crop year**. The code is prefilled from the **Expected lot** shown beside the ordered amounts. If the vendor shipped another lot, type what the box says.
-4. Check the **Unit cost ($)** and the preview, which shows counted base-unit quantities and over/short differences.
-5. Select **Receive purchase order**. It writes the receipt, its lines, the lots, and receipt movements into that bin in one step.
+4. Check the **Unit cost ($)** and **Receipt preview**. The preview shows the location and bin for the whole delivery, counted base-unit quantities and over/short differences.
+5. Select **Receive purchase order**. It writes the receipt, its lines, the lots, and receipt movements into that bin in one step. The saved receipt shows the location and bin under **Received into**.
 
 A line left blank is not part of this receipt, and its cost and lot details are inactive until you enter a count again. A count of 0 records that line as short, with no lot code or lot, but only beside a line counted above zero. A receipt of only zeros records nothing, so **Still needed** asks for *a count above zero on at least one line*. It also names a line with a negative or non-number count, and a missing location, bin, received day, or lot code.
 

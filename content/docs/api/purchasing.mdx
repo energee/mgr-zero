@@ -11,6 +11,10 @@ then received. Only receiving writes material stock.
 
 ### Receive and correct
 
+`get_purchase_order` returns each receipt's `location_id` and `bin_id` with the current
+names in `locations.name` and `bins.name`. Use `get_material_on_hand` with `materialIds`
+to check stock for the materials still due before choosing a destination.
+
 These rules apply to `receive_purchase_order` and `correct_purchase_receipt`:
 
 - Counts are finite, nonnegative and take at most four decimals in purchase units. The count times
@@ -253,12 +257,13 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Material on hand by location and bin, in base units; optionally one location or one material
+Material on hand by location and bin, in base units. Filters for location, one material and a set of materials apply together.
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `locationId` | uuid | no |
 | `materialId` | uuid | no |
+| `materialIds` | array of uuid | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
