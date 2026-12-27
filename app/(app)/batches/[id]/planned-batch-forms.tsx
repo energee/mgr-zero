@@ -75,6 +75,10 @@ export function PlannedBatchForms({ tab, prep, brewDay, ...shared }: {
   }
   return tab === "prep"
     ? <PrepForm {...shared} model={{ ...prep, ...typedPrep }} onChange={patch => setTypedPrep(typed => ({ ...typed, ...patch }))} onSaved={prepSaved} />
-    : <RecordBrewTimelineForm {...shared} model={{ ...brewDay, ...draft?.entries }} onChange={patch => setDraft(current => ({ entries: { ...current?.entries, ...patch }, basis }))}
+    : <RecordBrewTimelineForm {...shared} model={{ ...brewDay, ...draft?.entries }} onChange={patch => setDraft(current => {
+        const entries = { ...current?.entries, ...patch };
+        if (entries.startingGravity?.text.trim() === "") delete entries.startingGravity;
+        return { entries, basis };
+      })}
         notice={notice} onStartOver={notice === RESTORED || notice === CHANGED ? startOver : undefined} onRecorded={() => sessionStorage.removeItem(key)} />;
 }

@@ -69,10 +69,13 @@ begin
     perform private.assert_vessel_fits(v_vessel, p_initial_bbl);
     insert into public.vessel_occupancies (brewery_id, vessel_id, batch_id, started_at, initial_bbl)
     values (p_brewery, p_vessel, p_batch, v_start, p_initial_bbl) returning * into v_occ;
-    -- Use the actual opening instant, including a tank emptied earlier on brew day.
+    -- A day of steady gravity can mark beer Finished. Count from recording, not
+    -- midnight. For a backdated brew use the latest instant on its local day.
     if p_starting_gravity_plato is not null then
       insert into public.fermentation_readings (brewery_id, batch_id, occupancy_id, at, gravity_plato, created_by)
-      values (p_brewery, p_batch, v_occ.id, v_occ.started_at, p_starting_gravity_plato, auth.uid());
+      values (p_brewery, p_batch, v_occ.id,
+        greatest(v_start, least(now(), ((p_brewed_on + 1)::timestamp at time zone v_tz) - interval '1 microsecond')),
+        p_starting_gravity_plato, auth.uid());
     end if;
   end if;
   insert into public.brew_records(brewery_id,batch_id,occupancy_id,recipe_version_id,brewed_on,initial_bbl,plan_snapshot,process,turn,created_by,ingredients_pending)

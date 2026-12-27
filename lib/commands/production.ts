@@ -760,7 +760,7 @@ defineQuery({
 // A first turn still refuses overlapping occupancies, including backdated ones.
 defineCommand({
   name: "record_brew_day", description: "Record a brew turn and its process, opening or topping up its tank. Only the first turn can include startingGravityPlato, saved as the tank's first reading. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.",
-  compensation: "Cannot be undone; fix the record with correct_brew_record.",
+  compensation: "Cannot be undone. Use void_fermentation_reading to correct starting gravity and correct_brew_record to correct the brew turn.",
   input: z.object({
     batchId: z.string().uuid(),
     vesselId: z.string().uuid(),

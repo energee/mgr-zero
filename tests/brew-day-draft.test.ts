@@ -117,6 +117,15 @@ it("restores a starting gravity with the unit it was typed in", () => {
   expect(load({ ...planned, startingGravity: { text: "", unit: "sg" } }).model.startingGravity).toEqual({ text: "12.5", unit: "plato" });
 });
 
+it("uses the new unit after clearing gravity while keeping other entries", () => {
+  load();
+  enter({ startingGravity: { text: "12.5", unit: "plato" } });
+  enter({ startingGravity: { text: "", unit: "plato" } });
+  enter({ initialBbl: "9" });
+  const startingGravity = { text: "", unit: "sg" } as const;
+  expect(load({ ...planned, startingGravity }).model).toMatchObject({ initialBbl: "9", startingGravity });
+});
+
 it("keeps nothing and says nothing until something is entered, or once it is put back", () => {
   expect(load().notice).toBe("<div></div>");
   expect(tab.size).toBe(0);
