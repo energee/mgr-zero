@@ -56,7 +56,8 @@ function render(props: Props = page) {
   const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
   harness.effects.forEach(effect => effect());
   const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
-  return { fields, ferment, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
+  const numbers = (view.slots!.sheet!("numbers", null) as Node).props as { onChange: (key: string, value: string) => void; onOpenChange: (open: boolean) => void };
+  return { fields, ferment, numbers, model: view.model, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
 }
 /** Open the page again in the same tab: new state, then what runs once it has loaded. */
 function visit(props?: Props) {
@@ -75,6 +76,44 @@ beforeEach(() => {
   harness.run.mockReset(); harness.push.mockReset(); harness.setError.mockReset(); harness.busy = false;
 });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it.each(["", "1e1"])("keeps the water basis through %j, closing, reloading and typing a new size", invalid => {
+  const props: Props = { ...page, recipeId: "pale", initial: {
+    batchBbl: "15", numbers: { preBoil: "17", boilMin: "", whirlpoolMin: "", whirlpoolTemp: "", whirlpoolRest: "", knockoutTemp: "", efficiency: "75", attenuation: "78" },
+    notes: "", lines: [], mashSchedule: [], fermentationSchedule: [], water: {
+      mashGal: "400", spargeGal: "250", targetMashPh: "", targetProfileId: "", sourceProfileId: "",
+      additions: [{ materialId: "gypsum", qty: 120, stage: "mash", unit: "g" }],
+    },
+  } };
+  const sheet = () => render(props).numbers;
+  visit(props).numbers.onChange("batchBbl", invalid);
+  sheet().onOpenChange(false);
+  visit(props).numbers.onOpenChange(true);
+  for (const value of ["", "3", "30"]) sheet().onChange("batchBbl", value);
+  expect(render(props).model).toMatchObject({ preBoil: "34", water: { mashGal: "800", spargeGal: "500", additions: [{ qty: 240 }] } });
+  sheet().onOpenChange(false);
+  sheet().onOpenChange(true);
+  sheet().onChange("batchBbl", "");
+  expect(render(props).model.water?.mashGal).toBe("800");
+  sheet().onChange("batchBbl", "7");
+  sheet().onOpenChange(false);
+  sheet().onOpenChange(true);
+  sheet().onChange("batchBbl", "15");
+  expect(render(props).model).toMatchObject({ preBoil: "17", water: { mashGal: "400", spargeGal: "250", additions: [{ qty: 120 }] } });
+  expect(kept()).toEqual([]);
+  sheet().onChange("preBoil", "18");
+  sheet().onChange("batchBbl", "30");
+  expect(render(props).model.preBoil).toBe("36");
+});
+
+it("does not multiply existing totals while the first size is being typed", () => {
+  visit().numbers.onChange("preBoil", "17");
+  for (const value of ["1", "15"]) render().numbers.onChange("batchBbl", value);
+  expect(render().model.preBoil).toBe("17");
+  render().numbers.onOpenChange(false);
+  render().numbers.onChange("batchBbl", "30");
+  expect(render().model.preBoil).toBe("34");
+});
 
 it("restores the fields and the sheet of a new recipe, and says so", () => {
   visit().fields!.onChange(typed);

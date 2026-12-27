@@ -15,6 +15,7 @@ import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBre
 
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
+import { batchQty } from "@/lib/mgr/pack-qty";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { CellarPlan } from "./brew-prep";
 import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
@@ -155,7 +156,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       <fieldset disabled={busy || Boolean(value.correctionRecordId)}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>
       {E.fld("Knockout baseline", knockoutBaseline)}
       {value.correctionRecordId && E.edit("Correction reason", value.correctionReason ?? "", "text", undefined, { onChange: correctionReason => change({ correctionReason }), required: true, disabled: busy })}
-      <BrewPlanSheet plan={value.plan} bbl={Number(value.initialBbl)} frozen={Boolean(value.correctionRecordId)} />
+      <BrewPlanSheet plan={value.plan} bbl={knockoutBblError(value.initialBbl) ? 0 : Number(value.initialBbl)} frozen={Boolean(value.correctionRecordId)} />
       {!value.correctionRecordId && <fieldset disabled={busy}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => change({ ingredientsPending, confirmEmpty: false }))}Ingredients pending</label></fieldset>}
       {value.ingredientsPending
         ? E.polite(INGREDIENTS_PENDING)
@@ -195,12 +196,21 @@ function planRecipe(plan: BrewPlan = {}) {
 function BrewPlanSheet({ plan = {}, bbl, frozen }: { plan?: BrewPlan; bbl: number; frozen: boolean }) {
   const recipe = planRecipe(plan);
   const targets = brewTargets(plan);
+  const recipeBbl = plan.version?.batch_bbl;
   return <>
       <details><summary className="font-medium">{frozen ? "Frozen recipe plan" : "Pinned recipe plan"}</summary>
         {E.fld("Recipe", recipe ?? "No recipe")}
         {brewDayLines(plan).map(row => <Fragment key={row.id}>{E.fld(row.materialName, `${perBblDisplay(row.per_bbl_qty)} ${row.unit} per bbl · ${sentenceCase(row.stage)}`)}</Fragment>)}
         {(plan.version?.mash_schedule ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.name, `${row.temp_f ?? row.tempF ?? "—"} °F · ${row.minutes} min`)}</Fragment>)}
-        {(plan.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, frozen ? `${row.qty} ${row.unit} planned` : `${row.qty} ${row.unit} planned; confirm actual use in ${row.baseUnit}`)}</Fragment>)}
+        {(plan.waterAdditions ?? []).map(row => {
+          let dose = `${row.qty} ${row.unit} · not scaled (no recipe batch size)`;
+          if (recipeBbl) {
+            if (frozen) dose = `${row.qty} ${row.unit} for ${recipeBbl} bbl`;
+            else if (bbl > 0) dose = `${batchQty(row.qty, bbl / recipeBbl)} ${row.unit} for ${bbl} bbl`;
+            else dose = "Enter knockout barrels to see the planned amount";
+          }
+          return <Fragment key={row.id}>{E.fld(row.materialName, frozen ? dose : `${dose}; confirm actual use in ${row.baseUnit}`)}</Fragment>;
+        })}
         {SHEET_TARGETS.map(stage => targets[stage] && <Fragment key={stage}>{E.fld(sentenceCase(stage), targets[stage])}</Fragment>)}
         <CellarPlan rows={cellarPlanRows(plan, bbl)} />
       </details>

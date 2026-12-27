@@ -1778,7 +1778,7 @@ If saving is refused, the message shows above **Done pulling** and your entries 
 
 ### Brew day: log and record the brew [#brew-day]
 
-Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. Each stage heading shows how many of its ingredients you've confirmed, such as *2 of 4 confirmed*, and the recipe's target for it, such as *152 °F · 60 min · pH 5.3* for Mash or *180 °F · 20 min · 15 min rest* for Whirlpool. A stage the recipe sets nothing for shows no target. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Tap another stage's heading to open it.
+Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. Each stage heading shows how many ingredients you've confirmed, such as *2 of 4 confirmed*, and any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. These volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Tap another stage's heading to open it.
 
 Each ingredient sits in the stage the recipe gives it. Lines start from the saved Prep pulls, already confirmed. A line Prep left off starts at zero and unconfirmed. Before Prep is saved, every line starts at plan. Either way, its source is already chosen when the material sits in only one bin. A line pulled above or below plan reads *pulled …* before its plan. A short line is amber until you confirm it.
 
@@ -1819,7 +1819,9 @@ When nothing was actually used, choose **Confirm no ingredients used** instead. 
 
 Changing an amount on Brew day doesn't change the Prep list.
 
-The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount is converted to the unit its material is stocked in, so 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**. An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then add it with **Add ingredient** in that turn's [**Correct turn**](#after-the-brew).
+The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount scales to the planned barrels before conversion to stock units, so a planned 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Without a recipe batch size, the **not scaled** notice means water, salts and pre-boil volume stay as entered. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**.
+
+An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then add it with **Add ingredient** in that turn's [**Correct turn**](#after-the-brew).
 
 **Later, in cellar** follows the stages, with the same list as Prep. Brew day has no **Add ingredient**, and you can't swap in a different material.
 
@@ -1834,6 +1836,8 @@ If the plan, the recipe or the saved Prep pulls changed in the meantime, the ing
 If **Record brew day** gets no answer, your entries stay on the page but are locked until you settle the request in **Unresolved requests**. See [Recover an uncertain form submission](#recover-an-uncertain-form-submission). If the brew was recorded after all, the page shows the recorded batch instead. Once the brew is recorded, MGR clears what it kept.
 
 ### After the brew [#after-the-brew]
+
+On **Add brew turn**, the **Pinned recipe plan** scales water additions to the knockout barrels you enter. On **Reconcile ingredients** and **Correct turn**, the **Frozen recipe plan** shows the original recipe dose with its batch size, not the amount used. Without a recipe size the dose is marked *not scaled*. Enter actual use in stock units.
 
 **Reconcile ingredients.** Admins and brewers can follow the **Ingredients pending** reminder on Today or open the batch, and choose **Reconcile ingredients** for the matching turn.
 

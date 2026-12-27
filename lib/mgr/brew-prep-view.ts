@@ -137,9 +137,8 @@ export function brewIngredients(plan: BrewPlan, pulls: BrewPull[], sources: Brew
 /** The timeline stage that takes a water addition: sparge water is added during the mash's lauter, kettle salts in the boil. */
 const WATER_STAGE: Record<string, BrewDayStage> = { mash: "mash", sparge: "mash", kettle: "boil" };
 
-/** The plan's water additions as Brew day rows (#1508): each amount converted to its material's base unit and started at
- *  plan, with the only matching source. An addition whose unit cannot convert (mL of a material stocked by weight) stays a
- *  reminder, recorded with Correct turn after the brew. */
+/** Scale additions to planned barrels before converting to stock units. Without a recipe size keep the entered dose.
+ *  An incompatible unit (mL of a material stocked by weight) stays a reminder in the recipe unit for Correct turn. */
 export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
   const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [];
   const ratio = plan.version?.batch_bbl ? plannedBbl / plan.version.batch_bbl : 1;
@@ -310,7 +309,8 @@ const joinParts = (...parts: (string | null)[]) => parts.filter(Boolean).join(" 
 /** "152 °F" from a set column; null when the column is blank. */
 const withUnit = (value: number | null | undefined, unit: string) => value == null ? null : `${value} ${unit}`;
 
-/** Each stage's recipe target from the pinned version, e.g. mash "152 °F · 60 min · pH 5.3"; a stage with nothing set is left out. */
+/** Planned stage targets include mash and sparge water and pre-boil volume scaled to the planned barrels.
+ *  Without a recipe size the amounts stay fixed. Frozen plans omit planned barrels and retain their original targets. */
 export function brewTargets(plan: BrewPlan, plannedBbl?: number): BrewTimelineViewModel["targets"] {
   const v = plan.version ?? {};
   // Frozen turn sheets show the original recipe, not a recalculated target.

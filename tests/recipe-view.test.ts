@@ -63,7 +63,7 @@ describe("recipe batch size", () => {
   });
 
   it("keeps amounts without a ratio and preserves blank and zero fields", () => {
-    for (const size of ["", "0", "1e1"]) expect(resizeRecipe(draft, size)).toEqual({ ...draft, batchBbl: size });
+    for (const size of ["", "0", "1e1"]) expect(resizeRecipe(draft, size)).toMatchObject({ ...draft, batchBbl: size });
     expect(resizeRecipe({ ...draft, batchBbl: "" }, "30")).toEqual({ ...draft, batchBbl: "30" });
     expect(resizeRecipe({ ...draft, water: { ...draft.water, mashGal: "", spargeGal: "0" } }, "30").water)
       .toMatchObject({ mashGal: "", spargeGal: "0" });

@@ -192,17 +192,22 @@ export type RecipeDraft = {
   batchBbl: string;
   numbers: Record<RecipeNumberKey, string>; notes: string; lines: IngredientLine[];
   mashSchedule: MashStep[]; fermentationSchedule: FermentationStage[]; water: WaterDraft;
+  /** Unrounded totals from before the first size edit, kept only until save or a manual change. */
+  resizeBasis?: { batchBbl: string; preBoil: string; water: WaterDraft };
 };
 
 /** Scale batch totals at their stored precision. Ingredient lines already hold rates per barrel. */
 export function resizeRecipe(draft: RecipeDraft, batchBbl: string): RecipeDraft {
-  const from = batchSize(draft.batchBbl), to = batchSize(batchBbl);
-  if (!from || !to || from === to) return { ...draft, batchBbl };
+  const basis = draft.resizeBasis ?? { batchBbl: draft.batchBbl, preBoil: draft.numbers.preBoil, water: draft.water };
+  const from = batchSize(basis.batchBbl), to = batchSize(batchBbl);
+  if (!from) return { ...draft, batchBbl };
+  const { preBoil, water } = basis;
+  if (!to) return { ...draft, batchBbl, resizeBasis: basis };
+  if (from === to) return { ...draft, batchBbl, resizeBasis: basis, numbers: { ...draft.numbers, preBoil }, water };
   const ratio = to / from;
-  const { numbers, water } = draft;
   return {
-    ...draft, batchBbl,
-    numbers: { ...numbers, preBoil: scaledVolume(numbers.preBoil, ratio, 3) },
+    ...draft, batchBbl, resizeBasis: basis,
+    numbers: { ...draft.numbers, preBoil: scaledVolume(preBoil, ratio, 3) },
     water: {
       ...water, mashGal: scaledVolume(water.mashGal, ratio, 2), spargeGal: scaledVolume(water.spargeGal, ratio, 2),
       additions: water.additions.map(a => ({ ...a, qty: batchQty(a.qty, ratio) })),

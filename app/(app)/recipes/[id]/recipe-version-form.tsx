@@ -199,7 +199,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       else sessionStorage.removeItem(keptAt);
     } catch { setError(NOT_KEPT); }
   }
-  // Scale every keystroke from the same draft, even through a blank field or a rounded intermediate amount.
+  // A first size typed as "1", "15" sets the basis; it must not multiply an unsized recipe by 15.
   const resizeFrom = useRef<RecipeDraft | null>(null);
   function change(patch: Partial<RecipeDraft>) {
     let next: RecipeDraft;
@@ -209,6 +209,9 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     } else {
       resizeFrom.current = null;
       next = { ...draft, ...patch };
+      if (draft.resizeBasis && (patch.water || next.numbers.preBoil !== numbers.preBoil)) {
+        next.resizeBasis = batchSize(batchBbl) ? undefined : { ...draft.resizeBasis, preBoil: next.numbers.preBoil, water: next.water };
+      }
     }
     setDraft(next);
     keep(next, parent);
