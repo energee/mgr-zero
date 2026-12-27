@@ -70,7 +70,7 @@ it("asks for the counts before the batch is completed only while a tank's packag
 
 const closedRun = (counts_correctable: boolean) => ({
   run: { id, run_no: 7, brand_name: "Pils", occupancy_id: "stay", planned_on: "2026-12-01", cancelled_at: null, started_at: "2026-12-01T00:00:00Z", closed_at: "2026-12-02T00:00:00Z", bbl_drawn: 1 },
-  outputs: [{ id: "output", sku_id: "sku", sku_name: "Pils case", qty_planned: 10, qty_actual: 8, whole: false, bbl_per_unit: 0.1 }],
+  outputs: [{ id: "output", sku_id: "sku", sku_name: "Pils case", qty_planned: 10, qty_actual: 8, whole: false, bbl_per_unit: 0.1, bbl: 0.8 }],
   lot: null, counts_correctable, finished_bin: { location_id: "wh", bin_id: "cold" },
 });
 const corrections = (page: ReactNode) => elements(page).filter(element => element.type === CountCorrection).map(element => element.props);

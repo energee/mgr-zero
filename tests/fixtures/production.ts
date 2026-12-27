@@ -189,6 +189,7 @@ const packagingPlan = {
 };
 
 export const hazyCloseFields: PackagingCloseFieldsModel = {
+  packagedBbl: 11.8,
   bblDrawn: "40", outputs: [{ id: "cases", name: "Hazy cases", qty: "118", planned: 120, recorded: null }],
   lotCode: "L-260905-HZ", packagedOn: "2026-09-05", bestBy: "", locationId: "warehouse", binId: "dry",
   locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "dry", location_id: "warehouse", name: "Dry" }],
@@ -208,7 +209,7 @@ export const runClosedHazy: RunClosedViewModel = {
   // The small heel in FV3 qualifies the batch for the Complete batch prompt.
   heel: heelPrompt("fv3-hazy", [{ occupancy_id: "fv3-hazy", vessel_name: "FV3", batch_id: "batch-0416", batch_no: 416, brand_name: "Hazy IPA", bbl: 0.3 }], [])?.text,
   lot: { id: "lot-hazy", code: "L-260905-HZ", packaged_on: "2026-09-05", best_by: null },
-  outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118 }],
+  outputs: [{ sku_id: "cases", sku_name: "Hazy cases", qty_actual: 118, bbl: 11.8 }],
   timeZone: DEMO_TIME_ZONE,
 };
 

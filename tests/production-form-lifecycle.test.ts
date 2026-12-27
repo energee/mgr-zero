@@ -268,6 +268,7 @@ it("works out barrels drawn and materials from the counts until someone changes 
   form().onField("bblDrawn", "8.5");
   form().onOutput("cases", "70");
   expect(shown()).toEqual(["8.5", "2170"]);
+  expect(form().model.packagedBbl).toBe(7);
 });
 
 it("closes with the materials and barrels the counts need", async () => {

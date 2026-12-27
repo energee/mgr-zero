@@ -1,4 +1,5 @@
 // lib/mgr/close-packaging-run-view.ts — view-model for Close packaging run.
+import { bblExact } from "@/lib/volume";
 import { isNumber, isPositive } from "./quantity-input";
 import { packagingActualsReady, zeroRowsAt, type PackagingActualDraft, type PackagingClosePlan } from "./packaging-actuals";
 import { submitReason } from "./submit-reason";
@@ -20,12 +21,24 @@ export type ClosePackagingRunViewModel = {
 };
 
 export type PackagingCloseFieldsModel = {
+  packagedBbl?: number;
   /** whole: a keg output, counted in whole kegs (#1477). */
   bblDrawn: string; outputs: { id: string; name: string; qty: string; planned: number; recorded: number | null; whole?: boolean }[];
   lotCode: string; packagedOn: string; bestBy: string; locationId: string; binId: string;
   locations: { id: string; name: string }[]; bins: { id: string; location_id: string; name: string }[];
   plan: PackagingClosePlan; actuals: PackagingActualDraft[];
 };
+
+/** Compare at the draw's stored precision so rounding a package count doesn't suggest a loss. */
+export function packagingBalance(packaged: number | undefined, drawn: string | number | null | undefined) {
+  if (packaged === undefined) return "Packaged volume unavailable";
+  const label = `Packaged ${bblExact(packaged, 3)}`;
+  if (drawn == null || (typeof drawn === "string" && !isNumber(drawn)) || Number(drawn) < 0) return label;
+  const gap = (Math.round(Number(drawn) * 1000) - Math.round(packaged * 1000)) / 1000;
+  return gap < 0
+    ? `${label} · ${bblExact(-gap, 3)} packaged above the draw`
+    : `${label} · ${bblExact(gap, 3)} drawn but not packaged`;
+}
 
 type FinishedGoodsBin = PackagingCloseFieldsModel["bins"][number];
 

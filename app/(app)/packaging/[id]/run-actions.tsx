@@ -75,7 +75,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
     setChanged(previous => ({ rows, edited: [...previous.edited, ...materialIds.filter(id => id !== undefined)] }));
   }
   const materialOf = (key: string) => actuals.find(row => row.key === key)?.materialId;
-  const model = { ...fields, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id] ?? "", planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
+  const model = { ...fields, packagedBbl: draw, outputs: outputs.map(row => ({ id: row.sku_id, name: row.sku_name ?? row.sku_id, qty: quantities[row.sku_id] ?? "", planned: row.qty_planned, recorded: row.qty_actual, whole: row.whole })), plan, actuals, locations, bins };
   /** Save an unplanned package at 0 planned. update_packaging_run replaces every output, so the saved ones are read
    *  again and sent back with it. 0 planned adds no amounts, so different planned amounts mean the plan changed since
    *  the page loaded. */

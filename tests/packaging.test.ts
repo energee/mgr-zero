@@ -714,6 +714,9 @@ describe("closing the run", () => {
     expect((await admin.from("formats").update({ name: "Corrected case", bbl_per_unit: 0.2 }).eq("id", catalog.formatId)).error).toBeNull();
     await runCommand("replace_format_bom", { formatId: catalog.formatId, lines: [{ materialId: tray, qtyPerUnit: 2 }] }, editor);
     expect((await admin.from("packaging_run_yields").select("*").eq("run_id", run.id).single()).data).toEqual(yieldBefore.data);
+    expect(await runCommand("get_packaging_run", { runId: run.id }, ctx)).toMatchObject({
+      outputs: [{ qty_actual: 10, bbl_per_unit: 0.2, bbl: 1 }],
+    });
     expect((await ctx.db.from("material_movements").select("id,qty").in("id", movementIds)).data).toEqual(materialsBefore.data);
     const next = await runCommand("record_movement", { skuId: catalog.skuId, locationId: wh.id, binId: wh.binId, qty: 10, type: "opening_balance" }, editor) as { bbl: number };
     expect(Number(next.bbl)).toBe(2);
