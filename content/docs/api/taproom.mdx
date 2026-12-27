@@ -33,6 +33,10 @@ bins being counted are checked, and when the taproom bin is one of them, that bi
 
 `correct_taproom_count` lets an Admin replace only the latest uncorrected count, once.
 
+An excess note cannot be edited or cleared by resubmitting the recorded amount.
+Only send a correction for that bucket if the actual count was below recorded stock.
+Correcting a different bucket keeps the excess notice until the next count.
+
 - Send changed sold quantities in either direction, as whole units from zero through the line's frozen
   quantity before the count, with a reason. Destroyed lines cannot change.
 - A line that matched can be corrected downward. Its first depletion freezes current package and Taproom

@@ -1,6 +1,6 @@
 // lib/commands/landings.ts — the two reads behind the Beer and Work landings
 // (Program 10 task 2). get_beer_overview counts what each Beer area has to say
-// for itself; list_work unions Today's rows with the open purchase orders and
+// for itself; list_work unions Today's document tasks with open purchase orders and
 // routes the caller's role may open, each tagged with the Work chip that
 // filters it. Both read through the RLS-bound ctx.db and refuse nothing: a
 // role that may not open an area simply gets no rows from it.
@@ -98,7 +98,7 @@ defineQuery({
 
 defineQuery({
   name: "list_work",
-  description: "Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
+  description: "Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx): Promise<WorkRow[]> => {
     // ponytail: Today supplies orders, routes, batches and late runs only; stock transfers and runs still on time are never listed on Work (their list pages are one tap away)

@@ -69,6 +69,7 @@ export type TaproomCorrectionLine = {
   lot_code: string | null;
   qty_before: number;
   qty_counted: number;
+  excess_counted?: number | null;
   movement_type?: TaproomLineMovementType;
 };
 

@@ -236,7 +236,8 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
       {state.lines.map((line, index) => <div key={line.id} className="grid gap-2 rounded-xl border p-3 md:grid-cols-[1fr_8rem] md:items-end">
         <div>
           <p className="font-medium">{line.sku_name ?? "Saved SKU"}</p>
-          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.qty_counted} of ${line.qty_before} recorded`}</p>
+          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.excess_counted ?? line.qty_counted} of ${line.qty_before} recorded`}</p>
+          {line.excess_counted != null && <p className="text-sm text-muted-foreground">Stock stayed at {line.qty_before}. Only correct this row if there was a shortage. Otherwise the excess notice stays on Today until the next count.</p>}
         </div>
         {E.edit("Corrected units", line.quantity, "number", undefined, { onChange: (nextValue: string) => { const value = nextValue; if (onQuantity) onQuantity(line.id, value); else setInternalState(current => updateCorrectionQuantity(current, line.id, value)); }, id: `correction-${state.countId}-${index}`, "aria-label": `Corrected units · ${line.sku_name ?? "Saved SKU"} · ${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })}`, disabled: locked || line.movement_type === "destruction" || line.qty_before === 0, min: 0, max: line.qty_before, step: "1", inputMode: "numeric" })}
         {line.movement_type === "destruction" && <p className="text-sm text-muted-foreground">Destroyed shortages cannot be corrected.</p>}

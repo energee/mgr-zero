@@ -16,6 +16,8 @@ export type TodayItem = {
   reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "packaging_overdue" | "shipped_not_invoiced" | "taproom_excess";
   subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "packaging_run" | "taproom_count_line";
   subjectId: string;
+  /** For a taproom_count_line, subjectId names the bucket; countId opens its receipt. */
+  countId?: string;
   sourceVersion: string;
   safeLabel: string;
   /** The order's customer, for the Today page only (#1512). safeLabel stays
@@ -72,7 +74,7 @@ defineQuery({
     }));
     for (const row of excesses!) {
       items.push({
-        reason: "taproom_excess", subjectType: "taproom_count_line", subjectId: row.line_id,
+        reason: "taproom_excess", subjectType: "taproom_count_line", subjectId: row.line_id, countId: row.count_id,
         sourceVersion: row.line_id, customerName: null, amountCents: null, dueAt: null,
         safeLabel: `${row.brand_name} · ${packageName(row.brand_name, row.sku_name)}`,
         detail: [row.location_name, row.bin_name, row.lot_code ? `Lot ${row.lot_code}` : "Untracked",

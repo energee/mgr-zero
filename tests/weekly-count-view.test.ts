@@ -96,6 +96,17 @@ it("keeps correction permission and explicit slot suppression in the shared page
   expect(render("admin")).not.toContain("Open count");
 });
 
+it("distinguishes the physical excess from stock open to correction", () => {
+  const state = correctionStateFromReceipt("saved-count", [{
+    id: "extra", sku_name: "Amber", bin_name: "Cold", lot_id: null, lot_code: null,
+    qty_before: 2, qty_counted: 2, excess_counted: 30,
+  }]);
+  const html = renderToStaticMarkup(createElement(WeeklyCountCorrectionView, { state, open: true }));
+  expect(html).toContain("Cold · counted 30 of 2 recorded");
+  expect(html).toContain("Only correct this row if there was a shortage");
+  expect(html).toContain("until the next count");
+});
+
 it("#1382 labels count corrections by their saved lot code without displaying the lot UUID", () => {
   const lotId = "12345678-1234-4234-8234-123456789abc";
   const state = correctionStateFromReceipt("saved-count", [{
