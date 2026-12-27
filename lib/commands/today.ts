@@ -12,8 +12,8 @@ import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 
 export type TodayItem = {
-  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "packaging_overdue" | "shipped_not_invoiced";
-  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "packaging_run";
+  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "brew_due" | "packaging_overdue" | "shipped_not_invoiced";
+  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "batch" | "packaging_run";
   subjectId: string;
   sourceVersion: string;
   safeLabel: string;
@@ -37,7 +37,7 @@ type Row = {
 
 defineQuery({
   name: "get_today",
-  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, packaging runs still open after their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)",
+  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)",
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),

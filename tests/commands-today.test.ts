@@ -274,7 +274,7 @@ it("shows pending packaging and ingredient turns only to production roles, not t
   expect(scanned.rows).toEqual([]);
 });
 
-it("lists a packaging run once its planned day has passed, for production roles, until it closes", async () => {
+it("lists planned brews and open runs from the start of their brewery day for production roles only", async () => {
   const tenant = await makeBrewery();
   const [owner, production, salesOnly, warehouseOnly, otherTenant] = await Promise.all([
     makeStaffCtx(tenant.id, "admin"), makeStaffCtx(tenant.id, "brewer"),
@@ -283,7 +283,10 @@ it("lists a packaging run once its planned day has passed, for production roles,
   ]);
   const { brandId } = await seedCatalog(tenant.id);
   const vessel = await ins("vessels", { brewery_id: tenant.id, name: "FV1", kind: "fermenter", capacity_bbl: 15 });
-  const batch = await ins("batches", { brewery_id: tenant.id, intended_brand_id: brandId, planned_on: "2026-09-01", planned_bbl: 10, created_by: owner.userId });
+  const brew = (row = {}) => ins("batches", { brewery_id: tenant.id, planned_on: "2026-09-05", planned_bbl: 10, created_by: owner.userId, ...row });
+  const planned = await brew();
+  await brew({ cancelled_at: "2026-09-03T14:00:00Z" });
+  const batch = await brew({ intended_brand_id: brandId, planned_on: "2026-09-01", brewed_on: "2026-09-01" });
   const occupancy = await ins("vessel_occupancies", { brewery_id: tenant.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
   const plan = (row = {}) => ins("packaging_runs", { brewery_id: tenant.id, brand_id: brandId, planned_on: "2026-09-05", created_by: owner.userId, ...row });
   const waiting = await plan();
@@ -292,12 +295,20 @@ it("lists a packaging run once its planned day has passed, for production roles,
   await plan({ cancelled_at: "2026-09-05T14:00:00Z" });
   const runs = async (ctx: CommandCtx, now: string) => (await today(ctx, now)).filter((i) => i.reason === "packaging_overdue");
 
-  // New York: Sep 5 ends at 04:00Z on Sep 6. A run is not late on its own planned day.
-  expect(await runs(production, "2026-09-06T03:59:00Z")).toEqual([]);
+  const brews = async (ctx: CommandCtx, now: string) => (await today(ctx, now)).filter((i) => i.reason === "brew_due");
+  const before = "2026-09-05T03:59:59Z";
+  expect(await runs(production, before)).toEqual([]);
+  expect(await brews(production, before)).toEqual([]);
   const late = "2026-09-06T04:00:00Z";
   for (const actor of [owner, production]) {
+    for (const now of ["2026-09-05T04:00:00Z", late]) {
+      expect(await brews(actor, now)).toMatchObject([{
+        subjectType: "batch", subjectId: planned.id, href: `/batches/${planned.id}`,
+        safeLabel: expect.stringMatching(/^B-\d+$/), dueAt: "2026-09-05T04:00:00+00:00",
+      }]);
+      expect((await runs(actor, now)).map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
+    }
     const rows = await runs(actor, late);
-    expect(rows.map((i) => i.subjectId).sort()).toEqual([waiting.id, started.id].sort());
     expect(rows.find((i) => i.subjectId === waiting.id)).toMatchObject({
       subjectType: "packaging_run", href: `/packaging/${waiting.id}`, detail: "planned Sep 5, 2026 · not started",
       safeLabel: expect.stringMatching(/^RUN-\d{4} · /), dueAt: "2026-09-05T04:00:00+00:00", recipientRoles: ["admin", "brewer"],
@@ -305,10 +316,16 @@ it("lists a packaging run once its planned day has passed, for production roles,
     });
     expect(rows.find((i) => i.subjectId === started.id)?.detail).toBe("planned Sep 5, 2026 · started, not closed");
   }
-  for (const actor of [salesOnly, warehouseOnly, otherTenant]) expect(await runs(actor, late)).toEqual([]);
-  expect(await runCommand("list_work", {}, production)).toContainEqual(expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }));
+  for (const actor of [salesOnly, warehouseOnly, otherTenant]) {
+    expect(await runs(actor, late)).toEqual([]);
+    expect(await brews(actor, late)).toEqual([]);
+  }
+  expect(await runCommand("list_work", {}, production)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: "runs", id: waiting.id, href: `/packaging/${waiting.id}`, verb: "View run" }),
+    expect.objectContaining({ kind: "batches", id: planned.id, batchId: planned.id, href: `/batches/${planned.id}`, verb: "View batch" }),
+  ]));
   // Slack's scan and the read an older app version makes never carry the reason.
-  expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason = 'packaging_overdue'", [tenant.id, late])).rows).toEqual([]);
+  expect((await sql.query("select * from public.scan_chat_today_candidates($1, $2) where reason in ('packaging_overdue', 'brew_due')", [tenant.id, late])).rows).toEqual([]);
   expect((await production.db.rpc("get_today_items", { p_brewery: tenant.id, p_now: late })).data?.map((row) => (row as { reason: string }).reason)).not.toContain("packaging_overdue");
   // Another brewery's staff get nothing from the read itself.
   expect((await otherTenant.db.rpc("get_late_work_items", { p_brewery: tenant.id, p_now: late })).data).toEqual([]);
@@ -325,7 +342,7 @@ describe("today candidates (shared projection) and internal scan", () => {
   async function overdueOccupancy(vesselName: string, kind = "fermenter") {
     const vessel = await ins("vessels", { brewery_id: b.id, name: vesselName, kind, capacity_bbl: 15 });
     const brand = await ins("brands", { brewery_id: b.id, name: `Hazy ${vesselName}` });
-    const batch = await ins("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-09-01", planned_bbl: 15, created_by: adminCtx.userId });
+    const batch = await ins("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-09-01", brewed_on: "2026-09-01", planned_bbl: 15, created_by: adminCtx.userId });
     const occupancy = await ins("vessel_occupancies", { brewery_id: b.id, vessel_id: vessel.id, batch_id: batch.id, started_at: "2026-09-04T00:00:00Z" });
     await ins("fermentation_readings", { brewery_id: b.id, batch_id: batch.id, occupancy_id: occupancy.id, at: "2026-09-04T06:00:00Z", created_by: adminCtx.userId });
     return occupancy.id;

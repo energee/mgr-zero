@@ -76,6 +76,7 @@ const SUBJECT_ICON: Record<TodayItem["subjectType"], TodayIcon> = {
   occupancy: "thermo",
   invoice: "invoice",
   brew_record: "beer",
+  batch: "beer",
   packaging_run: "package",
 };
 
@@ -92,7 +93,8 @@ const TODAY_VERB: Record<TodayItem["reason"], [string, "info" | "attention" | "s
   fermentation_reading_overdue: ["Record", "info"],
   packaging_pending: ["Reconcile packaging", "attention"],
   ingredients_pending: ["Reconcile ingredients", "attention"],
-  packaging_overdue: ["View run", "attention"],
+  brew_due: ["View batch", "info"],
+  packaging_overdue: ["View run", "info"],
   shipped_not_invoiced: ["Add to route", "attention"],
   invoice_question: ["Answer", "info"],
 };
@@ -111,6 +113,7 @@ const reviewSubject = {
   occupancy: { command: "list_occupancies", label: "Review occupied tanks" },
   invoice: { command: "list_invoice_questions", label: "Review buyer questions" },
   brew_record: { command: "get_brew_record", label: "Review brew record" },
+  batch: { command: "get_brew_day", label: "Review batch" },
   packaging_run: { command: "get_packaging_run", label: "Review packaging run" },
 } satisfies Record<TodayItem["subjectType"], { command: string; label: string }>;
 
@@ -139,6 +142,7 @@ export const TODAY_STATE: Record<TodayItem["reason"], string> = {
   fermentation_reading_overdue: "Reading due",
   packaging_pending: "Packaging pending",
   ingredients_pending: "Ingredients pending",
+  brew_due: "Brew due",
   packaging_overdue: "Packaging due",
   shipped_not_invoiced: "Shipped, not invoiced",
   invoice_question: "Question",
@@ -158,9 +162,7 @@ export type TodaySnapshot = {
   now?: Date;
 };
 
-/** Reasons whose dueAt is a real instant. The others (ship, route and packaging dates)
- *  store midnight of a calendar day that their detail already names, so a clock
- *  time there would be invented. */
+/** Only readings have a due time. Other Today dates represent whole brewery days. */
 const TIMED_DUE: TodayItem["reason"][] = ["fermentation_reading_overdue"];
 
 /** "since 12:30 PM" when past due (the row's Overdue badge says the rest) or

@@ -75,16 +75,14 @@ export function toWorkViewProps({ rows }: WorkSnapshot): WorkViewModel {
 /** The brewery's time zone and the moment the page was read. */
 export type WorkClock = { timeZone: string; now: Date };
 
-/** Whether a row is late, by the rule of the list that owns it: a reading by Today's due time (the only batch task
- *  with a due date), a purchase order by its expected day, a route by its
- *  delivery day (routeOverdue), an order by its ship day, a run by its planned day and a next stop by its route's day, as on Today. */
+/** Readings have a deadline; brews and runs have the whole planned day. */
 function workOverdue(row: WorkRow, { timeZone, now }: WorkClock): boolean {
   if (!row.dueAt) return false;
-  if (row.kind === "batches") return pastDueTime(new Date(row.dueAt), now);
+  if (row.kind === "batches" && !row.batchId) return pastDueTime(new Date(row.dueAt), now);
   const today = breweryDate(timeZone, now);
   if (row.kind === "POs") return purchaseOrderOverdue(row.verb, row.dueAt, today);
   if (row.routeState) return routeOverdue(row.routeState, row.dueAt, today);
-  return Boolean(row.orderId || row.kind === "runs" || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
+  return Boolean(row.orderId || row.kind === "batches" || row.kind === "runs" || row.kind === "routes") && pastDueDay(row.dueAt, timeZone, today);
 }
 
 export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: WorkClock): WorkViewModel {
@@ -94,7 +92,7 @@ export function workFromQuery(rows: WorkRow[], defaults: WorkKind[], clock: Work
     ...(row.customerName ? { customer: row.customerName } : {}),
     ...(row.supplierName ? { supplier: row.supplierName } : {}),
     ...(workOverdue(row, clock) ? { overdue: true } : {}),
-    icon: icons[row.kind] })) }), defaults };
+    icon: row.batchId ? "beer" : icons[row.kind] })) }), defaults };
 }
 
 export function filterWorkRows(model: WorkViewModel, chip: string) {
