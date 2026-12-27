@@ -60,20 +60,25 @@ export type ReturnCreditSnapshot = {
   reason?: "damaged" | "wrong_item" | "unsold" | "";
 };
 
-/** Only typed values live in state. A missing depositLineId means no shell;
- * null means the shipped shell has no matching charge on this invoice. */
-export function returnQuantities(lines: { id: string; depositLineId?: string | null; qtyReturnable: number }[], typed: Record<string, string>) {
+export type ReturnDeposit = { id: string; matches: boolean; qtyReturnable: number };
+
+/** Only typed values live in state. Never suggest a mismatched charge, but
+ * count refunds staff enter on that order line against its warning. */
+export function returnQuantities(lines: { id: string; deposit?: ReturnDeposit }[], typed: Record<string, string>) {
   let quantities = typed;
   let unmatched = 0;
-  for (const { id, depositLineId } of lines) {
+  for (const { id, deposit } of lines) {
+    if (!deposit) continue;
     const qty = Number(typed[id]);
-    if (depositLineId === undefined || !Number.isInteger(qty) || qty <= 0) continue;
-    if (depositLineId === null) {
-      unmatched += qty;
-    } else if (typed[depositLineId] === undefined) {
-      const deposit = lines.find(line => line.id === depositLineId)!;
+    if (!Number.isInteger(qty) || qty <= 0) continue;
+    const entered = typed[deposit.id];
+    if (!deposit.matches) {
+      const invalid = returnQuantityError(entered ?? "", { step: "1", maxReturning: deposit.qtyReturnable });
+      const refunded = invalid ? 0 : Number(entered ?? 0);
+      unmatched += Math.max(0, qty - refunded);
+    } else if (entered === undefined) {
       if (quantities === typed) quantities = { ...typed };
-      quantities[depositLineId] = String(Math.min(qty, deposit.qtyReturnable));
+      quantities[deposit.id] = String(Math.min(qty, deposit.qtyReturnable));
     }
   }
   let warning;
@@ -155,8 +160,7 @@ export function toReturnCreditViewProps({
       continue;
     }
     if (refunding) tape.push([`${qty} ${short} · beer credit`, money(-orderLineCents(qty, l.unit_price_cents))]);
-    if (!reason) continue;
-    tape.push([`+${qty} ${short} · return in`, destName]);
+    if (reason) tape.push([`+${qty} ${short} · return in`, destName]);
     if (l.one_way_fee_cents) tape.push([`${qty} ${short} · one-way keg fee`, money(-orderLineCents(qty, l.one_way_fee_cents))]);
     if (reason === "damaged") tape.push([`−${qty} ${short} · loss · damaged`, "not sellable"]);
   }

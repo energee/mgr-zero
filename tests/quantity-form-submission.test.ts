@@ -56,7 +56,7 @@ it("previews and submits the same deposit with the full keg before any deposit e
   const form = CreditMemoForm({
     invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment",
     lines: [
-      { id: "beer", kind: "sku", skuId: "stout", label: "Stout", qty: 1, qtyReturnable: 1, unitPriceCents: 9000, depositLineId: "deposit" },
+      { id: "beer", kind: "sku", skuId: "stout", label: "Stout", qty: 1, qtyReturnable: 1, unitPriceCents: 9000, deposit: { id: "deposit", matches: true, qtyReturnable: 1 } },
       { id: "deposit", kind: "keg_deposit", skuId: null, label: "Deposit", qty: 1, qtyReturnable: 1, unitPriceCents: 3000 },
     ],
     locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],

@@ -4,14 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
-import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
+import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit } from "@/lib/mgr/return-credit-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ReturnSource } from "@/lib/commands/orders";
 
 /** A creditable invoice line: beer (`sku`, returns as stock from its shipped
  *  sources) or a keg deposit (`keg_deposit`, refunded in whole kegs, no stock). */
-export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; depositLineId?: string | null } | { kind: "keg_deposit"; skuId: null });
+export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; deposit?: ReturnDeposit } | { kind: "keg_deposit"; skuId: null });
 
 /** The return_shipment lines for every quantity above zero. A line's only
  *  shipped source takes the whole quantity, and several take what was typed.

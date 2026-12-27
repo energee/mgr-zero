@@ -68,10 +68,12 @@ export default async function ReturnPage({ params, searchParams }: Props) {
           ? Math.min(Number(line.qty_creditable), refusedQuantities?.[line.sku_id] ?? 0)
           : Number(line.qty_returnable);
         const shell = shells.get(line.sku_id);
-        const deposit = shell && deposits.get(shell.order_line_id);
-        let depositLineId;
-        if (shell) depositLineId = deposit?.keg_pool_id === shell.pool_id && deposit.keg_size === shell.keg_size ? deposit.id : null;
-        return [{ id: line.id, kind: "sku", skuId: line.sku_id, depositLineId, label: line.skus?.name ?? line.description, qty: Number(line.qty), qtyReturnable, unitPriceCents: Number(line.unit_price_cents), oneWayFeeCents: oneWayFees.get(line.sku_id) }];
+        const charge = shell && deposits.get(shell.order_line_id);
+        const deposit = shell && charge && {
+          id: charge.id, qtyReturnable: Number(charge.qty_returnable),
+          matches: charge.keg_pool_id === shell.pool_id && charge.keg_size === shell.keg_size,
+        };
+        return [{ id: line.id, kind: "sku", skuId: line.sku_id, deposit, label: line.skus?.name ?? line.description, qty: Number(line.qty), qtyReturnable, unitPriceCents: Number(line.unit_price_cents), oneWayFeeCents: oneWayFees.get(line.sku_id) }];
       }
       if (line.kind === "keg_deposit") {
         return [{ id: line.id, kind: "keg_deposit", skuId: null, label: line.keg_size ? `${line.description} · ${SIZE_LABEL[line.keg_size] ?? line.keg_size}` : line.description, qty: Number(line.qty), qtyReturnable: Number(line.qty_returnable), unitPriceCents: Number(line.unit_price_cents) }];
