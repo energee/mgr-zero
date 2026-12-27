@@ -1790,9 +1790,11 @@ Process readings sit in their stage. All are optional, and a blank one stays unr
 | Lauter | **Sparge water gallons**, **Pre-boil barrels** |
 | Boil | **Boil minutes** |
 | Whirlpool | **Whirlpool °F**, **Whirlpool minutes**, **Whirlpool rest minutes** |
-| Knockout | **Knockout °F** |
+| Knockout | **Knockout °F** and **Starting gravity** |
 
 Knockout holds the facts you only know at the end of the brew. **Vessel** is the tank it knocked out into, and starts at the tank chosen on Prep. **Knockout barrels** must be above zero, with at most three decimal places, and starts at the planned barrels. It cannot exceed the vessel's capacity; the reason names the limit, such as *at most 25.5 bbl into FV1*. **Brewed on** starts at today. Once all three can be recorded, Knockout shows the loss baseline, such as *Knockout 22 bbl → FV-3*.
+
+**Starting gravity** is optional. Enter it in your gravity unit (for example, 12.5 °P or 1.050 SG). Recording the brew saves it as the tank's first reading, at the start of the tank stay. MGR uses it for ABV and attenuation. Later brew turns leave it alone. If you leave it blank, the first gravity you log becomes the starting gravity.
 
 If the ingredient sheet is missing, choose **Ingredients pending** on **Brew day** or **Add brew turn**. Record the vessel, knockout barrels, brew date and any process readings. The tank fills and you can log fermentation readings immediately. No ingredients come out of stock, including any saved Prep pulls. Enter the actual use later [on this turn](#after-the-brew), not as another brew.
 
