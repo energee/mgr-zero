@@ -464,6 +464,19 @@ describe("Return and credit view", () => {
     expect(tape).toEqual([["+1 Keg · return in", expect.any(String)], ["1 Keg · one-way keg fee", "−$10.00"], ["Credit memo (number assigned on save)", "−$100.00"]]);
   });
 
+  it("itemizes mixed refused keg credits before a reason is chosen", () => {
+    const beer = { ...orderReturnCredit.lines[0], unit_price_cents: 9000 };
+    const oneWay = { ...beer, id: "one-way", skus: { name: "One-way" }, one_way_fee_cents: 1000 };
+    const { tape } = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId: "stop", reason: "", lines: [oneWay, beer, orderReturnCredit.lines[1]] });
+    expect(tape).toEqual([
+      ["1 One-way · beer credit", "−$90.00"],
+      ["1 One-way · one-way keg fee", "−$10.00"],
+      ["1 Hazy IPA · ½ bbl keg · beer credit", "−$90.00"],
+      ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],
+      ["Credit memo (number assigned on save)", "−$220.00"],
+    ]);
+  });
+
   it("credits the beer and the refunded keg deposit in one memo, in whole kegs, with no stock for the deposit", () => {
     const model = toReturnCreditViewProps(orderReturnCredit);
     expect(model.title).toBe("Beer return");
@@ -473,6 +486,7 @@ describe("Return and credit view", () => {
     expect(model.returnTo).toBe("Warehouse · original fulfillment source");
     expect(model.creditInfo).toMatch(/INV-1042/);
     expect(model.tape).toEqual([
+      ["1 Hazy IPA · ½ bbl keg · beer credit", "−$150.00"],
       ["+1 Hazy IPA · ½ bbl keg · return in", "Warehouse"],
       ["−1 Hazy IPA · ½ bbl keg · loss · damaged", "not sellable"],
       ["1 Keg deposit · ½ bbl · deposit refund", "−$30.00"],

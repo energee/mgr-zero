@@ -67,6 +67,12 @@ while beer refused at a stop, on an invoice issued at shipment, still awaits its
 ordinary credit above `qty_returnable` is refused with `bad_request`. Keg deposit lines have
 no refusal, so both quantities match.
 
+`get_invoice_return_sources` includes `shell` on movements for returnable kegs
+recorded at shipment. Match its `order_line_id`, `pool_id` and `keg_size` to the
+deposit line's `order_line_id`, `keg_pool_id` and `keg_size`. Unlike the Return
+form, `return_shipment` does not fill in a refund. Include the deposit line
+explicitly, up to its `qty_returnable`.
+
 ### QuickBooks push
 
 `push_invoice_to_qbo` uses the company's Beer Sales item for every beer line without
@@ -423,7 +429,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Original shipped movements available as explicit return identities
+Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |
