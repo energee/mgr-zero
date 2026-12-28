@@ -317,6 +317,7 @@ describe("actual brew-day record (#622)", () => {
     const { rows } = waterAdditionRows(plan, sources, batch.planned_bbl);
     const [command, input] = timelineRecordPayload({
       title: "Pale", vesselId: f.vessel.id, vessels: [], brewedOn: f.input.brewedOn, initialBbl: "2",
+      startingGravity: { text: "", unit: "plato" },
       sources, targets: {}, later: [], process: {}, ingredients: rows.map(row => ({ ...row, confirmed: true })),
     }, f.batch.id);
     await runCommand(command, input, f.brewer);
