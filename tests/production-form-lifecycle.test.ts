@@ -6,7 +6,7 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-form";
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
-import { packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
+import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
 import { CancelRun } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
@@ -268,6 +268,14 @@ it("works out barrels drawn and materials from the counts until someone changes 
   form().onField("bblDrawn", "8.5");
   form().onOutput("cases", "70");
   expect(shown()).toEqual(["8.5", "2170"]);
+  expect(form().model.packagedBbl).toBe(7);
+});
+
+it.each([[55, 0.1667], [65, 0.1667], [5, 0.0363], [55, 0.16666667]])("shows no gap for the untouched draw of %i units at %s bbl", (qty, bbl) => {
+  const { model } = closeRun({ outputs: [{
+    id: "cases", sku_id: "cases", sku_name: "Cases", qty_planned: qty, qty_actual: null, whole: true, bbl_per_unit: bbl,
+  }] }).props;
+  expect(packagingBalance(model.packagedBbl, model.bblDrawn)).toBe(`Packaged ${model.bblDrawn} bbl · 0 bbl drawn but not packaged on this run`);
 });
 
 it("closes with the materials and barrels the counts need", async () => {
