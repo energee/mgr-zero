@@ -13,7 +13,8 @@ then received. Only receiving writes material stock.
 
 `get_purchase_order` returns each receipt's `location_id` and `bin_id` with the current
 names in `locations.name` and `bins.name`. Use `get_material_on_hand` with `materialIds`
-to check stock for the materials still due before choosing a destination.
+to check stock for the materials still due before choosing a destination. `materialIds` needs at
+least one material ID. An empty array is refused with `400 invalid_input`.
 
 These rules apply to `receive_purchase_order` and `correct_purchase_receipt`:
 
