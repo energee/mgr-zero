@@ -12,21 +12,20 @@ These reasons appear on Today and Work and are never sent to chat:
 | Reason | Who sees it | When |
 | --- | --- | --- |
 | `ingredients_pending` | Admin, Brewer | Each outstanding brew turn, until it is reconciled, even after batch completion. `subjectType` is `brew_record`, `subjectId` is the revision ID and `href` opens the batch. |
-| `brew_due` | Admin, Brewer | A planned, unbrewed batch from its planned day. `subjectType` is `batch` and `href` opens the batch. Work lists it under `batches` with `batchId`. |
-| `packaging_overdue` | Admin, Brewer | An open packaging run from its planned day, unless pending reconciliation. `subjectType` is `packaging_run` and `href` opens the run. Work lists it under `runs`. |
+| `packaging_overdue` | Admin, Brewer | A packaging run still open after its planned day. `subjectType` is `packaging_run`, `href` opens the run and `dueAt` is the start of the planned day. Work lists it under `runs`. |
 | `shipped_not_invoiced` | Admin, Sales, Warehouse | Beer shipped with invoice timing `on_delivery` that has no invoice and is on no route. `dueAt` is null. `href` adds the shipment to a new route, or opens the order for a caller who cannot plan routes. |
 | `refused_credit` | Admin, Sales | A refusal on an invoice-at-ship shipment, always due, even after the route returns, until those units are physically returned and credited. `href` opens the invoice return and carries `refusedDeliveryId`. Work lists it under Orders. |
 | `refused_return` | Admin, Warehouse | A refusal on an on-delivery shipment that still needs check-in. |
-
-For both `brew_due` and `packaging_overdue`, `dueAt` is midnight at the start of
-the planned day in the brewery's time zone. Despite the packaging reason's name,
-neither item is overdue until the following brewery day.
 
 A confirmed order with no requested ship date emits `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
 dated work.
 
 Some rows carry extra fields:
+
+- `taproom_excess` appears only on Today for Warehouse and Admin, not in
+  `list_work` or chat. Its `subjectId` identifies the count line. Pass its
+  `countId` to `get_taproom_count` to read the saved receipt.
 
 - An order carries `amountCents`, its amount before tax. It is null for other
   subjects and for a taproom transfer, and chat never carries it.
@@ -312,7 +311,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -377,7 +376,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Planned brews and open packaging runs appear from their planned day. Stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
+Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Planned brews and open packaging runs appear from their planned day. Stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
 
 Takes no input.
 

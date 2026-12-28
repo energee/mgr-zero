@@ -1,6 +1,6 @@
 // lib/commands/today.ts — registered `get_today`: the role-filtered Today
-// projection over get_today_items, get_due_work_items and the authorized pending packaging reader.
-// Due rules live in private.today_candidates, or in those two functions for reasons Slack never sends; pending packaging stays Today-only.
+// projection over due and late work, pending packaging and excess taproom counts.
+// Packaging and count follow-ups stay out of the shared Slack scan.
 // This layer maps columns and rechecks role visibility. No provider code enters it. Also
 // get_first_run_state, the four facts the First-run checklist reads.
 import { z } from "zod";
@@ -8,13 +8,16 @@ import { canRun, defineQuery, runCommand, unwrap, type StaffRole, STAFF_ROLES } 
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { batNo } from "@/lib/mgr/doc-no";
+import { packageName } from "@/lib/mgr/brand-lines";
 import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 
 export type TodayItem = {
-  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "brew_due" | "packaging_overdue" | "shipped_not_invoiced";
-  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "batch" | "packaging_run";
+  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "brew_due" | "packaging_overdue" | "shipped_not_invoiced" | "taproom_excess";
+  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "batch" | "packaging_run" | "taproom_count_line";
   subjectId: string;
+  /** For a taproom_count_line, subjectId names the bucket; countId opens its receipt. */
+  countId?: string;
   sourceVersion: string;
   safeLabel: string;
   /** The order's customer, for the Today page only (#1512). safeLabel stays
@@ -37,7 +40,7 @@ type Row = {
 
 defineQuery({
   name: "get_today",
-  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices)",
+  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)",
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
@@ -50,12 +53,15 @@ defineQuery({
     if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
     // Pending packaging is Today-only. Keep it out of the shared Slack scan.
     // An occupancy-specific read is the Reading page, not the whole queue.
-    const [shared, work, pending] = await Promise.all([
+    const [shared, work, pending, excesses] = await Promise.all([
       unwrap(query) as Promise<Row[]>,
       i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
       !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "brewer"])
         ? runCommand("list_late_packaging_sources", {}, ctx) as Promise<LatePackagingSource[]>
         : Promise.resolve([]),
+      !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "warehouse"])
+        ? unwrap(ctx.db.rpc("get_taproom_excesses", { p_brewery: ctx.breweryId }))
+        : [],
     ]);
     // Each read is already earliest due first with undated rows last; keep that order across both.
     const rows = [...shared, ...work].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
@@ -66,6 +72,17 @@ defineQuery({
       safeLabel: r.safe_label, customerName: r.customer_name, detail: r.detail, amountCents: r.amount_cents, dueAt: r.due_at, href: hrefFor(r), recipientRoles: r.recipient_roles,
       assignedUserId: r.assigned_user_id,
     }));
+    for (const row of excesses!) {
+      items.push({
+        reason: "taproom_excess", subjectType: "taproom_count_line", subjectId: row.line_id, countId: row.count_id,
+        sourceVersion: row.line_id, customerName: null, amountCents: null, dueAt: null,
+        safeLabel: `${row.brand_name} · ${packageName(row.brand_name, row.sku_name)}`,
+        detail: [row.location_name, row.bin_name, row.lot_code ? `Lot ${row.lot_code}` : "Untracked",
+          `recorded ${row.recorded}, counted ${row.counted}`, formatDate(row.counted_on)].join(" · "),
+        href: `/taproom?location=${row.location_id}&count=${row.count_id}#saved-count`,
+        recipientRoles: ["admin", "warehouse"], assignedUserId: null,
+      });
+    }
     for (const source of pending) {
       items.push({
         reason: "packaging_pending",

@@ -331,9 +331,10 @@ a gap to close, not a convention to trust.
   `compensates_id`; the trigger
   preserves the original bucket, classification and frozen BBL. `source_movement_id`
   is shipped-return provenance only. A taproom count persists its header and explicit
-  bin/SKU/lot lines, including zero variance; it rejects stale revisions, incomplete
-  buckets and overcounts, and posts a shortage as exact-bucket depletion, or as
-  destruction when marked Destroyed. Admin may correct the latest uncorrected count
+  bin/SKU/lot lines, including zero variance. It rejects stale revisions and incomplete
+  buckets. An excess leaves stock unchanged and saves the physical quantity for
+  Warehouse on Today. A shortage posts exact-bucket depletion, or destruction
+  when marked Destroyed. Admin may correct the latest uncorrected count
   once, up or down, with linked signed movements that preserve the root, its
   classification, observation time and baseline.
   Batch completion links any exact automatic generic-loss root from
