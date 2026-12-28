@@ -226,6 +226,7 @@ describe("per-form reasons", () => {
 
   it("Record brew day names unconfirmed and unsourced rows, the stock, the empty confirmation and the knockout fields (#1122)", () => {
     const timeline: BrewTimelineViewModel = {
+      startingGravity: { text: "", unit: "plato" },
       title: "B1", ingredients: [{ ...sourcedMalt, confirmed: true }], targets: {}, later: [], process: {}, sources: [maltStock],
       vesselId: "fv1", vessels: [{ id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 20 }], initialBbl: "10", brewedOn: "2026-10-25",
     };

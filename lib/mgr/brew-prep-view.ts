@@ -7,6 +7,7 @@
 // the recorded plan sheet list what happens after knockout (cellarPlanRows).
 import { BREW_DAY_STAGES, fermentationStageDetail, ingredientDetail, isBrewDayStage, perBblDisplay } from "./recipe-process-view";
 import { brewDayLines, brewSourceKey, fitsStock, knockoutNeeds, observedProcess, plannedIngredientQty, processErrors, soleSource, type BrewDayVessel, type BrewMaterialSource, type BrewPlan, type BrewPlanIngredient, type BrewPull, type BrewWaterAddition } from "./brew-day-view";
+import { INVALID_GRAVITY, parseGravity, type GravityUnit } from "./gravity-unit";
 import { sentenceCase } from "./labels";
 import { materialSourceKey, type SourceIds } from "./material-source";
 import { fromPacks, splitPacks, withPacks } from "./pack-qty";
@@ -71,6 +72,7 @@ const TIMELINE_STAGES = [
 export type TimelineStage = (typeof TIMELINE_STAGES)[number]["stage"];
 
 export type BrewTimelineViewModel = {
+  startingGravity: { text: string; unit: GravityUnit };
   title: string;
   backHref?: string;
   /** The batch's planned barrels and date, e.g. "22 bbl · Oct 22, 2026", and its note; each shows only when set. */
@@ -84,6 +86,7 @@ export type BrewTimelineViewModel = {
   /** Planned water additions whose unit cannot become their material's base unit (waterAdditionRows' reminders),
    *  listed under Mash; recorded with Correct turn after the brew. The rest are confirmable rows in `ingredients`. */
   waterAdditions?: BrewWaterAddition[];
+  unscaledWater?: boolean;
   /** The recipe target shown in each stage heading, e.g. "152 °F · 60 min · pH 5.3". */
   targets: Partial<Record<TimelineStage, string>>;
   /** What happens after knockout, totalled for the planned barrels (cellarPlanRows). */
@@ -136,14 +139,15 @@ export function brewIngredients(plan: BrewPlan, pulls: BrewPull[], sources: Brew
 /** The timeline stage that takes a water addition: sparge water is added during the mash's lauter, kettle salts in the boil. */
 const WATER_STAGE: Record<string, BrewDayStage> = { mash: "mash", sparge: "mash", kettle: "boil" };
 
-/** The plan's water additions as Brew day rows (#1508): each amount converted to its material's base unit and started at
- *  plan, with the only matching source. An addition whose unit cannot convert (mL of a material stocked by weight) stays a
- *  reminder, recorded with Correct turn after the brew. */
-export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[]): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
+/** Scale additions to planned barrels before converting to stock units. Without a recipe size keep the entered dose.
+ *  An incompatible unit (mL of a material stocked by weight) stays a reminder in the recipe unit for Correct turn. */
+export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
   const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [];
+  const ratio = plan.version?.batch_bbl ? plannedBbl / plan.version.batch_bbl : 1;
   for (const addition of plan.waterAdditions ?? []) {
-    const qty = convertUom(addition.qty, addition.unit, addition.baseUnit);
-    if (qty === null) { reminders.push(addition); continue; }
+    const amount = addition.qty * ratio;
+    const qty = convertUom(amount, addition.unit, addition.baseUnit);
+    if (qty === null) { reminders.push({ ...addition, qty: fromTicks(toTicks(amount)) }); continue; }
     const only = soleSource(sources, addition.material_id);
     rows.push({ ...startAtPlan({ key: addition.id, name: addition.materialName, materialId: addition.material_id, stage: WATER_STAGE[addition.stage],
       plan: fromTicks(toTicks(qty)), unit: addition.baseUnit, packSize: 1, source: only ? lineSource(only) : null }), water: true });
@@ -285,21 +289,23 @@ export const timelineReason = (model: BrewTimelineViewModel) => submitReason([
   ]),
   ...(model.confirmEmpty && (model.ingredientsPending || anyPulled(model)) ? ["either ingredient use, confirmed zero, or Ingredients pending—not more than one"] : []),
   ...(Object.keys(processErrors(model.process)).length ? ["process readings in range"] : []),
+  ...(parseGravity(model.startingGravity.text, model.startingGravity.unit) === INVALID_GRAVITY ? ["a valid starting gravity or a blank field"] : []),
   ...knockoutNeeds(model),
 ]);
 
 /** Pending mode omits actuals and zero confirmation. Otherwise each positive pull needs its exact source. */
 export function timelineRecordPayload(model: BrewTimelineViewModel, batchId: string): [string, Record<string, unknown>] {
-  if (model.ingredientsPending) return ["record_brew_day", { initialBbl: Number(model.initialBbl), ingredientsPending: true, process: observedProcess(model.process),
-    batchId, vesselId: model.vesselId, brewedOn: model.brewedOn }];
+  const gravity = parseGravity(model.startingGravity.text, model.startingGravity.unit);
+  if (gravity === INVALID_GRAVITY) throw new Error("Invalid starting gravity");
+  const knockout = { batchId, vesselId: model.vesselId, brewedOn: model.brewedOn, ...(gravity !== null && { startingGravityPlato: gravity }) };
+  if (model.ingredientsPending) return ["record_brew_day", { initialBbl: Number(model.initialBbl), ingredientsPending: true, process: observedProcess(model.process), ...knockout }];
   const actuals = model.ingredients.filter(row => pulledQty(row) > 0).map(row => {
     if (!row.source) throw new Error("Choose an exact material source");
     const { materialId, locationId, binId, lotId } = row.source;
     return { materialId, locationId, binId, lotId, ...(row.water ? {} : { recipeIngredientId: row.key }), stage: row.stage, qty: pulledQty(row) };
   });
   // brewRecordPayload's key order: a saved attempt is matched by its JSON (lib/commands/recovery.ts).
-  return ["record_brew_day", { initialBbl: Number(model.initialBbl), actuals, process: observedProcess(model.process), confirmEmpty: Boolean(model.confirmEmpty),
-    batchId, vesselId: model.vesselId, brewedOn: model.brewedOn }];
+  return ["record_brew_day", { initialBbl: Number(model.initialBbl), actuals, process: observedProcess(model.process), confirmEmpty: Boolean(model.confirmEmpty), ...knockout }];
 }
 
 /** Present parts joined " · ", or undefined when none is set. */
@@ -307,12 +313,18 @@ const joinParts = (...parts: (string | null)[]) => parts.filter(Boolean).join(" 
 /** "152 °F" from a set column; null when the column is blank. */
 const withUnit = (value: number | null | undefined, unit: string) => value == null ? null : `${value} ${unit}`;
 
-/** Each stage's recipe target from the pinned version, e.g. mash "152 °F · 60 min · pH 5.3"; a stage with nothing set is left out. */
-export function brewTargets(plan: BrewPlan): BrewTimelineViewModel["targets"] {
+/** Planned stage targets include mash and sparge water and pre-boil volume scaled to the planned barrels.
+ *  Without a recipe size the amounts stay fixed. Frozen plans omit planned barrels and retain their original targets. */
+export function brewTargets(plan: BrewPlan, plannedBbl?: number): BrewTimelineViewModel["targets"] {
   const v = plan.version ?? {};
+  // Frozen turn sheets show the original recipe, not a recalculated target.
+  const ratio = plannedBbl && v.batch_bbl ? plannedBbl / v.batch_bbl : 1;
+  const volume = (amount: number, digits: number) => Number((amount * ratio).toFixed(digits));
   const targets: Record<TimelineStage, string | undefined> = {
-    mash: joinParts(withUnit(v.mash_temp_f, "°F"), withUnit(totalMinutes(v.mash_schedule ?? []) || null, "min"), v.target_mash_ph == null ? null : `pH ${v.target_mash_ph}`),
-    lauter: joinParts(v.pre_boil_bbl == null ? null : `pre-boil ${v.pre_boil_bbl} bbl`),
+    mash: joinParts(plannedBbl && v.mash_water_gal != null ? `${volume(v.mash_water_gal, 2)} gal` : null,
+      withUnit(v.mash_temp_f, "°F"), withUnit(totalMinutes(v.mash_schedule ?? []) || null, "min"), v.target_mash_ph == null ? null : `pH ${v.target_mash_ph}`),
+    lauter: joinParts(plannedBbl && v.sparge_water_gal != null ? `sparge ${volume(v.sparge_water_gal, 2)} gal` : null,
+      v.pre_boil_bbl == null ? null : `pre-boil ${volume(v.pre_boil_bbl, 3)} bbl`),
     boil: joinParts(withUnit(v.boil_minutes, "min")),
     whirlpool: joinParts(withUnit(v.whirlpool_temp_f, "°F"), withUnit(v.whirlpool_minutes, "min"), withUnit(v.whirlpool_rest_minutes, "min rest")),
     knockout: joinParts(withUnit(v.knockout_temp_f, "°F")),

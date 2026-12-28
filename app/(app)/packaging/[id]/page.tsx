@@ -46,7 +46,7 @@ type CountCorrectionRecord = { id: string; replacement_bbl_drawn: number; replac
 /** The run's heading and its browser tab. */
 const runTitle = (run: Pick<Run, "run_no" | "brand_name">) => `${runNo(run.run_no)} · ${run.brand_name ?? "—"}`;
 
-type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
+type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null; bbl: number | null };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
 

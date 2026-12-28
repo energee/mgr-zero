@@ -669,9 +669,10 @@ defineQuery({
   },
 });
 
-export type ReturnSource = { id: string; sku_id: string; qty: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null };
+type ShippedShell = { sku_id: string; order_line_id: string; pool_id: string; keg_size: string };
+export type ReturnSource = { id: string; sku_id: string; qty: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
 defineQuery({
-  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities",
+  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment",
   roles: ["admin", "warehouse", "sales"], input: z.object({ invoiceId: z.string().uuid().optional(), deliveryId: z.string().uuid().optional().describe("The delivery stop whose shipment to read; send this or invoiceId") }).refine((i) => Boolean(i.invoiceId) !== Boolean(i.deliveryId), "Choose an invoice or delivery"),
   handler: async (ctx, i) => {
     const invoice = i.deliveryId
@@ -680,8 +681,17 @@ defineQuery({
     if (!invoice?.shipment_id) return [];
     const shipment = await unwrap(ctx.db.from("shipments").select("order_id").eq("id", invoice.shipment_id).single());
     if (!shipment) throw new Error("Shipment not found");
-    return await completeRows("Shipped sources", start => ctx.db.from("inventory_movements").select("id,sku_id,qty,package_type,lot_id,location_id,lots(code),bins(name)", { count: "exact" })
-      .eq("brewery_id", ctx.breweryId).eq("ref", shipment.order_id).eq("type", "sale_removal").order("id").range(start, start + PAGE_SIZE - 1)) as unknown as ReturnSource[];
+    const [sources, event] = await Promise.all([
+      completeRows("Shipped sources", start => ctx.db.from("inventory_movements").select("id,sku_id,qty,package_type,lot_id,location_id,lots(code),bins(name)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).eq("ref", shipment.order_id).eq("type", "sale_removal").order("id").range(start, start + PAGE_SIZE - 1)),
+      unwrap(ctx.db.from("order_events").select("shells:payload->keg_shells")
+        .eq("brewery_id", ctx.breweryId).eq("order_id", shipment.order_id).eq("event", "shipped").maybeSingle()),
+    ]);
+    // Match return_keg_shells: legacy shipments have no snapshot, even if today's SKU uses a fleet.
+    const shells = event?.shells as ShippedShell[] | null;
+    if (!shells?.length) return sources;
+    const bySku = new Map(shells.map(shell => [shell.sku_id, shell]));
+    return sources.map(source => ({ ...source, shell: bySku.get(source.sku_id!) }));
   },
 });
 

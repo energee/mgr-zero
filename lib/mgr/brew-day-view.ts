@@ -32,6 +32,7 @@ export type BrewPlanIngredient = { id: string; material_id: string; materialName
  *  recipe is the recipe's own name and recipeBrand the brand it brews, which titles it (recipeTitle); a snapshot frozen
  *  before the brand was carried lacks recipeBrand and reads by its name. */
 export type BrewPlan = { recipe?: string | null; recipeBrand?: { name: string; alias: string | null } | null; version?: { recipe_id?: string; version?: number; mash_schedule?: { name: string; temp_f?: number; tempF?: number; minutes: number }[];
+    batch_bbl?: number | null; mash_water_gal?: number | null; sparge_water_gal?: number | null;
     mash_temp_f?: number | null; target_mash_ph?: number | null; pre_boil_bbl?: number | null; boil_minutes?: number | null;
     whirlpool_temp_f?: number | null; whirlpool_minutes?: number | null; whirlpool_rest_minutes?: number | null; knockout_temp_f?: number | null; fermentation_schedule?: FermentationStage[] } | null;
   ingredients?: BrewPlanIngredient[];

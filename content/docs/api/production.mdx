@@ -25,7 +25,13 @@ ranges:
 
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
 `version.batch_bbl`, or `null`; it is never copied from the previous version. Ingredient amounts stay
-per barrel in `perBblQty`.
+per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
+`process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
+
+`get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by
+`batch.planned_bbl / plan.version.batch_bbl` before converting additions to stock units. Without
+a recipe batch size, keep the totals unchanged and mark them as not scaled. `record_brew_day`
+consumes the confirmed actuals, not the recipe totals.
 
 A recipe that starts from a base recipe is a final recipe. Set the base with `baseRecipeId` on
 `create_recipe`, or with `set_recipe_base` while the recipe has no version. A final recipe has no brew
@@ -529,7 +535,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
+Record a brew turn and its process, opening or topping up its tank. Only the first turn can include startingGravityPlato, saved as the tank's first reading. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -540,6 +546,7 @@ Record a brew turn and its process, opening or topping up its tank. Confirm actu
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `startingGravityPlato` | number | no |
 | `ingredientsPending` | boolean | no |
 
 ```bash

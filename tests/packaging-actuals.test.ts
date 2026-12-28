@@ -139,7 +139,7 @@ it("corrects closed output stock, lot, batch packaged volume, compliance and tan
   };
   expect(after.lot.id).toBe(before.lot.id);
   expect(after.run).toMatchObject({ closed_at: before.run.closed_at, bbl_drawn: 0.08 });
-  expect(after.outputs).toEqual([expect.objectContaining({ qty_actual: 80 })]);
+  expect(after.outputs).toEqual([expect.objectContaining({ qty_actual: 80, bbl: 0.08 })]);
   const ledger = await admin.from("inventory_movements").select("qty,bbl,type,compensates_id,occurred_on").eq("lot_id", before.lot.id);
   expect(ledger.data).toHaveLength(3);
   expect(ledger.data?.reduce((n, row) => n + row.qty, 0)).toBe(80);

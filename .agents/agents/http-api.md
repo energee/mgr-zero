@@ -98,7 +98,7 @@ command, run this before calling the work done.
 `dev` (skipped when the PR body says `API: none`), weekly, on demand and
 for daily triage. Edit only prose in `content/docs/api/*.mdx` and the findings
 file below. You have no shell. Keep unrelated pending edits in the checkout.
-If the pending API PR conflicts with `dev`, daily triage starts from `dev`
+If the pending API PR conflicts with `dev`, every run starts from `dev`
 alone. A correction may already exist in that PR, so the workflow saves
 the proposal for review without publishing it.
 
