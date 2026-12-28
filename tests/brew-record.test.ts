@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { breweryToday, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import type { BrewMaterialSource, BrewPlan } from "@/lib/mgr/brew-day-view";
+import { timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { currentFigures, fermentationState, type BatchListRow } from "@/lib/mgr/batches-view";
 
 async function plannedBrew(stock = 200) {
@@ -298,6 +300,29 @@ describe("actual brew-day record (#622)", () => {
     await expect(runCommand("correct_brew_record", { recordId: original.record.id, reason: "Recount", initialBbl: 2, actuals: f.input.actuals }, foreign)).rejects.toThrow(/not found/i);
     const sales = await makeStaffCtx(f.brewery.id, "sales");
     await expect(runCommand("correct_brew_record", { recordId: original.record.id, reason: "Recount", initialBbl: 2, actuals: f.input.actuals }, sales)).rejects.toThrow(/role|permission|allowed|forbidden/i);
+  });
+
+  it("takes only the planned batch's share of a confirmed salt from stock", async () => {
+    const f = await plannedBrew();
+    const gypsum = await seedMaterial(f.brewery.id, { name: "Gypsum", category: "other", uom: "g" });
+    await seedMovement(f.brewery.id, { materialId: gypsum, locationId: f.location.id, binId: f.location.binId, qty: 200, createdBy: f.brewer.userId });
+    await runCommand("create_recipe_version", {
+      brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+      recipeId: f.recipe.id, process: { batchBbl: 3 }, ingredients: [{ materialId: f.materialId, perBblQty: 60, stage: "mash" }],
+      water: { additions: [{ materialId: gypsum, qty: 120, unit: "g", stage: "mash" }] },
+    }, f.brewer);
+    const { plan, sources, batch } = await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer) as {
+      plan: BrewPlan; sources: BrewMaterialSource[]; batch: { planned_bbl: number };
+    };
+    const { rows } = waterAdditionRows(plan, sources, batch.planned_bbl);
+    const [command, input] = timelineRecordPayload({
+      title: "Pale", vesselId: f.vessel.id, vessels: [], brewedOn: f.input.brewedOn, initialBbl: "2",
+      startingGravity: { text: "", unit: "plato" },
+      sources, targets: {}, later: [], process: {}, ingredients: rows.map(row => ({ ...row, confirmed: true })),
+    }, f.batch.id);
+    await runCommand(command, input, f.brewer);
+    const movements = await admin.from("material_movements").select("qty").eq("material_id", gypsum).eq("type", "consumption").throwOnError();
+    expect(movements.data).toEqual([{ qty: -80 }]);
   });
 
   it("consumes confirmed quantities from the exact lot once, independent of recipe theory", async () => {

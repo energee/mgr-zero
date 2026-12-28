@@ -50,6 +50,15 @@ it("draws both tabs of a planned batch with one component, so a tab switch keeps
   expect((await openTab("prep")).type).toBe((await openTab("brew-day")).type);
 });
 
+it("marks a fixed salt dose when the recipe has no batch size", async () => {
+  answers.get_brew_day_plan = { batch: { planned_vessel_id: null }, sources: [], pulls: [], plan: {
+    version: { batch_bbl: null }, waterAdditions: [{ id: "salt", material_id: "gyp", materialName: "Gypsum", qty: 120, unit: "g", baseUnit: "g", stage: "mash" }],
+  } };
+  const markup = html(await openTab("brew-day"));
+  expect(markup).toContain("not scaled");
+  expect(markup).toContain("120 g");
+});
+
 const saved: BrewTimelineViewModel = {
   startingGravity: { text: "", unit: "plato" },
   title: "B-0012", planned: "10 bbl · Dec 15, 2026", vesselId: "fv1", targets: {}, later: [], initialBbl: "10", brewedOn: "2026-12-24", process: {},

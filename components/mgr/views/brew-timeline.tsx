@@ -77,6 +77,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={1} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {model.unscaledWater && E.note("No recipe batch size: water, salts and pre-boil volume are not scaled.")}
     {brand}
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
       <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>

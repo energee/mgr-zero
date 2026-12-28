@@ -313,8 +313,22 @@ describe("waterAdditionRows", () => {
   ] };
   const gypsum = { ...stock("gyp", "d1", null), unit: "lb" };
 
+  it("scales before stock conversion, including reminders, without changing the frozen recipe", () => {
+    const plan = { version: { batch_bbl: 15, pre_boil_bbl: 17, mash_water_gal: 400, sparge_water_gal: 250 },
+      waterAdditions: [{ ...water.waterAdditions![0], qty: 120, baseUnit: "g" }, ...water.waterAdditions!.slice(1)] };
+    const source = { ...gypsum, unit: "g" };
+    const { rows, reminders } = waterAdditionRows(plan, [source], 10);
+    expect(rows.map(row => row.plan)).toEqual([80, 37.7994, 6.6667]);
+    expect(reminders[0].qty).toBe(3.3333);
+    expect(timelineRecordPayload({ ...sourced, sources: [source], ingredients: [{ ...rows[0], confirmed: true }] }, "bat-1")[1].actuals)
+      .toMatchObject([{ materialId: "gyp", qty: 80 }]);
+    expect(brewTargets(plan, 10)).toEqual({ mash: "266.67 gal", lauter: "sparge 166.67 gal · pre-boil 11.333 bbl" });
+    expect(brewTargets(plan)).toEqual({ lauter: "pre-boil 17 bbl" });
+    expect(plan.waterAdditions[0].qty).toBe(120);
+  });
+
   it("makes each planned addition a confirmable row in its base unit, under the stage that takes it (#1508)", () => {
-    const { rows } = waterAdditionRows(water, [gypsum]);
+    const { rows } = waterAdditionRows(water, [gypsum], 10);
     expect(rows.map(r => [r.key, r.name, r.stage, r.plan, r.unit, r.packs, r.loose, r.water, r.confirmed])).toEqual([
       ["wa-gyp", "Gypsum", "mash", 0.0882, "lb", "0.0882", "0", true, undefined],
       ["wa-cacl", "Calcium chloride", "mash", 56.699, "g", "56.699", "0", true, undefined],
@@ -324,11 +338,11 @@ describe("waterAdditionRows", () => {
     expect(rows[1].source).toBeNull();
   });
   it("leaves an addition whose unit cannot become its base unit as a reminder", () => {
-    expect(waterAdditionRows(water, []).reminders.map(r => r.materialName)).toEqual(["Lactic acid"]);
-    expect(waterAdditionRows({}, [])).toEqual({ rows: [], reminders: [] });
+    expect(waterAdditionRows(water, [], 10).reminders.map(r => r.materialName)).toEqual(["Lactic acid"]);
+    expect(waterAdditionRows({}, [], 10)).toEqual({ rows: [], reminders: [] });
   });
   it("records a confirmed water row as an actual with no recipe line", () => {
-    const [gyp] = waterAdditionRows(water, [gypsum]).rows;
+    const [gyp] = waterAdditionRows(water, [gypsum], 10).rows;
     expect(timelineRecordPayload({ ...sourced, sources: [...sourced.sources!, gypsum], ingredients: [{ ...gyp, confirmed: true }] }, "bat-1")[1].actuals).toEqual([
       { materialId: "gyp", locationId: "malt-room", binId: "d1", lotId: null, stage: "mash", qty: 0.0882 },
     ]);

@@ -392,13 +392,23 @@ describe("Brew day view", () => {
     expect(html).toContain("No ingredients recorded.");
     expect(html).not.toContain("Confirmed no ingredients used.");
   });
-  it("a frozen plan's water addition says only what was planned; an open one still asks for actual use", () => {
-    const plan = { ...brewDayHazy.plan!, waterAdditions: [{ id: "gypsum", material_id: "gypsum", materialName: "Gypsum", qty: 350, unit: "g", stage: "mash", baseUnit: "g" }] };
+  it("scales a new turn's salts and acid by knockout, but labels the original dose on frozen plans", () => {
+    const plan = { version: { batch_bbl: 15 }, waterAdditions: [
+      { id: "gypsum", material_id: "gypsum", materialName: "Gypsum", qty: 120, unit: "g", stage: "mash", baseUnit: "g" },
+      { id: "acid", material_id: "acid", materialName: "Acid", qty: 5, unit: "mL", stage: "mash", baseUnit: "lb" },
+    ] };
     const records = brewDayTurnsHazy.records!.map(record => ({ ...record, plan_snapshot: plan }));
     const frozen = textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayTurnsHazy, records } })));
-    expect(frozen).toContain("350 g planned");
+    expect(frozen).toContain("120 g for 15 bbl");
     expect(frozen).not.toContain("confirm actual use");
-    expect(textOf(htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, plan } })))).toContain("350 g planned; confirm actual use in g");
+    const turn = (initialBbl: string, batch_bbl: number | null = 15) => textOf(htmlOf(createElement(BrewDayView, {
+      model: { ...brewDayHazy, initialBbl, addingTurn: true, plan: { ...plan, version: { batch_bbl } } },
+    })));
+    expect(turn("10")).toContain("80 g for 10 bbl; confirm actual use in g");
+    expect(turn("10")).toContain("3.3333 mL for 10 bbl");
+    expect(turn("")).toContain("Enter knockout barrels");
+    expect(turn("1e1")).not.toContain("80 g for 10 bbl");
+    expect(turn("10", null)).toContain("120 g · not scaled");
   });
   it("requires actual form values and never offers to brew an already brewed batch again", () => {
     expect(canRecordBrewDay(brewDayHazy)).toBe(true);
