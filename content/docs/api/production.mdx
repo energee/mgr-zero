@@ -51,6 +51,8 @@ For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zer
 `confirmEmpty`. This opens or tops up the tank and records the process without deducting materials. Use
 the returned occupancy for readings. Do not send a second brew turn to add ingredients.
 
+`startingGravityPlato` is the starting gravity in °P (Plato). Send it only on the first brew turn, while the batch has no brew day yet. A later turn that sends it is refused with `Starting gravity belongs to the first brew turn only.` The brew turn and the reading are saved in one transaction with one replay key. The reading is dated the end of `brewedOn` in the brewery's time zone, or now if that is earlier, and never before the tank opens. Omit the field to save no reading. To correct it, void the reading as described under [Correct a fermentation reading](#correct-a-fermentation-reading).
+
 `get_brew_record` keeps the original `ingredients_pending` flag in history. Only a flagged revision with
 no later record pointing to it through `corrects_id` is outstanding. Reconcile it with
 `correct_brew_record`, using that `recordId`, a reason, actual ingredients, the recorded `initialBbl` and
@@ -83,7 +85,7 @@ refuses unless `confirmInTankBbl` equals the previewed `inTankBbl`. That beer is
 tank volume changes after review, completion refuses with the new figures; review and confirm again.
 Smaller residue needs no confirmation. Completion has no reopening or undo.
 
-### Correct a fermentation reading
+### Correct a fermentation reading [#correct-a-fermentation-reading]
 
 A fermentation reading is not edited. Void it with `void_fermentation_reading`:
 the reading stays in the log, marked voided with its reason, and no gravity,
