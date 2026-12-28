@@ -29,8 +29,8 @@ export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
  *  Return shipment is withheld. A bad quantity is marked under its field once
  *  the field is left, or immediately when it is above what can
  *  be returned, which further typing cannot fix. */
-export function ReturnCreditView({ model, sources, footer, tape, reason, quantities, onQuantity, onReason, onReturnTo, bins, binId = "", onBin, returnEmptyKegs = false, onReturnEmptyKegs, messages, submitting = false, blockedReason }: {
-  model: ReturnCreditViewModel; sources?: ReactNode; footer?: ReactNode;
+export function ReturnCreditView({ model, warning, sources, footer, tape, reason, quantities, onQuantity, onReason, onReturnTo, bins, binId = "", onBin, returnEmptyKegs = false, onReturnEmptyKegs, messages, submitting = false, blockedReason }: {
+  model: ReturnCreditViewModel; warning?: string; sources?: ReactNode; footer?: ReactNode;
   tape?: [ReactNode, ReactNode?][]; reason?: number;
   quantities?: Record<string, string>; onQuantity?: (id: string, value: string) => void;
   onReason?: (index: number) => void; onReturnTo?: (id: string) => void;
@@ -62,6 +62,7 @@ export function ReturnCreditView({ model, sources, footer, tape, reason, quantit
     {model.returningBeer && E.polite(model.note)}
     {sources}
     {messages}
+    {warning && E.note(warning, "alert")}
     {E.sp()}
     {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Return shipment" submitting={submitting} reason={blockedReason} />)}
   </>;

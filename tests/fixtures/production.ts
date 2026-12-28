@@ -145,6 +145,7 @@ const gypsumStock = [{ material_id: "gypsum", material_name: "Gypsum", unit: "g"
 const quarryWater = waterAdditionRows({ waterAdditions: [{ id: "gypsum-mash", material_id: "gypsum", materialName: "Gypsum", qty: 40, unit: "g", stage: "mash", baseUnit: "g" }] }, gypsumStock).rows;
 
 export const brewTimelineQuarry: BrewTimelineViewModel = {
+  startingGravity: { text: "", unit: "plato" },
   title: brewPrepQuarry.title,
   planned: brewPrepQuarry.planned,
   sources: [...lineStock, ...chitStock, ...gypsumStock],
