@@ -1,6 +1,6 @@
 // lib/commands/landings.ts — the two reads behind the Beer and Work landings
 // (Program 10 task 2). get_beer_overview counts what each Beer area has to say
-// for itself; list_work unions Today's rows with the open purchase orders and
+// for itself; list_work unions Today's document tasks with open purchase orders and
 // routes the caller's role may open, each tagged with the Work chip that
 // filters it. Both read through the RLS-bound ctx.db and refuse nothing: a
 // role that may not open an area simply gets no rows from it.
@@ -27,7 +27,7 @@ type OpenRoute = {
  *  `routeState` is set on a route's own row, so Work can tell a late delivery from a truck still to return. */
 export type WorkRow = { kind: WorkKind; id: string; orderId?: string; customerName?: string; poNumber?: string; supplierName?: string; routeState?: RouteState; label: string; detail: string; href: string; verb: string; tone: "info" | "attention" | "success"; dueAt: string | null };
 
-const KIND: Record<TodayItem["reason"], WorkKind> = {
+const KIND: Record<Exclude<TodayItem["reason"], "taproom_excess">, WorkKind> = {
   submitted_order: "orders", pick_due: "orders", ship_due: "orders", restock_due: "orders", delivery_next: "routes", refused_return: "routes", refused_credit: "orders", fermentation_reading_overdue: "batches", packaging_pending: "batches", ingredients_pending: "batches", packaging_overdue: "runs", shipped_not_invoiced: "orders", invoice_question: "orders",
 };
 /** Each role's default Work chips; explicit chip choices are remembered on the client. */
@@ -98,7 +98,7 @@ defineQuery({
 
 defineQuery({
   name: "list_work",
-  description: "Work queue: Today's tasks plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
+  description: "Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: async (ctx): Promise<WorkRow[]> => {
     // ponytail: Today supplies orders, routes, batches and late runs only; stock transfers and runs still on time are never listed on Work (their list pages are one tap away)
@@ -115,14 +115,15 @@ defineQuery({
     ]);
     const canPlan = canRun(ctx, "save_route");
     const rows: WorkRow[] = [
-      ...today.map((t) => ({
+      // A count discrepancy is a Today notice, not a transfer or other Work document.
+      ...today.flatMap((t) => t.reason === "taproom_excess" ? [] : [{
         kind: KIND[t.reason], id: t.subjectId,
         ...(t.subjectType === "order" ? { orderId: t.subjectId } : {}),
         ...(t.customerName ? { customerName: t.customerName } : {}),
         label: t.safeLabel,
         detail: t.reason === "ingredients_pending" ? `${TODAY_STATE[t.reason]} · ${t.detail}` : t.detail,
         href: t.href, ...todayAction(t), dueAt: t.dueAt,
-      })),
+      }]),
       ...pos.map((p) => {
         const poNumber = poNo(p.po_no);
         const supplierName = p.vendor_name ?? "vendor";

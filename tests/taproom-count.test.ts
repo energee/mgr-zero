@@ -5,6 +5,7 @@ import { DB } from "./helpers";
 import { describe, expect, it } from "vitest";
 import { admin, ins, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import type { TodayItem } from "@/lib/commands/today";
 import { countFailureKind } from "@/lib/mgr/taproom-count-state";
 import "@/lib/commands/all";
 
@@ -19,6 +20,63 @@ async function fixture(qty = 7) {
 }
 
 describe("durable explicit taproom counts", () => {
+  it("keeps an excess for Warehouse without adding stock or losing a shortage", async () => {
+    const f = await fixture();
+    const tracked = await lot(f, "EXTRA");
+    await movement(f, 2, tracked);
+    const input = await args(f);
+    for (const line of input.p_lines) line.qty_counted = line.lot_id ? 3 : 5;
+    const destroyed = await f.ctx.db.rpc("record_taproom_count", { ...input,
+      p_lines: input.p_lines.map(line => ({ ...line, disposition: "destroyed" })) });
+    expect(destroyed.error?.message).toMatch(/shortage/);
+    const saved = await f.ctx.db.rpc("record_taproom_count", input);
+    expect(saved.error).toBeNull();
+    assert(saved.data);
+    expect(saved.data.lines).toMatchObject([
+      { qty_before: 7, qty_counted: 5, movement_type: "depletion" },
+      { qty_before: 2, qty_counted: 2, excess_counted: 3, movement_id: null },
+    ]);
+    expect((await f.ctx.db.rpc("record_taproom_count", input)).data).toEqual(saved.data);
+    expect((await prepare(f)).lines.map(line => line.qty_before)).toEqual([5, 2]);
+    const history = await f.ctx.db.rpc("list_taproom_counts", { p_brewery: f.brewery.id, p_location: f.location.id });
+    expect(history.data).toMatchObject([{ depleted_units: 2, excess_units: 1 }]);
+    const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+    const items = await runCommand("get_today", {}, warehouse) as TodayItem[];
+    const notice = items.find(item => item.reason === "taproom_excess");
+    expect(notice).toMatchObject({
+      subjectId: saved.data.lines[1].id, countId: saved.data.id, safeLabel: expect.stringContaining("IPA"),
+      detail: expect.stringMatching(/Cold.*EXTRA.*recorded 2.*counted 3/),
+      href: `/taproom?location=${f.location.id}&count=${saved.data.id}#saved-count`,
+    });
+    expect(await runCommand("get_taproom_count", { countId: notice!.countId }, warehouse)).toMatchObject({ id: saved.data.id });
+    expect(await runCommand("list_work", {}, warehouse)).not.toContainEqual(expect.objectContaining({ id: notice!.subjectId }));
+    expect(await runCommand("get_today", {}, f.ctx)).not.toContainEqual(expect.objectContaining({ reason: "taproom_excess" }));
+    expect((await f.ctx.db.rpc("get_taproom_excesses", { p_brewery: f.brewery.id })).error).not.toBeNull();
+  });
+  it("keeps only untouched excesses after correction and retires all notices at the next count", async () => {
+    const f = await fixture(2);
+    await movement(f, 2, await lot(f, "KEPT"));
+    const input = await args(f);
+    const saved = await f.ctx.db.rpc("record_taproom_count", {
+      ...input, p_lines: input.p_lines.map(line => ({ ...line, qty_counted: 3 })),
+    });
+    assert(saved.data);
+    const [changed, kept] = saved.data.lines;
+    const manager = await makeStaffCtx(f.brewery.id, "admin");
+    const notices = async () => (await runCommand("get_today", {}, manager) as TodayItem[])
+      .filter(item => item.reason === "taproom_excess").map(item => item.subjectId);
+    expect((await notices()).sort()).toEqual([changed.id, kept.id].sort());
+    await runCommand("correct_taproom_count", { countId: saved.data.id,
+      corrections: [{ lineId: changed.id, qtyCounted: 1 }], reason: "One keg, not three" }, manager);
+    expect(await notices()).toEqual([kept.id]);
+    await ins("taproom_counts", { brewery_id: f.brewery.id, location_id: f.location.id,
+      counted_on: sql(`select date '${f.day}' + 1`)[0], observed_at: sql("select (now()+interval '1 day')::text")[0], counted_by: f.ctx.userId });
+    expect(await notices()).toEqual([]);
+    expect(await runCommand("get_taproom_count", { countId: saved.data.id }, manager)).toMatchObject({
+      lines: [{ qty_counted: 1, excess_counted: null }, { qty_counted: 2, excess_counted: 3 }],
+    });
+  });
+
   it("#814 posts a destroyed shortage without a sale channel or tax facts", async () => {
     const f = await fixture();
     const input = await args(f);
@@ -759,7 +817,7 @@ it("rejects every malformed or mismatched bucket atomically", async () => {
   const badLines: unknown[] = [null, {}, [], [line], [...input.p_lines, line],
     [...input.p_lines, { ...line, bin_id: line.bin_id.toUpperCase(), sku_id: line.sku_id.toUpperCase() }],
     [{ sku_id: f.cat.skuId, qty_counted: 5 }],
-    ...[-1, 1.5, 100, "NaN", "Infinity", null].map(qty_counted => [{ ...line, qty_counted }, input.p_lines[1]]),
+    ...[-1, 1.5, "NaN", "Infinity", null].map(qty_counted => [{ ...line, qty_counted }, input.p_lines[1]]),
     ...[{ lot_id: foreignLot }, { lot_id: crypto.randomUUID() }, { bin_id: wh.binId }, { bin_id: foreign.location.binId },
       { sku_id: otherSku.skuId }, { sku_id: foreign.cat.skuId }, { lot_id: undefined }].map(change => [{ ...line, ...change }, input.p_lines[1]])];
   for (const p_lines of badLines) {
