@@ -336,9 +336,13 @@ describe("taproom count controlled state", () => {
     expect(restoreCount(drained, kept).draft.lines.map(line => line.quantity)).toEqual([""]);
   });
 
-  it("names the beer, bin, lot and difference of a count above recorded stock", () => {
-    const line = { ...countDraftFromSnapshot(snapshot, null).draft.lines[0], quantity: "6" };
-    expect(countQuantityError(line, "Lot ABC")).toBe("Hazy · Hazy half · Cold · Lot ABC: counted 6, recorded 4, 2 over. Ask Warehouse to investigate.");
+  it("submits the physical excess without offsetting another bucket's sales", () => {
+    let state = countDraftFromSnapshot(snapshot, null);
+    state = updateCountQuantity(state, state.draft.lines[0].key, "6");
+    state = updateCountQuantity(state, state.draft.lines[1].key, "1");
+    expect(countSubmitReason(state)).toBeNull();
+    expect(countBrandComparison(state)).toMatchObject([{ complete: true, actualBbl: .5 }]);
+    expect(beginCountAttempt(state, "request").attempt).toMatchObject({ payload: { lines: [{ qtyCounted: 6 }, { qtyCounted: 1 }] } });
   });
 
   it("preserves the captured prior count through aligned projection refresh and rejects a newer baseline", () => {
@@ -358,7 +362,7 @@ describe("taproom count controlled state", () => {
     expect(state.draft.lines[0].quantity).toBe("3");
   });
 
-  it.each(["", "-1", "1.5", "1e1", "5", "9007199254740992"])("#1117 projects the existing payload boundary for %j into field and submit errors", (quantity) => {
+  it.each(["", "-1", "1.5", "1e1", "9007199254740992"])("#1117 projects the existing payload boundary for %j into field and submit errors", (quantity) => {
     let state = countDraftFromSnapshot(snapshot, null);
     for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, String(line.qtyBefore));
     state = updateCountQuantity(state, state.draft.lines[0].key, quantity);
@@ -395,14 +399,12 @@ describe("taproom count controlled state", () => {
     expect(beginCountAttempt(mutated, "replacement").attempt).toEqual(submitting.attempt);
   });
 
-  it("requires every bucket explicitly and refuses fractions and overcounts before a request exists", () => {
+  it("requires every bucket explicitly and refuses fractions before a request exists", () => {
     let state = countDraftFromSnapshot(snapshot, null);
     state = updateCountQuantity(state, state.draft.lines[0].key, "4");
     expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/every displayed bucket/);
     state = updateCountQuantity(state, state.draft.lines[1].key, "1.5");
     expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/whole packaged units/);
-    state = updateCountQuantity(state, state.draft.lines[1].key, "3");
-    expect(() => beginCountAttempt(state, crypto.randomUUID())).toThrow(/1 over\. Ask Warehouse to investigate/);
   });
 
   it("keeps unavailable expected consumption blank while preserving a proven zero", () => {
@@ -461,6 +463,7 @@ it("names a bucket by its package under a brand heading, and in full when the SK
 
 it("says what a saved count found in plain words", () => {
   expect(countOutcome({ observations: 12, depleted_units: 0, destroyed_units: 0 })).toBe("12 counted · all matched");
+  expect(countOutcome({ observations: 1, depleted_units: 0, destroyed_units: 0, excess_units: 2 })).toBe("1 counted · 2 more than recorded");
   expect(countOutcome({ observations: 12, depleted_units: 3, destroyed_units: 1 })).toBe("12 counted · 3 sold · 1 destroyed");
   expect(countOutcome({ observations: 0, depleted_units: 0, destroyed_units: 0 })).toBe("0 counted");
 });
@@ -478,7 +481,7 @@ it("the submit reason counts the buckets still to enter, and clears when all are
   expect(countSubmitReason(state)).toBe("Still needed: a count for 3 of 3 buckets.");
   state = updateCountQuantity(state, state.draft.lines[0].key, "3");
   state = updateCountQuantity(state, state.draft.lines[1].key, "9");
-  expect(countSubmitReason(state)).toBe("Still needed: a count for 2 of 3 buckets.");
-  state = updateCountQuantity(updateCountQuantity(state, state.draft.lines[1].key, "0"), state.draft.lines[2].key, "1");
+  expect(countSubmitReason(state)).toBe("Still needed: a count for 1 of 3 buckets.");
+  state = updateCountQuantity(state, state.draft.lines[2].key, "1");
   expect(countSubmitReason(state)).toBeNull();
 });

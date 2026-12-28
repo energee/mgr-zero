@@ -50,6 +50,7 @@ describe("pull lines", () => {
 const onHand = (material: string, location: string, bin: string, lot: string | null): BrewMaterialSource =>
   ({ material_id: material, material_name: material, unit: "lb", location_id: location, location_name: location, bin_id: bin, bin_name: bin, lot_id: lot, lot_code: lot, qty: 300 });
 const timeline: BrewTimelineViewModel = {
+  startingGravity: { text: "", unit: "plato" },
   title: "BAT-1", ingredients: [{ ...chit, confirmed: true }, { ...hops, confirmed: true }], targets: {}, later: [], process: {},
   vesselId: "fv1", vessels: [{ id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 25.5 }], initialBbl: "22", brewedOn: "2026-10-22",
   sources: [onHand("ns", "freezer", "f1", "ns-1"), onHand("oats", "dry", "d1", null)],
@@ -230,6 +231,15 @@ describe("brewTargets", () => {
 });
 
 describe("timelineRecordPayload", () => {
+  it("sends starting gravity in Plato across ingredient modes and refuses unreadable input", () => {
+    expect(timelineRecordPayload(sourced, "bat-1")[1]).not.toHaveProperty("startingGravityPlato");
+    for (const ingredientsPending of [true, false]) {
+      const model = { ...sourced, ingredientsPending };
+      expect(timelineRecordPayload({ ...model, startingGravity: { text: "12.5", unit: "plato" } }, "bat-1")[1].startingGravityPlato).toBe(12.5);
+      expect(timelineRecordPayload({ ...model, startingGravity: { text: "1050", unit: "sg" } }, "bat-1")[1].startingGravityPlato).toBeCloseTo(12.39, 1);
+      expect(timelineReason({ ...model, startingGravity: { text: "oops", unit: "sg" } })).toMatch(/starting gravity/);
+    }
+  });
   it("records each pulled ingredient at its exact source, skipping zero pulls and blank readings", () => {
     const model = { ...sourced, ingredients: [{ ...hops, packs: "0.5", loose: "2" }, { ...chit, packs: "0", loose: "" }, oats], process: { mashWaterGal: "620", targetMashPh: "" } };
     expect(timelineRecordPayload(model, "bat-1")).toEqual(["record_brew_day", {

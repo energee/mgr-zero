@@ -7,6 +7,7 @@
 // the recorded plan sheet list what happens after knockout (cellarPlanRows).
 import { BREW_DAY_STAGES, fermentationStageDetail, ingredientDetail, isBrewDayStage, perBblDisplay } from "./recipe-process-view";
 import { brewDayLines, brewSourceKey, fitsStock, knockoutNeeds, observedProcess, plannedIngredientQty, processErrors, soleSource, type BrewDayVessel, type BrewMaterialSource, type BrewPlan, type BrewPlanIngredient, type BrewPull, type BrewWaterAddition } from "./brew-day-view";
+import { INVALID_GRAVITY, parseGravity, type GravityUnit } from "./gravity-unit";
 import { sentenceCase } from "./labels";
 import { materialSourceKey, type SourceIds } from "./material-source";
 import { fromPacks, splitPacks, withPacks } from "./pack-qty";
@@ -71,6 +72,7 @@ const TIMELINE_STAGES = [
 export type TimelineStage = (typeof TIMELINE_STAGES)[number]["stage"];
 
 export type BrewTimelineViewModel = {
+  startingGravity: { text: string; unit: GravityUnit };
   title: string;
   backHref?: string;
   /** The batch's planned barrels and date, e.g. "22 bbl · Oct 22, 2026", and its note; each shows only when set. */
@@ -287,21 +289,23 @@ export const timelineReason = (model: BrewTimelineViewModel) => submitReason([
   ]),
   ...(model.confirmEmpty && (model.ingredientsPending || anyPulled(model)) ? ["either ingredient use, confirmed zero, or Ingredients pending—not more than one"] : []),
   ...(Object.keys(processErrors(model.process)).length ? ["process readings in range"] : []),
+  ...(parseGravity(model.startingGravity.text, model.startingGravity.unit) === INVALID_GRAVITY ? ["a valid starting gravity or a blank field"] : []),
   ...knockoutNeeds(model),
 ]);
 
 /** Pending mode omits actuals and zero confirmation. Otherwise each positive pull needs its exact source. */
 export function timelineRecordPayload(model: BrewTimelineViewModel, batchId: string): [string, Record<string, unknown>] {
-  if (model.ingredientsPending) return ["record_brew_day", { initialBbl: Number(model.initialBbl), ingredientsPending: true, process: observedProcess(model.process),
-    batchId, vesselId: model.vesselId, brewedOn: model.brewedOn }];
+  const gravity = parseGravity(model.startingGravity.text, model.startingGravity.unit);
+  if (gravity === INVALID_GRAVITY) throw new Error("Invalid starting gravity");
+  const knockout = { batchId, vesselId: model.vesselId, brewedOn: model.brewedOn, ...(gravity !== null && { startingGravityPlato: gravity }) };
+  if (model.ingredientsPending) return ["record_brew_day", { initialBbl: Number(model.initialBbl), ingredientsPending: true, process: observedProcess(model.process), ...knockout }];
   const actuals = model.ingredients.filter(row => pulledQty(row) > 0).map(row => {
     if (!row.source) throw new Error("Choose an exact material source");
     const { materialId, locationId, binId, lotId } = row.source;
     return { materialId, locationId, binId, lotId, ...(row.water ? {} : { recipeIngredientId: row.key }), stage: row.stage, qty: pulledQty(row) };
   });
   // brewRecordPayload's key order: a saved attempt is matched by its JSON (lib/commands/recovery.ts).
-  return ["record_brew_day", { initialBbl: Number(model.initialBbl), actuals, process: observedProcess(model.process), confirmEmpty: Boolean(model.confirmEmpty),
-    batchId, vesselId: model.vesselId, brewedOn: model.brewedOn }];
+  return ["record_brew_day", { initialBbl: Number(model.initialBbl), actuals, process: observedProcess(model.process), confirmEmpty: Boolean(model.confirmEmpty), ...knockout }];
 }
 
 /** Present parts joined " · ", or undefined when none is set. */

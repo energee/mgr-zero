@@ -17,8 +17,8 @@ import { navTitle } from "@/lib/mgr/nav";
 export const metadata = { title: navTitle("/taproom") };
 
 type Location = { id: string; name: string; uses: string[] };
-type CountHeader = { id: string; root_id: string; effective_id: string; location_id: string; counted_on: string; observed_at: string; counted_by: string; created_at: string; prior_count_id: string | null; corrected_at: string | null; corrected_by: string | null; correction_reason: string | null; observations: number; movements: number; depleted_units: number; destroyed_units: number };
-type ReceiptLine = { id: string; bin_id: string; bin_name: string | null; sku_id: string; sku_name: string | null; lot_id: string | null; lot_code: string | null; qty_before: number; qty_counted: number; movement_id: string | null; bbl: number | null; movement_type: TaproomLineMovementType };
+type CountHeader = { id: string; root_id: string; effective_id: string; location_id: string; counted_on: string; observed_at: string; counted_by: string; created_at: string; prior_count_id: string | null; corrected_at: string | null; corrected_by: string | null; correction_reason: string | null; observations: number; movements: number; depleted_units: number; destroyed_units: number; excess_units: number };
+type ReceiptLine = { id: string; bin_id: string; bin_name: string | null; sku_id: string; sku_name: string | null; lot_id: string | null; lot_code: string | null; qty_before: number; qty_counted: number; excess_counted: number | null; movement_id: string | null; bbl: number | null; movement_type: TaproomLineMovementType };
 type Receipt = CountHeader & { correction_eligible: boolean; lines: ReceiptLine[] };
 const key = (binId: string, skuId: string, lotId: string | null) => `${binId}:${skuId}:${lotId ?? "untracked"}`;
 
@@ -69,8 +69,9 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
         const disposition = line.movement_type === "destruction" ? "destroyed" : "depleted";
         return { key: line.id, name: line.sku_name ?? "Saved SKU",
           detail: savedLineDetail(line, index + 1, { showBin: receiptBins > 1, showLotCode: !onlyRoles(roles, ["taproom"]) }),
-          recorded: Number(line.qty_before), counted: Number(line.qty_counted),
-          result: line.movement_id ? `${Math.abs(Number(line.bbl))} bbl ${disposition}` : "Matched" };
+          recorded: Number(line.qty_before), counted: Number(line.excess_counted ?? line.qty_counted),
+          result: line.movement_id ? `${Math.abs(Number(line.bbl))} bbl ${disposition}` :
+            line.excess_counted ? "Stock unchanged. Warehouse will check." : "Matched" };
       }),
     } : undefined,
     history: history.map(count => ({ key: count.id, date: formatDate(count.counted_on), detail: `${formatTimeOfDay(count.created_at, brewery.timeZone)} · ${countOutcome(count)}${count.corrected_at ? ` · corrected ${formatDateTime(count.corrected_at, brewery.timeZone)} by Admin` : ""}`,

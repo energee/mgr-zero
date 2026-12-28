@@ -100,10 +100,20 @@ them all first. If the artifacts expired, the writer checks the named area
 against current behavior. Proposals for pages the writer may not edit stay in
 the run's `doc-findings` or `api-findings` artifact.
 
-If the pending guide or API PR conflicts with `dev`, daily triage works from
-`dev` alone and leaves the PR untouched. The run summary names the blocked PR.
-Validated corrections are in the `customer-guide` or `http-api-reference`
-artifact. Resolve the conflict before the next daily pass.
+If the pending guide or API PR conflicts with `dev`, the writer reviews `dev`
+alone and leaves the entire PR untouched. This applies to merge runs, daily
+triage and full audits. The run summary names the blocked PR. If a merge run
+or full audit saves a validated correction, it then fails so the watchdog
+alerts you. Daily triage keeps its ticket open instead. A review with no
+changes needs no publication.
+
+Download each `customer-guide` or `http-api-reference` artifact before it
+expires. Resolve the pending PR conflict against current `dev`. Compare each
+saved patch with the resolved PR and apply any still-needed corrections by
+hand before merging. Do not rerun the old merge event: it checks out the
+original merge commit and can mistake later `dev` changes for unsafe PR edits.
+For another review, start a new manual audit on `dev` after merging. It does
+not automatically replay saved patches.
 
 Each full guide audit also samples older changes. It skips the latest eight days
 and inspects one window of up to 32 first-parent commits. It picks at most one
@@ -125,8 +135,8 @@ code, and code with documentation. This is a sample, not full coverage.
   `AGENTS.md` and `.agents/ARCHITECTURE.md`. A plan in `docs/plans/` needs no link
   of its own.
 - The model jobs cannot push. A separate publisher keeps one
-  `documentation/user-guide` PR and one `docs/http-api` PR. Each run carries
-  forward the PR's pending edits. The PR body lists any non-guide file it edits.
+  `documentation/user-guide` PR and one `docs/http-api` PR. Each published
+  update carries forward the PR's pending edits. The PR body lists any non-guide file it edits.
   A person checks the cumulative diff and CI, then merges.
 
 ### Limits on one run
@@ -178,8 +188,8 @@ when the writer changed nothing, so a guide already broken on `dev` fails the ru
 without using a repair.
 
 A validated patch is applied three-way to fresh `dev`. If the PR changed during
-writing or the edits conflict, resolve the conflict and rerun. A concurrent push
-cannot silently replace someone's work.
+writing or the edits conflict, reconcile the saved patch against current `dev`
+as above. A concurrent push cannot silently replace someone's work.
 
 ### Held-back changes
 

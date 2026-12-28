@@ -27,6 +27,7 @@ beforeEach(() => {
 });
 
 const typed: BrewTimelineViewModel = {
+  startingGravity: { text: "", unit: "plato" },
   title: "BAT-1", planned: "10 bbl · Dec 15, 2026", vesselId: "typed-tank",
   vessels: [
     { id: "typed-tank", name: "FV Typed", kind: "fermenter", capacity_bbl: 20 },
