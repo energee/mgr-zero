@@ -191,6 +191,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   lossBbl: { meaning: "The beer lost during the transfer.", unit: "bbl" },
   at: { meaning: "When the reading was taken, as a timestamp with an offset." },
   gravityPlato: { meaning: "The gravity reading.", unit: "plato" },
+  startingGravityPlato: { meaning: "The first gravity reading at knockout.", unit: "plato" },
   ph: { meaning: "The pH reading.", unit: "pH" },
 
   // Packaging

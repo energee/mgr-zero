@@ -1795,9 +1795,11 @@ Process readings sit in their stage. All are optional, and a blank one stays unr
 | Lauter | **Sparge water gallons**, **Pre-boil barrels** |
 | Boil | **Boil minutes** |
 | Whirlpool | **Whirlpool °F**, **Whirlpool minutes**, **Whirlpool rest minutes** |
-| Knockout | **Knockout °F** |
+| Knockout | **Knockout °F** and **Starting gravity** |
 
 Knockout holds the facts you only know at the end of the brew. **Vessel** is the tank it knocked out into, and starts at the tank chosen on Prep. **Knockout barrels** must be above zero, with at most three decimal places, and starts at the planned barrels. It cannot exceed the vessel's capacity; the reason names the limit, such as *at most 25.5 bbl into FV1*. **Brewed on** starts at today. Once all three can be recorded, Knockout shows the loss baseline, such as *Knockout 22 bbl → FV-3*.
+
+**Starting gravity** is optional. Enter it in your gravity unit (for example, 12.5 °P or 1.050 SG). MGR saves it as the tank's first reading when you record the brew. For a backdated brew, the reading goes at the end of **Brewed on** in the brewery's time zone. MGR uses it for ABV and attenuation. Later brew turns leave it alone. To fix a mistake, [correct the reading](#correct-a-reading), not the brew turn. If you leave it blank, the first gravity you log becomes the starting gravity.
 
 If the ingredient sheet is missing, choose **Ingredients pending** on **Brew day** or **Add brew turn**. Record the vessel, knockout barrels, brew date and any process readings. The tank fills and you can log fermentation readings immediately. No ingredients come out of stock, including any saved Prep pulls. Enter the actual use later [on this turn](#after-the-brew), not as another brew.
 
@@ -1809,7 +1811,7 @@ When nothing was actually used, choose **Confirm no ingredients used** instead. 
 2. every amount is a number at zero or above, and every line pulled above zero has a source;
 3. the lines pulled from each lot and bin together fit what it holds;
 4. something is pulled, or **Confirm no ingredients used** is on;
-5. Knockout has a vessel, barrels above zero and a brew date.
+5. Knockout has a vessel, barrels above zero, a brew date and either a valid **Starting gravity** or a blank gravity field.
 
 **Record brew day** freezes the plan, stamps the brew date and opens the vessel's occupancy. Unless ingredients are pending, it takes confirmed amounts out of their lots and bins. The whole action is refused, with the message above the button, when:
 
@@ -2787,7 +2789,7 @@ Some channels cannot be removed, so their rows have no **Delete**. The **Delete*
 
 *Everyone. Only Admin sets the brewery default; the personal preference is yours alone.*
 
-Your gravity unit only changes how gravity is shown and typed: in the fermentation reading form and log, and in the predicted OG and FG on a recipe. Your readings are not changed. It is the only unit you choose.
+Your gravity unit only changes how gravity is shown and typed: in **Starting gravity** at Knockout, in the fermentation reading form and log, and in the predicted OG and FG on a recipe. Your readings are not changed. It is the only unit you choose.
 
 - **Brewery default**: Admin sets it under **Settings → Production defaults → Gravity unit**. Everyone here sees it unless they choose their own.
 - **Your own**: under **Me → Gravity unit**, choose **Plato (°P)**, **Specific gravity (SG)**, or **Use brewery default**. Below it, one reading is shown in the unit you see, such as *A reading of 12.5 °P shows as 1.050 SG.*

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
-import { runCommand } from "@/lib/commands/registry";
+import { breweryToday, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import { currentFigures, fermentationState, type BatchListRow } from "@/lib/mgr/batches-view";
 
 async function plannedBrew(stock = 200) {
   const brewery = await makeBrewery();
@@ -20,6 +21,48 @@ async function plannedBrew(stock = 200) {
   const input = { batchId: batch.id, vesselId: vessel.id, initialBbl: 2, brewedOn: "2026-10-01", actuals: [actual], process: { knockoutTempF: 68, preBoilBbl: 2.4 } };
   return { brewery, brewer, owner, materialId, location, lot, recipe, version, batch, vessel, input };
 }
+
+describe("starting gravity", () => {
+  it("times today's reading at recording so a steady check 16 hours later is not Finished", async () => {
+    const f = await plannedBrew();
+    const brewedOn = await breweryToday(f.brewer);
+    const brew = await runCommand("record_brew_day", { ...f.input, brewedOn, startingGravityPlato: 12.5 }, f.brewer) as {
+      occupancy: { id: string }; record: { created_at: string };
+    };
+    const occupancyId = brew.occupancy.id;
+    const at = new Date(Date.parse(brew.record.created_at) + 16 * 3_600_000).toISOString();
+    await runCommand("record_fermentation_reading", { occupancyId, at, gravityPlato: 12.4 }, f.brewer);
+    const [batch] = await runCommand("list_batches", { readings: true }, f.brewer) as BatchListRow[];
+    const recent = batch.active_occupancies[0].recent_gravity;
+    expect(recent).toMatchObject([{ gravity_plato: 12.4 }, { at: brew.record.created_at, gravity_plato: 12.5 }]);
+    expect(fermentationState(recent)).toBe("Fermenting");
+  });
+
+  it("records one tank reading at knockout, keeps it on top-up and measures ABV from it", async () => {
+    const f = await plannedBrew();
+    const input = { ...f.input, startingGravityPlato: 20 };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const brew = await runCommand("record_brew_day", input, f.brewer, execution) as { occupancy: { id: string } };
+    expect(await runCommand("record_brew_day", input, f.brewer, execution)).toEqual(brew);
+    await expect(runCommand("record_brew_day", f.input, f.brewer, execution)).rejects.toThrow(/different payload/);
+    const turn = { ...f.input, actuals: undefined, ingredientsPending: true };
+    await expect(runCommand("record_brew_day", { ...turn, startingGravityPlato: 15 }, f.brewer)).rejects.toThrow(/first brew turn/);
+    await runCommand("record_brew_day", turn, f.brewer);
+    const occupancyId = brew.occupancy.id;
+    expect(await runCommand("list_fermentation_readings", { occupancyId }, f.brewer)).toMatchObject([
+      { gravity_plato: 20 },
+    ]);
+    await runCommand("record_fermentation_reading", { occupancyId, at: "2026-10-05T18:00:00Z", gravityPlato: 5 }, f.brewer);
+    const [batch] = await runCommand("list_batches", { readings: true }, f.brewer) as BatchListRow[];
+    expect(currentFigures(batch.og_reading, batch.active_occupancies[0].current_gravity)).toEqual({ abv: "8.9%", attenuation: "76%" });
+  });
+
+  it("leaves the tank without readings when gravity is blank", async () => {
+    const f = await plannedBrew();
+    const brew = await runCommand("record_brew_day", f.input, f.brewer) as { occupancy: { id: string } };
+    expect(await runCommand("list_fermentation_readings", { occupancyId: brew.occupancy.id }, f.brewer)).toEqual([]);
+  });
+});
 
 describe("ingredients pending", () => {
   it("fills the tank and accepts readings without using stock, then reconciles the same turn once after completion", async () => {

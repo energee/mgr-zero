@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
 import type { BrewIngredient, BrewTimelineViewModel } from "./brew-prep-view";
+import { GRAVITY_UNITS } from "./gravity-unit";
 import { materialSourceKey } from "./material-source";
 import { BREW_DAY_STAGES } from "./recipe-process-view";
 
@@ -20,6 +21,7 @@ const brewDayDraft = z.object({
   entries: z.object({
     process: z.record(z.string(), z.string()), ingredients: z.array(ingredient),
     vesselId: z.string(), initialBbl: z.string(), brewedOn: z.string(),
+    startingGravity: z.object({ text: z.string(), unit: z.enum(GRAVITY_UNITS) }),
     ingredientsPending: z.boolean(), confirmEmpty: z.boolean(),
   }).partial(),
   /** The ingredientBasis they were entered against. */
