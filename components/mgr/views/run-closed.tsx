@@ -5,6 +5,8 @@ import { PackagingMaterialHistory, PackagingMaterialCorrection } from "./packagi
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
+import { packagingBalance } from "@/lib/mgr/close-packaging-run-view";
+import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
 import type { RunClosedViewModel } from "@/lib/mgr/run-closed-view";
 
 export type { RunClosedViewModel };
@@ -27,6 +29,7 @@ export function RunClosedView({
       {E.fld("Planned", formatDate(model.plannedOn))}
       {E.fld("Closed", formatDate(model.closedAt, model.timeZone))}
       {model.bblDrawn !== undefined ? E.fld("Barrels drawn", model.bblDrawn === null ? "Not recorded" : bblExact(model.bblDrawn, 3)) : null}
+      {model.outputs ? E.info(packagingBalance(packagedBbl(model.outputs), model.bblDrawn)) : null}
       {model.lot !== undefined ? <>
         {E.fld("Lot", model.lot?.code ?? "Not recorded")}
         {model.lot ? E.fld("Packaged on", formatDate(model.lot.packaged_on)) : null}

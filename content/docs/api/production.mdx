@@ -529,7 +529,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
+Record a brew turn and its process, opening or topping up its tank. Only the first turn can include startingGravityPlato, saved as the tank's first reading. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -540,6 +540,7 @@ Record a brew turn and its process, opening or topping up its tank. Confirm actu
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `startingGravityPlato` | number | no |
 | `ingredientsPending` | boolean | no |
 
 ```bash

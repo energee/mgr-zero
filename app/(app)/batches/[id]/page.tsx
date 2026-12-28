@@ -134,6 +134,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     // One component for both tabs: a tab switch then keeps what was typed on each.
     return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} prep={shared} brewDay={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan), waterAdditions: water.reminders, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
+      startingGravity: { text: "", unit: gravityUnit.effective },
     }} />;
   }
   // A batch split over several tanks: name them all and let the brewer open one, never default to the oldest.
