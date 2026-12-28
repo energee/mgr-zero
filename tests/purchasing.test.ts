@@ -429,6 +429,7 @@ describe("purchase orders: draft, mark sent, receive", () => {
 
     const after = (await runCommand("get_purchase_order", { poId: po.id }, ctx)) as { status: string; lines: { material_id: string; qty_received: number; qty_open: number }[] };
     expect(after.status).toBe("partially_received");
+    expect(after).toMatchObject({ receipts: [{ id: receipt.receipt_id, locations: { name: wh.name }, bins: { name: "Cold" } }] });
     expect(after.lines.find((l) => l.material_id === malt.id)).toMatchObject({ qty_received: 3, qty_open: 1 });
     expect(after.lines.find((l) => l.material_id === hulls.id)).toMatchObject({ qty_received: 6, qty_open: 0 });
 

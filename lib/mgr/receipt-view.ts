@@ -24,6 +24,7 @@ export type ReceiptViewModel = {
   title: string;
   status: string;
   stillOwed: string;
+  destination?: string;
   tape: [string, string][];
   info: string;
   correction?: { href?: string };
@@ -34,6 +35,7 @@ export type ReceiptViewModel = {
 export type ReceiptSnapshot = {
   id: string; received_on: string; corrects_receipt_id?: string | null; corrected_by_receipt_id?: string | null;
   correction_reason?: string | null; location_id?: string | null; bin_id?: string | null;
+  locations?: { name: string } | null; bins?: { name: string } | null;
   qbo_bill_id?: string | null; qbo_bill_request_id?: string | null;
   qbo_bill_status?: "pending" | "pushed" | "push_failed" | null; qbo_bill_error?: string | null;
   qbo_bill_receipt_id?: string | null;
@@ -101,6 +103,7 @@ export function toPostedReceiptViewProps(po: PostedReceiptSnapshot, receiptId: s
     title: `${poNo(po.po_no)} · receipt ${formatDate(receipt.received_on)}`, backTo: poNo(po.po_no), backHref,
     status: po.status.replaceAll("_", " "), stillOwed: owed.join(" · ") || "Nothing owed",
     bill: receiptBillPresentation(receipt, billContext),
+    destination: receipt.locations && receipt.bins ? `${receipt.locations.name} / ${receipt.bins.name}` : undefined,
     tape: receipt.receipt_lines.map(count => {
       const frozen = count.purchase_uom_factor != null && count.base_uom != null;
       const quantity = frozen ? fromPacks(Number(count.qty_counted), 0, Number(count.purchase_uom_factor)) : Number(count.qty_counted);

@@ -290,19 +290,22 @@ defineQuery({
   },
 });
 
-// On hand per material at bin grain (material_bin_on_hand), optionally one
-// location or one material: Materials on hand reads it, Cycle count snapshots
-// it as qty_expected, and Receive PO starts on the bin holding the most of the
-// PO's first material (#1507).
 defineQuery({
-  name: "get_material_on_hand", description: "Material on hand by location and bin, in base units; optionally one location or one material",
-  input: z.object({ locationId: z.string().uuid().optional(), materialId: z.string().uuid().optional() }), roles: [...PURCHASING],
-  handler: (ctx, i) => completeRows("Material stock", start => {
-    let q = ctx.db.from("material_bin_on_hand").select("material_id, location_id, bin_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId);
-    if (i.locationId) q = q.eq("location_id", i.locationId);
-    if (i.materialId) q = q.eq("material_id", i.materialId);
-    return q.order("material_id").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1);
-  }),
+  name: "get_material_on_hand", description: "Material on hand by location and bin, in base units. Filters for location, one material and a set of materials apply together.",
+  input: z.object({
+    locationId: z.string().uuid().optional(), materialId: z.string().uuid().optional(),
+    materialIds: z.array(z.string().uuid()).min(1).optional(),
+  }), roles: [...PURCHASING],
+  handler: (ctx, i) => {
+    const read = (ids?: string[]) => completeRows("Material stock", start => {
+      let q = ctx.db.from("material_bin_on_hand").select("material_id, location_id, bin_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId);
+      if (i.locationId) q = q.eq("location_id", i.locationId);
+      if (i.materialId) q = q.eq("material_id", i.materialId);
+      if (ids) q = q.in("material_id", ids);
+      return q.order("material_id").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1);
+    });
+    return i.materialIds ? inChunks([...new Set(i.materialIds)], read) : read();
+  },
 });
 
 const poLine = z.object({
@@ -460,7 +463,7 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("seq").range(start, start + PAGE_SIZE - 1)),
       completeRows("Purchase order balances", start => ctx.db.from("po_open_balances").select("po_line_id, qty_received, qty_open", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("po_line_id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
+      completeRows("Purchase receipts", start => ctx.db.from("receipts").select("id, received_on, received_by, note, corrects_receipt_id, correction_reason, location_id, bin_id, locations(name), bins(name), qbo_bill_id, qbo_bill_request_id, qbo_bill_status, qbo_bill_error", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("po_id", i.poId).order("received_on").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     if (!po) throw new CommandError("purchase order not found", 404, "not_found");

@@ -43,7 +43,7 @@ type Po = {
 };
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
-type OnHand = { location_id: string; bin_id: string; qty: number };
+type OnHand = { material_id: string; location_id: string; bin_id: string; qty: number };
 type QboHealth = { connected: boolean; realmId?: string; purchaseAccountId: string | null };
 
 const getPurchaseOrderPageData = cache(async function getPurchaseOrderPageData(id: string, receipt?: string, correctReceipt?: string) {
@@ -86,13 +86,12 @@ export default async function PurchaseOrderPage({ params, searchParams }: Props)
       lines={po.correction_lines} locations={locations} bins={bins} onHand={[]} today={po.correction_receipt.received_on}
       model={{ title, state: "correction", locationId: po.correction_receipt.location_id ?? "", binId: po.correction_receipt.bin_id ?? "", status: `Received ${formatDate(po.correction_receipt.received_on)}`, backHref: receiptHref(`/purchase-orders/${po.id}`, correctReceipt) }} />;
   }
-  // Receive starts on the bin holding the most of the PO's first open material.
-  const firstMaterial = receiveMode(po.status) === "receive" ? po.lines.find(line => line.qty_open > 0)?.material_id : undefined;
+  const materialIds = receiveMode(po.status) === "receive" ? po.lines.filter(line => line.qty_open > 0).map(line => line.material_id) : [];
   // A draft with a label line reads the brewery's label prices for its break note.
   const labelDraft = po.status === "draft" && po.lines.some(line => line.material?.label_for);
   const [locations, bins, today, onHand, labelPrices] = await Promise.all([
     runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx), breweryToday(ctx),
-    firstMaterial ? runCommand("get_material_on_hand", { materialId: firstMaterial }, ctx) : [],
+    materialIds.length ? runCommand("get_material_on_hand", { materialIds }, ctx) : [],
     labelDraft ? runCommand("get_brewery", {}, ctx) : null,
   ]) as [Location[], Bin[], string, OnHand[], LabelPrices | null];
   const lineById = new Map(po.lines.map(line => [line.id, line]));

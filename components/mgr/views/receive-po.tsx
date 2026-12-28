@@ -32,6 +32,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   const correcting = mode === "correct";
   const receiving = mode === "receive" || correcting;
   const touchedLots = useTouchedLines(false);
+  const location = model.locations?.find(item => item.id === model.locationId);
+  const bin = model.bins?.find(item => item.id === model.binId);
   let verb: ReactNode = null;
   if (receiving) verb = E.pin(<IrreversibleSubmit label={correcting ? "Correct receipt" : "Receive purchase order"} submitting={submitting} reason={receiveReason(model)} />);
   else if (mode === "draft") verb = E.pin(E.submit("Mark sent", { submitting }));
@@ -114,6 +116,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
       </fieldset>
       {receiving && <aside aria-label="Receipt preview" className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-6">
         {E.group(correcting ? "Correction preview" : "Receipt preview")}
+        {location && bin && E.fld("Received into", `${location.name} / ${bin.name}`)}
         {(model.lines ?? []).map(line => {
           if (correcting || line.due === undefined) return null;
           const count = String(line.qty);
