@@ -105,7 +105,7 @@ describe("Today states", () => {
     ] });
     expect(rows.map(row => row.verb)).toEqual(["Complete transfer", "Ship"]);
   });
-  it("marks a run left open past its planned day Overdue and links to the run", () => {
+  it("links to planned brews and runs and marks them Overdue only the following brewery day", () => {
     const run: TodayItem = {
       ...item("run-1", "2026-10-07T04:00:00Z", "packaging_overdue"),
       subjectType: "packaging_run", safeLabel: "RUN-0007 · Hazy IPA",
@@ -116,6 +116,11 @@ describe("Today states", () => {
       verb: "View run", href: "/packaging/run-1", icon: "package",
     });
     expect(todayWorkflow([run]).actions).toEqual([{ command: "get_packaging_run", label: "Review packaging run" }]);
+    const brew: TodayItem = { ...run, reason: "brew_due", subjectType: "batch", subjectId: "b1", safeLabel: "B-0001", href: "/batches/b1", detail: "planned Oct 7, 2026" };
+    const rows = (at: string) => toTodayViewProps({ items: [brew, run], timeZone, now: new Date(at) }).rows;
+    expect(rows("2026-10-08T03:59:59Z").map(row => row.overdue)).toEqual([undefined, undefined]);
+    expect(rows("2026-10-08T04:00:00Z")).toMatchObject([{ state: "Brew due", overdue: true, verb: "View batch" }, { state: "Packaging due", overdue: true }]);
+    expect(todayWorkflow([brew]).actions).toEqual([{ command: "get_brew_day", label: "Review batch" }]);
   });
   it("names uninvoiced shipped beer, and offers Add to route only where the row links there", () => {
     const shipped: TodayItem = {
