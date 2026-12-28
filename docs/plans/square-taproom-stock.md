@@ -254,8 +254,8 @@ difference.
   and writes the case amount that leaves the rounded result. Rounding then never
   builds up.
 - A refund adds nothing back. It offsets the next sale. If the 4-pack goes back
-  on the shelf and no sale follows before the count, Admin or Warehouse records
-  an adjustment first, because a count cannot be above recorded stock.
+  on the shelf and no sale follows before the count, a count above recorded
+  stock flags the extra for Warehouse without adding it to stock.
 
 **The count accepts cases plus loose 4-packs.** Ask the owner again before building
 this: on 2026-12-26 they kept counts in whole cases, with an opened case counted as

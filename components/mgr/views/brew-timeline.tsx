@@ -3,8 +3,8 @@
 // stage heads with its recipe target and holds its ingredients (one tap
 // confirms a row as pulled; Edit opens the same packs + loose field Prep uses)
 // and its process readings; Edit also picks a source when stock is given.
-// Knockout carries the vessel, barrels, brew date and knockout °F in one row on
-// desk. On a phone the stages fold so one is open at a time, each heading
+// Knockout includes the tank's optional first gravity reading.
+// On a phone the stages fold so one is open at a time, each heading
 // saying how many of its ingredients are confirmed; from md up all show. Confirm
 // all confirms every row at once; Record brew day stays in reach at the foot of
 // a phone (BrewFooter), and Change plan is folded below. What happens after
@@ -24,6 +24,7 @@ import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
+import { gravityPlaceholder, gravityUnitShort, INVALID_GRAVITY, parseGravity } from "@/lib/mgr/gravity-unit";
 import { packs } from "@/lib/mgr/pack-qty";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { processFields } from "./brew-day";
@@ -54,6 +55,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
   const vessel = value.vessels.find(item => item.id === value.vesselId);
   const open = currentStage(value), reason = timelineReason(value);
   const errors = processErrors(value.process);
+  const { text, unit } = value.startingGravity;
   const reading = (key: string) => <Fragment key={key}>{E.edit(processLabel[key], value.process[key] ?? "", "number", undefined, { id: `${id}-${key}`, error: errors[key], disabled: locked, step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>;
   const ingredient = (row: BrewIngredient) => {
     const choices = sourceChoices(value.sources ?? [], row.materialId);
@@ -98,6 +100,12 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
               <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
               ...stage.process.map(reading),
             )}
+            {E.edit(`Starting gravity (${gravityUnitShort(unit)}) · optional`, text, "text", undefined, {
+              id: id + "-gravity", disabled: locked, inputMode: unit === "sg" ? "decimal" : undefined, placeholder: gravityPlaceholder(unit),
+              onChange: text => change({ startingGravity: { text, unit } }),
+              error: parseGravity(text, unit) === INVALID_GRAVITY ? `Enter a gravity like ${gravityPlaceholder(unit)} or leave it blank.` : undefined,
+              help: "Saves the tank’s first reading for ABV and attenuation.",
+            })}
             {knockoutReady(value)
               ? E.tape([[<>Knockout {value.initialBbl} bbl {E.arrow()} {vessel?.name}</>, "loss baseline"]])
               : E.fld("Knockout baseline", "Shows once the vessel, barrels and brew date can be recorded")}

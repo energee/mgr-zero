@@ -60,6 +60,7 @@ it.each([
   { quantity: "", status: "No count entered yet.", counted: 0 },
   { quantity: "0", status: "Count entered: 0.", counted: 1 },
   { quantity: "3", status: "Matches recorded stock.", counted: 1 },
+  { quantity: "4", status: "1 more than recorded. Warehouse will check.", counted: 1 },
   { quantity: "2", status: "Count entered: 2.", counted: 1 },
 ])("distinguishes an explicit physical count of $quantity from unanswered stock", ({ quantity, status, counted }) => {
   const initial = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 3 }] }, null);
@@ -93,6 +94,17 @@ it("keeps correction permission and explicit slot suppression in the shared page
   expect(render("warehouse")).not.toContain("Correct count");
   expect(render("admin")).not.toContain("Record count");
   expect(render("admin")).not.toContain("Open count");
+});
+
+it("distinguishes the physical excess from stock open to correction", () => {
+  const state = correctionStateFromReceipt("saved-count", [{
+    id: "extra", sku_name: "Amber", bin_name: "Cold", lot_id: null, lot_code: null,
+    qty_before: 2, qty_counted: 2, excess_counted: 30,
+  }]);
+  const html = renderToStaticMarkup(createElement(WeeklyCountCorrectionView, { state, open: true }));
+  expect(html).toContain("Cold · counted 30 of 2 recorded");
+  expect(html).toContain("Only correct this row if there was a shortage");
+  expect(html).toContain("until the next count");
 });
 
 it("#1382 labels count corrections by their saved lot code without displaying the lot UUID", () => {
@@ -222,7 +234,7 @@ it("#1117 allows recording an empty count while disabling empty-stock printing",
   expect(html).toMatch(/<button(?![^>]*\sdisabled="")[^>]*type="submit"[^>]*>Record count<\/button>/);
 });
 
-it.each(["", "-1", "1.5", "1e1", "4"])("#1117 disables invalid draft submission and associates field errors for %j", (quantity) => {
+it.each(["", "-1", "1.5", "1e1"])("#1117 disables invalid draft submission and associates field errors for %j", (quantity) => {
   const initial = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: [{ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "brand", brand_name: "Brand", bbl_per_unit: .5, lot_id: null, qty_before: 3 }] }, null);
   const state = updateCountQuantity(initial, initial.draft.lines[0].key, quantity);
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York" }));
@@ -320,7 +332,7 @@ it("explains a count put back after a reload without waiting for a touch, and le
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["a", "b"].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Keg", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   state = updateCountQuantity(state, state.draft.lines[0].key, "5");
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: {}, timeZone: "America/New_York", onQuantity: () => {} }));
-  expect(html).toContain("counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).toContain("1 more than recorded. Warehouse will check.");
   expect(html).not.toContain("Count every displayed bucket explicitly");
 });
 
@@ -335,8 +347,10 @@ it("tells Taproom exactly which stock is over, by the lot code Warehouse looks u
   let state = countDraftFromSnapshot({ location_id: "taproom", counted_on: "2026-09-12", prior_count: null, revision: "captured", lines: ["private-lot-id", null].map(lot_id => ({ bin_id: "cold", bin_name: "Cold", sku_id: "keg", sku_name: "Amber · Sixtel", brand_id: "amber", brand_name: "Amber", bbl_per_unit: 0.5, lot_id, qty_before: 4 })) }, { prior_count: null, expected_bbl: null, reason: "no_pos_coverage", rows: [] });
   for (const line of state.draft.lines) state = updateCountQuantity(state, line.key, "5");
   const html = renderToStaticMarkup(createElement(WeeklyCountDraftView, { state, roles: ["taproom"], lotLabels: { [state.draft.lines[0].key]: "A12" }, timeZone: "America/New_York" }));
-  expect(html).toContain("Amber · Sixtel · Cold · Lot A12: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
-  expect(html).toContain("Amber · Sixtel · Cold · Untracked: counted 5, recorded 4, 1 over. Ask Warehouse to investigate.");
+  expect(html).toContain("Lot A12");
+  expect(html).toContain("Untracked");
+  expect(html).not.toContain('aria-invalid="true"');
+  expect(html).toContain("2 of 2 counted");
 });
 
 it("gives the saved count an anchor, so a history link lands on it and not on the list just clicked", () => {

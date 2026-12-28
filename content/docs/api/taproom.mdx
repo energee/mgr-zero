@@ -19,14 +19,23 @@ A matching count is saved without movements. A shortage posts depletion at that 
 Taproom channel's tax treatment and volume frozen at posting, or destruction when you classify it so. POS
 never changes the posting.
 
-Omitted, duplicate, extra, fractional, negative, overcount, historical and same-day repeat submissions are
-refused. Changed stock, a new prior count or a new brewery-local date needs a fresh snapshot.
+Send the actual `qtyCounted` even above recorded stock. For that bucket the receipt keeps `qty_counted`
+at `qty_before` and puts the physical quantity in `excess_counted`. No movement is posted. History reports
+the extra units as `excess_units`. Warehouse and Admin see each excess from the latest count per location
+as a `taproom_excess` row in `get_today`.
+
+Omitted, duplicate or extra buckets, fractional or negative quantities, historical dates and same-day
+repeat submissions are refused. Changed stock, a new prior count or a new brewery-local date needs a fresh snapshot.
 
 A count or correction that lowers a beer's stock below its open kegs on tap at the location is refused. The
 error names the kegs and the stock left. Kick the empty kegs first, or count the kegs still on tap. Only the
 bins being counted are checked, and when the taproom bin is one of them, that bin alone.
 
 `correct_taproom_count` lets an Admin replace only the latest uncorrected count, once.
+
+An excess note cannot be edited or cleared by resubmitting the recorded amount.
+Only send a correction for that bucket if the actual count was below recorded stock.
+Correcting a different bucket keeps the excess notice until the next count.
 
 - Send changed sold quantities in either direction, as whole units from zero through the line's frozen
   quantity before the count, with a reason. Destroyed lines cannot change.
@@ -429,7 +438,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Persist matching counts without movements; shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete, duplicate and overcounts are refused, and so is a count that takes a beer below its own kegs on tap: kick the empty ones first
+Save today's complete explicit-bucket count of remaining whole packaged units using the prepared revision; partial kegs count as one until gone. Matches and excesses leave stock unchanged. Excesses keep the physical count for Warehouse on Today. Shortages post sold depletion by default or destruction when explicitly classified. Stale, incomplete and duplicate counts are refused, and so is a count that takes a beer below its own kegs on tap: kick the empty ones first
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -147,10 +147,9 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
       {state.draft.lines.length === 0 && E.blank("No stock is recorded at this taproom. Record count saves a count of zero for today. Your next count compares against it.")}
       <fieldset disabled={locked} className="contents">
         {groups.map(group => ({ ...group, rows: group.rows.filter(({ line }) => !hidden?.has(line.key)) })).filter(group => group.rows.length > 0).map(group => <Fragment key={group.brandId}>{E.group(group.brandName)}{group.rows.map(({ line, row }) => {
-          const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: !onlyRoles(roles, ["taproom"]) });
-          // Warehouse looks stock up by lot code, so a count above recorded stock names it for every role, as the printed label does.
-          const lot = savedLineDetail({ bin_name: null, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: false, showLotCode: true }) || "Untracked";
-          const quantityError = countQuantityError(line, lot);
+          const quantityError = countQuantityError(line);
+          const over = !quantityError && Number(line.quantity) > line.qtyBefore;
+          const where = savedLineDetail({ bin_name: line.binName, lot_id: line.lotId, lot_code: lotLabels[line.key] ?? null }, row, { showBin: !sharedBin, showLotCode: over || !onlyRoles(roles, ["taproom"]) });
           // A blank waits until its row is touched. A typed or put-back count says what is wrong at once.
           const error = line.quantity !== "" || touched.shown(row - 1) ? quantityError : undefined;
           const short = isShortage(line) ? line.qtyBefore - Number(line.quantity) : 0;
@@ -158,6 +157,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           if (line.quantity !== "") {
             if (quantityError) countStatus = "Check this count.";
             else if (Number(line.quantity) === line.qtyBefore) countStatus = "Matches recorded stock.";
+            else if (over) countStatus = `${Number(line.quantity) - line.qtyBefore} more than recorded. Warehouse will check.`;
             else countStatus = `Count entered: ${Number(line.quantity)}.`;
           }
           // The controls are named by what the row shows: the package, then its bin and lot as drawn.
@@ -165,13 +165,13 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
           // On a phone the controls take their own line, so the name and its facts keep the full width.
           // A counted bucket's name goes quiet, so the ones still to count stand out.
           return <div key={line.key} className={cn("max-md:[&_[data-slot=item-actions]]:basis-full max-md:[&_[data-slot=item-actions]]:w-full", !quantityError && "[&_[data-slot=item-title]]:font-normal [&_[data-slot=item-title]]:text-muted-foreground")}>
-            {E.row(packageName(line.brandName, line.skuName), [where, `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
+            {E.row(packageName(line.brandName, line.skuName), [where, over && !line.lotId && "Untracked", `recorded ${line.qtyBefore}`].filter(Boolean).join(" · "), <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
               {short > 0 && <span aria-label={`${short} short of recorded`} className="text-sm tabular-nums text-muted-foreground">{`−${short}`}</span>}
               <div className="[&_[data-slot=button-group]>*]:min-h-11 [&_[data-slot=button-group]>button]:min-w-11 max-md:[&_[data-slot=button-group]>input]:flex-1">
                 {E.edit("Physical count", line.quantity, "number", undefined, {
                   id: `${formId}-${row - 1}`, "aria-label": `Physical count · ${named}`,
                   "aria-describedby": `${formId}-${row - 1}-status`,
-                  min: 0, max: line.qtyBefore, step: "1", inputMode: "numeric", placeholder: "Blank", required: true,
+                  min: 0, step: "1", inputMode: "numeric", placeholder: "Blank", required: true,
                   "aria-invalid": state.attempt.kind === "error" || undefined, error,
                   onBlur: () => touched.touch(row - 1),
                   onChange: value => changeQuantity(line.key, value),
@@ -236,7 +236,8 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
       {state.lines.map((line, index) => <div key={line.id} className="grid gap-2 rounded-xl border p-3 md:grid-cols-[1fr_8rem] md:items-end">
         <div>
           <p className="font-medium">{line.sku_name ?? "Saved SKU"}</p>
-          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.qty_counted} of ${line.qty_before} recorded`}</p>
+          <p className="text-sm text-muted-foreground">{`${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })} · counted ${line.excess_counted ?? line.qty_counted} of ${line.qty_before} recorded`}</p>
+          {line.excess_counted != null && <p className="text-sm text-muted-foreground">Stock stayed at {line.qty_before}. Only correct this row if there was a shortage. Otherwise the excess notice stays on Today until the next count.</p>}
         </div>
         {E.edit("Corrected units", line.quantity, "number", undefined, { onChange: (nextValue: string) => { const value = nextValue; if (onQuantity) onQuantity(line.id, value); else setInternalState(current => updateCorrectionQuantity(current, line.id, value)); }, id: `correction-${state.countId}-${index}`, "aria-label": `Corrected units · ${line.sku_name ?? "Saved SKU"} · ${savedLineDetail(line, index + 1, { showBin: true, showLotCode: true })}`, disabled: locked || line.movement_type === "destruction" || line.qty_before === 0, min: 0, max: line.qty_before, step: "1", inputMode: "numeric" })}
         {line.movement_type === "destruction" && <p className="text-sm text-muted-foreground">Destroyed shortages cannot be corrected.</p>}

@@ -51,6 +51,7 @@ it("draws both tabs of a planned batch with one component, so a tab switch keeps
 });
 
 const saved: BrewTimelineViewModel = {
+  startingGravity: { text: "", unit: "plato" },
   title: "B-0012", planned: "10 bbl · Dec 15, 2026", vesselId: "fv1", targets: {}, later: [], initialBbl: "10", brewedOn: "2026-12-24", process: {},
   vessels: [{ id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 20 }, { id: "fv2", name: "FV2", kind: "fermenter", capacity_bbl: 20 }],
   ingredients: [{ key: "malt", name: "Malt", materialId: "m", stage: "mash", plan: 10, unit: "lb", packSize: 1, packs: "9", loose: "0",
