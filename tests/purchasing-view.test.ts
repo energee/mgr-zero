@@ -616,7 +616,7 @@ describe("Materials", () => {
     expect(html).toContain("Preview count");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record count");
-    expect(html).toContain('aria-label="Actual material"');
+    expect(html).toMatch(/<input[^>]*aria-label="Actual material"/);
     expect(html).toContain("kg");
     // The material name is read-only, not a navigation link.
     expect(html).not.toMatch(/<a[^>]*>Actual material</);
