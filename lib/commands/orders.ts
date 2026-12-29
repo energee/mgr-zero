@@ -12,7 +12,7 @@ import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
 import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
-import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
+import { breweryToday, cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, runCommand, CommandError } from "./registry";
 
 const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
@@ -534,18 +534,19 @@ async function invoicePushFacts(ctx: Ctx, invoiceIds: string[]) {
 }
 
 defineQuery({
-  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks",
+  name: "list_invoices", description: "Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices, overdue invoices or documents not sent to QuickBooks",
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
+    status: z.enum(["unpaid", "overdue", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. overdue: unpaid invoices whose due date is before today in the brewery's time zone. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR (for a credit memo, on the sale it credits)"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.customerId) q = q.eq("customer_id", i.customerId);
     // The computed field reuses ledger totals and push ownership before either paging mode.
-    if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
+    if (i.status === "unpaid" || i.status === "overdue") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
       .eq("invoice_has_unpaid_balance", true);
+    if (i.status === "overdue") q = q.lt("due_on", await breweryToday(ctx));
     // The computed field holds the payments for which start_qbo_push refuses a document.
     if (i.status === "unsent") q = q.in("qbo_sync_status", ["pending", "push_failed"]).is("written_off_at", null)
       .eq("invoice_has_mgr_payment", false);
@@ -568,18 +569,22 @@ defineQuery({
   },
 });
 
-/** Whether a sale these credited lines belong to has an unvoided payment recorded
- *  in MGR. start_qbo_push refuses a new push of its credit memo. */
-async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
-  const lines = await inChunks(creditedLineIds, async batch => (await unwrap(ctx.db.from("invoice_lines")
-    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []);
-  const paidSales = await inChunks([...new Set(lines.map(line => line.invoice_id))], async batch => (await unwrap(ctx.db.from("invoice_totals")
-    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []);
-  return paidSales.length > 0;
+/** Follow the original line in either direction. A memo can cover several lines of one sale. */
+async function invoiceRelations(ctx: Ctx, kind: QboInvoiceIdentity["kind"], lines: { id: string | null; credited_invoice_line_id: string | null }[]) {
+  const memo = kind === "credit_memo";
+  const ids = lines.flatMap(line => (memo ? line.credited_invoice_line_id : line.id) ?? []);
+  const matches = await inChunks(ids, batch => completeRows("Related invoice lines", start => ctx.db.from("invoice_lines")
+    .select("id, invoices!inner(id, invoice_no, kind)", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+    .in(memo ? "id" : "credited_invoice_line_id", batch).order("id").range(start, start + PAGE_SIZE - 1)));
+  const documents = new Map(matches.map(({ invoices }) => [invoices.id, invoices]));
+  // A local payment on the sale prevents pushing its credit memo to QuickBooks.
+  const paidSales = memo ? await inChunks([...documents.keys()], async batch => (await unwrap(ctx.db.from("invoice_totals")
+    .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []) : [];
+  return { relatedDocuments: [...documents.values()], creditedSalePaid: paidSales.length > 0 };
 }
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. relatedDocuments lists the id, kind and invoice_no of each linked credit memo or, for a credit memo, the invoice it credits. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -597,9 +602,9 @@ defineQuery({
       unwrap(ctx.db.from("invoice_totals").select("local_credit_cents").eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
     ]);
     if (!invoice) throw new Error("Invoice not found");
-    const [staffLinks, salePaid, lastPayment] = await Promise.all([
+    const [staffLinks, relations, lastPayment] = await Promise.all([
       invoiceStaffLinks(ctx, [invoice]),
-      creditedSalePaid(ctx, invLines.flatMap(line => line.credited_invoice_line_id ?? [])),
+      invoiceRelations(ctx, invoice.kind, invLines),
       // Record payment starts on the method this customer last paid with, on any invoice;
       // a voided payment was a mistake and never sets it (#1506).
       unwrap(ctx.db.from("invoice_payments").select("method, invoices!inner(customer_id), invoice_payment_voids(id)")
@@ -610,7 +615,7 @@ defineQuery({
     const push = pushes.get(invoice.id);
     return { invoice, lines: invLines, payments,
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
-      localCreditCents: totals!.local_credit_cents!, creditedSalePaid: salePaid,
+      localCreditCents: totals!.local_credit_cents!, ...relations,
       hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };

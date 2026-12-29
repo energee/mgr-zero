@@ -1,6 +1,7 @@
 // tests/invoices-unpaid-filter.test.ts — list_invoices({ status: "unpaid" })
 // keeps only invoices that still owe money, in the query, across pages (#1516).
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
+import { unpaidInvoices } from "@/app/(app)/invoices/invoice-data";
 import { admin, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
@@ -71,6 +72,40 @@ it("counts only owing and unknown provider balances before numbered pagination",
   const page = await runCommand("list_invoices", { status: "unpaid", page: 2, limit: 2 }, staff) as Page;
   expect(page.total).toBe(Object.keys(owed).length);
   expect(page.rows.map(row => row.id)).toEqual([owed.qboOwedMarkedPaid, owed.qboUnknown]);
+});
+
+it("filters before paging at brewery midnight and carries an unknown balance across pages", async () => {
+  const b = await makeBrewery();
+  const ctx = await makeStaffCtx(b.id, "sales");
+  const { customerId } = await seedCustomer(b.id);
+  const other = await seedCustomer(b.id, { name: "Other buyer" });
+  await admin.from("breweries").update({ timezone: "America/New_York" }).eq("id", b.id).throwOnError();
+  const bill = (due_on: string, overrides = {}) => ({
+    brewery_id: b.id, customer_id: customerId, kind: "invoice" as const, due_on, issued_on: "2026-10-01",
+    qbo_invoice_id: id(), qbo_sync_status: "pushed" as const, qbo_balance_cents: 4500, ...overrides,
+  });
+  const earlier = id(), unknown = id();
+  await admin.from("invoices").insert([
+    bill("2026-10-18", { id: earlier, created_at: "2026-10-20T16:00:00Z" }),
+    bill("2026-10-17", { id: unknown, qbo_invoice_id: "unknown", qbo_balance_cents: null, created_at: "2026-10-20T15:00:00Z" }),
+    bill("2026-10-19"), bill("2026-10-20"), bill("2026-10-18", { qbo_balance_cents: 0 }),
+    bill("2026-10-18", { customer_id: other.customerId }),
+  ], { defaultToNull: false }).throwOnError();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-10-20T03:59:00Z"));
+    const filter = { status: "overdue", customerId, limit: 1 };
+    const first = await runCommand("list_invoices", { ...filter, page: 1 }, ctx) as NonNullable<Parameters<typeof unpaidInvoices>[3]>;
+    expect(first).toMatchObject({ total: 2, rows: [{ id: earlier }] });
+    expect(await runCommand("list_invoices", { ...filter, cursor: first.nextCursor }, ctx)).toMatchObject({ rows: [{ id: unknown }] });
+    expect(await unpaidInvoices(ctx, customerId, "overdue", first)).toEqual({ cents: null, invoices: 2 });
+    expect(await unpaidInvoices(ctx, customerId, "unpaid")).toEqual({ cents: null, invoices: 4 });
+    expect(await unpaidInvoices(ctx, other.customerId, "overdue")).toEqual({ cents: 4500, invoices: 1 });
+    vi.setSystemTime(new Date("2026-10-20T04:00:00Z"));
+    expect(await runCommand("list_invoices", { ...filter, page: 1 }, ctx)).toMatchObject({ total: 3 });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("lists every invoice without the filter", async () => {

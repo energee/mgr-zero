@@ -86,7 +86,7 @@ export function InvoiceView({
   /** The closing Correct a shipment control. Omitted: the inert Return button; null: no section. */
   correction?: ReactNode;
   questionAction?: ReactNode | ((question: InvoiceQuestionView) => ReactNode);
-  /** The Payments section's Record payment control. Omitted: the inert button when the model takes a payment (paymentBalanceCents set); null: none. */
+  /** Record payment below the balance. Omitted: an inert button on eligible invoices; null: none. */
   recordPayment?: ReactNode;
   /** The control on each unvoided payment. Omitted: the inert Void button; null: none. */
   paymentAction?: ReactNode | ((payment: InvoicePaymentView) => ReactNode);
@@ -129,7 +129,10 @@ export function InvoiceView({
             <FactsGrid facts={model.facts} />
           </section>
         </div>
-        <PriceSummary model={model.summary} />
+        <div className="flex min-w-0 flex-col gap-3">
+          <PriceSummary model={model.summary} />
+          {record}
+        </div>
       </div>
 
       <section aria-labelledby="invoice-lines" className="border-t pt-5">
@@ -178,30 +181,25 @@ export function InvoiceView({
         </ul>
       </section>
 
-      {model.payments.length || record ? (
+      {model.payments.length > 0 && (
         <section aria-labelledby="invoice-payments" className="border-t pt-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="invoice-payments" className={H2}>Payments</h2>
-            {record}
-          </div>
-          {model.payments.length ? (
-            <ul className="mt-1 divide-y">
-              {model.payments.map((p) => (
-                <li key={p.key}>
-                  {E.row(
-                    p.amount,
-                    <>
-                      {[`Received ${p.receivedOn}`, p.method, p.reference].filter(Boolean).join(" · ")}
-                      {p.voidReason ? <span className="block">Voided: {p.voidReason}</span> : null}
-                    </>,
-                    p.voidReason ? E.status("Voided") : paymentControl(p),
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <h2 id="invoice-payments" className={H2}>Payments</h2>
+          <ul className="mt-1 divide-y">
+            {model.payments.map((p) => (
+              <li key={p.key}>
+                {E.row(
+                  p.amount,
+                  <>
+                    {[`Received ${p.receivedOn}`, p.method, p.reference].filter(Boolean).join(" · ")}
+                    {p.voidReason ? <span className="block">Voided: {p.voidReason}</span> : null}
+                  </>,
+                  p.voidReason ? E.status("Voided") : paymentControl(p),
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
-      ) : null}
+      )}
 
       {hasAccounting ? (
         <section aria-labelledby="invoice-accounting" className="flex flex-col gap-3 border-t pt-5">
