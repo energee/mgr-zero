@@ -30,7 +30,7 @@ vi.mock("react", async original => {
     useCallback: (callback: unknown) => callback,
   };
 });
-const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 const action = vi.hoisted(() => ({ busy: false, blocked: false, pending: null, error: null as string | null, setError: vi.fn(), run: vi.fn() }));
 const context = { actorId: "11111111-1111-4111-8111-111111111111", breweryId: "22222222-2222-4222-8222-222222222222" };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -151,15 +151,15 @@ it("captures one reading before React rerenders and does not let a second submit
   response.resolve({});
   await pending;
   expect(readOutbox(localStorage)).toEqual([]);
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
-  expect(router.push).not.toHaveBeenCalledWith("/cellar");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).not.toHaveBeenCalledWith("/cellar");
 });
 
 it("refreshes after Save and next tank, so Back does not show the saved tank as still due", async () => {
   prepareReading();
   vi.mocked(command).mockResolvedValueOnce({});
   await reading().props.children.props.onSubmit(event(true));
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
   expect(router.refresh).toHaveBeenCalledOnce();
 });
 
@@ -182,7 +182,17 @@ it("still goes on to the next tank when Save and next tank is finished by Retry"
   vi.mocked(command).mockResolvedValueOnce({});
   await reading().props.children.props.onSubmit(event());
   expect(readOutbox(localStorage)).toEqual([]);
-  expect(router.push).toHaveBeenCalledWith("/cellar/next/reading");
+  expect(router.replace).toHaveBeenCalledWith("/cellar/next/reading");
+});
+
+it("takes the finished reading sheet out of history, so Back never reopens it blank (#2808)", async () => {
+  prepareReading();
+  vi.mocked(command).mockResolvedValueOnce({});
+  await reading().props.children.props.onSubmit(event());
+  prepareReading();
+  reading().props.onOpenChange(false);
+  expect(router.replace.mock.calls).toEqual([["/cellar"], ["/cellar"]]);
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 it("locks a loss allocation before render and does not reinterpret an uncertain response as a fresh allocation", async () => {

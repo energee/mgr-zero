@@ -7,6 +7,8 @@
 // refused here rather than dropped: parseGravity answers INVALID_GRAVITY, the
 // field says so and Save stays disabled, so a mistyped gravity cannot save a
 // reading that silently has none.
+// Every way out replaces this address (#2808): left in history, Back would reopen
+// a finished sheet blank, ready to save a second reading.
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -123,7 +125,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
     if (next && !observedAt) initializeObservation();
     if (!next) {
       reset();
-      if (returnHref) router.push(returnHref);
+      if (returnHref) router.replace(returnHref);
     }
   }
 
@@ -137,7 +139,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         setOpenState(false);
         reset();
         const href = goNext.current && nextHref ? nextHref : returnHref;
-        if (href) router.push(href);
+        if (href) router.replace(href);
         router.refresh();
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Offline outbox could not be read.");
@@ -160,7 +162,7 @@ export function ReadingForm({ occupancyId, identity, unit, timeZone, roles, prio
         const href = goNext.current && nextHref ? nextHref : returnHref;
         setOpenState(false);
         reset();
-        if (href) router.push(href);
+        if (href) router.replace(href);
         router.refresh();
         return;
       }
