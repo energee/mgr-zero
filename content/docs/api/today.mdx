@@ -35,7 +35,8 @@ Some rows carry extra fields:
   subjects and for a taproom transfer, and chat never carries it.
 - On `list_work`, a row whose subject is an order carries `orderId`. Other rows,
   such as an invoice question or a refused delivery, leave it out.
-- A row for a customer carries `customerName`.
+- A row for a customer carries `customerName`. A taproom transfer order carries
+  its destination there instead, as `Taproom transfer to` and the taproom's name.
 - A purchase order row carries `poNumber` and `supplierName`.
 - A route's own row carries `routeState`: `planned`, `in_progress` or
   `ready_to_return`. A `delivery_next` row does not.
