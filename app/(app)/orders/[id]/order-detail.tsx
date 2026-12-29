@@ -41,6 +41,8 @@ export async function OrderDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getOrderPageData(id);
   const { order, lines, events, eventSkus, atp, deposits, shipment } = snapshot as { order: Order; lines: OrderLine[]; events: OrderEvent[]; eventSkus: OrderSnapshot["eventSkus"]; atp: Atp[]; deposits: OrderSnapshot["deposits"]; shipment: { deliveries: { outcome: DeliveryOutcome | null }[]; invoices: NonNullable<OrderSnapshot["invoice"]>[] } | null };
   const canSell = canRun(ctx, "confirm_order"), canFulfill = canRun(ctx, "record_pick");
+  // Warehouse may cancel a taproom transfer, but not a customer's order; cancel_order refuses it in the database too.
+  const canCancel = order.kind === "taproom_transfer" ? canRun(ctx, "cancel_order") : canSell;
   // Lines change in place where adjust_order_lines may run: Admin or Sales, confirmed or picked.
   const editable = canSell && orderAllows("adjust_order_lines", order.status);
   const editsDetails = canRun(ctx, "set_order_date_and_po") && orderAllows("set_order_date_and_po", order.status);
@@ -75,7 +77,7 @@ export async function OrderDetail({ id }: { id: string }) {
         detailsEdit={editsDetails
           ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}
-        footer={<CancelOrderAction canSell={canSell} orderId={order.id} status={order.status} />}
+        footer={<CancelOrderAction canCancel={canCancel} orderId={order.id} status={order.status} />}
       />
     </OrderActionScope>
   );

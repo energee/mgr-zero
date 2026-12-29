@@ -139,9 +139,10 @@ defineCommand({
 });
 
 defineCommand({
-  name: "cancel_order", description: "Cancel an unshipped order and release its allocations",
+  name: "cancel_order", description: "Cancel an unshipped order and release its allocations; Warehouse may cancel only a taproom transfer",
   compensation: "Cannot be undone; a cancelled order is final, so start again with create_order.",
-  roles: [...salesRoles], requiresConfirmation: true,
+  // The RPC refuses Warehouse on a customer's order.
+  roles: ["admin", "sales", "warehouse"], requiresConfirmation: true,
   input: z.object({ orderId: z.string().uuid(), reason: z.string().min(1).describe("Why the order is cancelled") }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_order", { p_order: i.orderId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
