@@ -56,7 +56,7 @@ async function reviewCompletion() {
   completion().props.onConfirmInTank(true);
 }
 const reading = () => render(() => ReadingForm({
-  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"],
+  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"], startedAt: "2026-01-05T12:00:00Z",
   returnHref: "/cellar", nextHref: "/cellar/next/reading",
 }));
 function prepareReading() {
@@ -435,4 +435,12 @@ it("saves a reading only from its buttons: Enter in a box does nothing (#2736)",
   expect(press("Enter", "BUTTON")).toBe(false);
   expect(press("Enter", "SUMMARY")).toBe(false);
   expect(press("Tab", "INPUT")).toBe(false);
+});
+
+it("withholds a reading dated before the tank took the beer (#2735)", () => {
+  const change = (field: string, value: string) => reading().props.children.props.onChange(field, value);
+  change("tempF", "66"); change("observedAt", "2026-01-04T12:00:00");
+  expect(reading().props.children.props.timeError).toBe("Enter a time on or after Jan 5, 2026, the day the tank took this beer.");
+  change("observedAt", "2026-01-05T08:00:00");
+  expect(reading().props.children.props.timeError).toBeUndefined();
 });

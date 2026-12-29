@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fermentationReadingInput, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
-import { correctionValues, latestReadingTime, readingCorrection, readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { correctionValues, readingCorrection, readingTimeError, readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { parseGravity } from "@/lib/mgr/gravity-unit";
 
@@ -112,21 +112,32 @@ describe("fermentation reading bounds (#468)", () => {
 });
 
 describe("the observed time of a reading (#2735)", () => {
-  const values = { observedAt: "2026-12-29T14:30:00", tempF: "66", gravity: "", ph: "" };
-  const latest = "2026-12-29T14:10:00";
-  it("cannot be in the future: the field says so and saving is withheld", () => {
-    const refused = readingValidation(values, "plato", latest);
-    expect(refused.errors.observedAt).toBe("Enter a time that is not in the future.");
-    expect(refused.reason).toBe("Still needed: an observation time that is not in the future.");
-    expect(refused.measurements).toBeNull();
+  const tank = { timeZone: "America/New_York", startedAt: "2026-10-20T15:00:00Z" };
+  const at = (now: string, observedAt: string, more = {}) => {
+    vi.useFakeTimers({ now: new Date(now) });
+    try { return readingTimeError(observedAt, { ...tank, ...more }); } finally { vi.useRealTimers(); }
+  };
+  it("cannot be in the future, beyond ten minutes for a fast device clock", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:11:00")).toBe("Enter a time that is not in the future.");
     // A picker leaves the seconds off.
-    expect(readingValidation({ ...values, observedAt: "2026-12-29T14:10" }, "plato", latest).reason).toBeNull();
-    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", identity: { vessel: "FV3" }, latest, values: { ...values, note: "" } }));
-    expect(html).toContain("Enter a time that is not in the future.");
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:10")).toBeUndefined();
   });
-  it("allows ten minutes for a fast device clock, in the brewery's time", () => {
-    vi.useFakeTimers({ now: new Date("2026-12-29T19:00:00Z") });
-    try { expect(latestReadingTime("America/New_York")).toBe(latest); } finally { vi.useRealTimers(); }
+  it("takes the current time in the ten minutes before the clocks go back", () => {
+    const now = "2026-11-01T05:55:00.000Z"; // 1:55 AM, and 1:05 AM again ten minutes later
+    expect(at(now, "2026-11-01T01:55:00", { instant: now })).toBeUndefined();
+  });
+  it("cannot be before the day the tank took the beer, in the brewery's zone", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-10-19T23:00:00")).toBe("Enter a time on or after Oct 20, 2026, the day the tank took this beer.");
+    expect(at("2026-12-29T19:00:00Z", "2026-10-20T06:00:00")).toBeUndefined();
+  });
+  it("can be now in a tank whose start is dated ahead", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:00:00", { startedAt: "2026-12-31T15:00:00Z" })).toBeUndefined();
+  });
+  it("shows a refused time beside the field and withholds saving", () => {
+    const values = { observedAt: "2026-12-29T14:30:00", tempF: "66", gravity: "", ph: "" }, timeError = "Enter a time that is not in the future.";
+    expect(readingValidation(values, "plato", timeError)).toMatchObject({ errors: { observedAt: timeError }, reason: "Still needed: a valid observation time.", measurements: null });
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", identity: { vessel: "FV3" }, timeError, values: { ...values, note: "" } }));
+    expect(html).toContain(timeError);
   });
   it("does not stop the correction of a reading already dated ahead", () => {
     const reading = { id: "r", at: "2999-01-01T00:00:00Z", temp_f: 66, gravity_plato: 12, ph: null, note: null } as VesselReading;
