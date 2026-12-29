@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
-import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit } from "@/lib/mgr/return-credit-view";
+import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit, type ReturnKegs } from "@/lib/mgr/return-credit-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ReturnSource } from "@/lib/commands/orders";
 
 /** A creditable invoice line: beer (`sku`, returns as stock from its shipped
  *  sources) or a keg deposit (`keg_deposit`, refunded in whole kegs, no stock). */
-export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; deposit?: ReturnDeposit } | { kind: "keg_deposit"; skuId: null });
+export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; deposit?: ReturnDeposit } | { kind: "keg_deposit"; skuId: null; kegs?: ReturnKegs });
 
 /** The return_shipment lines for every quantity above zero. A line's only
  *  shipped source takes the whole quantity, and several take what was typed.
@@ -52,9 +52,9 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const returningBeer = beerLines.some(line => Number(qtys[line.id]) > 0);
   const model = toReturnCreditViewProps({
     invoice: { invoice_no: invoiceNo }, refusedDeliveryId, locations, returnLocationId: locationId, reason, backHref: `/invoices/${invoiceId}`,
-    lines: lines.map(line => ({ id: line.id, qty_shipped: line.qty, qty_returnable: line.qtyReturnable, qty_returning: Number(qtys[line.id] ?? 0), unit_price_cents: line.unitPriceCents, skus: { name: line.label }, kind: line.kind, one_way_fee_cents: refusedDeliveryId ? line.oneWayFeeCents : undefined })),
+    lines: lines.map(line => ({ id: line.id, qty_shipped: line.qty, qty_returnable: line.qtyReturnable, qty_returning: Number(qtys[line.id] ?? 0), unit_price_cents: line.unitPriceCents, skus: { name: line.label }, kind: line.kind, kegs: line.kind === "keg_deposit" ? line.kegs : undefined, one_way_fee_cents: refusedDeliveryId ? line.oneWayFeeCents : undefined })),
   });
-  const checkInEmpty = returnEmptyKegs && !returningBeer;
+  const checkInEmpty = returnEmptyKegs && model.offerCheckIn;
   const returning = buildReturnLines(lines, qtys, sources, sourceQtys, binId, shipmentId);
   const blockedReason = returnCreditReason({ lines: model.lines, quantities: qtys, returning, reason, locationId, returnEmptyKegs: checkInEmpty, binMissing: (shipmentId !== null || checkInEmpty) && !binId });
   return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {

@@ -28,6 +28,8 @@ export type ReturnCreditViewModel = {
   returnToOptions: { id: string; label: string }[];
   reason: number;
   returningBeer: boolean;
+  /** Whether empties can be checked in with this refund. return_shipment refuses more of a pool and size than the customer has out. */
+  offerCheckIn: boolean;
   creditInfo: string;
   tape: [string, string][];
   note: string;
@@ -53,12 +55,22 @@ export type ReturnCreditSnapshot = {
     /** A keg_deposit invoice line refunds its deposit (whole kegs, no
      *  inventory); omitted or "sku" is a beer line that comes back as stock. */
     kind?: "sku" | "keg_deposit";
+    kegs?: ReturnKegs;
     /** The frozen per-keg fee return_shipment credits with refused beer. Only a refused check-in sets it. */
     one_way_fee_cents?: number;
   }[];
   locations: { id: string; name: string }[];
   reason?: "damaged" | "wrong_item" | "unsold" | "";
 };
+
+/** What the customer holds of a deposit line's pool and size. Lines with the same `poolSize` share these kegs. */
+export type ReturnKegs = { poolSize: string; out: number; onDeposit: number };
+
+/** Whether the refunds entered for any pool and size add up to more kegs than the customer has out. */
+function refundsMoreThanOut(lines: ReturnCreditSnapshot["lines"]): boolean {
+  const byPoolSize = Map.groupBy(lines.filter(line => line.kegs), line => line.kegs!.poolSize);
+  return [...byPoolSize.values()].some(group => group.reduce((sum, line) => sum + line.qty_returning, 0) > group[0].kegs!.out);
+}
 
 export type ReturnDeposit = { id: string; matches: boolean; qtyReturnable: number };
 
@@ -173,11 +185,12 @@ export function toReturnCreditViewProps({
       const shipped = Number(l.qty_shipped ?? 0);
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
+      const held = l.kegs ? ` · ${l.kegs.out} out · ${l.kegs.onDeposit} on deposit` : "";
       const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
       return {
         key: l.id,
         name: l.skus?.name ?? "Line",
-        detail: `${original} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
+        detail: `${original} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}${held}`,
         qty: Number(l.qty_returning),
         shipped,
         maxReturning,
@@ -190,6 +203,7 @@ export function toReturnCreditViewProps({
     returnToOptions,
     reason: RETURN_REASONS.findIndex(entry => entry.id === reason),
     returningBeer,
+    offerCheckIn: !returningBeer && lines.some(line => line.kind === "keg_deposit" && Number(line.qty_returnable ?? line.qty_shipped) > 0) && !refundsMoreThanOut(lines),
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
     tape: returningBeer && !reason && !refunding ? [] : tape,
     note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",

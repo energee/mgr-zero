@@ -144,7 +144,8 @@ defineQuery({
 // customer are counted; a deposit held with no keg out is a row too.
 defineQuery({
   name: "get_customer_keg_balance", description: "Kegs a customer has out per pool and size, with the deposit held for them and whether the kegs on deposit disagree with the kegs out",
-  input: z.object({ customerId: z.string().uuid() }), roles: ROLES,
+  // Sales refunds deposits, so Return shows them these counts (#2750). The keg pages stay closed to Sales.
+  input: z.object({ customerId: z.string().uuid() }), roles: [...ROLES, "sales"],
   handler: async (ctx, i) => {
     const [kegs, deposits, pools, lost] = await Promise.all([
       completeRows("Customer keg balances", start => ctx.db.from("keg_customer_balances").select("customer_id, pool_id, keg_size, qty", { count: "exact" })

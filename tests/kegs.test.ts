@@ -88,6 +88,7 @@ describe("keg pools and location-grain events", () => {
     const sales = await makeStaffCtx(b.id, "sales");
     await expect(runCommand("create_keg_pool", { name: "Nope", kind: "owned" }, sales)).rejects.toThrow(/permission/i);
     await expect(runCommand("get_keg_fleet", {}, sales)).rejects.toThrow(/permission/i);
+    await expect(runCommand("list_keg_events", {}, sales)).rejects.toThrow(/permission/i);
   });
 });
 
@@ -142,6 +143,20 @@ describe("customer keg balance", () => {
       return rows.map((e) => e.qty);
     };
     expect([await page(1), await page(2), await page(3), await page(4)]).toEqual([[1, 2], [3, 4], [5], []]);
+  });
+
+  it("#2750 Sales can read what a customer of their own brewery holds, and nothing from another brewery", async () => {
+    const pool = (await runCommand("create_keg_pool", { name: "Sales reads", kind: "owned" }, ctx)) as { id: string };
+    const { customerId } = await seedCustomer(b.id, { name: "Corner Pub" });
+    const k = { poolId: pool.id, kegSize: "half_bbl", locationId: storage.id, binId: storage.binId };
+    await event({ ...k, qty: 5, reason: "acquired" });
+    await event({ ...k, qty: 2, reason: "shipped", customerId });
+
+    const sales = await makeStaffCtx(b.id, "sales");
+    expect(await runCommand("get_customer_keg_balance", { customerId }, sales))
+      .toMatchObject({ kegs_out: 2, rows: [{ pool_id: pool.id, keg_size: "half_bbl", kegs_out: 2, kegs_on_deposit: 0 }] });
+    const outsider = await makeStaffCtx((await makeBrewery()).id, "sales");
+    expect(await runCommand("get_customer_keg_balance", { customerId }, outsider)).toMatchObject({ kegs_out: 0, rows: [] });
   });
 
   it("#2815 a keg lost at a customer that comes back is Found, and every count is back where it started", async () => {
