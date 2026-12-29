@@ -58,6 +58,7 @@ function suggestionAction(suggestion: PriceGroupSuggestion, priceGroup?: (id: st
 export function BrandView({
   model,
   controls = {},
+  canAssignPriceGroup = true,
   createAction,
   validationAttempted = false,
   messages,
@@ -82,13 +83,14 @@ export function BrandView({
 }: {
   model: BrandViewModel;
   controls?: BrandControls;
+  canAssignPriceGroup?: boolean;
   createAction?: ReactNode;
   validationAttempted?: boolean;
   messages?: ReactNode;
   footer?: ReactNode;
   /** Live: true links to pricing; false hides the action for a denied role. */
   linkRows?: boolean;
-  /** Brand editing and price-group setup both require Admin or Sales. */
+  /** Authorized pricing-page link, including read-only access. */
   pricingHref?: string;
   /** Live: per-row Edit sheets keyed by compliance row; null suppresses the drawn verb. */
   actions?: Record<string, ReactNode>;
@@ -149,11 +151,13 @@ export function BrandView({
               {categoryAction}
             </div>
             <div className="flex flex-col gap-1">
-              <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
-              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", pricingHref)}</FieldDescription>
+              {canAssignPriceGroup
+                ? <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
+                : E.fld("Price group", model.priceGroupOptions.find(option => option.value === model.priceGroup)?.label ?? "No price group")}
+              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link(canAssignPriceGroup ? "Manage price groups" : "View pricing", pricingHref)}</FieldDescription>
             </div>
           </div>
-          {model.suggestion && (model.suggestion.kind === "group"
+          {canAssignPriceGroup && model.suggestion && (model.suggestion.kind === "group"
             ? E.row(model.suggestion.title, model.suggestion.detail, suggestionAction(model.suggestion, controls.priceGroup))
             // Nothing to act on here, so the cost note is one quiet line under the price group it explains.
             : <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">{E.status(model.suggestion.title, model.suggestion.kind === "unknown" ? "w" : "")}{model.suggestion.detail}</p>)}
@@ -191,7 +195,7 @@ export function BrandView({
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}
               {model.sells.pours.map((pour) => <div key={pour.key}>{E.row(nameAndFacts(pour.name, `${pour.size} · ${pour.prices}`), "", "Pour")}</div>)}
               {model.sells.unpriced
-                ? E.polite("Choose a price group and save to add pours or set prices.")
+                ? E.polite(canAssignPriceGroup ? "Choose a price group and save to add pours or set prices." : "An Admin or Pricing Manager can assign a price group to add pours or set prices.")
                 : <div className="flex items-center gap-1 text-sm text-muted-foreground">
                   {!model.sells.pours.length && "No pours on this price group yet."}
                   {linkRows !== false && E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}

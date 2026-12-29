@@ -117,7 +117,8 @@ A member can hold more than one staff role and gets everything each role allows:
 | Role | What you can do |
 | --- | --- |
 | **Admin** | Every staff screen and action, except [Ask MGR](#ask-mgr) and [**Switch user**](#sign-in), which no brewery role grants. |
-| **Sales** | Catalog; customers and pricing; create, submit, confirm, adjust, and cancel orders, plus credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
+| **Sales** | Catalog; edit existing customers and view prices; create, submit, confirm, adjust, and cancel orders, including orders you entered and orders buyers submitted through the portal; credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
+| **Pricing manager** | Manage price groups, group barcodes, brand assignments, channel prices and Square price overrides. Create customers and change their sale channels. This role alone cannot manage orders. An Admin must assign it explicitly; Sales does not include it. |
 | **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; replenishment suggestions and creating the replenishment order, but not setting pars or standing allocations; schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
 | **Taproom** | Today links the tap board, weekly count, and four-week variance with their last observed facts. Beer shows stock at this brewery’s taproom locations and opens the same tools. **Me** holds your Chat and gravity unit settings: you can link or unlink your Slack account, mute personal reminder reasons, and select an existing verified personal delivery destination. Warehouse stock, lot history, Work, More, Search, business records, shared channels, brewery quiet-hour changes, and direct inventory writes are unavailable. |
 | **Brewer** | Today; linking your Slack account from App Home; Recipes; Batches, vessels, the Prep pull list, and recording brew day; Cellar transfers and fermentation readings; packaging runs (schedule, pick a tank, start, and close), but not **Repack**; vendors, materials, contracts and material counts, and reading Planning, but not drafting its orders. See [Navigate MGR](#navigation). |
@@ -679,7 +680,7 @@ Inventory movements, picks and transfers need current server state, so MGR repor
 
 ## Customers and ship-tos [#customers]
 
-*Admin and Sales can create and edit customers and ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
+*Admin and Pricing manager can create customers and assign their sale channels. Admin and Sales can edit other customer details and manage ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
 
 The list shows **Customer** (the name, with its alias), **Type**, **Region** (the home state, or the country outside the US), **Channel**, and **Terms**. Select a customer's name to open the whole customer page in a sheet over the list; close it with **Close**, Escape or your browser's Back button. The address names the open customer, so refreshing the page or sharing the link opens the same customer over the same list.
 
@@ -753,7 +754,9 @@ Open **Settings** from **More**, then **Accounting**, and select **Review** on *
 
 ## Price groups [#pricing]
 
-*Admin and Sales manage prices. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+*Admin and Pricing manager manage prices. Sales can read the grid, but cannot change prices, groups or assignments. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+
+In **Price groups**, select **Assign brand**, choose the brand and its group or **No price group**, then **Save assignment**. Sales alone can create an unpriced brand and edit its other details without changing the group. To assign a group directly in **Catalog** or add a pour to a group, you need Admin or both Sales and Pricing manager.
 
 Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid, and the page address remembers the tab you choose. Put each brand on a group (**Catalog** → **Brand** → **Price group**) and fill the cells; every SKU of that brand then sells at its format's cell on the customer's channel. An empty cell means unpriced, and an order for that SKU is refused. A group a brand sits on, a pour belongs to, or a cell is filled for, cannot be deleted.
 
@@ -2710,16 +2713,16 @@ Navigation hides what your role cannot open. A bookmarked address to such a page
 
 ## Menu [#menu]
 
-**Menu** (More; Admin and Warehouse) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. To set it up:
+**Menu** (More) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. Admin or Pricing manager can set and clear price overrides. Admin or Warehouse manages availability and publication. Configuring a menu with a sale channel requires Admin or both Warehouse and Pricing manager.
 
 1. Pick the mapped Square location.
 2. If it isn't configured yet, choose its **MGR bin** and **Sales channel**, then select **Configure menu**. **Publish changes** appears after that configuration is saved, and is unavailable while the menu has no pour or package rows.
 3. Check each pour row. **Pours from** lists the kegs in that bin. **Availability** shows **In the selected bin** or **Off register · no selected-bin stock**. Off-register beers are collapsed under **N need attention** below the current items; open it to see each one and why.
-4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. To remove a saved override, select **Reset to format price**, which empties the field, then **Save and publish**.
+4. To price one pour differently at this location, open the item and type a **Price override**. To remove an override, select **Reset to format price**. Pricing manager selects **Save override**, then asks Admin or Warehouse to publish to Square. Admin or someone with both roles can **Save and publish** in one step. If the save fails, nothing is published.
 5. On the same item, turn on **Publish on website** to show that row on the public taproom feed. See Website publication below.
-6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
+6. Select **Publish changes** to send the whole location menu to Square.
 
-Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Admin or Warehouse can update either in place through the [configure_pos_menu API](/docs/api/team#configure_pos_menu). Use the same Square location, a bin at the mapped MGR location and the sales channel you want. This keeps the public address, price overrides and website publication choices.
+Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Admin or Warehouse can update the bin through the [configure_pos_menu API](/docs/api/team#configure_pos_menu). Changing the channel also requires pricing access. This keeps the public address, price overrides and website publication choices.
 
 Without API access, an Admin has to retire the mapping, map the location again and select **Configure menu** with the correct bin and sales channel. That deletes the menu, its settings and its public address immediately, so read the [Square location instructions](#pos) first.
 

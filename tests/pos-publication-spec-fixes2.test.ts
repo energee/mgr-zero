@@ -25,7 +25,7 @@ async function fixture(role: "admin" | "warehouse" = "admin") {
   expect((await admin.from("pos_locations").insert({ brewery_id: brewery.id, connection_id: connection.data!.id,
     external_location_id: "L1", external_name: "Taproom", available: true, location_id: location.id })).error).toBeNull();
   const channel = await channelId(brewery.id, "Taproom");
-  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, ctx, execution());
+  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, await makeStaffCtx(brewery.id, "admin"), execution());
   const addBrand = async (name: string, poured = true) => {
     const keg = await seedCatalog(brewery.id, { product: name, sku: `${name} half`, packageType: "keg", bblPerUnit: 0.5 });
     let formatId: string | null = null;
