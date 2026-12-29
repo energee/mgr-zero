@@ -50,6 +50,9 @@ Record the date, revision (`git rev-parse --short HEAD`), macOS and Safari
 versions, VoiceOver settings, filter names, Tab and Shift+Tab targets, and
 what VoiceOver announced for each selection and result.
 
+The historical record below tested the former filter tabs and panels, not the
+current **Show** pick. It does not verify the procedure above.
+
 **2026-12-19 · `9ceed2d3f` · macOS 27.2.1 · Chrome 159 (headless).**
 Keyboard and accessibility tree only. Tab went from the selected filter to the
 first control in its results, skipped the panel when it held only text, and
