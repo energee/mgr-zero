@@ -1,28 +1,57 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
-import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "@/lib/agent/operations";
+import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, runModelQuery } from "@/lib/agent/operations";
 import { queryWorkflow, WORKFLOW_GUIDE } from "@/lib/agent/workflow";
 import { requireAdmission } from "@/lib/commands/admission";
-import { CommandError, previewCommand, runCommand, type CommandPreview, type Ctx } from "@/lib/commands/registry";
+import { historyCursor, type HistoryPage, type HistoryRow } from "@/lib/commands/history";
+import { CommandError, previewCommand, type CommandPreview, type Ctx } from "@/lib/commands/registry";
 
 const MAX_ROWS = 50;
 const MAX_RESULT_CHARS = 20_000;
 
-export function boundToolResult(value: unknown, query?: { name: string; ctx: Ctx }) {
-  const truncated = Array.isArray(value) && value.length > MAX_ROWS;
-  const data = truncated ? value.slice(0, MAX_ROWS) : value;
-  const returned = Array.isArray(data) ? data.length : undefined;
-  const size = JSON.stringify(data).length;
-  if (size > MAX_RESULT_CHARS) {
-    return { data: null, returned: 0, truncated: true, message: "Narrow the request before trying again.", workflow: undefined };
+function isHistoryPage(value: unknown): value is HistoryPage<HistoryRow> {
+  return typeof value === "object" && value !== null && "nextCursor" in value && "rows" in value && Array.isArray(value.rows);
+}
+
+export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx }, reservedChars = 0) {
+  const budget = MAX_RESULT_CHARS - reservedChars;
+  const observedAt = new Date().toISOString();
+  const page = isHistoryPage(data) ? data : null;
+  const rows = page ? page.rows : Array.isArray(data) ? data : null;
+  if (!rows || rows.length <= MAX_ROWS) {
+    const complete = { data, returned: rows?.length, truncated: false, observedAt };
+    const size = JSON.stringify(complete).length;
+    if (size <= budget) {
+      const workflow = query && queryWorkflow(query.ctx, query.name, data);
+      // Guidance must not displace readable data or describe a partial queue.
+      return { ...complete, ...(workflow && size + ',"workflow":'.length + JSON.stringify(workflow).length <= budget && { workflow }) };
+    }
   }
-  // Guidance must never displace a previously readable result, or imply
-  // that the first 50 rows describe the entire query.
-  const workflow = query && !truncated ? queryWorkflow(query.ctx, query.name, data) : undefined;
-  return {
-    data, returned, truncated, observedAt: new Date().toISOString(),
-    ...(workflow && size + JSON.stringify(workflow).length <= MAX_RESULT_CHARS && { workflow }),
-  };
+  if (rows) {
+    // Measure whole rows first, then allow for the exact cursor, message and JSON wrapper.
+    let returned = 0;
+    let length = 2; // []
+    while (returned < rows.length && returned < MAX_ROWS) {
+      length += JSON.stringify(rows[returned]).length + (returned ? 1 : 0);
+      if (length > budget) break;
+      returned++;
+    }
+    for (; returned > 0; returned--) {
+      const kept = rows.slice(0, returned);
+      const result = {
+        returned, truncated: true, observedAt, workflow: undefined,
+        ...(page ? {
+          data: { ...page, rows: kept, nextCursor: historyCursor(page.rows[returned - 1]) },
+          message: `Showing the first ${returned} rows. Pass nextCursor as cursor, without page, to read on.`,
+        } : {
+          data: kept, total: rows.length,
+          message: `Showing the first ${returned} of ${rows.length}. Filter the request to see the others.`,
+        }),
+      };
+      if (JSON.stringify(result).length <= budget) return result;
+    }
+  }
+  return { data: null, returned: 0, truncated: true, message: "Narrow the request before trying again.", workflow: undefined };
 }
 
 /** What the agent proposes for a previewed command. Distinct from lib/composer/state's
@@ -57,7 +86,7 @@ export function createComposerTools(ctx: Ctx, conversationId: string, onProposal
           throw new CommandError(`Ask MGR cannot run ${name}`, 403, "agent_not_allowed");
         }
         await requireAdmission(ctx.db);
-        return boundToolResult(await runCommand(name, input ?? {}, ctx), { name, ctx });
+        return boundToolResult(await runModelQuery(ctx, name, input), { name, ctx });
       },
     }),
     ...Object.fromEntries(writes.map((definition) => [definition.name, tool({

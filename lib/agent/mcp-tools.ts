@@ -3,7 +3,7 @@
 // database guards apply exactly as they do on /api/command.
 import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor } from "@/lib/agent/operations";
+import { DESCRIBE_OPERATION, describeOperation, FIND_OPERATIONS, findOperations, operationsFor, refuseUnknownFields, runModelQuery } from "@/lib/agent/operations";
 import { type AgentStep, failureOf, recordAgentStep } from "@/lib/agent/sessions";
 import { boundToolResult } from "@/lib/chat/agent";
 import { WORKFLOW_GUIDE } from "@/lib/agent/workflow";
@@ -47,10 +47,10 @@ type BreweryChoice = { breweryId?: string };
 const contextFor = async (token: string, { breweryId }: BreweryChoice) =>
   await buildContextFromBearer(breweryId ?? await soleBrewery(token), token) as Ctx;
 
-async function runQuery(token: string, { name, input, ...choice }: BreweryChoice & { name: string; input?: Record<string, unknown> }) {
+async function runQuery(token: string, { name, input, ...choice }: BreweryChoice & { name: string; input?: Record<string, unknown> }, reservedChars = 0) {
   const ctx = await contextFor(token, choice);
   await requireAdmission(ctx.db);
-  return boundToolResult(await runCommand(name, input ?? {}, ctx), { name, ctx });
+  return boundToolResult(await runModelQuery(ctx, name, input), { name, ctx }, reservedChars);
 }
 
 /** What this person's agent may read or propose at one brewery. */
@@ -64,6 +64,7 @@ export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: 
   if (!isProposable(name)) throw new CommandError(`agents cannot propose ${name}`, 403, "agent_not_allowed");
   if (!canRun(ctx, name)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const definition = getCommandDefinition(name)!;
+  if (input) refuseUnknownFields(name, definition.input, input);
   const parsed = parseInput(definition.input, input ?? {});
   // canRun already excluded customer-only commands for the Slack Admin.
   const permit = slackMessageId || slackRunId
@@ -92,8 +93,10 @@ async function getStarted(token: string) {
   const withRoles = await Promise.all(breweries.map(async ({ id, name, timezone }) =>
     ({ id, name, timezone, roles: (await buildContextFromBearer(id, token)).roles })));
   if (breweries.length !== 1) return { breweries: withRoles };
-  const today = await runQuery(token, { name: "get_today", breweryId: breweries[0].id });
-  return { breweries: withRoles, today: today.data, todayTruncated: today.truncated, workflow: today.workflow };
+  const reserved = JSON.stringify({ breweries: withRoles, today: null, todayTruncated: false, todayMessage: "" }).length;
+  const today = await runQuery(token, { name: "get_today", breweryId: breweries[0].id }, reserved);
+  return { breweries: withRoles, today: today.data, todayTruncated: today.truncated,
+    todayMessage: "message" in today ? today.message : undefined, workflow: today.workflow };
 }
 
 async function leaveNote(token: string, { kind, text, ...choice }: BreweryChoice & { kind: string; text: string }) {

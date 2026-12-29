@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AdmissionError, requireAdmission } from "@/lib/commands/admission";
-import { _clearRegistry, CommandError, defineCommand, defineQuery, type Ctx } from "@/lib/commands/registry";
+import { _clearRegistry, CommandError, defineCommand, defineQuery, runCommand, type Ctx } from "@/lib/commands/registry";
 import { boundToolResult, createComposerTools } from "@/lib/chat/agent";
 
 vi.mock("@/lib/commands/admission", async (original) => ({
@@ -27,6 +27,19 @@ describe("composer agent tools", () => {
     await expect(tools.find_operations.execute!({}, options)).resolves.toEqual([{ name: "available", description: "Current availability", kind: "query" }]);
     await expect(tools.describe_operation.execute!({ name: "available" }, options)).resolves.toMatchObject({ name: "available", example: expect.any(Object) });
     await expect(tools.run_query.execute!({ name: "available" }, options)).resolves.toMatchObject({ data: [{ qty: 7 }], truncated: false });
+    expect(handler).toHaveBeenCalledWith(ctx, {});
+  });
+
+  it("refuses a misspelled Ask MGR filter without changing ordinary callers", async () => {
+    const handler = vi.fn(async () => [{ qty: 7 }]);
+    defineQuery({ name: "available", input: z.object({ skuId: z.string().optional() }), roles: ["admin"], handler });
+    const input = { sku_id: "skipped" };
+    const tools = createComposerTools(ctx, "conversation");
+    await expect(tools.run_query.execute!({ name: "available", input }, options)).rejects.toMatchObject({
+      code: "invalid_input", message: expect.stringContaining("skuId"), issues: [{ path: ["sku_id"] }],
+    });
+    expect(handler).not.toHaveBeenCalled();
+    await runCommand("available", input, ctx);
     expect(handler).toHaveBeenCalledWith(ctx, {});
   });
 
@@ -95,6 +108,26 @@ describe("composer agent tools", () => {
     await expect(tools.record_movement.execute!({ qty: 9 }, options)).rejects.toMatchObject({ message: "Choose an active SKU." });
     expect(proposal).not.toHaveBeenCalled();
     await expect(tools.record_movement.execute!({ qty: -1 }, options)).resolves.toMatchObject({ status: "awaiting_confirmation" });
+  });
+
+  it("keeps the leading whole records when fewer than 50 fill the character budget", () => {
+    const rows = Array.from({ length: 40 }, (_, id) => ({ id, text: "x".repeat(1_000) }));
+    const result = boundToolResult(rows);
+    expect(result).toMatchObject({ data: rows.slice(0, 19), total: 40, returned: 19, truncated: true });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(20_000);
+    expect(boundToolResult([{ text: "x".repeat(19_990) }])).toMatchObject({ data: null, returned: 0, truncated: true });
+    expect(JSON.stringify(boundToolResult({ text: "x".repeat(19_950) })).length).toBeLessThanOrEqual(20_000);
+  });
+
+  it("continues a shortened history page after the last visible row, even on a numbered last page", () => {
+    const created_at = "2026-12-28T23:59:59.123456Z";
+    const rows = Array.from({ length: 40 }, (_, i) => ({ id: `${100 - i}`, created_at, note: "x".repeat(1_000) }));
+    const result = boundToolResult({ rows, nextCursor: null, total: 140 });
+    expect(result).toMatchObject({
+      truncated: true, message: expect.stringMatching(/without page/i),
+      data: { rows: rows.slice(0, 18), total: 140, nextCursor: `${created_at}~${rows[17].id}` },
+    });
+    expect(JSON.stringify(result).length).toBeLessThanOrEqual(20_000);
   });
 
   it("caps rows and rejects oversized nested results instead of implying completeness", () => {
