@@ -1,5 +1,5 @@
 // Run against this worktree's app on the isolated test stack:
-// bun tests-e2e/portal-review.ts http://localhost:<worktree-port>
+// perl scripts/test-db-lock.pl sh bun tests-e2e/portal-review.ts http://localhost:<worktree-port>
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolveTestEnv } from "../scripts/test-env.mjs";
@@ -24,18 +24,30 @@ async function fixture(preorder: boolean) {
   assert.equal(defaultAddress.error, null);
   const location = await seedLocation(brewery.id);
   const keg = await seedCatalog(brewery.id, { product: "Review IPA", packageType: "keg", bblPerUnit: 0.5, format: "Half keg" });
+  const sixtel = await seedCatalog(brewery.id, { product: "Review Stout", packageType: "keg", bblPerUnit: 1 / 6, format: "Sixtel" });
+  const size = await admin.from("formats").update({ keg_size: "sixth_bbl" }).eq("id", sixtel.formatId);
+  assert.equal(size.error, null);
   const cans = await seedCatalog(brewery.id, { product: "Review Pils", format: "Case" });
   const pool = await ins("keg_pools", { brewery_id: brewery.id, name: "Review owned kegs", kind: "owned", deposit_cents: 3000 });
-  const updated = await admin.from("skus").update({ container_source: "owned_fleet", keg_pool_id: pool.id }).eq("id", keg.skuId);
+  const updated = await admin.from("skus").update({ container_source: "owned_fleet", keg_pool_id: pool.id }).in("id", [keg.skuId, sixtel.skuId]);
   assert.equal(updated.error, null);
-  for (const [item, cents] of [[keg, 15000], [cans, 3600]] as const) {
+  for (const [item, cents] of [[keg, 15000], [sixtel, 6000], [cans, 3600]] as const) {
     await priceSku(brewery.id, { saleChannelId: customer.saleChannelId, ...item, cents });
     await runCommand("record_movement", { skuId: item.skuId, locationId: location.id, binId: location.binId, qty: 100, type: "opening_balance" }, staff);
   }
   await runCommand("set_portal_fulfillment_source", { locationId: location.id }, staff);
   if (preorder) {
-    const batch = await ins("batches", { brewery_id: brewery.id, intended_brand_id: keg.brandId, planned_on: releaseDate, planned_bbl: 10, created_by: staff.userId });
-    await runCommand("release_sku", { batchId: batch.id, shipsFrom: releaseDate, lines: [{ skuId: keg.skuId, qty: 20 }] }, staff);
+    for (const item of [keg, sixtel]) {
+      const batch = await ins("batches", { brewery_id: brewery.id, intended_brand_id: item.brandId, planned_on: releaseDate, planned_bbl: 10, created_by: staff.userId });
+      await runCommand("release_sku", { batchId: batch.id, shipsFrom: releaseDate, lines: [{ skuId: item.skuId, qty: 20 }] }, staff);
+    }
+  } else {
+    // A real long catalog puts the phone feedback below the initial viewport.
+    for (let index = 1; index <= 8; index++) {
+      const item = await seedCatalog(brewery.id, { product: `Shelf beer ${index}`, format: "Case" });
+      await priceSku(brewery.id, { saleChannelId: customer.saleChannelId, ...item, cents: 3600 });
+      await runCommand("record_movement", { skuId: item.skuId, locationId: location.id, binId: location.binId, qty: 10, type: "opening_balance" }, staff);
+    }
   }
   await ins("ship_tos", { brewery_id: brewery.id, customer_id: customer.customerId, label: "Dock", address1: "2 Dock St", city: "Town", state: "PA", zip: "19100" });
   const buyer = await makeCustomerUser(customer.customerId);
@@ -48,11 +60,18 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
   const ab = app.browser;
   const text = (selector: string) => ab("get", "text", selector).text as string;
   const click = (name: string) => ab("find", "role", "button", "click", "--name", name, "--exact");
+  const waitReview = () => {
+    app.wait(`document.querySelector('[role=dialog][data-state=open] h2')?.textContent === 'Review order'
+      && !document.querySelector('[role=dialog][data-state=closed]')
+      && !Array.from(document.querySelectorAll('[role=dialog] h2')).some(heading => heading.textContent === 'Delivery details')
+      && Array.from(document.querySelectorAll('[role=dialog] button')).some(button => button.textContent.trim() === 'Back to edit' && !button.disabled)`);
+  };
   const review = () => {
     click("Review order");
-    app.wait("document.querySelector('[role=dialog][data-state=open] h2')?.textContent === 'Review order'");
+    waitReview();
   };
   const edit = () => {
+    app.wait("!document.querySelector('[role=dialog][data-state=closed]')");
     const activeDialog = '[role="dialog"][data-state="open"]';
     const surface = ab("get", "count", activeDialog).count ? activeDialog : 'aside[aria-label="Your order"]';
     const snapshot = ab("snapshot", "-i", "-s", surface).snapshot as string;
@@ -72,6 +91,7 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
       click(day > middle ? "Go to the Next Month" : "Go to the Previous Month");
     }
     ab("click", selector);
+    app.wait("!document.querySelector('button[data-day]')");
   };
   const summaryEdit = () => {
     app.wait("!document.querySelector('[role=dialog]')");
@@ -93,13 +113,14 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     if (preorder) app.open("/portal/pre-order");
     ab("wait", 'input[aria-label="Review IPA Half keg"]');
     ab("find", "label", "Review IPA Half keg", "fill", "1", "--exact");
+    ab("find", "label", "Review Stout Sixtel", "fill", "1", "--exact");
     ab("press", "Tab");
     review();
     let total = text('section[aria-label="Order total"]');
     assert.match(total, /Review owned kegs deposit/);
     assert.equal(total.match(/Review owned kegs deposit/g)?.length, 1);
     assert(!total.includes("Keg deposit"));
-    assert(total.includes("$150.00") && total.includes("$30.00") && total.includes("$180.00"), total);
+    assert(total.includes("$210.00") && total.includes("Quantity 2 at $30.00") && total.includes("$60.00") && total.includes("$270.00"), total);
 
     // A price change while editing proves Done requests a fresh quote, not the old model.
     edit();
@@ -109,11 +130,11 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     ab("find", "role", "combobox", "click", "--name", "Ship to", "--exact");
     ab("find", "role", "option", "click", "--name", "Dock");
     click("Done");
-    app.wait("document.querySelector('[role=dialog][data-state=open] h2')?.textContent === 'Review order'");
+    waitReview();
     const delivery = text('section[aria-label="Delivery"]');
     assert(delivery.includes("REVIEW-2509") && delivery.includes(formatDate(requestedDate)) && delivery.includes("2 Dock St"), delivery);
     total = text('section[aria-label="Order total"]');
-    assert(total.includes("$175.00") && total.includes("$30.00") && total.includes("$205.00"), total);
+    assert(total.includes("$235.00") && total.includes("Quantity 2 at $30.00") && total.includes("$60.00") && total.includes("$295.00"), total);
     console.log("Review screenshot", width, preorder, ab("screenshot"));
 
     // A past date closes details without quoting or pretending an order was placed.
@@ -122,6 +143,14 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     click("Done");
     app.wait("!document.querySelector('[role=dialog]')");
     assert(text("#main").includes("Choose a requested date of today or later."));
+    const dateFeedback = `Array.from(document.querySelectorAll('[role=alert]')).filter(node => node.textContent.includes('Choose a requested date of today or later.')).some(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.height > 0 && rect.width > 0 && rect.top >= 0 && rect.bottom <= innerHeight
+        && rect.left >= 0 && rect.right <= innerWidth
+        && node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    })`;
+    app.wait(dateFeedback);
+    console.log("Visible past-date feedback", width, preorder, ab("screenshot"));
     summaryEdit();
     chooseDate(requestedDate);
     click("Done");
@@ -141,10 +170,10 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     // Close and Escape use the same lifecycle as Done.
     edit();
     click("Close");
-    app.wait("document.querySelector('[role=dialog][data-state=open] h2')?.textContent === 'Review order'");
+    waitReview();
     edit();
     ab("press", "Escape");
-    app.wait("document.querySelector('[role=dialog][data-state=open] h2')?.textContent === 'Review order'");
+    waitReview();
     click("Back to edit");
     summaryEdit();
     ab("find", "label", "PO number", "fill", "REGULAR-EDIT", "--exact");
@@ -157,7 +186,7 @@ for (const width of [390, 1280]) for (const preorder of [false, true]) {
     app.wait("location.pathname.startsWith('/portal/orders/')");
     const placed = text('section[aria-label="Order total"]');
     assert.equal(placed.match(/Review owned kegs deposit/g)?.length, 1, placed);
-    assert(placed.includes("$175.00") && placed.includes("$30.00") && placed.includes("$205.00"), placed);
+    assert(placed.includes("$235.00") && placed.includes("Quantity 2 at $30.00") && placed.includes("$60.00") && placed.includes("$295.00"), placed);
     console.log("Matched priced keg review/order", width, preorder, total, placed);
 
     // A can order has no deposit in either review or the placed order.

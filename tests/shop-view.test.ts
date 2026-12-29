@@ -154,6 +154,26 @@ it("lists each quoted deposit once so its rows add up to Before tax", () => {
   expect(model.amountBeforeTax).toBe("$988.00");
 });
 
+it("combines a shared pool across keg sizes by name and quoted price, like the placed order", () => {
+  const model = toQuotedReviewOrderViewProps({
+    ...ridgelineQuote,
+    deposits: [
+      { name: "Owned kegs", kegSize: "half_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 2, unitPriceCents: 2500, amountCents: 5000 },
+    ],
+    depositCents: 11000,
+    amountBeforeTaxCents: 93800,
+  }, {});
+  expect(model.deposits.map(({ name, detail, amount }) => ({ name, detail, amount }))).toEqual([
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $30.00", amount: "$60.00" },
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $25.00", amount: "$50.00" },
+  ]);
+  const html = htmlOf(createElement(ReviewOrderView, { model }));
+  expect(html.match(/Owned kegs deposit/g)).toHaveLength(2);
+  expect(html).toContain("$938.00");
+});
+
 it("shows no deposit row for a quote without deposits, and keeps a quoted zero-price deposit", () => {
   const noDeposit = toQuotedReviewOrderViewProps({ ...ridgelineQuote, deposits: [], depositCents: 0, amountBeforeTaxCents: 82800 }, {});
   const html = htmlOf(createElement(ReviewOrderView, { model: noDeposit }));

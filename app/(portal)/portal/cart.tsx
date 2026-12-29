@@ -326,7 +326,9 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         {removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${removed.join(", ")}.`, "alert") : null}
         {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
-        {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
+        {dateError && <div ref={detailsFrom === null ? intoView : undefined} className="scroll-mb-24">
+          {E.info(`${dateError} Change it under delivery details.`, "alert")}
+        </div>}
         {/* An empty cart is where every buyer starts, so it is a hint; a cart with lines and no ship-to is an alert. */}
         {missingInput && (lines?.length ? E.info(missingInput, "alert") : E.polite(missingInput))}
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}

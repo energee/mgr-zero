@@ -57,12 +57,22 @@ function lineNames(item: Parameters<typeof cartLineLabel>[0]) {
 export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNumber?: string; requestedShipDate?: string | null; note?: string }, catalog: ShopCatalogItem[] = []): ReviewOrderViewModel {
   const workflow = buyerQuoteWorkflow(quote);
   const calculated = workflow.state === "tax_calculated";
+  // Match the placed order: deposits with one name and price share a row, even across keg sizes.
+  const deposits = new Map<string, { name: string; qty: number; unitPriceCents: number; amountCents: number }>();
+  for (const deposit of quote.deposits) {
+    const key = `${deposit.name} ${deposit.unitPriceCents}`;
+    const held = deposits.get(key);
+    if (held) {
+      held.qty += deposit.qty;
+      held.amountCents += deposit.amountCents;
+    } else deposits.set(key, { name: deposit.name, qty: deposit.qty, unitPriceCents: deposit.unitPriceCents, amountCents: deposit.amountCents });
+  }
   return {
     lines: quote.lines.map(line => ({
       key: line.skuId, ...lineNames(catalog.find(i => i.skuId === line.skuId) ?? line), price: `${money(line.unitPriceCents)} each · ${money(line.amountCents)}`,
       qty: line.qty,
     })),
-    deposits: quote.deposits.map((deposit, index) => ({ key: String(index), name: `${deposit.name} deposit`, detail: `Quantity ${deposit.qty} at ${money(deposit.unitPriceCents)}`, amount: money(deposit.amountCents) })),
+    deposits: [...deposits.values()].map((deposit, index) => ({ key: String(index), name: `${deposit.name} deposit`, detail: `Quantity ${deposit.qty} at ${money(deposit.unitPriceCents)}`, amount: money(deposit.amountCents) })),
     oneWayFees: (quote.oneWayFees ?? []).map((fee, index) => ({ key: String(index), name: "One-way keg fee", detail: `${fee.name} · quantity ${fee.qty} at ${money(fee.unitPriceCents)}`, amount: money(fee.amountCents) })),
     subtotal: money(quote.subtotalCents),
     amountBeforeTax: money(quote.amountBeforeTaxCents),
