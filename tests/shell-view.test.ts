@@ -245,22 +245,30 @@ describe("Beer view", () => {
     expect(model.navs.some((r) => r.href === "/planning")).toBe(false);
   });
 
-  it("matches the Beer sidebar labels and destinations (#1253)", () => {
+  it("links below-par stock to Replenishment, separate from the Beer sidebar", () => {
     const model = toBeerViewProps(beerOverview);
     const sidebar = STAFF_NAV.find((tab) => tab.href === "/beer")!.children!;
     expect(model.navs.map(({ title, href }) => ({ label: title, href }))).toEqual(
-      sidebar.map(({ label, href }) => ({ label, href })),
+      [...sidebar.slice(0, 2), { label: "Replenishment", href: "/replenishment" }, ...sidebar.slice(2)].map(({ label, href }) => ({ label, href })),
     );
   });
 
   it("filters its rows by role with the sidebar's rule (#1513)", () => {
     const hrefs = (roles: Parameters<typeof canOpen>[0]) => toBeerViewProps({ ...beerOverview, roles }).navs.map(({ href }) => href);
     expect(hrefs(["brewer"])).toEqual(["/cellar", "/materials"]);
-    expect(hrefs(["sales"])).toEqual(["/inventory"]);
+    expect(hrefs(["sales"])).toEqual(["/inventory", "/replenishment"]);
     // Warehouse has no Settings, where Admin opens Locations (#2464).
-    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/taproom/board", "/taproom/variance", "/materials", "/kegs", "/locations"]);
+    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/replenishment", "/taproom/board", "/taproom/variance", "/materials", "/kegs", "/locations"]);
     expect(hrefs(["warehouse", "admin"])).not.toContain("/locations");
-    expect(hrefs(["brewer", "sales"])).toEqual(["/inventory", "/cellar", "/materials"]);
+    expect(hrefs(["brewer", "sales"])).toEqual(["/inventory", "/replenishment", "/cellar", "/materials"]);
+    expect(hrefs(["taproom"])).not.toContain("/replenishment");
+  });
+
+  it.each(["admin", "warehouse", "sales"] as const)("sends %s to restocking for the below-par total, never to Weekly count", role => {
+    const model = toBeerViewProps({ ...beerOverview, overview: { ...beerOverview.overview, taproomBelowPar: 17 }, roles: [role] });
+    expect(model.navs.find(row => row.key === "replenishment")).toMatchObject({ title: "Replenishment", href: "/replenishment", detail: "17 SKUs below par" });
+    const count = model.navs.find(row => row.key === "taproom");
+    if (count) expect(count.detail).toBe(navAbout("Weekly count"));
   });
 
   it("offers Finished goods with its availability explanation", () => {

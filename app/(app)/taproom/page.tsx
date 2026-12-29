@@ -5,7 +5,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import { countOutcome, savedLineDetail, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
+import { countOutcome, savedLineDetail, worksheetOrder, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import { varianceReason } from "@/lib/mgr/taproom-variance-view";
 import { kegsOnTap, type TapInterval } from "@/lib/mgr/tap-board-state";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
@@ -13,6 +13,7 @@ import "@/lib/commands/all";
 import { TaproomCountCorrection, TaproomCountForm, TaproomPrintWorksheet, type DraftProjection, type PrintLabel } from "./count-form";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
 import { navTitle } from "@/lib/mgr/nav";
+import { bblFixed } from "@/lib/volume";
 
 export const metadata = { title: navTitle("/taproom") };
 
@@ -65,12 +66,12 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
       recorded: `Recorded by ${shownReceipt.counted_by === ctx.userId ? "you" : "staff"} at ${formatDateTime(shownReceipt.created_at, brewery.timeZone)}${shownReceipt.prior_count_id ? "" : `. ${varianceReason("missing_baseline")}.`}`,
       priorHref: shownReceipt.prior_count_id ? `/taproom?location=${location.id}&count=${shownReceipt.prior_count_id}#saved-count` : undefined,
       correction: shownReceipt.corrected_at ? `Corrected by ${shownReceipt.corrected_by === ctx.userId ? "you" : "Admin"} at ${formatDateTime(shownReceipt.corrected_at, brewery.timeZone)} · ${shownReceipt.correction_reason}` : undefined,
-      lines: shownReceipt.lines.map((line, index) => {
-        const disposition = line.movement_type === "destruction" ? "destroyed" : "depleted";
+      lines: worksheetOrder(shownReceipt.lines.map(line => ({ saved: line, skuName: line.sku_name ?? "Saved SKU", binName: line.bin_name ?? "Saved bin" }))).map(({ line: { saved: line }, row }) => {
+        const disposition = line.movement_type === "destruction" ? "destroyed" : "sold";
         return { key: line.id, name: line.sku_name ?? "Saved SKU",
-          detail: savedLineDetail(line, index + 1, { showBin: receiptBins > 1, showLotCode: !onlyRoles(roles, ["taproom"]) }),
+          detail: savedLineDetail(line, row, { showBin: receiptBins > 1, showLotCode: !onlyRoles(roles, ["taproom"]) }),
           recorded: Number(line.qty_before), counted: Number(line.excess_counted ?? line.qty_counted),
-          result: line.movement_id ? `${Math.abs(Number(line.bbl))} bbl ${disposition}` :
+          result: line.movement_id ? `${Number(line.qty_before) - Number(line.qty_counted)} ${disposition} · ${bblFixed(Math.abs(Number(line.bbl)))}` :
             line.excess_counted ? "Stock unchanged. Warehouse will check." : "Matched" };
       }),
     } : undefined,
