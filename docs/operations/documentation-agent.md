@@ -186,6 +186,7 @@ tickets still need manual review.
 | **Verify historical comparisons** | Sample size, commit IDs and findings from the older changes. |
 | **Guide review round** | The pass, batch, failure category and whether it will retry. A reviewer request for a tool it may not use stops the run, unless the log shows it was denied or unavailable. |
 | **Guide accuracy**, **Guide accuracy retry** | Verified changes and corrections per attempt, then what each unverified change lacks. *Missing related test assertion*: a covering test was found but not cited. *Test relevance not established*: the evidence was not enough to decide. |
+| **Guide changes still needing correction** | Claim numbers the reviewer found incorrect after both repairs. Verified evidence can show that a claim is wrong. |
 | **Verified behavior claims**, **Review batches** | Verified claims by test evidence: with an assertion, not exercised by the direct tests, or no direct test. Then batches run and approvals kept from before a repair. |
 | **Second citation retry**, **Counterexample citation retry**, **Universal citation retry** | Claims verified by one more try at citing the source. |
 | **Guide counterexample review**, **Guide universal review** | Inconclusive cases, and new absolute wording, rechecked by a fresh reviewer. |
@@ -266,8 +267,13 @@ Replays need the `DREAMING_TRIAGE_PUBLIC_KEY` repository variable. See
 [Dreaming setup](../../scripts/dreaming/README.md). Without it no replay is saved.
 Only encrypted records are uploaded, and they expire after seven days.
 
-On the key holder's machine, take the round and change number from **Guide
-accuracy retry**. This example checks change 13 from round 2 of run attempt 1:
+For missing evidence, take the round and change number from **Guide accuracy
+retry**. For a factual error after both repairs, use round 3 and the number
+from **Guide changes still needing correction**. The private replay contains
+the sanitized claim, not the reviewer's suggested fix. A run can have both
+kinds of claims even when it publishes no patch.
+
+On the key holder's machine, this example checks change 13 from round 2 of run attempt 1:
 
 ```sh
 git fetch origin dev

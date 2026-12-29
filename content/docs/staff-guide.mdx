@@ -150,7 +150,7 @@ Square connection and sales sync live under [Point of sale](#pos); they supply e
 
 ## Taproom physical counts [#taproom-counts]
 
-Kick every empty keg on the [Tap board](#tap-intervals) before you count. A kick takes the empty keg out of stock, so the count should not include it. The page names your own kegs that are on tap now, such as **On tap now: 2 Porter · ½ bbl keg**. Count each keg still on tap as one, however full it is. MGR refuses a count that lowers a beer below the number of its kegs on tap, and names the beer.
+Kick every empty keg on the [Tap board](#tap-intervals) before you count. Leave it out of the count even if [the kick found no stock to remove](#kick-stock). The page names your own kegs that are on tap now, such as **On tap now: 2 Porter · ½ bbl keg**. Count each keg still on tap as one, however full it is. MGR refuses a count that lowers a beer below the number of its kegs on tap, and names the beer.
 
 If Admin has named a [taproom bin](#taproom-bin), the worksheet lists only the stock in that bin. Otherwise it lists every bin at the location.
 
@@ -203,7 +203,9 @@ Both **Kick** and **Swap** offer three **Reason** choices: **Kicked empty**, **F
 
 ### What tapping a keg moves [#tap-stock]
 
-At a location with a [taproom bin](#taproom-bin), a keg on tap belongs in that bin. When you tap or swap on your own keg, MGR looks for a spare: a keg of that beer and size that no other tap holds. A tap marked **not in taproom stock** holds none, even if its keg is recorded later.
+When you tap one of your own kegs or swap one in, MGR looks for a spare of that beer and size at the same location. It skips kegs picked for open orders or stock transfers. Other taps hold their kegs out of this search unless marked **not in taproom stock**.
+
+With a [taproom bin](#taproom-bin), MGR looks there first:
 
 | Where the spare is | What happens to stock |
 | --- | --- |
@@ -211,11 +213,11 @@ At a location with a [taproom bin](#taproom-bin), a keg on tap belongs in that b
 | In another bin at the location | One keg moves to the taproom bin, oldest lot first |
 | Nowhere at the location | Nothing. The tile says **not in taproom stock** |
 
-MGR never takes a keg that is picked for an open order or a stock transfer. A swap to the same beer takes another keg, unless the one coming off is marked **not in taproom stock**. A guest keg moves nothing. A location without a taproom bin moves nothing either.
+A guest keg moves nothing. With **Every bin here**, a spare stays where it is. When a keg moves, the beer's history in **Inventory** shows a **Location transfer** noted **Tapped**.
 
-The beer's history in **Inventory** shows the move as a **Location transfer** noted **Tapped**.
+**Swapping for the same beer.** At **Empty**, MGR tries to [remove the outgoing keg](#kick-stock) before looking for its replacement. This applies even if you recorded the stock after tapping the keg. If the keg is partly full, MGR looks for the replacement while the old keg is still on tap.
 
-**A keg on tap is not available to wholesale.** It stays on hand until you kick it, but [Available](#inventory) and the portal's stock offer leave it out. An open [stock release](#releases) keeps its own quantity, so lower it if you tap one of its kegs.
+**Available for wholesale.** Tapping does not change the total on hand. [Available](#inventory) and the portal's stock offer exclude your own kegs on tap, up to the stock of that SKU at that location. Even if the tile says **not in taproom stock**, your keg counts as soon as you record the stock there. It never reduces stock at another location. An open [stock release](#releases) keeps its own quantity, so lower it if you tap one of its kegs.
 
 **Log the cases you carry to the taproom.** Only kegs move by themselves. Admin and Warehouse select **Move stock** at the top of **Tap board** or **Weekly count**, which opens [Move stock](#move-bin-stock) for that location.
 
@@ -225,7 +227,7 @@ The sheet says what will happen to stock before you save.
 
 | You close | What happens to stock |
 | --- | --- |
-| Your own keg at **Empty**, by **Kick** or **Swap** | One keg leaves stock as a Taproom sale |
+| Your own keg at **Empty**, by **Kick** or **Swap** | One keg leaves stock as a Taproom sale if a keg is free at this location |
 | Your own keg at **About 25% left** or **About 50% left** | Nothing. The keg can be tapped again |
 | A guest keg | Nothing. Guest kegs are not in stock |
 
@@ -241,7 +243,7 @@ If the location has no such keg to remove, the kick still saves and stock does n
 
 Opening fill is **25%**, **50%**, **60%**, or **Full**. The **Tap number** is optional and can repeat. Enter digits for a positive whole number. Leave it blank or enter only spaces to keep the keg unnumbered. Letters, signs, decimals, exponents, zero, and very large numbers are refused. Two kegs can share a number, and a keg with no number sorts last. Existing historical tap labels remain unchanged. Kick closes an interval with a reason and estimated remaining fill: empty, about 25%, or about 50%. Swap closes and replaces it in one action; if either change cannot be saved, neither is saved. Omit the incoming keg to reuse the outgoing own SKU; a guest replacement always requires an explicit name and size. An omitted replacement number leaves the new interval unnumbered.
 
-Retry an unchanged action with the same request ID to recover its original result, even after another action. A new action against an already closed interval is refused and reports the closer's saved name and account email (the email alone when no name is saved), plus the closing time. When recent history includes that closed keg, it also says that your change was not saved. Open taps includes every interval, with unnumbered entries last; recent history returns the latest 50 closed intervals with saved actor names and times. **Empty** takes your own keg out of stock; the other fill estimates change nothing. No POS yield or remaining-volume bar is supplied.
+Retry an unchanged action with the same request ID to recover its original result, even after another action. A new action against an already closed interval is refused and reports the closer's saved name and account email (the email alone when no name is saved), plus the closing time. When recent history includes that closed keg, it also says that your change was not saved. Open taps includes every interval, with unnumbered entries last; recent history returns the latest 50 closed intervals with saved actor names and times. No POS yield or remaining-volume bar is supplied.
 
 The board refreshes its open rows and recent history every 30 seconds and when you return to the tab. A sheet with unsaved edits stays open and unchanged. If MGR cannot tell whether a tap, kick, or swap reached the server, its fields and request ID freeze for **Retry unchanged**. A later refusal cannot unlock an uncertain request. An already-closed conflict reloads recent history and shows the closer's saved name and time when available.
 
@@ -528,7 +530,7 @@ A planned batch can have one open release per package; edit that one instead. Pl
 <Cards>
   <Card title="On hand">The sum of recorded movements for one SKU in one bin at one location. ATP stays per SKU.</Card>
   <Card title="Inventory value">Current stock valued at the per-package cost frozen at packaging close. Units without receipt costs, opening balances, historical runs, and repacked children are counted but not valued. If none of the units has a cost, do not treat the missing valuation as zero.</Card>
-  <Card title="Available (ATP)">Available to promise: on hand, minus open reservations, minus your own kegs on tap for that SKU. It can go negative.</Card>
+  <Card title="Available (ATP)">Available to promise: on hand, minus open reservations, minus the stock held by your own kegs on tap. It can go negative.</Card>
   <Card title="Movement log">Entries sit under a heading for the day they were recorded, newest first. Each shows its time, type, SKU, location and bin, lot code when tracked, signed quantity, frozen barrel volume rounded to the nearest tenth of a barrel, and destination state or channel when present. A related run, order, transfer, credit memo or refused-delivery order shows its number; select it to open that document. A taproom count entry shows the count's date, which is not a link. An entry that counts on an earlier day than it was recorded adds that day, such as *counts on Dec 31, 2026*, and is reported in that day's month. That happens with a packaging close's **Packaged on**, a shipment's **Shipped on** and an adjustment's **Counted on** date. SKU history and the lot trace show the day too.</Card>
 </Cards>
 
@@ -538,7 +540,7 @@ The movement log and each SKU's movement history show 50 records per page, newes
 
 Admin and Warehouse see **Record movement** at the top of the page. On a desktop it is also at the end of each active SKU's row, where it opens the form with that SKU chosen. On a phone, open the SKU and use **Record movement** in its header. Admin and Sales see **Add SKU in Catalog** at the top of the page. To create the SKU, open the brand and switch on the format under **Sells as**.
 
-SKUs are listed by format, such as **Case** or **Sixtel**, under their brand; a staff alias follows the brand name. The brand heading shows that brand's barrels on hand, unless one of its formats has no barrel volume. Each SKU shows **On hand**, **Allocated** (what open reservations hold), and **Available**. When kegs of a SKU are on tap, **On hand** says how many, such as **1 on tap**. On hand, less those kegs, less allocated, is available. A negative **Available** is red and has **Shortfall** under it. Select **Shortfall** to see what competes for that SKU in [Taproom replenishment](#replenishment).
+SKUs are listed by format, such as **Case** or **Sixtel**, under their brand; a staff alias follows the brand name. The brand heading shows that brand's barrels on hand, unless one of its formats has no barrel volume. Each SKU shows **On hand**, **Allocated** (what open reservations hold), and **Available**. **On hand** shows how many of those kegs are [on tap](#tap-stock), such as **1 on tap**. This can be fewer than the Tap board shows if stock hasn't been recorded at that location. A negative **Available** is red and has **Shortfall** under it. Select **Shortfall** to see what competes for that SKU in [Taproom replenishment](#replenishment).
 
 Select a SKU's name to open its SKU detail, separate from **Edit SKU** in Catalog. It shows on-hand by location, **Available** across all locations, kegs on tap, allocations, and the full movement history, including for inactive and zero-stock SKUs. Untracked lots are labeled **Untracked**. Each movement's volume reads in barrels to two decimal places.
 
@@ -1208,10 +1210,10 @@ Locations cannot currently be deleted or archived. An Admin can rename a mistake
 
 A location used as a **Taproom** shows its **Taproom bin** on its page. Admin picks it there, and the choice saves at once. Other staff can read it.
 
-- **A bin**: use this when one building holds both warehouse and taproom beer. [Weekly count](#taproom-counts) lists only that bin, a [tapped keg](#tap-stock) moves into it, and a [kicked keg](#kick-stock) leaves from it first.
+- **A bin**: use this when one building holds both warehouse and taproom beer. [Weekly count](#taproom-counts) lists only that bin. MGR looks there first for a keg to [tap](#tap-stock) or [kick](#kick-stock).
 - **Every bin here**: use this when all the beer at the location belongs to the taproom. This is the setting until Admin picks a bin.
 
-**Record the kegs already on tap in that bin first.** Weekly count asks for every keg on tap, but lists only that bin. Before Admin picks the bin, Admin or Warehouse uses [Move stock](#move-bin-stock) to move every keg already on tap into it. After that, [tapping a keg](#tap-stock) moves one there by itself.
+**Move your own kegs already on tap into that bin first.** Before Admin picks the bin, Admin or Warehouse uses [Move stock](#move-bin-stock) for any of those kegs still recorded in another bin at the location. After that, if the taproom bin has no spare, tapping moves one from another bin there when it can.
 
 ### Add or rename a bin
 
