@@ -69,7 +69,6 @@ export function BrandApprovalView({ model, controls = {}, messages, footer, imag
       })}
       {cola && <>
         {E.btn(model.loadingCola ? "Loading COLA…" : "Load COLA by TTB ID", model.busy || Boolean(numberError) ? "g disabled" : "g", undefined, controls.loadCola)}
-        {model.updatesExisting && E.info("Already on this brand. Saving updates that approval.")}
         {model.colaDetails && <ColaLabelChoices details={model.colaDetails} imageUrl={model.imageUrl ?? ""} busy={model.busy} images={images} chooseImage={controls.chooseImage} />}
         {!model.colaDetails && model.imageUrl && (images?.[model.imageUrl] ?? <ColaLabelImageView label="Saved COLA label image" />)}
         <RegistryInput label="Serial number · optional" value={model.serialNumber ?? ""} onChange={controls.serialNumber} />
@@ -77,6 +76,8 @@ export function BrandApprovalView({ model, controls = {}, messages, footer, imag
         {colaSearchResults(model, controls)}
       </>}
       <RegistryDate label="Date approved · optional" value={model.approvedOn ?? ""} onChange={controls.approvedOn} />
+      {model.updatesExisting && E.info("Already on this brand. Saving updates that approval.")}
+      {model.savedNote && E.info(`A new note will replace the saved note: ${model.savedNote}`)}
       <RegistryInput label="Note · optional" value={model.note ?? ""} onChange={controls.note} />
       {messages}
       {footer !== undefined ? footer : E.pin(<>

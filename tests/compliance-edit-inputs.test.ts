@@ -29,6 +29,7 @@ describe("compliance sheets omit the fields they do not show and null the ones l
     expect(approvalInput("b1", { ...fields, note: " Revised " }, saved)).toMatchObject({ note: "Revised" });
     expect(approvalInput("b1", { ...fields, note: " " }, saved)).toMatchObject({ note: null });
     expect(approvalInput("b1", fields, saved)).not.toHaveProperty("note");
+    expect(approvalInput("b1", { ...fields, note: undefined }, { ...saved, note: "Updated elsewhere" })).not.toHaveProperty("note");
     const match = approvalInput("b1", { ...fields, note: "" }, undefined, [saved]);
     expect(match.id).toBe(saved.id);
     expect(match).not.toHaveProperty("note");

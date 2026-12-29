@@ -26,6 +26,7 @@ export type BrandApprovalViewModel = {
   /** Previously saved IDs are suggestions, never a restriction on direct entry. */
   existingColaIds?: string[];
   updatesExisting?: boolean;
+  savedNote?: string | null;
 };
 
 export const APPROVAL_KINDS = [{ value: "cola", label: "COLA" }, { value: "formula", label: "Formula" }];
