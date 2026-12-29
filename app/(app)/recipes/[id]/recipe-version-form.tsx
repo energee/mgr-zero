@@ -31,8 +31,8 @@
 // `loaded`: an earlier copy shown as an unsaved change, kept like any other,
 // with ?from dropped from the address so a reload restores it. Save changes
 // runs create_recipe_version, disabled with draftBlocker's reason until the
-// sheet is complete; the page then refreshes onto the new copy and remounts
-// this editor. That save also moves the recipe's scheduled batches to the new
+// sheet is complete; the page then refreshes onto the new copy.
+// That save also moves the recipe's scheduled batches to the new
 // copy, and a toast says how many (movedBatchesText). Without a recipeId (recipes/new) the shared parent fields sit
 // on top, the save bar is always up, and one save runs create_recipe then
 // create_recipe_version, landing on the recipe. A line's name and Add
@@ -167,7 +167,11 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         setError(creating ? "Your unsaved recipe could not be read; starting from a blank one." : "Your unsaved changes could not be read; starting from the saved recipe.");
         return;
       }
-      if (!kept) return;
+      if (!kept) {
+        setDraft(start);
+        setNotice(null);
+        return;
+      }
       setDraft(kept.draft);
       if (kept.newRecipe) {
         setParent(kept.newRecipe.fields);
@@ -175,10 +179,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       }
       // The Use this again notice stays: this also runs once ?from is dropped, on the copy it just kept.
       const restored = kept.stale ? "Restored your unsaved changes. The recipe has been saved again since you made them." : "Restored your unsaved changes";
-      setNotice((shown) => shown ?? restored);
+      setNotice((shown) => kept.stale ? restored : shown ?? restored);
     };
     settle();
-  }, [key, baseVersionId, creating, loaded, recipeId, router, setError]);
+  }, [key, baseVersionId, creating, loaded, recipeId, router, setError, start]);
 
   // A parent that saved before its sheet failed is kept, so a retry writes
   // only the sheet instead of a second recipe; the parent fields lock at
@@ -307,7 +311,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       if (!ok) return;
       if (!id) { action.setError("The recipe was created but its id did not come back; open it from Recipes to finish it."); return; }
     }
-    // A save on the recipe's own page stays there: run() refreshes the page, which remounts this editor on the new copy.
+    // A save stays here: run() refreshes the page, and the effect reads the new copy once its kept draft is cleared.
     const savedKey = recipeDraftKey(context, id);
     await action.run("create_recipe_version", versionInput(id, sheet, final), (d) => {
       sessionStorage.removeItem(savedKey);

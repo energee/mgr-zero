@@ -1627,7 +1627,9 @@ In a schedule or the **Water** sheet, tap a step, stage or addition to edit or d
 
 These limits also apply: efficiency and attenuation are percents; boil and whirlpool minutes are whole numbers; a pre-boil volume, when entered, is above zero; a batch size, when entered, is above zero and at most 9,999,999.999 bbl; whirlpool, knockout, mash step and fermentation stage temperatures run from 25 to 212 °F (the step and stage sheets check their own); mash water is above zero, sparge water is zero or more, and target mash pH is from 4 to 7. Exponent notation such as `1e1` is refused everywhere.
 
-In an ingredient sheet, **Material** is a search by name over your active materials. A material set inactive stays in the list only while a line on the recipe uses it, in the **Water** sheet too. With no materials yet, both sheets say **No materials yet.** with **Add a material (opens in a new tab)** (**Add a material** in **Water**), which opens **Materials on hand** in a new tab. Add the material there, then return. Your unsaved recipe and unfinished ingredient stay open.
+In an ingredient sheet, **Material** searches your active materials by name or kind. The list puts malt, hops, yeast and adjuncts first. In **Water**, the addition's **Material** is searchable too, with chemicals first. Both lists show each material's kind and put packaging last without hiding any active material. A material set inactive stays in the list only while a line on the recipe uses it, in the **Water** sheet too.
+
+With no materials yet, both sheets say **No materials yet.** with **Add a material (opens in a new tab)** (**Add a material** in **Water**), which opens **Materials on hand** in a new tab. Add the material there, then return. A material or water profile added in another tab appears when you return to a new or saved recipe. Your typed recipe and open sheets stay put, including an unfinished ingredient or water addition.
 
 The quantity label names the material's unit, as in *Quantity per bbl (lb)*. **Save ingredient** names any missing material or quantity per barrel above zero beside the button, and changes only the sheet, which stays unsaved until **Save changes**. Timing is optional:
 
@@ -1964,7 +1966,7 @@ A transfer that empties the source on an earlier day ends the source on that day
 **Addition** (Admin and Brewer) records a dry hop, fruit or adjunct added to a tank after knockout. It is not **Record movement** (finished goods) and not **Brew day** (knockout).
 
 1. Select **Addition** and choose the occupancy. With only one tank holding beer, **Addition** on the map starts on it.
-2. **Choose a material**. The list has every material with its category, since malt or sugar can also go in after knockout. For a lot-tracked material, choose its lot: each reads its code, its crop year when one is recorded, and what is on hand, such as *AUGA-1402 · 2025 crop · 44 lb*.
+2. **Choose a material**. Search by name or kind. The list has every active material with its category, since malt or sugar can also go in after knockout. It puts hops first for **Dry hop**, yeast and adjuncts first for **Fermentation**, and packaging last for every stage. Changing **Stage** reorders the list without changing your selected material. For a lot-tracked material, choose its lot: each reads its code, its crop year when one is recorded, and what is on hand, such as *AUGA-1402 · 2025 crop · 44 lb*.
 3. Choose the **Stage**: **Dry hop**, **Fermentation**, or **Other**.
 4. Set **Added on**. It starts on today; choose an earlier day when the material went in before you recorded it.
 5. Enter the **Quantity** in the material's base unit, check the consumption preview, and select **Record addition**.
