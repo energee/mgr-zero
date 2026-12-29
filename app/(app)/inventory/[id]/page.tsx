@@ -25,7 +25,7 @@ export async function generateMetadata({ params, searchParams }: Props) {
 const getInventoryDetailPageData = cache(async function getInventoryDetailPageData(id: string, page: number, limit: number, movement?: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  requirePagePermission(ctx, "get_inventory_sku", "SKU detail");
+  requirePagePermission(ctx, "get_inventory_sku", "this SKU");
   const sku = await orNotFound(runPageQuery("get_inventory_sku", { skuId: id }, ctx)) as { id: string; name: string; active: boolean };
   const [onHand, atp, movements] = await Promise.all([
     runPageQuery("get_on_hand", { skuId: id }, ctx), runPageQuery("get_atp", { skuId: id }, ctx),

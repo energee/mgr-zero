@@ -40,7 +40,7 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // The page edits; whoever may not save a brand is sent to No access, not shown a read-only form.
-  requirePagePermission(ctx, "upsert_brand", "Brand");
+  requirePagePermission(ctx, "upsert_brand", "this brand");
   const [brands, groups, registry, cost, categories, sells, label] = await Promise.all([
     runCommand("list_brands", {}, ctx) as Promise<BrandRow[]>,
     runCommand("list_price_groups", {}, ctx) as Promise<BrandSnapshot["priceGroups"]>,
