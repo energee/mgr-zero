@@ -209,21 +209,24 @@ export function reorderFrom(saved: PortalSavedOrder, items: { skuId: string }[],
 }
 /** Adds a reorder's lines to the cart (#2515). A package in both keeps the larger quantity, so adding the same
  *  order twice changes nothing. A package the buyer had taken out orders from the current offers, not from the
- *  release it was on. A typed quantity the cart refuses, such as 1.5, stays for the buyer to correct.
+ *  release it was on. `skipped` names the packages left as they are because the cart refuses a quantity: the old
+ *  order's (staff can sell 2.5, or more than 999), or one the buyer typed and has yet to correct.
  *  `added` counts units, as the cart's own total does. */
 export function addReorder(cart: { qty: Record<string, string>; offers: Record<string, string> }, lines: { skuId: string; qty: number }[]) {
   const inCart = (skuId: string) => Number(cart.qty[skuId] ?? 0);
-  const raised = lines.filter(l => !cartQtyError(cart.qty[l.skuId] ?? "") && l.qty > inCart(l.skuId));
+  const refused = (l: { skuId: string; qty: number }) => cartQtyError(String(l.qty)) ?? cartQtyError(cart.qty[l.skuId] ?? "");
+  const raised = lines.filter(l => !refused(l) && l.qty > inCart(l.skuId));
   const returning = new Set(raised.filter(l => inCart(l.skuId) === 0).map(l => l.skuId));
   return {
     qty: { ...cart.qty, ...Object.fromEntries(raised.map(l => [l.skuId, String(l.qty)])) },
     offers: Object.fromEntries(Object.entries(cart.offers).filter(([skuId]) => !returning.has(skuId))),
     added: raised.reduce((sum, l) => sum + l.qty - inCart(l.skuId), 0),
+    skipped: lines.filter(refused).map(l => l.skuId),
   };
 }
-/** What the buyer is told once a reorder is in the cart; null when none of it can be ordered, which the cart says itself. */
-export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, added: number): string | null {
-  if (!reorder.lines.length) return null;
+/** What the buyer is told once a reorder is in the cart; null when none of it was added because of beer the cart itself names. */
+export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped }: { added: number; skipped: string[] }): string | null {
+  if (!reorder.lines.length || (!added && skipped.length)) return null;
   if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
   return `Added ${plural(added, "item")} from ${reorder.orderNo}.`;
 }

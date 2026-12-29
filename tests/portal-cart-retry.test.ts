@@ -214,6 +214,26 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     expect(transport.toast).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["a fraction on the old order", "2", 2.5],
+    ["more than the portal takes on the old order", "2", 1200],
+    ["a refused quantity in the cart", "1.5", 2],
+  ])("skips %s, names the beer and leaves the cart's line alone", (_, held, old) => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: held } }, items);
+    const skipping = { ...reorder, reorder: { ...reorder.reorder, lines: [{ skuId: stockId, qty: old }] } };
+    const says = (node: ReactNode) => find(node, p => p.children === "Not added from ORD-0005: Pils. Here you can order whole quantities up to 999. For anything else, contact the brewery.");
+    const notice = (input: ComponentProps<typeof Cart>) => find(render(input).tree, p => typeof p.ref === "function" && Boolean(says(p.children as ReactNode)));
+    // On a phone it follows the catalog, so it is scrolled into view: there may be no other sign that nothing was added.
+    const node = { scrollIntoView: vi.fn() };
+    (notice(skipping)!.props.ref as (node: unknown) => void)(node);
+    expect(node.scrollIntoView).toHaveBeenCalled();
+    expect(render(skipping).shop.props).toMatchObject({ quantities: { [stockId]: held }, disabled: held === "1.5" });
+    expect(working()?.qty).toEqual({ [stockId]: held });
+    expect(transport.toast).not.toHaveBeenCalled();
+    // The address has changed; the message stays.
+    expect(notice(cart)).toBeTruthy();
+  });
+
   it("waits while an earlier request is unconfirmed", () => {
     session.setItem(portalAttemptKey(scope), JSON.stringify({
       scope, fields, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),
