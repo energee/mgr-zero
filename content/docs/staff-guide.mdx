@@ -1643,7 +1643,7 @@ When the recipe has a **Batch size**, you can enter an ingredient three ways, an
 
 A change you leave unsaved is kept in that browser tab. Coming back to the recipe shows *Restored your unsaved changes*, with the save bar up.
 
-- If the recipe was saved again meanwhile, the notice reads *Restored your unsaved changes. The recipe has been saved again since you made them.* Saving then makes your sheet the current recipe, without the other save's changes.
+- If the recipe was saved again meanwhile, the notice reads *Restored your unsaved changes. The recipe has been saved again since you made them.* An open ingredient, water or schedule sheet keeps the copy it was editing, so saving a line cannot change a different row from the newer copy. Saving the recipe then makes your sheet the current recipe, without the other save's changes. **Discard** loads the newer saved recipe instead.
 - Finishing a save with an unknown result through **Retry saved request** reloads the page without clearing the kept change, so the notice can appear even though the save went through.
 - If a restored ingredient quantity isn't an ordinary number above zero, the save bar asks for *a quantity per bbl above zero for every ingredient*, or for *an ingredient with a quantity per bbl* when no ingredient has a usable one. Select that ingredient's name, fix the quantity and select **Save ingredient**.
 - A new recipe is kept the same way: its fields and its sheet come back when you return to **New recipe** in the same tab. **Discard** clears them. So does **Create recipe** once it saves the recipe. If the recipe was created but its sheet was not saved, the sheet is kept on that recipe's own page instead.

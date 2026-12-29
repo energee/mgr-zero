@@ -88,6 +88,7 @@ const BLANK_DRAFT: RecipeDraft = { batchBbl: "", numbers: BLANK_NUMBERS, notes: 
 const mashRestF = (steps: MashStep[]) => saccharificationRest(steps)?.tempF ?? null;
 const NOT_KEPT = "Your changes could not be kept in this tab; they are lost if you leave the page before saving.";
 const UNANSWERED = "This recipe was sent, but no answer came back, so it may be saved already. Create recipe finishes it without making a second one.";
+const STALE_DRAFT = "Restored your unsaved changes. The recipe has been saved again since you made them.";
 
 export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands = [], canCreateBrand = false, storedName = null, storedNote = null, bases, baseId = null, page, savedFigures, initial, baseVersionId = null, loaded, materials, profiles, unit, costs, measurements }: {
   recipeId?: string; title: string; backHref: string;
@@ -141,11 +142,21 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const [sheetOpen, setSheetOpen] = useState<"numbers" | "water" | null>(null);
   const [newBrandOpen, setNewBrandOpen] = useState(false);
   const { batchBbl, numbers, notes, lines, mashSchedule, fermentationSchedule, water } = draft;
+  const previousCopy = useRef<{ draft: RecipeDraft; versionId: string | null; loaded: typeof loaded } | null>(null);
+  const savedHere = useRef(false);
+  const editingSheet = useRef(false);
+  // A first size typed as "1", "15" sets the basis; it must not multiply an unsized recipe by 15.
+  const resizeFrom = useRef<RecipeDraft | null>(null);
 
   const { setError } = action;
   useEffect(() => {
     const settle = () => {
-      if (loaded) {
+      const previous = previousCopy.current;
+      previousCopy.current = { draft: start, versionId: baseVersionId, loaded };
+      if (loaded && loaded !== previous?.loaded) {
+        resizeFrom.current = null;
+        setDraft(loaded.draft);
+        setNotice(loaded.notice);
         // Use this again: keep the loaded copy as this tab's unsaved change, then drop ?from from the address,
         // so a reload restores it with whatever was changed since instead of loading the copy afresh.
         // A search-only replace keeps this editor mounted, so the sheet and the notice stay on screen.
@@ -158,6 +169,21 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         router.replace(`/recipes/${recipeId}`, { scroll: false });
         return;
       }
+      if (previous) {
+        // Catalog/brand/name refreshes do not restore or replace a still-mounted draft.
+        if (previous.versionId === baseVersionId) return;
+        const preserve = !savedHere.current && (editingSheet.current || shouldKeepDraft(previous.draft, draft));
+        savedHere.current = false;
+        if (preserve) {
+          // Keep the lists beneath unfinished sheets too: their row indexes still name this copy.
+          setNotice(STALE_DRAFT);
+          return;
+        }
+        resizeFrom.current = null;
+        setDraft(start);
+        setNotice(null);
+        return;
+      }
       let kept: ReturnType<typeof readRecipeDraft>;
       try { kept = readRecipeDraft(sessionStorage.getItem(key), baseVersionId); }
       catch {
@@ -167,22 +193,16 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         setError(creating ? "Your unsaved recipe could not be read; starting from a blank one." : "Your unsaved changes could not be read; starting from the saved recipe.");
         return;
       }
-      if (!kept) {
-        setDraft(start);
-        setNotice(null);
-        return;
-      }
+      if (!kept) return;
       setDraft(kept.draft);
       if (kept.newRecipe) {
         setParent(kept.newRecipe.fields);
         setSentId(kept.newRecipe.requestId);
       }
-      // The Use this again notice stays: this also runs once ?from is dropped, on the copy it just kept.
-      const restored = kept.stale ? "Restored your unsaved changes. The recipe has been saved again since you made them." : "Restored your unsaved changes";
-      setNotice((shown) => kept.stale ? restored : shown ?? restored);
+      setNotice(kept.stale ? STALE_DRAFT : "Restored your unsaved changes");
     };
     settle();
-  }, [key, baseVersionId, creating, loaded, recipeId, router, setError, start]);
+  }, [key, baseVersionId, creating, loaded, recipeId, router, setError, start, draft]);
 
   // A parent that saved before its sheet failed is kept, so a retry writes
   // only the sheet instead of a second recipe; the parent fields lock at
@@ -203,8 +223,6 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       else sessionStorage.removeItem(keptAt);
     } catch { setError(NOT_KEPT); }
   }
-  // A first size typed as "1", "15" sets the basis; it must not multiply an unsized recipe by 15.
-  const resizeFrom = useRef<RecipeDraft | null>(null);
   function change(patch: Partial<RecipeDraft>) {
     let next: RecipeDraft;
     if (patch.batchBbl !== undefined) {
@@ -225,6 +243,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     keep(draft, next);
   }
   function discard() {
+    resizeFrom.current = null;
     sessionStorage.removeItem(key);
     setDraft(start);
     setParent(BLANK_RECIPE);
@@ -314,6 +333,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     // A save stays here: run() refreshes the page, and the effect reads the new copy once its kept draft is cleared.
     const savedKey = recipeDraftKey(context, id);
     await action.run("create_recipe_version", versionInput(id, sheet, final), (d) => {
+      savedHere.current = true;
       sessionStorage.removeItem(savedKey);
       const moved = movedBatchesText((d as { moved_batches?: number } | null)?.moved_batches);
       if (moved) toast.success(moved);
@@ -340,7 +360,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const sheetMaterials = offeredMaterials(materials, lines.map((l) => l.materialId)).map((m) => ({ id: m.id, name: m.name, unit: m.base_uom, category: m.category, packSize: Number(m.purchase_uom_factor), packName: m.pack_name }));
   // What both Ingredient sheets take: the materials with their packs, the timing limits, and the batch size a line
   // can be typed in packs for (0 while the recipe has no usable one).
-  const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl), cellarOnly: final };
+  const trackSheetOpen = (open: boolean) => { editingSheet.current = open; };
+  const ingredientSheet = { materials: sheetMaterials, limits: timingLimits, batchBbl: batchSize(batchBbl), cellarOnly: final, onOpenChange: trackSheetOpen };
   const shares = gristShares(lines.map((l) => ({ stage: l.stage, perBbl: Number(l.perBblQty), unit: material.unit(l.materialId) })));
   const liveStrip = figureStrip(live, unit, { saved: false, why: gravityWhy });
   // The two assumptions as the brewery's batches measured them, for the sheet as typed: its grain bill and its yeast
@@ -357,6 +378,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     numbers: { ...numbers, attenuation: attenuationAfterMashChange(numbers.attenuation, mashRestF(mashSchedule), mashRestF(steps)) },
   });
   const toggle = (sheet: "numbers" | "water") => (open: boolean) => {
+    trackSheetOpen(open);
     if (!open) resizeFrom.current = null;
     setSheetOpen(open ? sheet : null);
   };
@@ -406,7 +428,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         onDiscard: creating && (!touched || parentLocked || action.busy) ? undefined : discard,
         refresh: refreshText ? { text: refreshText, onRefresh: () => void submit() } : undefined,
         submitLabel: creating && !parentLocked ? "Create recipe" : undefined,
-        onOpen: setSheetOpen,
+        onOpen: (sheet) => { trackSheetOpen(true); setSheetOpen(sheet); },
         brand: creating ? undefined : { onChange: pickBrand, error: brandAction.error, ...(canCreateBrand && { onNew: () => setNewBrandOpen(true) }) },
         base: creating ? undefined : { onChange: pickBase, error: baseAction.error },
       }}
@@ -415,8 +437,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         addIngredient: (stage, trigger) => <IngredientSheet stage={stage} {...ingredientSheet} onSave={(f) => change({ lines: [...draft.lines, f] })} trigger={trigger} />,
         sheet: (sheet, trigger) => {
           if (sheet === "numbers") return <RecipeNumbersSheet open={sheetOpen === "numbers"} onOpenChange={toggle("numbers")} values={{ batchBbl, ...numbers }} suggestions={suggestions} batchOnly={final} onChange={(field, value) => change(field === "batchBbl" ? { batchBbl: value } : { numbers: { ...draft.numbers, [field]: value } })} trigger={trigger} />;
-          if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={changeMash} trigger={trigger} />;
-          if (sheet === "fermentation") return <FermentationScheduleSheet stages={fermentationSchedule} onChange={(fermentationSchedule) => change({ fermentationSchedule })} trigger={trigger} />;
+          if (sheet === "mash") return <MashScheduleSheet steps={mashSchedule} onChange={changeMash} onOpenChange={trackSheetOpen} trigger={trigger} />;
+          if (sheet === "fermentation") return <FermentationScheduleSheet stages={fermentationSchedule} onChange={(fermentationSchedule) => change({ fermentationSchedule })} onOpenChange={trackSheetOpen} trigger={trigger} />;
           return <WaterSheet open={sheetOpen === "water"} onOpenChange={toggle("water")} water={water} profiles={profiles} materials={offeredMaterials(materials, water.additions.map((a) => a.materialId))} onChange={(water) => change({ water })} trigger={trigger} />;
         },
       }}

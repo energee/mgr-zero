@@ -1,4 +1,4 @@
-// bun tests-e2e/recipe-materials.ts <this-worktree-local-origin>
+// bun tests-e2e/recipe-materials.ts <this-worktree-local-origin> [admin|brewer]
 // Fresh synthetic tenants only, on the already-running isolated test stack.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,6 +15,8 @@ await import("../lib/commands/all");
 const base = new URL(process.argv[2]);
 assert.equal(base.protocol, "http:");
 assert(["localhost", "127.0.0.1"].includes(base.hostname));
+const onlyRole = process.argv[3];
+assert(!onlyRole || ["admin", "brewer"].includes(onlyRole), "Optional role must be admin or brewer");
 const session = execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim().replaceAll("/", "-");
 function browser(...args: string[]) {
   const result = JSON.parse(execFileSync("bunx", ["agent-browser", "--session", session, ...args, "--json"], { encoding: "utf8", timeout: 60000 }));
@@ -53,6 +55,10 @@ const versionInput = {
   recipeId: recipe.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 152, minutes: 60 }],
   brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
   ingredients: [{ materialId: materialIds.malt, perBblQty: 60, stage: "mash" }],
+  water: { mashGal: 400, spargeGal: 250, additions: [
+    { materialId: materialIds.chemical, qty: 120, unit: "g", stage: "mash" },
+    { materialId: materialIds.other, qty: 80, unit: "g", stage: "sparge" },
+  ] },
 };
 await runCommand("create_recipe_version", versionInput, ownerCtx);
 const vessel = await ins("vessels", { brewery_id: brewery.id, name: "FV fixture", kind: "fermenter", capacity_bbl: 20 });
@@ -61,6 +67,7 @@ await ins("vessel_occupancies", { brewery_id: brewery.id, vessel_id: vessel.id, 
 
 try {
   for (const role of ["admin", "brewer"] as const) {
+    if (onlyRole && role !== onlyRole) continue;
     const staff = await makeStaff(brewery.id, role);
     open("/login");
     fill("Email", staff.email);
@@ -132,6 +139,27 @@ try {
         click("Close");
         console.log(JSON.stringify({ role, width, path, waterDraft: "321", additionDraft: "12.5", profileAndMaterialRefresh: true }));
       }
+      open(`/recipes/${recipe.id}`);
+      browser("wait", "--text", "Discard");
+      click("Discard");
+      browser("eval", "[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Edit water')?.scrollIntoView({block: 'center'})");
+      click("Edit water");
+      browser("find", "text", "Other material", "click", "--exact");
+      fill("Amount", "99");
+      browser("tab", "new", new URL("/catalog/water-profiles", base).href);
+      const tabs = browser("tab").tabs;
+      const editorTab = tabs.find((tab: { url: string }) => tab.url === new URL(`/recipes/${recipe.id}`, base).href);
+      assert(editorTab);
+      await runCommand("create_recipe_version", { ...versionInput, water: { ...versionInput.water, additions: [{ ...versionInput.water.additions[0], qty: 33 }] } }, ownerCtx);
+      browser("tab", editorTab.tabId);
+      assert.equal(value("Amount"), "99", "An uncommitted edit survives a shorter remote list with no kept draft");
+      click("Save addition");
+      browser("wait", "--text", "Other material");
+      const waterText = browser("get", "text", '[role="dialog"]').text;
+      assert(waterText.includes("120 g") && waterText.includes("99 g"), "Save edits the original second row, not a missing or different remote row");
+      click("Close");
+      browser("wait", "--text", "The recipe has been saved again since you made them.");
+      console.log(JSON.stringify({ role, width, replacedRemoteList: "kept original rows and edited second addition" }));
       open("/cellar");
       browser("wait", "--text", "FV fixture");
       browser("eval", "[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Addition')?.scrollIntoView({block: 'center'})");
