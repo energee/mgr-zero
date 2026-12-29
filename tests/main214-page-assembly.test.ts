@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { UNCATEGORIZED } from "@/lib/mgr/catalog-view";
 import type { BinMoveStock } from "@/lib/commands/inventory";
+import { toBinCount } from "@/lib/mgr/bin-count-view";
 import { CommandQueryProvider } from "@/components/mgr/query-provider";
 import { BreweryProvider } from "@/lib/brewery-provider";
 // These pages live under app/(app), whose layout mounts BreweryProvider and
@@ -274,6 +275,11 @@ it("Contents and Move stock share name then lot order for beer, material and emp
     { name: "Pils case", lot: "Lot A", quantity: "4 case" },
     { name: "Pils case", lot: "Lot B", quantity: "4 case" },
     { name: "Zebra keg pool", lot: "½ bbl", quantity: "4 keg" },
+  ]);
+  expect(toBinCount(section.footer.props.stock, "bin", {}, "2026-12-29").lines.map(line => [line.name, line.detail])).toEqual([
+    ["Pils case", "Untracked stock · MGR has 4 · not counted"],
+    ["Pils case", "Lot A · MGR has 4 · not counted"],
+    ["Pils case", "Lot B · MGR has 4 · not counted"],
   ]);
 });
 
