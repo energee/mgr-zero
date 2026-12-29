@@ -825,6 +825,57 @@ describe("planning: draft purchase orders from material gaps", () => {
     const cancelled = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as Drafted[];
     expect(cancelled.find((r) => r.material_id === pale.id)!.drafts).toEqual([]);
   });
+
+  /** A brewery planning one batch 90 days out, with one material and its default vendor. */
+  async function plannedBatch({ perBblQty, plannedBbl, factor = 1, onHand = 0, leadTimeDays }: { perBblQty: number; plannedBbl: number; factor?: number; onHand?: number; leadTimeDays?: number }) {
+    const own = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const vendor = await runCommand("upsert_vendor", { name: "Planned supplier", leadTimeDays }, own) as { id: string };
+    const material = await runCommand("upsert_material", { name: "Planned malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: factor, defaultVendorId: vendor.id }, own) as { id: string };
+    const recipe = await runCommand("create_recipe", { name: "Planned ale" }, own) as { id: string };
+    const version = await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: material.id, perBblQty, stage: "mash" }],
+    }, own) as { id: string };
+    const day = (offset: number) => sql(`select private.brewery_today('${own.breweryId}') + ${offset}`, true)[0];
+    const batch = await runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: day(90), plannedBbl }, own) as { id: string };
+    const location = await seedLocation(own.breweryId);
+    if (onHand) await seedMovement(own.breweryId, { materialId: material.id, locationId: location.id, binId: location.binId, qty: onHand, createdBy: own.userId });
+    const requirement = async (shortOnly = false) => (await runCommand("get_material_requirements", { shortOnly }, own) as { material_id: string }[]).find(row => row.material_id === material.id);
+    /** Each drafted line as [purchase units, unit cost in cents, contract]. */
+    const draft = async () => {
+      const { purchaseOrderIds } = await runCommand("draft_purchase_order_from_requirements", { materialIds: [material.id] }, own) as { purchaseOrderIds: string[] };
+      const orders = await admin.from("purchase_orders").select("vendor_id, expected_on, purchase_order_lines(qty_ordered, unit_cost_cents, contract_id)").in("id", purchaseOrderIds).throwOnError();
+      return orders.data!.map(order => ({
+        vendorId: order.vendor_id, expectedOn: order.expected_on,
+        lines: order.purchase_order_lines.map(line => [line.qty_ordered, line.unit_cost_cents, line.contract_id]).sort((a, z) => Number(a[1] ?? Infinity) - Number(z[1] ?? Infinity)),
+      }));
+    };
+    return { own, vendor, material, batch, day, requirement, draft };
+  }
+
+  // 2 bags of 55 lb in a 30 bbl recipe is stored as 3.666667 lb per bbl (#2700).
+  const TWO_BAGS = { perBblQty: 3.666667, plannedBbl: 30, factor: 55 };
+  it("needs exactly the whole bags a recipe uses, as brew day asks for them", async () => {
+    const stocked = await plannedBatch({ ...TWO_BAGS, onHand: 110 });
+    expect(await stocked.requirement()).toMatchObject({ required: 110, short: 0, purchase_units_short: 0 });
+    expect(await stocked.requirement(true)).toBeUndefined();
+    expect(await stocked.draft()).toEqual([]);
+
+    const empty = await plannedBatch(TWO_BAGS);
+    expect(await empty.requirement(true)).toMatchObject({ required: 110, short: 110, purchase_units_short: 2 });
+    expect((await empty.draft())[0].lines).toEqual([[2, null, null]]);
+
+    // A real shortage, however small, still takes a whole bag.
+    expect(await (await plannedBatch({ ...TWO_BAGS, onHand: 109 })).requirement(true)).toMatchObject({ short: 1, purchase_units_short: 1 });
+    expect(await (await plannedBatch({ ...TWO_BAGS, onHand: 109.9999 })).requirement(true)).toMatchObject({ short: 0.0001, purchase_units_short: 1 });
+  });
+
+  it("counts a turn with ingredients pending at the same whole bags", async () => {
+    const f = await plannedBatch(TWO_BAGS);
+    const vessel = await runCommand("upsert_vessel", { name: "Pending FV", kind: "fermenter", capacityBbl: 40 }, f.own) as { id: string };
+    await runCommand("record_brew_day", { batchId: f.batch.id, vesselId: vessel.id, brewedOn: f.day(0), initialBbl: 30, ingredientsPending: true }, f.own);
+    expect(await f.requirement()).toMatchObject({ required: 110, purchase_units_short: 2 });
+  });
 });
 
 describe("observed vendor lead time", () => {
