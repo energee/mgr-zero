@@ -848,7 +848,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
-      command: "create_replenishment_order", rpc: "create_replenishment_order", allowed: ["admin", "sales"],
+      command: "create_replenishment_order", rpc: "create_replenishment_order", allowed: ["admin", "sales", "warehouse"],
       input: async () => ({
         command: { fromLocationId: locationId, toLocationId: taproomId, lines: [{ skuId, qty: 1 }] },
         rpc: { p_from: locationId, p_to: taproomId, p_lines: [{ sku_id: skuId, qty: 1 }] },
@@ -910,4 +910,13 @@ describe("registered staff mutation role × RPC matrix", () => {
       }
     });
   }
+
+  it("lets Warehouse open and pick the replenishment order it created (#2524)", async () => {
+    const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: locationId, toLocationId: taproomId, lines: [{ skuId, qty: 1 }] }, warehouseCtx) as { order_id: string };
+    const read = async () => await runCommand("get_order", { orderId }, warehouseCtx) as { order: { status: string }; lines: { id: string }[] };
+    const created = await read();
+    expect(created.order.status).toBe("confirmed");
+    await runCommand("record_pick", { orderId, picks: [{ lineId: created.lines[0]!.id, qty: 1 }] }, warehouseCtx);
+    expect((await read()).order.status).toBe("picked");
+  });
 });

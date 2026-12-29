@@ -115,6 +115,8 @@ export const WORKING_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 type CartScope = PortalScope & { draft?: { id: string; version: string } };
 export const workingCartKey = (s: CartScope) => ["mgr-portal-cart", s.actorId, s.customerId, s.breweryId, ...(s.draft ? [s.draft.id] : [])].join(":");
 type WorkingFields = Omit<PortalFields, "lines">;
+type WorkingItem = { skuId: string; releases?: { releaseId: string }[] };
+type WorkingShipTo = { id: string; is_default?: boolean };
 /** A getter, not the storage itself: reading the `localStorage` global can
  *  throw (blocked storage, no window), and the getter runs inside each try. */
 type CartStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -131,13 +133,60 @@ const workingCartSchema = z.object({
 export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string> }, items: { skuId: string; name: string }[], now = Date.now()) {
   const { shipToId, poNumber, note, requestedShipDate } = cart.fields;
   const lines = Object.entries(cart.qty).filter(([, qty]) => qty.trim()).map(([skuId, qty]) => ({ skuId, qty, name: items.find(i => i.skuId === skuId)?.name ?? skuId, ...(cart.offers?.[skuId] ? { offer: cart.offers[skuId] } : {}) }));
-  try { storage().setItem(workingCartKey(scope), JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith })); }
+  try {
+    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith });
+    storage().setItem(workingCartKey(scope), raw);
+    return raw;
+  }
   catch { /* Full, blocked or missing storage: the cart stays in memory only. */ }
 }
 export function clearWorkingCart(storage: CartStorage, scope: CartScope) {
-  try { storage().removeItem(workingCartKey(scope)); }
+  try { storage().removeItem(workingCartKey(scope)); return null; }
   catch { /* Nothing was stored if storage is unavailable. */ }
 }
+function readCart(storage: CartStorage, key: string) {
+  try { return storage().getItem(key); }
+  catch { return undefined; } // Storage blocked: keep this tab in memory.
+}
+
+/** One mounted cart owns only the exact snapshot it opened or last wrote.
+ * Compare the bytes, not just savedAt: two edits can share a millisecond. */
+export function openWorkingCart(storage: CartStorage, scope: PortalScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number) {
+  const key = workingCartKey(scope);
+  const opened = readSavedCart(storage, scope, items, shipTos, now);
+  let snapshot = opened.raw;
+  let unsaved = false;
+  let pending = 0;
+  function current() {
+    return snapshot === undefined || readCart(storage, key) === snapshot;
+  }
+  // Hold the lock for the comparison and synchronous storage operations only,
+  // never while waiting for an order response.
+  function change<T>(write: () => T, conflict: () => void) {
+    function commit() {
+      pending--;
+      if (current()) return write();
+      conflict();
+    }
+    pending++;
+    return snapshot !== undefined && globalThis.navigator?.locks
+      ? navigator.locks.request(key, commit)
+      : commit();
+  }
+  return {
+    key, working: opened.working, current, change,
+    get unsaved() { return unsaved || pending > 0; },
+    save(cart: Parameters<typeof saveWorkingCart>[2], catalog: Parameters<typeof saveWorkingCart>[3]) {
+      const raw = snapshot === undefined ? undefined : saveWorkingCart(storage, scope, cart, catalog);
+      unsaved = raw === undefined;
+      if (!unsaved) snapshot = raw;
+    },
+    clear() {
+      if (snapshot !== undefined && clearWorkingCart(storage, scope) === null) snapshot = null;
+    },
+  };
+}
+
 /** The saved cart for this scope, or null when none, expired, unreadable or made on another version of the draft.
  *  Packages no longer in the catalog are dropped and named in `removed`; a
  *  ship-to that no longer exists falls back to the account default.
@@ -145,18 +194,33 @@ export function clearWorkingCart(storage: CartStorage, scope: CartScope) {
  *  those lines drop it, as a draft's do (reconcilePortalOrder), and then order
  *  from what the catalog offers now. A line with no quantity orders nothing, so
  *  it drops the release without being named. */
-export function restoreWorkingCart(storage: CartStorage, scope: CartScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
-  let saved;
-  try {
-    const raw = storage().getItem(workingCartKey(scope));
-    saved = raw === null ? null : workingCartSchema.safeParse(JSON.parse(raw)).data;
-  } catch { saved = undefined; }
-  if (!saved || now - saved.savedAt > WORKING_CART_TTL_MS) {
-    if (saved !== null) clearWorkingCart(storage, scope);
-    return null;
+export function restoreWorkingCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number) {
+  return readSavedCart(storage, scope, items, shipTos, now).working;
+}
+
+function readSavedCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number) {
+  const key = workingCartKey(scope);
+  const raw = readCart(storage, key);
+  const saved = decodeWorkingCart(raw, now);
+  if (!saved && raw != null && readCart(storage, key) === raw) {
+    return { working: null, raw: clearWorkingCart(storage, scope) };
   }
   // Browser Back can show an older draft, so what is kept for the newer one stays.
-  if (saved.draftVersion !== scope.draft?.version) return null;
+  if (!saved || saved.draftVersion !== scope.draft?.version) return { working: null, raw };
+  return { working: fitWorkingCart(saved, items, shipTos), raw };
+}
+
+/** The saved cart as it was written, or null when it is missing, unreadable or expired. */
+function decodeWorkingCart(raw: string | null | undefined, now: number) {
+  if (raw == null) return null;
+  let saved;
+  try { saved = workingCartSchema.safeParse(JSON.parse(raw)).data; }
+  catch { return null; }
+  return !saved || now - saved.savedAt > WORKING_CART_TTL_MS ? null : saved;
+}
+
+/** A saved cart fitted to what can be ordered now. */
+function fitWorkingCart(saved: z.infer<typeof workingCartSchema>, items: WorkingItem[], shipTos: WorkingShipTo[]) {
   const available = new Set(items.map(i => i.skuId));
   const kept = saved.lines.filter(l => available.has(l.skuId));
   const closed = kept.filter(l => l.offer && !items.find(i => i.skuId === l.skuId)?.releases?.some(r => r.releaseId === l.offer));
