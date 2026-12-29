@@ -5,7 +5,7 @@
 // by side, each labeled by its column header (#1516). The first cell names the
 // record and is its one link; it covers each whole record, so no row repeats
 // an Open button. Without an href the name is plain text. Other cells may hold any node, including their own
-// links and actions, which sit above the covering link. Headers sort the rows
+// links and actions, which sit above the covering link. Headers and phone controls sort the rows
 // (components/mgr/sort-head.tsx), and both surfaces draw the sorted order; the
 // last sort is remembered per browser.
 "use client";
@@ -14,7 +14,7 @@ import { Fragment, isValidElement, type ReactNode } from "react";
 import Link from "next/link";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
-import { SortHead, useSortedRows, type DefaultSort } from "@/components/mgr/sort-head";
+import { CardSort, SortHead, useSortedRows, type DefaultSort } from "@/components/mgr/sort-head";
 import { cellSortValue, PRINTED_DATE, unwrapLazy, type SortValue } from "@/lib/mgr/table-sort";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { cn } from "@/lib/utils";
@@ -85,7 +85,7 @@ function name(row: RecordTableRow) {
       : <span className="font-medium wrap-anywhere">{row.cells[0]}</span>;
 }
 
-export function RecordTable({ headers, align, rows: given, sortable = true, defaultSort, noteBeside }: {
+export function RecordTable({ headers, align, rows: given, sortable = true, sortLabel, defaultSort, noteBeside }: {
   headers: ReactNode[];
   /** Per column of the table, header and cells alike: "l" for text, "r" for
    *  numbers. The phone list starts every value at the left. */
@@ -93,6 +93,8 @@ export function RecordTable({ headers, align, rows: given, sortable = true, defa
   rows: RecordTableRow[];
   /** False keeps the rows in the given order with plain headers. */
   sortable?: boolean;
+  /** Names the list when several phone sort controls share a screen. */
+  sortLabel?: string;
   /** The column the table opens sorted by until a header is clicked; its arrow shows from the first paint. */
   defaultSort?: DefaultSort;
   /** Phone cards: a short note (Catalog's alias) rides the name's line, wrapping under it only when the line is full. */
@@ -134,6 +136,7 @@ export function RecordTable({ headers, align, rows: given, sortable = true, defa
           </TableBody>
         </Table>
       </div>
+      <CardSort columns={columns} label={sortLabel} />
       <ItemGroup className="gap-0 md:hidden">
         {rows.map((row, index) => (
           <Fragment key={row.key}>
