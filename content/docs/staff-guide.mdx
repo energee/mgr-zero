@@ -1249,11 +1249,13 @@ Check prices and availability against the new bin's stock, then select **Publish
 
 **Transfers** move stock between two of the brewery's locations without an order or an invoice. Admin and Warehouse open **Work → Transfers** to create, receive or cancel transfers. Sales alone can follow a direct link to read the list or open a transfer, but has no Transfers entry on Work and cannot change stock.
 
+The list shows the date received, or the date created if the transfer has not been received. A single SKU appears by name. Other transfers show a line count. Open a transfer to see **Created** and, after receipt, **Received** in the brewery's time zone.
+
 ### Create a transfer
 
 1. Select **New transfer**. Choose the source and destination locations. With only one other location, choosing the source also selects the destination.
 2. Check **From bin** and **To bin**. Each says **Choose a location first** until you choose its location. The source starts on the bin holding the most of one SKU, the destination on its first bin. A location with no bins links to **Locations**; choose a location with a bin before continuing.
-3. Search for a SKU on each line and enter **Qty** above zero. With no SKUs, Admin gets **Add a SKU**, which opens Catalog; Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** A wholly blank spare line is ignored. Every other line must be complete. Missing entries appear beside **Create transfer**, and leaving the quantity field marks what to fix on the line.
+3. Search for a SKU on each line and enter **Qty** above zero. Under **Qty**, check how much of that SKU is on hand in **From bin**. A warning appears if the total across all lines for that SKU exceeds the bin's stock. You can still create the transfer before the beer is packaged. With no SKUs, Admin gets **Add a SKU**, which opens Catalog; Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** A wholly blank spare line is ignored. Every other line must be complete. Missing entries appear beside **Create transfer**, and leaving the quantity field marks what to fix on the line.
 4. Select **Create transfer**. There is no draft. The new transfer (numbered TRF-0001 upward) opens ready to receive. The form moves SKUs only; materials and empty kegs can move through the API.
 
 A saved **New transfer** link opens the dialog over the list. For Sales alone it opens only the list.
