@@ -69,7 +69,7 @@ An Admin sees **Set up** followed by the brewery's name instead of Today until t
 1. **Add locations**: use the inline location form. **Done** once a location exists.
 2. [**Import CSV**](#import): bring in customers, catalog records and opening balances. This row never says **Done**.
 3. **Add a brand**: select **Add** to open [Catalog](#catalog). **Done** once a brand exists.
-4. **Invite the team**: use the inline invitation form. **Done** once another staff member has joined, not when you send an invitation; the form then disappears.
+4. **Invite the team**: use the inline invitation form. It stays available while all invitations are pending. The step shows **Done** and the form disappears when someone with a new account first signs in or someone with an existing account accepts.
 5. **Opening inventory**: set up the stock's location and SKU, then select **Record opening count** to open [Inventory](#inventory). **Done** once any inventory movement exists; it does not certify that every opening balance was counted.
 
 Importing, inviting the team and recording opening stock do not delay Today. Finish them later from Settings and Inventory.
@@ -2935,6 +2935,7 @@ These are the exact CSV column keys (optional fields follow the semicolon). The 
 - `state` is two uppercase letters. `country` is a two-letter country code such as JP; leave it blank for a US row. A row outside the US has no state; as a ship-to, it needs only its customer and label.
 - Prices are nonnegative whole cents. A channel price updates the existing price cell.
 - Opening quantity is a positive count of SKU units with at most two decimal places, and the bin must belong to the location.
+- `abv` is a percent from 0 to 99.99, typed without the % sign, such as `6.5`. Leave it blank when it is not known.
 - Product imports use packaged formats only. An existing product is reused without changing its metadata. Duplicate customer or SKU creation is blocked.
 
 Reference cells accept an existing record's name or UUID in the same ID column, including `formatId`. Names must match exactly, ignoring capitals and spaces at either end. Missing or ambiguous names block the row; use the UUID when several records share a name. A bin name is looked up within the row's location, and a channel-price pour format within the row's price group. Create missing reference records first: an import does not infer or create them. Rows import in parallel, except that rows with the same customer name, the same product, or the same price cell are applied in file order. For the same customer name or product, the earlier row wins. For the same price cell, the last row sets that cell's price. A Products / SKUs file with any UPC is applied entirely in file order, and so is a Channel prices file when a reference column mixes names and UUIDs.
