@@ -35,11 +35,16 @@ const policies: PolicyCase[] = [
   { table: "notification_destinations", policy: "notification_destinations_personal_read", group: "personal" },
   { table: "notification_destinations", policy: "notification_destinations_admin_shared_read", group: "shared" },
 ];
-const singles: StaffRole[] = ["admin", "sales", "warehouse", "brewer", "taproom"];
-const pairs: StaffRole[][] = [["sales", "brewer"], ["warehouse", "brewer"], ["taproom", "brewer"], ["admin", "sales"]];
+const singles: StaffRole[] = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"];
+const pairs: StaffRole[][] = [["sales", "brewer"], ["warehouse", "brewer"], ["taproom", "brewer"], ["admin", "sales"], ["sales", "pricing_manager"], ["warehouse", "pricing_manager"]];
+const pricingReads: Table[] = ["brands", "styles", "skus", "formats", "format_components", "price_groups", "price_group_barcodes", "channel_prices", "customers", "ship_tos", "sale_channels", "pos_locations"];
 
 function allowed(test: PolicyCase, rows: Row[], role: StaffRole, own: Fixture) {
-  const staff = role !== "taproom";
+  if (role === "pricing_manager") {
+    if (pricingReads.includes(test.table)) return rows;
+    if (!["self", "personal", "members", "cola"].includes(test.group)) return [];
+  }
+  const staff = role !== "taproom" && role !== "pricing_manager";
   switch (test.group) {
     case "staff": return staff ? rows : [];
     case "all": return rows;

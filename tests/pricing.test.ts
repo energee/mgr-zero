@@ -8,13 +8,13 @@ import "@/lib/commands/all";
 let b: { id: string }; let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
 let cat: Awaited<ReturnType<typeof seedCatalog>>; let wholesale: string; let taproom: string; let group: string;
 beforeAll(async () => {
-  b = await makeBrewery(); ctx = await makeStaffCtx(b.id, "sales"); cat = await seedCatalog(b.id);
+  b = await makeBrewery(); ctx = await makeStaffCtx(b.id, ["sales", "pricing_manager"]); cat = await seedCatalog(b.id);
   wholesale = await channelId(b.id, "Wholesale"); taproom = await channelId(b.id, "Taproom");
   group = await seedPriceGroup(b.id, "1", 1);   // the one row every describe below prices on
 });
 
 // The grid RPCs run as staff: assert_staff reads auth.uid(), which the service
-// key does not carry, so these go through the sales user's client.
+// key does not carry, so these go through the pricing manager's client.
 async function setCell(channel: string, group: string, cents: number) {
   return ctx.db.rpc("set_channel_price", { p_brewery: b.id, p_sale_channel: channel, p_price_group: group, p_format: cat.formatId, p_unit_price_cents: cents, p_request_id: crypto.randomUUID() });
 }
@@ -159,7 +159,7 @@ describe("pricing commands", () => {
   let cb: { id: string }; let cctx: Awaited<ReturnType<typeof makeStaffCtx>>;
   let ccat: Awaited<ReturnType<typeof seedCatalog>>; let cWholesale: string;
   beforeAll(async () => {
-    cb = await makeBrewery(); cctx = await makeStaffCtx(cb.id, "sales"); ccat = await seedCatalog(cb.id);
+    cb = await makeBrewery(); cctx = await makeStaffCtx(cb.id, ["sales", "pricing_manager"]); ccat = await seedCatalog(cb.id);
     cWholesale = await channelId(cb.id, "Wholesale");
     await seedPriceGroup(cb.id, "1", 1);
   });
