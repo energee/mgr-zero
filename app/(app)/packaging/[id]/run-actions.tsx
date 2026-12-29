@@ -12,6 +12,7 @@
 import { PackagingSourcePicker, type PackagingSourceOccupancy as Occupancy } from "@/components/mgr/views/plan-actions";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PackagingCloseFields } from "@/components/mgr/views/close-packaging-run";
@@ -31,12 +32,11 @@ const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if yo
 /** A terminal run has no unfinished close, including when a saved request closed it on another page. */
 export function ClearCloseRunDraft({ runId }: { runId: string }) {
   const key = packagingCloseDraftKey(useCommandContext(), runId);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     try { sessionStorage.removeItem(key); }
-    catch { setError("The unfinished close entries could not be removed from this tab."); }
+    catch { toast.error("The unfinished close entries could not be removed from this tab."); }
   }, [key]);
-  return error ? <DraftNotice>{error}</DraftNotice> : null;
+  return null;
 }
 
 type Output = { id: string; sku_id: string; qty_planned: number; qty_actual: number | null; sku_name: string | null; whole: boolean; bbl_per_unit: number | null };
