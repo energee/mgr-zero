@@ -369,8 +369,8 @@ describe("Square parent-item publication corrections", () => {
         sold_at: new Date(Date.now() + 2000).toISOString(), qty: 2 }).select("id").single();
       expect(late.error).toBeNull();
       expect(sql(`select private.reconcile_pos_sale('${f.brewery.id}','${late.data!.id}')::text;
-        select brand_id||':'||format_id||':'||serving_ounces from public.pos_sale_expectations where sale_id='${late.data!.id}'`))
-        .toEqual(["true", `${f.first.brandId}:${formatId}:16`]);
+        select brand_id||':'||format_id||':'||(serving_ounces=16)::text from public.pos_sale_expectations where sale_id='${late.data!.id}'`))
+        .toEqual(["true", `${f.first.brandId}:${formatId}:true`]);
     }
   });
 
