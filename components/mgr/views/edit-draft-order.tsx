@@ -23,6 +23,7 @@ export type EditDraftOrderModel = {
   /** Today in the brewery's time zone, YYYY-MM-DD; a date before it warns. */
   today?: string;
   poNumber: string;
+  note: string;
   pickup: boolean;
   lines: { skuId: string; qty: string }[];
   skus: { id: string; label: string }[];
@@ -32,6 +33,7 @@ export type DraftOrderChanges = {
   shipToId?: string;
   requestedShipDate: string | null;
   poNumber: string;
+  note?: string;
   pickup?: boolean;
   lines: { skuId: string; qty: number }[];
 };
@@ -45,6 +47,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
   const [shipToId, setShipToId] = useState(model.shipToId);
   const [requestedShipDate, setRequestedShipDate] = useState(model.requestedShipDate);
   const [poNumber, setPoNumber] = useState(model.poNumber);
+  const [note, setNote] = useState(model.note);
   const [pickup, setPickup] = useState(model.pickup);
   const [lines, setLines] = useState(model.lines);
   const errorPrefix = useId();
@@ -64,7 +67,9 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
   return <form className="contents" onSubmit={event => {
     event.preventDefault();
     if (reason || busy) return;
-    onSave?.({ shipToId: model.kind === "wholesale" ? shipToId : undefined, requestedShipDate: requestedShipDate || null, poNumber, pickup: model.kind === "wholesale" ? pickup : undefined, lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
+    onSave?.({ shipToId: model.kind === "wholesale" ? shipToId : undefined, requestedShipDate: requestedShipDate || null, poNumber,
+      note: note === model.note ? undefined : note, pickup: model.kind === "wholesale" ? pickup : undefined,
+      lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
   }}>
     {E.back("Order", "Edit draft", undefined, model.backHref)}
     {E.fld("Order", model.title)}
@@ -87,6 +92,7 @@ export function EditDraftOrderView({ model, onSave, busy = false, error }: {
     {E.edit("Requested ship date", requestedShipDate, "date", undefined, { onChange: setRequestedShipDate, disabled: busy })}
     {dateWarning && E.note(dateWarning)}
     {E.edit("Customer PO", poNumber, "text", undefined, { onChange: setPoNumber, disabled: busy })}
+    {E.edit("Note", note, "text", undefined, { onChange: setNote, disabled: busy })}
     {model.kind === "wholesale" && E.info("Saving reprices every line at current prices.")}
     {E.sp()}
     {E.pin(<>

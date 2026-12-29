@@ -63,8 +63,8 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
     </>
   );
   // The form submits only Save lines; Reason is required while it shows.
-  return <form className="contents" onSubmit={edit.onSubmit}>
+  return <form className="contents" noValidate onSubmit={edit.onSubmit}>
     <ConfirmOrderView model={model} readOnly={Boolean(warnings)} quantities={qtys} quantityErrors={edit.qtyErrors} onQuantity={warnings ? undefined : edit.setQty}
-      reason={edit.reason} onReason={changed && !warnings ? edit.setReason : undefined} footer={footer} />
+      reason={edit.reason} reasonError={edit.reasonError} onReason={changed && !warnings ? edit.setReason : undefined} footer={footer} />
   </form>;
 }

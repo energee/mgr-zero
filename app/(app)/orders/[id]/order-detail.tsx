@@ -73,7 +73,8 @@ export async function OrderDetail({ id }: { id: string }) {
         model={model}
         pickup={canRun(ctx, "set_order_pickup") && order.kind === "wholesale" && orderAllows("set_order_pickup", order.status) ? { value: order.pickup } : undefined}
         detailsEdit={editsDetails
-          ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
+          ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} note={order.note}
+            shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}
         footer={<CancelOrderAction canSell={canSell} orderId={order.id} status={order.status} />}
       />

@@ -48,7 +48,12 @@ function render(saved = lines, editable = true) {
   harness.effects = [];
   const form = OrderLinesEditor({ orderId: "order", lines: saved, editable, skus: [], warnings: [], onSaved, model: toOrderViewProps(orderConfirmedWholesale) });
   const view = find(form, OrderView)!.props as unknown as Parameters<typeof OrderView>[0];
-  const submit = () => { const target = {}; (form.props as { onSubmit: (event: never) => void }).onSubmit({ preventDefault() {}, target, currentTarget: target } as never); };
+  const submit = () => {
+    let focused: string | undefined;
+    const target = { querySelector: (selector: string) => ({ focus: () => { focused = selector; } }) };
+    form.props.onSubmit({ preventDefault() {}, target, currentTarget: target } as never);
+    return focused;
+  };
   const bar = find(form, SaveBar);
   const edit = find(bar, SaveLinesActions)?.props.edit as ReturnType<typeof useLineQuantities> | undefined;
   return { form, view, submit, bar: bar && words(bar), edit };
@@ -156,12 +161,15 @@ it("restores nothing where the lines cannot be edited", () => {
   expect(shipped.view.quantities).toEqual({ ipa: "500", stout: "12" });
 });
 
-it("answers a save with no reason in the bar, not with the browser's own prompt", () => {
+it("focuses the missing reason or Other note without a browser prompt or a save", () => {
   visit().view.onQuantity!("ipa", "60");
   // The browser's prompt scrolls to the hidden select behind Reason and shifts the whole page.
   expect((render().form.props as { noValidate?: boolean }).noValidate).toBe(true);
-  render().submit();
+  expect(render().submit()).toBe("#line-change-code");
   expect(harness.setError).toHaveBeenLastCalledWith("Choose a reason");
+  render().view.onReasonCode!("other");
+  expect(render().submit()).toBe("#line-change-reason");
+  expect(harness.setError).toHaveBeenLastCalledWith("Add a note for Other");
   expect(harness.run).not.toHaveBeenCalled();
   // Choosing one, or dropping the change, answers it.
   render().view.onReasonCode!("short");
