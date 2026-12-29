@@ -1,14 +1,15 @@
 // components/mgr/views/planning.tsx — Planning: material shortages grouped by
 // the vendor they resolve to (#1516). Each vendor group ends with its own
 // Create purchase order, below a link to each draft that already holds its
-// rows; a row with no vendor offers Set vendor. Live passes
+// rows; a row with no vendor offers Set vendor, and one past its buy-by date
+// offers Order, which opens New PO filled in (#2519). Live passes
 // groupAction (DraftButton, or null for a role that cannot draft).
 // Planned batches sit above the shortages, each offering Release for ordering (portal releases)
 // to admin and sales, or reading Released; live passes releaseAction (the form). A batch's
-// title links its page for a role that can open Batches; Set vendor covers its whole row.
+// title links its page for a role that can open Batches; Set vendor and Order cover their whole row.
 import { Fragment, type ReactNode } from "react";
 import { E, ROW_LINK_COVER } from "@/components/mgr/e";
-import type { PlanningGroupView, PlanningReleaseView, PlanningViewModel } from "@/lib/mgr/planning-view";
+import type { PlanningGroupView, PlanningReleaseView, PlanningRowView, PlanningViewModel } from "@/lib/mgr/planning-view";
 
 export function PlanningView({ model, groupAction, releaseAction }: {
   model: PlanningViewModel;
@@ -20,6 +21,13 @@ export function PlanningView({ model, groupAction, releaseAction }: {
   const release = (batch: PlanningReleaseView) =>
     batch.released ? <span className="text-sm text-muted-foreground">Released</span>
       : batch.canRelease ? releaseAction?.(batch) ?? E.btn("Release for ordering", "g") : null;
+  /** The right side of a shortage row: its quantity, and Order or Set vendor when the row offers one. */
+  const shortage = (row: PlanningRowView, vendor: string | null) => {
+    const withLink = (label: ReactNode, href?: string) => <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act(label, "primary", href, undefined, undefined, ROW_LINK_COVER)}</>;
+    if (row.orderHref) return withLink(<>Order<span className="sr-only"> {row.title}</span></>, row.orderHref);
+    if (vendor === null && row.setVendorHref !== null) return withLink("Set vendor", row.setVendorHref);
+    return row.quantity;
+  };
   const action = (group: PlanningGroupView) =>
     groupAction !== undefined ? groupAction?.(group) : group.draftIds.length > 0 ? E.btn("Create purchase order") : null;
   return <>
@@ -39,11 +47,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
     )) : null}
     {model.groups.map((group) => <section key={group.key} aria-label={group.vendor ?? "No vendor"} className="flex flex-col gap-1">
       {E.ttl(group.vendor ?? "No vendor")}
-      {group.rows.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail,
-        group.vendor === null && row.setVendorHref !== null
-          ? <><span className="text-sm text-muted-foreground">{row.quantity}</span>{E.act("Set vendor", "primary", row.setVendorHref, undefined, undefined, ROW_LINK_COVER)}</>
-          : row.quantity,
-        row.warning ? "w" : "")}</Fragment>)}
+      {group.rows.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail, shortage(row, group.vendor), row.warning ? "w" : "")}</Fragment>)}
       {group.draftOrders.map((order) => <div key={order.key} className="[&_[data-slot=item-description]]:line-clamp-none">{order.href ? E.nav(order.title, order.detail, "", undefined, order.href) : E.row(order.title, order.detail)}</div>)}
       {action(group)}
     </section>)}

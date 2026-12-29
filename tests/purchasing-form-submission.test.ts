@@ -52,6 +52,23 @@ beforeEach(() => {
   harness.push.mockReset(); harness.run.mockReset();
 });
 
+describe("New PO opened from a late shortage on Planning (#2519)", () => {
+  const { draft: _draft, ...blank } = props;
+  const model = (start: Parameters<typeof NewPoForm>[0]["start"]) => draftForm({ ...blank, start }).view.props.model;
+
+  it("fills in the vendor, its lead time and contract price, the material and the quantity", () => {
+    expect(model({ vendor: "vendor", material: "tracked", qty: "12" })).toMatchObject({
+      vendor: "vendor", expected: "2027-01-04", lines: [{ materialId: "tracked", qty: "12", cost: "28.50" }],
+    });
+  });
+
+  it("leaves blank a vendor or material the brewery no longer offers, and starts empty without a link", () => {
+    expect(model({ vendor: "gone", material: "gone", qty: "12" })).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "12", cost: "" }] });
+    harness.states = [];
+    expect(model(undefined)).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] });
+  });
+});
+
 describe("live purchase draft recovery", () => {
   it("shows quantity and cost corrections in their labelled fields only after blur", () => {
     const model = { vendors: [], materials: [], vendor: "", expected: "", lines: [{ key: "a", materialId: "", qty: "-4", cost: "-3" }] };
