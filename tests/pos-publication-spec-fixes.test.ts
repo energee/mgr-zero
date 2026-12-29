@@ -273,10 +273,12 @@ describe("Square parent-item publication corrections", () => {
       .toEqual(["t", "f", "f"]);
     expect(asStaff(other.ctx.userId, `select ${lookup};
       select count(*) from public.selling_pos_catalog_variations where brewery_id='${f.brewery.id}'`)).toEqual(["f", "0"]);
-    const sales = await makeStaffCtx(f.brewery.id, "sales");
-    expect(asStaff(sales.userId, `select ${lookup};
-      select count(*) from public.selling_pos_catalog_variations where brewery_id='${f.brewery.id}'`)).toEqual(["f", "0"]);
-    await expect(runCommand("list_pos_variations", { selling: true }, sales)).rejects.toMatchObject({ status: 403 });
+    for (const role of ["sales", "taproom"] as const) {
+      const staff = await makeStaffCtx(f.brewery.id, role);
+      expect(asStaff(staff.userId, `select ${lookup};
+        select count(*) from public.selling_pos_catalog_variations where brewery_id='${f.brewery.id}'`)).toEqual(["f", "0"]);
+      await expect(runCommand("list_pos_variations", { selling: true }, staff)).rejects.toMatchObject({ status: 403 });
+    }
     expect(sql(`select has_function_privilege('anon',
       'public.pos_variation_was_published(uuid,uuid,text,text)','execute')`, true)).toEqual(["f"]);
   });
