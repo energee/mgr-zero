@@ -6,10 +6,11 @@ import { createElement } from "react";
 const { action } = vi.hoisted(() => ({ action: { busy: false, error: null as string | null, pending: null as null | { name: string }, failure: null as null | { kind: string }, run: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "driver", breweryId: "wharf" }) }));
 import { DeliveredForm } from "@/app/(app)/work/deliveries/[id]/delivered-form";
 
 afterEach(() => { action.failure = null; action.pending = null; action.error = null; });
-const render = () => renderToStaticMarkup(createElement(DeliveredForm, { routeId: "route", deliveryId: "stop", transfer: false, signers: [], lines: [{ key: "line", title: "Beer", qty: "2" }] }));
+const render = () => renderToStaticMarkup(createElement(DeliveredForm, { routeId: "route", deliveryId: "stop", transfer: false, heading: "Dock", document: "ORD-0034", invoicedAtShip: false, signers: [], lines: [{ key: "line", title: "Beer", qty: "2" }] }));
 
 it("freezes both verbs and fields after an uncertain result", () => {
   action.failure = { kind: "unknown" };

@@ -3,6 +3,8 @@ export type ReturnRouteStopView = {
   key: string;
   title: string;
   detail: string;
+  href?: string;
+  invoicedAtShip?: boolean;
   returnHref?: string;
   outstanding?: number;
 };

@@ -14,6 +14,8 @@ import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-status";
 import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
+import type { REFUSAL_REASONS } from "@/lib/mgr/enums";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
 import { DeliveredForm } from "./delivered-form";
 import { cache } from "react";
@@ -27,6 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 type Stop = {
   delivery: {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
+    refusal_reason: (typeof REFUSAL_REASONS)[number] | null; refusal_note: string | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
@@ -50,18 +53,25 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   const order = delivery.shipments?.orders;
   const transfer = delivery.stock_transfers;
   const timing = transfer ? "None · stock transfer" : delivery.shipments?.invoice_timing === "on_delivery" ? "On delivery · saved" : "At ship";
+  const document = transfer ? docNo("TRF", transfer.transfer_no, "Transfer") : docNo("ORD", order?.order_no ?? null, "Order");
   const heading = transfer
-    ? `${docNo("TRF", transfer.transfer_no, "Transfer")} · ${transfer.to_location?.name ?? "destination"}`
+    ? `${document} · ${transfer.to_location?.name ?? "destination"}`
     : (order?.customers?.name ?? "Customer");
   const blockedBy = deliveryBlock(delivery, ctx);
   let readout: DeliveryReadout | undefined;
   if (delivery.delivered_at) {
+    const refused = delivery.outcome === "refused" || delivery.outcome === "partial";
+    let checkInHref = refused ? refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) : undefined;
+    if (checkInHref) {
+      const outstanding = await runCommand("list_refused_returns", { deliveryId: delivery.id }, ctx) as unknown[];
+      if (!outstanding.length) checkInHref = undefined;
+    }
     readout = {
       kind: "delivered", receivedBy: delivery.signed_by ?? "", outcome: deliveryOutcomeLabel(delivery.outcome),
       transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
-      refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
-      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
+      refusalReason: delivery.refusal_reason, refusalNote: delivery.refusal_note,
+      checkInHref,
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };
@@ -70,6 +80,15 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   } else if (blockedBy === "not_assigned_driver") {
     readout = { kind: "not_assigned" };
   }
+  const stopLines = lines.map(l => {
+    const row = { key: l.id, title: l.name, alias: l.alias, qty: String(l.qty) };
+    if (delivery.delivered_at) {
+      const refused = transfer && delivery.outcome === "refused" ? l.qty : (l.refused ?? 0);
+      const accepted = fromTicks(toTicks(l.qty) - toTicks(refused));
+      row.qty = `${accepted} accepted · ${refused} refused`;
+    }
+    return row;
+  });
   return (
     <ConfirmDeliveryView
       model={{
@@ -79,14 +98,12 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
         heading,
         shipTo: transfer ? undefined : order?.ship_tos ?? null,
         note: order?.note?.trim() || undefined,
-        invoiceTiming: timing,
-        lines: lines.map((l) => {
-          const refused = transfer && delivery.outcome === "refused" ? l.qty : (l.refused ?? 0);
-          return { key: l.id, title: l.name, alias: l.alias, qty: delivery.delivered_at ? `${l.qty - refused} accepted · ${refused} refused` : String(l.qty) };
-        }),
+        invoiceTiming: timing, transfer: Boolean(transfer), lines: stopLines,
       }}
       readout={readout}
-      action={!readout && delivery.routes && <DeliveredForm routeId={delivery.routes.id} deliveryId={delivery.id} transfer={Boolean(transfer)} signers={signers} lines={lines.map((l) => ({ key: l.id, title: l.name, qty: String(l.qty) }))} />}
+      action={!readout && delivery.routes && <DeliveredForm key={delivery.id} routeId={delivery.routes.id} deliveryId={delivery.id}
+        heading={heading} document={document}
+        transfer={Boolean(transfer)} invoicedAtShip={delivery.shipments?.invoice_timing === "now"} signers={signers} lines={stopLines} />}
     />
   );
 }

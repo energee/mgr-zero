@@ -1,8 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { deliveryOutcomeState } from "@/lib/mgr/confirm-delivery-view";
+import { deliveryBasis, deliveryDraftKey, deliveryOutcomeState, readDeliveryDraft } from "@/lib/mgr/confirm-delivery-view";
 
 const lines = [{ key: "kegs", title: "Fictional IPA", qty: "2" }];
 const draft = { refused: {}, signedBy: "Pat", reason: "customer_refused", note: "", transferRefused: false };
+
+it("suggests a past signer only for accepted beer and respects a typed or cleared name", () => {
+  const untouched = { ...draft, signedBy: undefined };
+  const refusal = { ...untouched, refused: { kegs: "2" } };
+  expect(deliveryOutcomeState(lines, untouched, false, "Dana").signedBy).toBe("Dana");
+  expect(deliveryOutcomeState(lines, refusal, false, "Dana")).toMatchObject({ signedBy: "", reason: null });
+  expect(deliveryOutcomeState(lines, { ...refusal, refused: { kegs: "1" } }, false, "Dana").signedBy).toBe("Dana");
+  expect(deliveryOutcomeState(lines, { ...refusal, signedBy: "Lee" }, false, "Dana").signedBy).toBe("Lee");
+  expect(deliveryOutcomeState(lines, { ...untouched, signedBy: "" }, false, "Dana").reason).toContain("Received by");
+  const basis = deliveryBasis(lines);
+  const saved = readDeliveryDraft(JSON.stringify({ basis, entries: refusal }), basis);
+  expect(saved).toMatchObject({ refused: { kegs: "2" } });
+  expect(saved).not.toHaveProperty("signedBy");
+});
+
+it("keeps receiver, reason, counts and note only for the same driver, brewery, stop and load", () => {
+  const driver = { actorId: "driver", breweryId: "jetty" };
+  const saved = JSON.stringify({ basis: deliveryBasis(lines), entries: { ...draft, refused: { kegs: "1" }, note: "Wrong size" } });
+  const tab = new Map([[deliveryDraftKey(driver, "dock"), saved]]);
+  for (const key of [deliveryDraftKey(driver, "yard"), deliveryDraftKey({ ...driver, actorId: "other" }, "dock"), deliveryDraftKey({ ...driver, breweryId: "other" }, "dock")]) {
+    expect(readDeliveryDraft(tab.get(key) ?? null, deliveryBasis(lines))).toBeNull();
+  }
+  expect(readDeliveryDraft(saved, deliveryBasis(lines))).toMatchObject({ refused: { kegs: "1" }, signedBy: "Pat", note: "Wrong size", reason: "customer_refused" });
+  for (const changed of [{ ...lines[0], qty: "1" }, { ...lines[0], key: "replacement" }]) {
+    expect(readDeliveryDraft(saved, deliveryBasis([changed]))).toBe("changed");
+  }
+});
 
 describe("delivery refusal draft (#1386)", () => {
   it.each(["-1", "3", "0.001", "1e0", "2E0", "", "+1", "NaN", "Infinity", "9007199254740992"])("rejects %s without an impossible Accepted count", (value) => {

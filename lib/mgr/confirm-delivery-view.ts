@@ -1,4 +1,7 @@
 // lib/mgr/confirm-delivery-view.ts — view-model for Confirm delivery.
+import { z } from "zod";
+import type { CommandContextExpectation } from "@/lib/commands/registry";
+import { REFUSAL_REASONS } from "./enums";
 import type { ShipToSnapshot } from "./ship-to-view";
 import { submitReason } from "./submit-reason";
 
@@ -15,21 +18,43 @@ export type ConfirmDeliveryViewModel = {
   /** The order's note, typed by staff or the buyer. */
   note?: string;
   invoiceTiming: string;
+  transfer?: boolean;
   lines: ConfirmDeliveryLineView[];
   receivedBy?: string;
   receivedSuggestions?: string[];
 };
 
-type DeliveryOutcomeDraft = {
-  refused: Record<string, string>;
-  signedBy: string;
-  reason: string;
-  note: string;
-  transferRefused: boolean;
-};
+const stopDraft = z.object({
+  basis: z.string(),
+  entries: z.object({
+    signedBy: z.string().optional(), refused: z.record(z.string(), z.string()),
+    reason: z.string().refine(value => !value || REFUSAL_REASONS.some(reason => reason === value)),
+    note: z.string(), transferRefused: z.boolean(),
+  }),
+});
+export type DeliveryOutcomeDraft = z.infer<typeof stopDraft>["entries"];
+
+export function initialDeliveryDraft(): DeliveryOutcomeDraft {
+  return { refused: {}, reason: "", note: "", transferRefused: false };
+}
+
+export function deliveryDraftKey(context: CommandContextExpectation, stopId: string) {
+  return `mgr:delivery:${context.actorId}:${context.breweryId}:${stopId}`;
+}
+
+/** Counts describe a particular set of shipped lines, not just a stop number. */
+export function deliveryBasis(lines: ConfirmDeliveryLineView[]) {
+  return JSON.stringify(lines.map(line => [line.key, line.qty]));
+}
+
+export function readDeliveryDraft(saved: string | null, basis: string) {
+  if (saved === null) return null;
+  const draft = stopDraft.parse(JSON.parse(saved));
+  return draft.basis === basis ? draft.entries : "changed";
+}
 
 /** Keep typed counts intact until each line is valid; only positive refusals enter the command. */
-export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: DeliveryOutcomeDraft, transfer = false) {
+export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: DeliveryOutcomeDraft, transfer = false, lastSigner = "") {
   const rows = transfer ? [] : lines.map(line => {
     const value = draft.refused[line.key] ?? "0";
     const qty = Number(value);
@@ -48,8 +73,10 @@ export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: De
   const fullRefusal = transfer ? draft.transferRefused : !invalid && rows.length > 0 && rows.every(row => row.accepted === 0);
   const missing: string[] = [];
   if (invalid) missing.push("valid refused quantities within each shipped amount");
-  if (!fullRefusal && !draft.signedBy.trim()) missing.push("Received by");
+  // Only suggest a signer while someone receives beer. An explicit blank stays blank.
+  const signedBy = draft.signedBy ?? (fullRefusal ? "" : lastSigner);
+  if (!fullRefusal && !signedBy.trim()) missing.push("Received by");
   if (hasRefusal && !draft.reason) missing.push("a refusal reason");
   if (hasRefusal && draft.reason === "other" && !draft.note.trim()) missing.push("a refusal note");
-  return { rows, refused, hasRefusal, fullRefusal, reason: submitReason(missing) };
+  return { rows, refused, hasRefusal, fullRefusal, signedBy, reason: submitReason(missing) };
 }

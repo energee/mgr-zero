@@ -288,16 +288,43 @@ describe("Driver route", () => {
 
 describe("Confirm delivery", () => {
   it("omits a success badge for an invoice-less refusal, keeping invoice and transfer readouts", () => {
-    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, refused: true, checkInHref: "/work/deliveries/refused/return" };
+    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, checkInHref: "/work/deliveries/refused/return" };
     const refused = htmlOf(createElement(DeliveryReadoutView, { state }));
     expect(refused).toContain("Refused");
     expect(refused).toContain('href="/work/deliveries/refused/return"');
+    expect(refused).not.toContain("Received by");
+    expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, receivedBy: "Lee" } }))).toContain("Lee");
     expect(refused).not.toContain("Delivered");
     expect(refused).not.toContain("bg-dot-success");
     expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, invoice: "INV-0007" } }))).toContain("INV-0007");
     expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, transfer: true } }))).toContain("Transfer remains in transit until received or cancelled");
   });
 
+  it.each([0, 1])("keeps refusal facts but only links a return for %i outstanding lines", async count => {
+    stop.mockResolvedValueOnce({ delivery: {
+      id: "completed", stop_no: 2, delivered_at: "2026-10-12T12:00:00Z", signed_by: "Kim", outcome: "partial",
+      refusal_reason: "damaged", refusal_note: "Broken case", stock_transfers: null,
+      routes: { id: "r1", name: "North", driver_user_id: "driver", departed_at: "2026-10-12T09:00:00Z" },
+      shipments: { invoice_timing: "on_delivery", orders: { customers: { name: "Jetty" }, ship_tos: null } },
+    }, lines: [{ id: "case", name: "Pale", qty: 0.3, refused: 0.1 }], invoice: null, signers: [] })
+      .mockResolvedValueOnce(count ? [{ outstanding_qty: 0.1 }] : []);
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `completed-${count}` }) }));
+    for (const fact of ["Damaged in transit", "Broken case", "0.2 accepted · 0.1 refused"]) expect(html).toContain(fact);
+    expect(html.includes('href="/work/deliveries/completed/return"')).toBe(Boolean(count));
+  });
+
+  it("pairs each beer with its refusal count and preserves read-only and transfer lists", () => {
+    const live = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }));
+    expect(live.match(/>Hazy IPA · ½ bbl keg</g)).toHaveLength(1);
+    expect(live).toContain("Shipped 4");
+    expect(live).toContain('aria-label="Hazy IPA · ½ bbl keg · refused"');
+    const readOnly = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: { kind: "not_assigned" } }));
+    const transfer = htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, transfer: true } }));
+    for (const html of [readOnly, transfer]) {
+      expect(html).toContain("Hazy IPA · ½ bbl keg");
+      expect(html).not.toContain("Hazy IPA · ½ bbl keg · refused");
+    }
+  });
   it("allows hundredth-case return allocations while keeping keg controls whole", () => {
     const model = {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
@@ -330,7 +357,7 @@ describe("Confirm delivery", () => {
     for (const transferStatus of ["received", "cancelled"]) {
       const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
         kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, transferStatus,
-        transferHref: "/transfers/transfer", invoice: "", refused: true,
+        transferHref: "/transfers/transfer", invoice: "",
       } }));
       expect(html).toContain(`Transfer ${transferStatus}`);
       expect(html).not.toContain("remains in transit");
@@ -340,7 +367,7 @@ describe("Confirm delivery", () => {
 
   it("suppresses a refused-beer mutation link when the live caller cannot perform it", () => {
     const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
-      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, invoice: "INV-0001", refused: true, checkInHref: null,
+      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, invoice: "INV-0001",
     } }));
     expect(html).toContain("Refused");
     expect(html).not.toContain("Check in refused beer");
