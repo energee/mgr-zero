@@ -1,4 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ReturnCreditView } from "@/components/mgr/views/return-credit";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
@@ -9,7 +12,7 @@ import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/cred
 import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
-const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment" };
+const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment", shipments: { deliveries: [{ id: "actual-stop" }] } };
 const line = { id: "line", kind: "sku", sku_id: "sku", keg_size: null, qty: 2, qty_returnable: 0.5, qty_creditable: 1.5, unit_price_cents: 101, description: "Actual line", skus: null };
 const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg_size: "half_bbl", qty_returnable: 1, qty_creditable: 1, unit_price_cents: 3000, description: "Keg deposit" };
 beforeEach(() => {
@@ -79,11 +82,78 @@ it("binds invoice identities and captured prices without fabricated order data",
   const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
   expect(page.type).toBe(CreditMemoForm);
   expect(page.props.lines).toEqual([
-    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, qtyReturnable: 0.5, unitPriceCents: 101 },
+    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, qtyReturnable: 0.5, qtyRefused: 1, unitPriceCents: 101 },
     { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, qtyReturnable: 1, unitPriceCents: 3000 },
   ]);
   expect(page.props.invoiceNo).toBe(35);
   expect(page.props.shipmentId).toBe("shipment");
+});
+
+it("names the refused beer separately and links to the invoice shipment's actual stop", async () => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice, lines: [{ ...line, qty_creditable: 2, qty_returnable: 1 }, deposit] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.refusedHref).toBe("/invoices/invoice/return?refusedDeliveryId=actual-stop");
+  expect(page.props.lines).toMatchObject([{ qtyReturnable: 1, qtyRefused: 1 }, { qtyReturnable: 1 }]);
+  expect(page.props.lines[1].qtyRefused).toBeUndefined();
+});
+
+it.each([0, 1])("keeps ordinary return limits and no refusal link when %s accepted units remain", async remaining => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice, lines: [{ ...line, qty_creditable: remaining, qty_returnable: remaining }, deposit] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.refusedHref).toBeUndefined();
+  expect(page.props.lines[0]).toMatchObject({ qtyReturnable: remaining, qtyRefused: 0 });
+});
+
+it("does not invent a delivery link for an invoice without a stop", async () => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice: { ...invoice, shipments: { deliveries: [] } }, lines: [line] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.refusedHref).toBeUndefined();
+  expect(page.props.lines[0].qtyRefused).toBe(1);
+});
+
+it.each([0, 1])("shows outstanding refusals even with %s accepted units left to return", remaining => {
+  const model = toReturnCreditViewProps({
+    invoice: { invoice_no: 35 }, locations: [], refusedHref: "/invoices/invoice/return?refusedDeliveryId=actual-stop",
+    lines: [{ id: "line", qty_shipped: 2, qty_returnable: remaining, qty_refused: 1, qty_returning: 0, unit_price_cents: 101, skus: null }],
+  });
+  expect(model.title).toBe("Beer return");
+  expect(model.lines[0].detail).toBe(`shipped 2 · 1 refused at delivery · ${remaining} remaining to return`);
+  expect(model.lines[0].maxReturning).toBe(remaining);
+  const markup = renderToStaticMarkup(createElement(ReturnCreditView, { model }));
+  expect(markup).toContain("Refused beer to return and credit");
+  expect(markup).toContain("1 units");
+  expect(markup).toContain('href="/invoices/invoice/return?refusedDeliveryId=actual-stop"');
+  expect(markup).not.toContain("No quantities remaining to return or refund");
+});
+
+it("displays fractional refusals without subtraction or summing artifacts", async () => {
+  query.mockImplementation(async name => name === "get_invoice"
+    ? { invoice, lines: [{ ...line, qty_creditable: 0.3, qty_returnable: 0.1 }] }
+    : []);
+  const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+  expect(page.props.lines[0].qtyRefused).toBe(0.2);
+  const model = toReturnCreditViewProps({
+    invoice: { invoice_no: 35 }, locations: [],
+    lines: [0.1, 0.2].map((qty, index) => ({ id: String(index), qty_shipped: 1, qty_refused: qty, qty_returning: 0, unit_price_cents: 101, skus: null })),
+  });
+  expect(model.qtyRefused).toBe(0.3);
+});
+
+it("keeps the ordinary empty state only when no beer is refused", () => {
+  const model = toReturnCreditViewProps({
+    invoice: { invoice_no: 35 }, locations: [],
+    lines: [{ id: "line", qty_shipped: 2, qty_returnable: 0, qty_returning: 0, unit_price_cents: 101, skus: null }],
+  });
+  const markup = renderToStaticMarkup(createElement(ReturnCreditView, { model }));
+  expect(model.lines[0].detail).toBe("shipped 2 · 0 remaining to return");
+  expect(markup).toContain("No quantities remaining to return or refund");
+  expect(markup).not.toContain("Refused beer to return and credit");
 });
 
 it.each([
@@ -103,6 +173,11 @@ it.each([
     { id: "line", qty: 2, qtyReturnable: maximum },
     { id: "deposit", qty: 2, qtyReturnable: 1 },
   ]);
+  expect(page.props.refusedHref).toBeUndefined();
+  expect(page.props.lines[0].qtyRefused).toBeUndefined();
+  const model = toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], lines: [], refusedDeliveryId: page.props.refusedDeliveryId });
+  expect(model.title).toBe("Refused beer return");
+  expect(renderToStaticMarkup(createElement(ReturnCreditView, { model }))).not.toContain("Refused beer to return and credit");
 });
 
 it("does not apply another invoice's refusal to this invoice", async () => {
