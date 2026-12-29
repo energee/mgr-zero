@@ -124,7 +124,7 @@ export function customerSetupWorkflow(snapshot: { shipTos: unknown[]; inUse?: bo
   };
 }
 
-/** A row outcome is final for this batch. Corrections belong in a new batch containing only blocked rows. */
+/** A row outcome is final for this batch. Only unsaved rows carry over for correction. */
 export function importOutcomeWorkflow(result: ImportResult | null | undefined): WorkflowDecision {
   if (!result) return {
     state: "import_outcome_unknown", attention: ["import_results_required"],

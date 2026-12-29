@@ -37,20 +37,21 @@ function ImportSession({ lookups }: { lookups: ImportLookups }) {
   const [fileName, setFileName] = useState<string | null>(null);
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [step, setStep] = useState(recovery.saved ? 3 : 0);
-  const [batch, setBatch] = useState<{ requestId: string; kind: ImportKind; rows: Record<string, string>[]; previewRows: number[]; expectedContext: CommandContextExpectation } | null>(recovery.saved && savedInput ? { requestId: recovery.saved.requestId, ...savedInput, previewRows: recovery.saved.owner!.data as number[], expectedContext: recovery.saved.expectedContext } : null);
+  const [batch, setBatch] = useState<{ requestId: string; kind: ImportKind; rows: Record<string, string>[]; previewRows: number[]; validation: string[][]; expectedContext: CommandContextExpectation } | null>(recovery.saved && savedInput ? { requestId: recovery.saved.requestId, ...savedInput, previewRows: recovery.saved.owner!.data as number[], validation: [], expectedContext: recovery.saved.expectedContext } : null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
   const send = useCommandAction();
   const router = useRouter();
   const fields = IMPORT_FIELDS[kind];
   const rows = useMemo(() => csv ? mapCsvRows(kind, csv.rows, mapping) : [], [csv, kind, mapping]);
-  const validation = useMemo(() => validateImportRows(kind, rows, lookups), [rows, kind, lookups]);
+  // A lookup refresh must not rewrite why a row was left out of a submitted batch.
+  const validation = useMemo(() => batch ? batch.validation : validateImportRows(kind, rows, lookups), [batch, rows, kind, lookups]);
 
   function stage(next: ReturnType<typeof parseCsv>) {
     setCsv(next); setMapping(importColumnMapping(kind, next.headers)); setError(null);
   }
   async function commit() {
-    const action = batch ?? { requestId: crypto.randomUUID(), kind, rows: readyImportRows(rows, validation), previewRows: readyImportRowNumbers(validation), expectedContext: renderedContext };
+    const action = batch ?? { requestId: crypto.randomUUID(), kind, rows: readyImportRows(rows, validation), previewRows: readyImportRowNumbers(validation), validation, expectedContext: renderedContext };
     setBatch(action); setError(null); setStep(3);
     // run saves the exact batch before sending, resumes it on Retry, and clears it once results arrive.
     await send.run("import_csv", { kind: action.kind, rows: action.rows }, data => setResult(data as ImportResult),

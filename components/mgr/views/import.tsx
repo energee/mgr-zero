@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importChoiceLabel, importLookupItems, importRowSummary, importTemplateCsv, importTemplateName, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importChoiceLabel, importLookupItems, importReferenceLabel, importRowSummary, importTemplateCsv, importTemplateName, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
 import { downloadCsv } from "@/lib/download-csv";
 import { importKindLabel } from "@/lib/mgr/labels";
 import { ConfirmDiscard } from "@/components/mgr/views/command-recovery";
@@ -69,7 +69,8 @@ export function ImportRowFields({ kind, lookups, row, index, edit }: Pick<Import
       const options = items.map(item => ({
         value: item.id, label: ambiguous.has(item.name.toLowerCase()) ? `${item.name} · ${item.id}` : item.name,
       }));
-      return <div key={field.name}>{E.searchPick(label, value.trim(), options, { id, selectedLabel: value.trim(), onChange })}</div>;
+      const selectedLabel = importReferenceLabel(lookups[field.lookup], value.trim());
+      return <div key={field.name}>{E.searchPick(label, value.trim(), options, { id, selectedLabel, onChange })}</div>;
     }
     const controls = { id, onChange, "aria-label": `Row ${index + 1} ${IMPORT_FIELD_LABELS[field.name]}` };
     if (!field.values) return <div key={field.name}>{E.edit(label, value, "text", undefined, controls)}</div>;
@@ -78,6 +79,8 @@ export function ImportRowFields({ kind, lookups, row, index, edit }: Pick<Import
     return <div key={field.name}>{E.pick(label, value.trim(), options, { ...controls, displayValue })}</div>;
   })}</div>;
 }
+
+const blankName = (kind: ImportKind) => (kind === "customers" || kind === "products_skus") && <span className="text-muted-foreground">(no name)</span>;
 
 function ReviewEditors({ kind, lookups, rows, validation, summaries, edit }: Pick<ImportViewModel, "kind" | "lookups" | "rows" | "validation"> & {
   summaries: string[]; edit: (index: number, field: string, value: string) => void;
@@ -119,7 +122,7 @@ function ImportResults({ kind, result, previewRows, validation, summaries, busy,
   if (leftOut > 0) {
     const sent = new Set(previewRows);
     validation.forEach((errors, index) => {
-      if (!sent.has(index + 1)) lines.push([String(index + 1), summaries[index], `Left out: ${errors.join("; ")}`]);
+      if (!sent.has(index + 1)) lines.push([String(index + 1), summaries[index] || blankName(kind), `Left out: ${errors.join("; ")}`]);
     });
     lines.sort((a, b) => Number(a[0]) - Number(b[0]));
   }
@@ -153,8 +156,6 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
   };
   const fields = IMPORT_FIELDS[kind], ready = validation.reduce((count, errors) => errors.length ? count : count + 1, 0);
   const summaries = step >= 2 ? rows.map(row => importRowSummary(kind, row, lookups)) : [];
-  // The other kinds are summed up by several values, so a blank one is not a missing name.
-  const blankName = (kind === "customers" || kind === "products_skus") && <span className="text-muted-foreground">(no name)</span>;
   const canReview = canReviewImport(kind, mapping, model.headers ?? [], rows);
   const fileRejected = step === 0 && !!model.fileName && !!model.error && !model.headers;
   let fileState: "idle" | "done" | "error" = model.headers ? "done" : "idle";
@@ -212,7 +213,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
       <ReviewEditors kind={kind} lookups={lookups} rows={rows} validation={validation} summaries={summaries} edit={edit} />
       <Button disabled={!ready || busy} onClick={onCommit}>{kind === "opening_balances" ? "Post opening balances" : `Import ${plural(ready, "row")}`}</Button>
       <Button variant="outline" onClick={() => onStep?.(1)}>Back to matching columns</Button>
-      {wrapCells(E.tbl(["Row", "Record", "Problem", "Status"], summaries.map((summary, index) => [String(index + 1), summary || blankName, validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"]))}
+      {wrapCells(E.tbl(["Row", "Record", "Problem", "Status"], summaries.map((summary, index) => [String(index + 1), summary || blankName(kind), validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"]))}
     </>}
     {step === 3 && <>
       {!result && <p>{busy ? "Importing rows…" : "Results have not come back yet"}</p>}

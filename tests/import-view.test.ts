@@ -126,6 +126,16 @@ it("links each imported record to its page, and leaves kinds without one as text
   expect(blocked).not.toMatch(/<td[^>]*><a /);
 });
 
+it("keeps the bin name visible when a location change removes it from the choices", () => {
+  const binId = "a0000000-0000-4000-8000-000000000001";
+  const html = renderToStaticMarkup(createElement(ImportRowFields, {
+    kind: "opening_balances", index: 0, row: { locationId: "North", binId }, edit: vi.fn(),
+    lookups: { locations: [{ id: "north", name: "North" }], bins: [{ id: binId, name: "Cold", location_id: "south" }] },
+  }));
+  expect(html).toContain("Cold");
+  expect(html).not.toContain(`>${binId}<`);
+});
+
 it("keeps the left-out review row visible and correctable even when every sent row succeeded", () => {
   const result = { committed: 2, blocked: 0, outcomes: [{ row: 1, status: "committed" as const }, { row: 2, status: "committed" as const }] };
   const model = { ...importPreview, step: 3, previewRows: [1, 3], result };
@@ -133,6 +143,8 @@ it("keeps the left-out review row visible and correctable even when every sent r
   expect(html).toContain("2 imported · 1 left out");
   expect(html).not.toContain("0 blocked");
   expect(html).toMatch(/>2<\/td><td[^>]*>Al’s Bar<\/td><td[^>]*>Left out: Sale channel is required<\/td>/);
+  const unnamed = { ...model, rows: [model.rows[0], { name: "" }, model.rows[2]], validation: [[], ["Name is required"], []] };
+  expect(renderToStaticMarkup(createElement(ImportView, { model: unnamed }))).toMatch(/\(no name\)[^]*Left out: Name is required/);
   expect(html).toContain("Correct blocked rows in a new batch");
   const recovered = renderToStaticMarkup(createElement(ImportView, { model: { ...model, rows: [], validation: [] } }));
   expect(recovered).toContain("2 imported · 0 blocked");

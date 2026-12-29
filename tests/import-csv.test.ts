@@ -33,6 +33,14 @@ it("ignores capitals and spaces in customer type and payment terms, so the batch
   expect(row).toEqual({ name: "Ridgeline", type: "retailer", paymentTerms: "net30", state: "PA", saleChannelId: "Wholesale" });
   expect(validateImportRow("customers", row)).toEqual([]);
 });
+it("requires a choice when two headers compete for Brand and neither is the template key", () => {
+  for (const headers of [["Product", "Brand", "Format"], ["Brand", "Product", "Format"]]) {
+    const mapping = importColumnMapping("products_skus", headers);
+    expect(mapping.product).toBe(-1);
+    expect(canReviewImport("products_skus", mapping, headers, [{}])).toBe(false);
+  }
+});
+
 it("matches display headers in any order, but prefers an exact key and never guesses a near match", () => {
   const headers = [" payment TERMS ", "State", "Name", "Customer type", "Sale channel", "saleChannelId", "Licence number"];
   const mapping = importColumnMapping("customers", headers);
@@ -112,6 +120,7 @@ describe("named import references (#819)", () => {
     expect(validateImportRow("channel_prices", { saleChannelId: "Wholesale", priceGroupId: "House beer", formatId: "Pint", unitPriceCents: "600" }, references)).toEqual([]);
     expect(validateImportRow("products_skus", { product: "Lager", formatId: "Pint" }, references)).toEqual(['Format "Pint" was not found']);
     expect(importLookupItems("channel_prices", "formats", references, { priceGroupId: "House beer" })).toEqual([formats[0]]);
+    expect(validateImportRow("channel_prices", { saleChannelId: "Wholesale", priceGroupId: "House beer", formatId: location, unitPriceCents: "600" }, references)).toEqual(['Format "Pint" was not found']);
     expect(importLookupItems("products_skus", "formats", references, {})).toEqual([]);
   });
   it("checks bin membership using resolved location and bin identities", () => {

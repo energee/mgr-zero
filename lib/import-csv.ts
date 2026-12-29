@@ -55,8 +55,11 @@ export function importColumnMapping(kind: ImportKind, headers: string[]): Record
   const normalized = headers.map(header => header.trim().toLowerCase());
   return Object.fromEntries(IMPORT_FIELDS[kind].map(({ name }) => {
     const exact = headers.indexOf(name);
+    if (exact >= 0) return [name, exact];
     const key = name.toLowerCase(), label = IMPORT_FIELD_LABELS[name].toLowerCase();
-    return [name, exact >= 0 ? exact : normalized.findIndex(header => header === key || header === label)];
+    const matches = (header: string) => header === key || header === label;
+    const first = normalized.findIndex(matches);
+    return [name, first >= 0 && first === normalized.findLastIndex(matches) ? first : -1];
   }));
 }
 
@@ -117,16 +120,18 @@ export const isImportUuid = (value?: string) =>
 /** True when a price cell is whole cents its column can store. */
 const isWholeCents = (value: string) => /^[0-9]+$/.test(value) && Number(value) <= PG_INT_MAX;
 
+/** A selected ID can still be known after the row's location or price group changes. */
+export function importReferenceLabel(items: ImportLookups[string] | undefined, value: string) {
+  if (!isImportUuid(value)) return value;
+  return items?.find(item => item.id.toLowerCase() === value.toLowerCase())?.name ?? value;
+}
+
 /** One line saying what a row adds, for Review and the results: a customer's or brand's name, a ship-to's
  * customer and label, or a price or stock count with the records it is for. An ID reads as its record's name.
  * An unknown ID and an invalid price read as typed. Blank cells are left out. */
 export function importRowSummary(kind: ImportKind, row: Record<string, string>, lookups: ImportLookups): string {
   const cell = (field: string) => row[field]?.trim() ?? "";
-  const named = (field: string, lookup: string) => {
-    const value = cell(field);
-    if (!isImportUuid(value)) return value;
-    return lookups[lookup]?.find(item => item.id.toLowerCase() === value.toLowerCase())?.name ?? value;
-  };
+  const named = (field: string, lookup: string) => importReferenceLabel(lookups[lookup], cell(field));
   const join = (parts: string[], separator = " · ") => parts.filter(Boolean).join(separator);
   switch (kind) {
     case "customers": return cell("name");
@@ -180,7 +185,7 @@ export function validateImportRow(kind: ImportKind, row: Record<string, string>,
       // An explicit bin ID can name a real bin at the wrong location. Explain that mismatch below.
       const candidates = f.lookup === "bins" && isImportUuid(value) ? lookups.bins ?? [] : importLookupItems(kind, f.lookup, lookups, row);
       const matches = matchingItems(candidates, value);
-      if (!matches.length) errors.push(`${label} "${value}" was not found`);
+      if (!matches.length) errors.push(`${label} "${importReferenceLabel(lookups[f.lookup], value)}" was not found`);
       else if (matches.length > 1) errors.push(`${label}: "${value}" matches ${matches.length} records; use the ID`);
       else references[f.name] = matches[0];
     }

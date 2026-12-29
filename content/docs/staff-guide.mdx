@@ -2899,7 +2899,7 @@ As Admin, open **Settings** and select **Import** under **People and places**, o
 
 1. Under **What are you importing?**, choose the kind.
 2. Upload a CSV with a header row and 1–5,000 data rows. The page lists each field's label beside its CSV column key and marks it required, optional, or required for a US address. A reference column is marked **name or ID**.
-3. Match columns. A header can use the field label or the CSV key. Capitals and spaces at either end do not matter. If two headers match, the exact key wins. If every required column matches, Upload offers **Review N rows** directly; select **Columns differ?** to match columns yourself. **Review N rows** stays unavailable until every required field has a column, including **State** when any row uses a US address. An optional field left at **No column** stays empty.
+3. Match columns. A header can use the field label or the CSV key. Capitals and spaces at either end do not matter. If two headers match, the exact key wins. If neither is the exact key, the field stays at **No column** until you choose. If every required column matches, Upload offers **Review N rows** directly; select **Columns differ?** to match columns yourself. **Review N rows** stays unavailable until every required field has a column, including **State** when any row uses a US address. An optional field left at **No column** stays empty.
 4. Review the rows, fix blocked ones, and import.
 
 **Download template** saves a CSV, such as `ship-tos-template.csv` or `products-and-skus-template.csv`, with the column keys and one example row. A required cell is deliberately blank, so the example cannot import as downloaded. Replace that row with your own records.
