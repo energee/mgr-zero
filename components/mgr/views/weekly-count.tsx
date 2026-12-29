@@ -18,6 +18,7 @@ import type { TaproomCorrectionState } from "@/lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import { hasAnyRole, onlyRoles } from "@/lib/mgr/roles";
 import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
+import type { kegsOnTap } from "@/lib/mgr/tap-board-state";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 const bbl = (value: number | null) => value === null ? "unavailable" : varianceBbl(value);
 
@@ -37,13 +38,22 @@ export type WeeklyCountViewModel = {
   /** Locations, for a user who may add one; shown when there is no taproom (noTaproomLocations). */
   locationsHref?: string | null;
   draft?: TaproomCountState; roles: readonly StaffRole[]; lotLabels: Record<string, string>;
-  /** Our own kegs on tap (kegsOnTap), named above the worksheet so an empty one is kicked before the count. */
-  onTap?: string[];
+  /** Our own kegs on tap, named above the worksheet so an empty one is kicked, and one with no row is put right, before the count. */
+  onTap?: ReturnType<typeof kegsOnTap>;
   receipt?: { date: string; recorded: string; priorHref?: string; correction?: string; correctionForm?: TaproomCorrectionState; canCorrect: boolean; lines: { key: string; name: string; detail: string; recorded: number; counted: number; result: string }[] };
   history: { key: string; date: string; detail: string; href?: string }[];
   /** breweries.timezone: the server renders these client views first, so both sides format in it (#442). */
   timeZone: string;
 };
+
+/** What to do about our own kegs on tap before the count. The count cannot add stock, so a keg with no row has to be put right first. */
+function OnTapNotes({ onTap: { counted, missing }, boardHref, roles }: { onTap: NonNullable<WeeklyCountViewModel["onTap"]>; boardHref?: string; roles: readonly StaffRole[] }) {
+  const kickFirst = <>Kick any empty keg on the <Link href={boardHref ?? "#"}>Tap board</Link> first</>;
+  return <div className="contents print:hidden">
+    {counted.length > 0 && E.info(<>On tap now: {counted.join(", ")}. {kickFirst}, then count each keg still on tap as one.</>)}
+    {missing.length > 0 && E.note(<>On tap with no row to count: {missing.join(", ")}. {counted.length === 0 && <>{kickFirst}. </>}{hasAnyRole(roles, ["admin", "warehouse"]) ? "Correct" : "Ask Admin or Warehouse to correct"} the stock here before you record the count.</>)}
+  </div>;
+}
 
 export function WeeklyCountView({ model, draft, correction, onWorksheet }: { model: WeeklyCountViewModel; draft?: ReactNode; correction?: ReactNode; onWorksheet?: () => void }) {
   return <>
@@ -51,7 +61,7 @@ export function WeeklyCountView({ model, draft, correction, onWorksheet }: { mod
       <TaproomHeader title="Weekly count" backHref={model.backHref} boardHref={model.boardHref} varianceHref={model.varianceHref} moveStockHref={model.moveStockHref} locations={model.locations} location={model.location} />
     </div>
     {model.locations.length === 0 ? noTaproomLocations(model.locationsHref) : <>
-      {!model.receipt && model.onTap && model.onTap.length > 0 && <div className="contents print:hidden">{E.info(<>On tap now: {model.onTap.join(", ")}. Kick any empty keg on the <Link href={model.boardHref ?? "#"}>Tap board</Link> first, then count each keg still on tap as one.</>)}</div>}
+      {!model.receipt && model.onTap && <OnTapNotes onTap={model.onTap} boardHref={model.boardHref} roles={model.roles} />}
       {!model.receipt && (draft !== undefined ? draft : model.draft && <WeeklyCountDraftView state={model.draft} roles={model.roles} lotLabels={model.lotLabels} timeZone={model.timeZone} />)}
       <div className="contents print:hidden">
         {model.receipt && <section id="saved-count" aria-label="Saved count" className="flex scroll-mt-4 flex-col gap-3">

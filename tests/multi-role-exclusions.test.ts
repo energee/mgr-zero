@@ -58,7 +58,7 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => {
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
       case "list_locations": return pageState.taprooms.map(taproom => ({ ...taproom, uses: ["taproom"] }));
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
-      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount };
+      case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount, lines: [] };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
       case "get_taproom_draft_projection": return null;
       case "list_taproom_counts": return [];
@@ -216,7 +216,8 @@ describe("live page exclusion decisions", () => {
   it("names our kegs on tap above today's worksheet, and not once today is counted", async () => {
     const params = { searchParams: Promise.resolve({ location: "tap" }) };
     pageState.taps = [{ sku_id: "sku", sku_name: "Porter" }];
-    expect((await TaproomPage(params)).props.model.onTap).toEqual(["1 Porter"]);
+    // The worksheet above has no rows, so the page says this keg has none.
+    expect((await TaproomPage(params)).props.model.onTap).toEqual({ counted: [], missing: ["1 Porter"] });
     pageState.priorCount = { id: "count", counted_on: "2026-10-16" };
     expect((await TaproomPage(params)).props.model.onTap).toBeUndefined();
   });

@@ -236,10 +236,16 @@ export function missingKegNotice({ kind, interval, fields }: TapBoardSheet, save
   return `${tapLabel(interval)} came off tap, but MGR had no free keg of it here to take out of stock: any left are picked or on another tap. Check the stock at this location.`;
 }
 
-/** Our own kegs on tap for the weekly count, one entry per beer and size: "2 Porter". */
-export function kegsOnTap(openTaps: TapInterval[]): string[] {
-  const own = openTaps.filter(tap => tap.sku_id);
-  return [...Map.groupBy(own, tap => tap.sku_id).values()].map(kegs => `${kegs.length} ${tapLabel(kegs[0])}`);
+/** Our own kegs on tap for the weekly count, one entry per beer and size: "2 Porter".
+ *  `counted` has a line in the worksheet. `missing` has none, so staff cannot enter it. */
+export function kegsOnTap(openTaps: TapInterval[], worksheet: { sku_id: string }[]) {
+  const inWorksheet = new Set(worksheet.map(line => line.sku_id));
+  const beers = [...Map.groupBy(openTaps.filter(tap => tap.sku_id), tap => tap.sku_id!)]
+    .map(([skuId, kegs]) => ({ skuId, name: `${kegs.length} ${tapLabel(kegs[0])}` }));
+  return {
+    counted: beers.filter(beer => inWorksheet.has(beer.skuId)).map(beer => beer.name),
+    missing: beers.filter(beer => !inWorksheet.has(beer.skuId)).map(beer => beer.name),
+  };
 }
 
 /** The fill chips' labels, on one percent scale (#1192). The tiles and the
