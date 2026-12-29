@@ -288,7 +288,7 @@ describe("Driver route", () => {
 
 describe("Confirm delivery", () => {
   it("omits a success badge for an invoice-less refusal, keeping invoice and transfer readouts", () => {
-    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, refused: true, checkInHref: "/work/deliveries/refused/return" };
+    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, billedAtShip: false, invoice: null, refused: true, checkInHref: "/work/deliveries/refused/return" };
     const refused = htmlOf(createElement(DeliveryReadoutView, { state }));
     expect(refused).toContain("Refused");
     expect(refused).toContain('href="/work/deliveries/refused/return"');
@@ -329,7 +329,7 @@ describe("Confirm delivery", () => {
   it("names the transfer's current terminal state rather than claiming it remains in transit", () => {
     for (const transferStatus of ["received", "cancelled"]) {
       const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
-        kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, transferStatus,
+        kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, billedAtShip: false, transferStatus,
         transferHref: "/transfers/transfer", invoice: "", refused: true,
       } }));
       expect(html).toContain(`Transfer ${transferStatus}`);
@@ -340,7 +340,7 @@ describe("Confirm delivery", () => {
 
   it("suppresses a refused-beer mutation link when the live caller cannot perform it", () => {
     const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
-      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, invoice: "INV-0001", refused: true, checkInHref: null,
+      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, billedAtShip: true, invoice: "INV-0001", refused: true, checkInHref: null,
     } }));
     expect(html).toContain("Refused");
     expect(html).not.toContain("Check in refused beer");

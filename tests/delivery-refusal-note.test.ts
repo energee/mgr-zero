@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest";
 const typed = vi.hoisted(() => ({ states: [] as unknown[] }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => [typed.states.length ? typed.states.shift() : initial, () => {}] }));
 import { DeliveryOutcomeForm, DeliveryReadoutView } from "@/components/mgr/views/confirm-delivery";
+import { helpTexts } from "./help-texts";
 
 const NOTE = "Refused beer closes on this order. Stock returns only after it is checked in; redelivery needs a new order.";
 const form = (transfer: boolean, refused: Record<string, string>, transferRefused: boolean) => {
@@ -36,10 +37,13 @@ it("warns that the outcome is final before a refusal is recorded, and only then 
 });
 
 it("explains behind an ⓘ on a finished customer stop how a mistake is corrected (#2516)", () => {
-  const stop = (transfer: boolean) => renderToStaticMarkup(createElement(DeliveryReadoutView, {
-    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007", refused: false },
-  }));
-  expect(stop(false)).toContain('aria-label="Correct a mistake"');
+  const help = (transfer: boolean, billedAtShip: boolean) => helpTexts(createElement(DeliveryReadoutView, {
+    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, billedAtShip, invoice: "INV-0007", refused: false },
+  }))["Correct a mistake"];
+  expect(help(false, false)).toContain("Admin or Sales opens the order and selects Reorder refused beer");
+  // The invoice raised at ship already bills the refused beer: a new order would charge for it twice.
+  expect(help(false, true)).toContain("the invoice already charges for it");
+  expect(help(false, true)).not.toContain("Reorder refused beer");
   // A transfer stop links to its transfer, where the stock is received or cancelled.
-  expect(stop(true)).not.toContain("Correct a mistake");
+  expect(help(true, false)).toBeUndefined();
 });

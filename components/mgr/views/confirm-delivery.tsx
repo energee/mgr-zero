@@ -20,7 +20,16 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" | "no_permission" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; billedAtShip: boolean; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
+
+/** How a mistake on a finished stop is corrected. An invoice raised at ship already bills beer marked
+ *  refused, so ordering that beer again would charge the customer twice. */
+function correctionHelp(billedAtShip: boolean): string {
+  const refusedByMistake = billedAtShip
+    ? "the invoice already charges for it, so it needs no new order or credit."
+    : "Admin or Sales opens the order and selects Reorder refused beer to order it again.";
+  return `A recorded outcome cannot be changed. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, ${refusedByMistake}`;
+}
 
 export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
   let transferStatus = "Transfer remains in transit until received or cancelled";
@@ -32,7 +41,7 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
     {state.kind === "no_permission" && E.status("Only Warehouse or Admin may confirm delivery stops", "w")}
     {state.kind === "delivered" && <>
       {E.fld("Received by", state.receivedBy)}
-      {E.fld("Outcome", state.outcome, !state.transfer && E.help("A recorded outcome cannot be changed. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, Admin or Sales enters a new order for it.", "Correct a mistake"))}
+      {E.fld("Outcome", state.outcome, !state.transfer && E.help(correctionHelp(state.billedAtShip), "Correct a mistake"))}
       {state.refused && !state.transfer && state.checkInHref !== null && E.btn("Check in refused beer", "p", state.checkInHref)}
       {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
       {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
