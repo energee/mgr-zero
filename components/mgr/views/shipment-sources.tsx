@@ -8,10 +8,11 @@ export type ShipmentAllocation = { key: string; qty: string; toBinId: string };
 export type ShipmentAllocations = Record<string, ShipmentAllocation[]>;
 export type ShipmentSourceLine = { key: string; name: string; qty: number; options: { key: string; label: string }[] };
 
-/** Reuse the first destination already shown, or the transfer's only bin. */
-export function defaultShipmentDestination(allocations: ShipmentAllocations, bins: { id: string }[]): string {
-  for (const rows of Object.values(allocations)) {
-    const chosen = rows.find(row => row.toBinId);
+/** Reuse the first visible destination in page order, or the transfer's only bin. */
+export function defaultShipmentDestination(allocations: ShipmentAllocations, bins: { id: string }[], lines: Pick<ShipmentSourceLine, "key" | "qty">[]): string {
+  for (const line of lines) {
+    if (!(line.qty > 0)) continue;
+    const chosen = allocations[line.key]?.find(row => row.toBinId);
     if (chosen) return chosen.toBinId;
   }
   return bins.length === 1 ? bins[0].id : "";
@@ -52,7 +53,7 @@ export function ShipmentSourcesView({ lines, allocations, onChange, destinationB
         {destinationBins.length > 0 && E.pick("Destination bin", row.toBinId, [{ value: "", label: "Choose destination" }, ...(destinationBins.map(bin => ({ value: bin.id, label: bin.name })))], { onChange: (nextValue: string) => change(setShipmentDestination(current, line.key, index, nextValue)), required: true, "aria-label": `${line.name} destination ${index + 1}` })}
         <Button type="button" variant="ghost" className="w-fit" onClick={() => change({ ...current, [line.key]: current[line.key].filter((_, i) => i !== index) })}>Remove source</Button>
       </div>)}
-      <Button type="button" variant="outline" className="md:w-fit" disabled={disabled} onClick={() => change({ ...current, [line.key]: [...(current[line.key] ?? []), newShipmentSource(line.qty, current[line.key] ?? [], defaultShipmentDestination(current, destinationBins))] })}>Add source</Button>
+      <Button type="button" variant="outline" className="md:w-fit" disabled={disabled} onClick={() => change({ ...current, [line.key]: [...(current[line.key] ?? []), newShipmentSource(line.qty, current[line.key] ?? [], defaultShipmentDestination(current, destinationBins, lines))] })}>Add source</Button>
     </div>)}
   </>;
 }

@@ -103,13 +103,30 @@ it("adds a source with the destination already shown, or the transfer's only bin
     a: [{ key: "bin:", qty: "3", toBinId: "" }],
     b: [],
   }, "a", 0, "dry");
-  expect(newShipmentSource(2, allocations.b, defaultShipmentDestination(allocations, bins)))
+  const visible = [{ key: "a", qty: 3 }, { key: "b", qty: 2 }];
+  expect(newShipmentSource(2, allocations.b, defaultShipmentDestination(allocations, bins, visible)))
     .toEqual({ key: "", qty: "2", toBinId: "dry" });
-  expect(newShipmentSource(4, allocations.a, defaultShipmentDestination(allocations, bins)))
+  expect(newShipmentSource(4, allocations.a, defaultShipmentDestination(allocations, bins, visible)))
     .toEqual({ key: "", qty: "1", toBinId: "dry" });
-  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [bins[0]])).toBinId).toBe("cooler");
-  expect(newShipmentSource(2, [], defaultShipmentDestination({}, bins)).toBinId).toBe("");
-  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [])).toBinId).toBe("");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [bins[0]], visible)).toBinId).toBe("cooler");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, bins, visible)).toBinId).toBe("");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [], visible)).toBinId).toBe("");
+});
+
+it("adds sources using only positive-quantity lines in page order, retaining hidden choices (#2482)", () => {
+  const bins = [{ id: "cooler" }, { id: "dry" }];
+  const allocations = {
+    a: [{ key: "bin:", qty: "2", toBinId: "dry" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "cooler" }],
+  };
+  const visible = [{ key: "a", qty: 0 }, { key: "b", qty: 3 }];
+  expect(newShipmentSource(3, allocations.b, defaultShipmentDestination(allocations, bins, visible)))
+    .toEqual({ key: "", qty: "2", toBinId: "cooler" });
+  expect(defaultShipmentDestination(allocations, bins, [{ key: "b", qty: 3 }, { key: "a", qty: 2 }])).toBe("cooler");
+  expect(defaultShipmentDestination(allocations, bins, [{ key: "a", qty: 2 }, { key: "b", qty: 3 }])).toBe("dry");
+  const hiddenOnly = { ...allocations, b: [] };
+  expect(defaultShipmentDestination(hiddenOnly, bins, visible)).toBe("");
+  expect(defaultShipmentDestination(hiddenOnly, [bins[0]], visible)).toBe("cooler");
 });
 
 it("sends a trimmed reason only for a line that ships short (#624)", () => {
