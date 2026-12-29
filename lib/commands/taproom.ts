@@ -277,9 +277,14 @@ defineCommand({
     p_tap_number: i.tapNumber ?? null, p_opening_fill: i.incomingOpeningFill, p_request_id: e.requestId })),
 });
 defineQuery({
-  name: "list_open_taps", description: "All open intervals at one taproom, numbered first; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate",
+  name: "list_open_taps", description: "All open intervals at one taproom in tap number order, unnumbered last; frozen size, fill, safe SKU and brand labels, stock flag and opening actor ID/name/time. Missing actor names read staff. No POS yield or remaining-volume estimate",
   input: z.object({ locationId: z.string().uuid() }), roles: [...COUNT_ROLES],
-  handler: (ctx,i) => unwrap(ctx.db.rpc("list_open_taps", { p_brewery: ctx.breweryId, p_location: i.locationId })),
+  handler: async (ctx,i) => {
+    const taps = await unwrap(ctx.db.rpc("list_open_taps", { p_brewery: ctx.breweryId, p_location: i.locationId })) as unknown as { tap_number: string | null }[];
+    // The function sorts tap numbers as text: 1, 10, 2. A keg with no number stays last, and ties keep the function's order.
+    return taps.toSorted((a, b) => Number(a.tap_number === null) - Number(b.tap_number === null)
+      || (a.tap_number ?? "").localeCompare(b.tap_number ?? "", undefined, { numeric: true }));
+  },
 });
 defineQuery({
   name: "list_tap_history", description: "The latest 50 closed intervals at one taproom with opening and closing actor IDs, names (staff when missing), times, frozen nominal size, fill and reason",
