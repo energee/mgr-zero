@@ -311,7 +311,7 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
 
   An order's **Ships** is its requested ship day. Its **Amount** is the order amount before tax (ordered items at captured prices, one-way fees and keg deposits); a taproom transfer has none. Its detail can say **no ship date**, or:
 
-  - **changed after pick**: a line was added or raised after picking. Count only those lines; the tag clears once the order is picked again.
+  - **changed after pick**: a line was added or raised after picking. Count only those lines; the tag clears once the order is picked again, or when the added line is taken off.
   - **picked short**: a line was picked below its ordered amount.
 
   Select an order number on **Orders**, or anywhere on an order's line on **Today** or **Work**, to open the whole order page in a sheet over the list, where its buttons and line changes work too. A row's own button, such as **Pick** or **Confirm**, goes straight to that step. Close the sheet with **Close**, Escape or your browser's Back button, and the list keeps its place and filters. The address names the open order, so refreshing the page or sharing the link opens the same order over the same list.
@@ -981,7 +981,7 @@ For Warehouse and Admin, the button opens the next step: **Pick** for a confirme
 
 **Ordered totals** lists each beer with its quantity at the end of the row, under its package format. These are all ordered quantities for the date, including picked orders. They are not quantities left to pick. Beers are alphabetical under each format, so all cases of the same format sit together across beers. Each format is named once; a beer's alias sits muted under its name.
 
-A **changed after pick** tag on an order means it was picked, then a line was added or raised. Count only those lines; the rest is already staged. The tag clears once the order is picked again.
+A **changed after pick** tag on an order means it was picked, then a line was added or raised. Count only those lines; the rest is already staged. The tag clears once the order is picked again. It also clears when Sales takes off the added line and nothing else needs a count: the order is **Picked** again and ready to ship.
 
 Confirmed orders without a ship date also stay on Today and Work for Warehouse and Admin as **pick due · no ship date**. They are always due and sort after dated work. Linked staff receive the same chat reminder.
 

@@ -824,6 +824,42 @@ describe("adjust after pick (#811)", () => {
       .toEqual([skuId, pilsSkuId].sort());
   });
 
+  it("taking an added line off again leaves the order picked, and it ships without another pick (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    const other = await seedCatalog(b.id, { product: "Dunkel", sku: "Dunkel 1/2bbl #2799", packageType: "keg", bblPerUnit: 0.5, format: "Dunkel keg #2799" });
+    await priceSku(b.id, { saleChannelId, brandId: other.brandId, formatId: other.formatId, cents: 11000 });
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }, { sku_id: other.skuId, qty: 1 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: other.skuId, qty: 1 }])).error).toBeNull();
+    const pending = await orderRow(id);
+    expect(pending).toMatchObject({ status: "confirmed", needs_restock: false });
+    expect(pending.repick_since).not.toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "picked", needs_restock: false, repick_since: null });
+    const line = await lineOf(id);
+    expect((await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 10 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -10 }]);
+  });
+
+  it("taking an added line off an order that was never picked leaves it confirmed (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }])).error).toBeNull();
+    expect((await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: (await lineFor(id, skuId)).id, qty_picked: 10 }], p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "confirmed", needs_restock: false, repick_since: null });
+  });
+
+  it("a restored staged count does not finish a re-pick, now or after another cut (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 11 }])).error).toBeNull();
+    for (const qty of [6, 5]) {
+      expect((await adjust(id, [{ sku_id: skuId, qty }])).error).toBeNull();
+      expect(await orderRow(id)).toMatchObject({ status: "confirmed", needs_restock: true });
+      expect(await lineOf(id)).toMatchObject({ qty_ordered: qty, qty_picked: 10 });
+    }
+  });
+
   it("raising a picked line uncounts it and sends the order back to confirmed without a restock flag", async () => {
     const id = await confirmedOrder(10);
     await pickAll(id);
