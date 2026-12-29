@@ -24,8 +24,9 @@ A Square location's menu publishes what its taproom bin can sell: draft pours an
   no location, MGR archives it. It restores the same item when the beer returns.
   Square keeps an archived item's ID and order references; a delete does not.
   Catalog sync must treat an archived item as available, not missing.
-  A confirmed deletion rejects once and releases only that item's ownership link.
+  Each confirmed item deletion rejects once and releases only that item's ownership link.
   A corrected attempt creates a new item if offered, or omits it if sold out.
+  Multiple deleted items may need successive corrected attempts.
   Sales retain their mappings and published serving sizes in MGR's history.
   A deleted variation is recreated only if offered, without replacing its parent item.
 
