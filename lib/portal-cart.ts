@@ -224,7 +224,8 @@ export function addReorder(cart: { qty: Record<string, string>; offers: Record<s
     skipped: lines.filter(refused).map(l => l.skuId),
   };
 }
-/** What the buyer is told once a reorder is in the cart; null when none of it was added because of beer the cart itself names. */
+/** The success message after a reorder. Null when there is no success to report: no line can be ordered now, or nothing
+ *  was added and some lines were skipped. The cart page then shows its own alert, which names that beer. */
 export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped }: { added: number; skipped: string[] }): string | null {
   if (!reorder.lines.length || (!added && skipped.length)) return null;
   if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
