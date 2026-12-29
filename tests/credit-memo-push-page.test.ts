@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
 const tables = vi.hoisted(() => ({} as Record<string, Record<string, unknown>[]>));
+const pushFacts = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
 
 /** A read-only PostgREST stand-in: it filters on a row's own columns and returns each row whole. */
 function from(table: string) {
@@ -26,8 +27,8 @@ function from(table: string) {
 
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["sales"], timeZone: "America/New_York" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({
-  // invoice_push_facts answers no rows: the memo was never sent.
-  breweryId: "brewery", userId: "user", roles: ["sales"], db: { from, rpc: async () => ({ data: [], error: null }) },
+  // Every RPC here is invoice_push_facts, which answers no rows for a memo that was never sent.
+  breweryId: "brewery", userId: "user", roles: ["sales"], db: { from, rpc: async () => ({ data: pushFacts.rows, error: null }) },
 }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFound: () => { throw new Error("not found"); } }));
 
@@ -39,10 +40,13 @@ const MEMO = "a0000000-0000-4000-8000-000000000002";
 const PAID = "Payments recorded in MGR for the credited sale", CLOSED = "The credited sale was written off, voided or deleted";
 
 it.each([
-  { block: "paid", reason: PAID },
-  { block: "closed", reason: CLOSED },
-  { block: null, reason: null },
-])("a credit memo whose sale is blocked as $block shows the reason instead of the push", async ({ block, reason }) => {
+  { block: "paid", pending: false, reason: PAID, button: null },
+  { block: "closed", pending: false, reason: CLOSED, button: null },
+  { block: null, pending: false, reason: null, button: "Push to QuickBooks" },
+  // credited_sale_block is null while a push is pending, whatever happened to the sale.
+  { block: null, pending: true, reason: null, button: "Retry exact push" },
+])("a credit memo with block $block and pending push $pending offers $button", async ({ block, pending, reason, button }) => {
+  pushFacts.rows = pending ? [{ invoice_id: MEMO, has_pending_push: true, was_pushed: false }] : [];
   const brewery_id = "brewery";
   const memoLine = { id: "memo-line", brewery_id, invoice_id: MEMO, kind: "sku", sku_id: "sku", qty: -1, unit_price_cents: 5000, amount_cents: -5000, description: "Hazy", credited_invoice_line_id: "sale-line", skus: null };
   Object.assign(tables, {
@@ -59,6 +63,6 @@ it.each([
   });
   const page = await InvoiceDetailPage({ params: Promise.resolve({ id: MEMO }) });
   const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "user" } as ComponentProps<typeof BreweryProvider>, page));
-  expect(html.includes(">Push to QuickBooks</button>")).toBe(reason === null);
+  expect(["Push to QuickBooks", "Retry exact push"].filter(name => html.includes(`>${name}</button>`))).toEqual(button ? [button] : []);
   expect([PAID, CLOSED].filter(text => html.includes(text))).toEqual(reason ? [reason] : []);
 });

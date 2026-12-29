@@ -538,7 +538,7 @@ defineQuery({
   roles: [...readRoles],
   input: numberedHistorySchema({
     customerId: z.string().uuid().optional(),
-    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment or was written off, voided or deleted"),
+    status: z.enum(["unpaid", "unsent"]).optional().describe("unpaid: invoices not written off, voided or deleted, with a positive QuickBooks balance or, when not marked paid, a positive local balance or unknown provider-owned balance. unsent: invoices and credit memos never pushed, with a failed push, or with an unconfirmed push, not written off and with no payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment or was written off, voided or deleted, unless its own push is unconfirmed"),
   }),
   handler: async (ctx, i) => {
     let q = ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(name)", { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
@@ -547,6 +547,7 @@ defineQuery({
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
       .eq("invoice_has_unpaid_balance", true);
     // The computed fields hold the payments and the credited sales for which start_qbo_push refuses a document.
+    // A credit memo with a pending push has no block: that push can still be retried, so it stays listed.
     if (i.status === "unsent") q = q.in("qbo_sync_status", ["pending", "push_failed"]).is("written_off_at", null)
       .eq("invoice_has_mgr_payment", false).is("credited_sale_block", null);
     const page = await readHistory<HistoryRow & QboInvoiceIdentity & { qbo_total_cents: number | null }>(q, i);
@@ -569,7 +570,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {

@@ -648,7 +648,7 @@ describe("start_qbo_push and local payments", () => {
     expect((await startPush({ ...f, invoiceId: memoId, sales: warehouse })).error?.message).toMatch(/permission denied/);
   });
 
-  it.each(["holds a payment", "is written off"])("resumes a credit memo's pending push when its sale already %s", async state => {
+  it.each(["holds a payment", "is written off"])("resumes a credit memo's pending push, and keeps it listed as unsent, when its sale already %s", async state => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
@@ -656,6 +656,10 @@ describe("start_qbo_push and local payments", () => {
     // record_invoice_payment refuses this payment now; a row from before that rule is inserted directly.
     if (state === "holds a payment") pay(f, 5000);
     else await writeOff(f);
+    expect(await runCommand("get_invoice", { invoiceId: memo.invoiceId }, f.sales))
+      .toMatchObject({ hasPendingPush: true, creditedSalePaid: false, creditedSaleClosed: false });
+    const unsent = await runCommand("list_invoices", { status: "unsent" }, f.sales) as { rows: { id: string }[] };
+    expect(unsent.rows.map(row => row.id)).toEqual([memo.invoiceId]);
     // QuickBooks may already hold this credit, so the saved request must stay retryable.
     const resumed = await startPush(memo);
     expect(resumed.error).toBeNull();

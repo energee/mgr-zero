@@ -86,8 +86,9 @@ memo of that invoice is pending or pushed: QuickBooks must get the sale too.
 
 The push is refused in the same way when the sale was written off, voided or
 deleted (#2717). `public.credited_sale_block` is the one rule for both reasons.
-The push, the invoice page, the unsent list and Today's count read it. Writing off
-a sale whose credit memo was already sent stays allowed.
+The push, the invoice page, the unsent list and Today's count read it. It gives no
+reason while the memo's own push is pending, so that memo stays listed and
+retryable. Writing off a sale whose credit memo was already sent stays allowed.
 
 ## Q1–Q10
 

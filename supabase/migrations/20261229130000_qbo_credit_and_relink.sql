@@ -5,11 +5,15 @@
 -- list_invoices({ status: "unsent" }) all read it.
 --   'paid':   the sale has an unvoided payment recorded in MGR.
 --   'closed': the sale was written off in MGR, or voided or deleted in QuickBooks.
---   null:     nothing about the sale stops the push, or this is an invoice, which credits no sale.
+--   null:     nothing about the sale stops the push, this is an invoice, which credits no sale, or
+--             the memo has a pending push. QuickBooks may already hold that one, so staff must see
+--             and retry it whatever happened to the sale. invoice_push_facts answers this for
+--             Warehouse too, which reads invoices but not qbo_pushes.
 create function public.credited_sale_block(public.invoices)
 returns text language sql stable security invoker set search_path = '' as $$
   select case
     when $1.kind = 'invoice' then null
+    when exists (select 1 from public.invoice_push_facts($1.brewery_id, array[$1.id]) push where push.has_pending_push) then null
     when exists (
       select 1 from public.invoice_lines credit
       join public.invoice_lines original
