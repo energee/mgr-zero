@@ -182,7 +182,8 @@ export type Report = {
 };
 
 /** One row the report counts. `line` is its key in the report's figures (packaged, a form figure, or a key of removals);
- *  null for a move inside the brewery. qty and bbl are as the line counts them, so beer out is positive. */
+ *  null for a move inside the brewery. qty and bbl are as the line counts them, so beer out is positive.
+ *  A move is negative where beer leaves and positive where it arrives. */
 export type ReportTransaction = {
   countsOn: string; line: string | null; class: ReportLine["class"] | "cellar"; side: "in" | "out" | "transfer" | null; type: string;
   beer: string | null; package: string | null; qty: number | null; bbl: number; state: string | null; document: string | null; customer: string | null;

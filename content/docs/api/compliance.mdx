@@ -55,7 +55,8 @@ use the movement's `occurred_on` date and are already inside the lines' `in` or
 `list_compliance_transactions` returns `{ figures, filedFigures, rows }`, all read
 at one moment. Each row's `line` is its key in `figures` (`packaged`, one of the
 sums above, or a key of `removals`), or `null` for a move that changes no figure.
-`qty` and `bbl` carry the report's sign: beer out is positive. Add up `bbl` by
+`qty` and `bbl` carry the report's sign: beer out is positive. A row whose `line`
+is `null` is negative where beer leaves and positive where it arrives. Add up `bbl` by
 `line` for a figure before rounding; `figures` prints two decimals. `filedFigures`
 is `null` unless that exact period is filed, and may differ from `figures` when
 records changed afterwards.
