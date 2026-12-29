@@ -106,17 +106,24 @@ defineQuery({
 /** What the First-run checklist has left to do (Program 10 task 6). */
 defineQuery({
   name: "get_first_run_state",
-  description: "Whether the brewery has a location, a brand, any inventory movement, and staff besides the owner; Today shows the First-run checklist until a location and a brand exist",
+  description: "Whether the brewery has a location, a brand, any inventory movement, and someone besides the owner who has joined, not only been invited; Today shows the First-run checklist until a location and a brand exist",
   input: z.object({}), roles: STAFF_ROLES,
   handler: async (ctx) => {
     // Existence, not arithmetic: an exact count scans every row of a table that
     // grows without bound (inventory_movements), and this runs on every Today
-    // render until setup finishes. LIMIT stops the planner at the first row or two.
-    const has = async (table: "locations" | "brands" | "inventory_movements" | "brewery_users", min = 1) => {
-      const data = await unwrap(ctx.db.from(table).select("brewery_id").eq("brewery_id", ctx.breweryId).limit(min));
-      return (data?.length ?? 0) >= min;
+    // render until setup finishes. LIMIT stops the planner at the first row.
+    const has = async (table: "locations" | "brands" | "inventory_movements") => {
+      const data = await unwrap(ctx.db.from(table).select("brewery_id").eq("brewery_id", ctx.breweryId).limit(1));
+      return (data?.length ?? 0) > 0;
     };
-    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([has("locations"), has("brands"), has("inventory_movements"), has("brewery_users", 2)]);
+    // An invited person is a member before their first sign-in, so the team list says who has joined.
+    // Only an Admin can be alone on a team: any other caller is someone who joined, and may not be allowed the list.
+    const someoneJoined = async () => {
+      if (!hasAnyRole(ctx.roles, ["admin"])) return true;
+      const team = (await unwrap(ctx.db.rpc("list_team_members", { p_brewery: ctx.breweryId })))!;
+      return team.filter((member) => !member.invited).length > 1;
+    };
+    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([has("locations"), has("brands"), has("inventory_movements"), someoneJoined()]);
     return { hasLocation, hasBrand, hasMovement, hasStaff };
   },
 });
