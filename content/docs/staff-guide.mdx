@@ -1435,9 +1435,9 @@ When there are no state transactions, the page says **No transactions in this pe
 | **report_line** | The figure it belongs to, by its name on the page, such as **Packaged**, **Taxpaid removals** or **Losses**. A move between locations, a taproom transfer or a repack reads **Not on the report**: it changes no figure. |
 | **class** and **in_or_out** | Its cell in the package-class table. A removal straight from a tank reads **Cellar**: it is part of its removal line, but not of that table. |
 | **movement**, **beer**, **package** | What happened, and to which beer. |
-| **quantity** and **barrels** | Beer going out is positive, as on the report. A reversal is negative. |
+| **quantity** and **barrels** | Beer going out is positive, as on the report. A reversal is negative. A row that reads **Not on the report** is negative where beer leaves and positive where it arrives. |
 | **state** | The US state recorded on a sale, sample or festival removal. |
-| **document** and **customer** | The order, credit memo, packaging run, transfer, taproom count or batch it came from, and who it was for. An entry made by hand has neither. |
+| **document** and **customer** | The order, credit memo, packaging run, transfer, taproom count or batch it came from, and who it was for. An entry made by hand, a kicked keg and a repack have neither. |
 
 - **To check a figure**, add up **barrels** for its **report_line**. For an **In** or **Out** cell, add up one **class** and **in_or_out**.
 - **Rounding.** The page prints two decimals, and the file keeps eight. Rows at the end named **Rounding on the report** make up each difference, so every sum is the figure on the page. **Class table** on such a row means it belongs to an **In** or **Out** cell.
