@@ -14,14 +14,17 @@
 "use client";
 
 import { useSimilarNames } from "@/components/mgr/similar-names";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { brandDraftKey, readBrandDraft } from "@/lib/mgr/brand-draft";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { BrandView } from "@/components/mgr/views/brand";
 import { CatalogCategoriesControl } from "@/components/mgr/views/catalog-categories";
-import { useCommandAction, useFields } from "@/lib/commands/use-command-form";
+import { useCommandAction } from "@/lib/commands/use-command-form";
 import { sellsAsCommand, type SellsAsRow } from "@/lib/mgr/brand-sells-view";
 import { toBrandViewProps, UNPRICED, type BrandSnapshot } from "@/lib/mgr/brand-view";
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
@@ -33,6 +36,9 @@ import { skuReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type Relea
 import { ApprovalForm, RegistrationForm } from "./compliance-forms";
 import { ColaImage } from "../../cola-image";
 import { TrackLabelsButton } from "./track-labels-button";
+
+const RESTORED = "Restored the brand you had not saved.";
+const NOT_KEPT = "This tab could not keep the brand. Save it before leaving this page.";
 
 /** A list_brands SKU, with the facts SkuEditForm edits. */
 type BrandSku = BrandSnapshot["brand"]["skus"][number] & { name: string; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };
@@ -55,7 +61,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   today: string;
 }) {
   const router = useRouter();
-  const { busy, error, fieldErrors, run } = useCommandAction(undefined, ["name"]);
+  const { busy, error, fieldErrors, run, setError } = useCommandAction(undefined, ["name"]);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const categoryAction = useCommandAction();
   const sellsAction = useCommandAction();
@@ -66,10 +72,49 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     setSwitchedSkus(brand?.skus);
     setSwitched({});
   }
-  const { v: f, set } = useFields({
+  const context = useCommandContext();
+  const key = brand ? null : brandDraftKey(context);
+  const [initial] = useState(() => ({
     name: brand?.name ?? "", alias: brand?.alias ?? "", style: brand?.styles?.name ?? "", abv: brand?.abv == null ? "" : String(brand.abv),
     description: brand?.description ?? "", category: brand?.category ?? "", priceGroupId: brand?.price_group_id ?? "", hops: brand?.hops ?? "",
-  });
+  }));
+  const [f, setFields] = useState(initial);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [openingGroups] = useState(priceGroups);
+  // A refresh after editing a category must not replay the draft over newer typing.
+  useEffect(() => {
+    function restore() {
+      if (!key) return;
+      try {
+        const kept = readBrandDraft(sessionStorage.getItem(key), openingGroups);
+        if (kept) {
+          setFields(kept);
+          setNotice(RESTORED);
+        }
+      } catch { setNotice("The brand could not be restored. Enter it again."); }
+    }
+    restore();
+  }, [key, openingGroups]);
+  const set = (field: keyof typeof f) => (value: string) => {
+    const next = { ...f, [field]: value };
+    setFields(next);
+    if (!key) return;
+    try {
+      sessionStorage.removeItem(key);
+      if (Object.values(next).some(Boolean)) sessionStorage.setItem(key, JSON.stringify(next));
+      if (notice !== RESTORED) setNotice(null);
+    } catch { setNotice(NOT_KEPT); }
+  };
+  function startOver() {
+    if (!key || busy) return;
+    try { sessionStorage.removeItem(key); }
+    catch { setNotice("Could not discard the saved brand in this tab."); return; }
+    setFields(initial);
+    setNotice(null);
+    setValidationAttempted(false);
+    setError(null);
+    similar.check("");
+  }
   const ready = Boolean(f.name.trim()) && !brandAbvError(f.abv);
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
@@ -122,11 +167,16 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     }, (row) => {
       toast.success("Brand saved");
       // upsert_brand returns the brands row: a new brand moves to its own page.
-      if (!brand) router.push(`/catalog/brands/${(row as BrandRow).id}`);
+      if (key) {
+        try { sessionStorage.removeItem(key); }
+        catch { toast.error("The brand was saved, but this tab could not clear its draft."); }
+        router.replace(`/catalog/brands/${(row as BrandRow).id}`);
+      }
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
   }
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+      {notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>}
       <BrandView
         model={model}
         controls={controls}

@@ -42,7 +42,7 @@ describe("Brand selling setup", () => {
       model: toBrandViewProps({ ...brandHazy, brand: { ...brandHazy.brand, pours: [] } }),
       linkRows: true,
     }));
-    expect(html).toContain('href="/pricing"');
+    expect(html).toContain(`href="/pricing?group=${brandHazy.brand.price_group_id}"`);
   });
 
   it("does not offer unauthorized format or pricing actions", () => {

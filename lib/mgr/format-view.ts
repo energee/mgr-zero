@@ -118,6 +118,15 @@ export function toFormatViewProps({
   };
 }
 
+/** Eight-decimal barrel storage can leave a fraction of a millionth of a gallon. */
+export function packageVolume(bbl: number | string, packageType: string | null) {
+  if (packageType === "can" || packageType === "bottle") {
+    const gallons = Number((Number(bbl) * GALLONS_PER_BBL).toFixed(6));
+    if (gallons >= 1) return `${gallons} gal`;
+  }
+  return formatVolume(bbl);
+}
+
 /** The editor asks for physical dimensions once; commands still store barrels. */
 export function formatSizing(model: FormatViewModel) {
   const keg = model.packageType === "keg";
@@ -127,7 +136,7 @@ export function formatSizing(model: FormatViewModel) {
   const size = `${model.volumeValue} ${model.volumeUnits[model.volumeUnitIndex]}`;
   const suggestion = model.composed ? "" : keg ? `${SIZE_LABEL[model.kegSize] ?? size} keg` : count === 1 ? `${size} ${model.packageType}` : `${count} × ${size} ${model.packageType}s`;
   const name = model.name.trim() || suggestion;
-  const volumeLabel = bbl == null ? "—" : !keg && bbl * GALLONS_PER_BBL >= 1 ? `${Number((bbl * GALLONS_PER_BBL).toPrecision(8))} gal` : formatVolume(bbl);
+  const volumeLabel = bbl == null ? "—" : packageVolume(bbl, model.packageType);
   const error = !name ? "Enter a format name to continue."
     : !model.composed && (!Number.isInteger(count) || count <= 0) ? "Enter a whole number of containers per package, at least 1."
     : !model.composed && (!Number.isFinite(bbl) || bbl! <= 0) ? keg ? "Enter a positive custom keg volume to continue." : "Enter the size of one container to continue."

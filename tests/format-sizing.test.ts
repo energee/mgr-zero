@@ -28,6 +28,11 @@ describe("package sizing", () => {
     expect(formatSizing({ ...model, unitsPerCase: "12" }).volumeLabel).toBe("1.5 gal");
     for (const count of ["", "0", "1.5", "Infinity"]) expect(formatSizing({ ...model, unitsPerCase: count }).valid).toBe(false);
   });
+  it("keeps a 12-pack of 19.2 oz cans at 1.8 gallons after storing barrels", () => {
+    const model = format({ package_type: "can", units_per_case: 12, keg_size: null, bbl_per_unit: "0.05806452" });
+    expect(formatSizing({ ...model, volumeValue: "19.2", volumeUnitIndex: 0 }).volumeLabel).toBe("1.8 gal");
+    expect(formatSizing(model).volumeLabel).toBe("1.8 gal");
+  });
   it("preserves custom volumes and existing names", () => {
     const model = format({ name: "Special keg", bbl_per_unit: 0.4 });
     expect(model.kegSize).toBe("custom");

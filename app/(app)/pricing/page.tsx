@@ -25,8 +25,8 @@ import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/pricing") };
 
-export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string; from?: string }> } = {}) {
-  const { channel: channelId, from } = (await searchParams) ?? {};
+export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string; from?: string; group?: string }> } = {}) {
+  const { channel: channelId, from, group } = (await searchParams) ?? {};
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const [channels, groups, formats, cells, barcodes] = (await Promise.all([
@@ -42,7 +42,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
       model={model}
       back={pricingBack(from)}
       createAction={<GroupForm model={toPriceGroupViewProps(snapshot)} />}
-      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} />}
+      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} defaultOpen={row.id === group} />}
       // PriceGroupsView asks for a cell only where the row has a format.
       renderCell={(channel, row, col, value) => <PriceCellForm key={`${channel.id}:${row.id}:${row.formatIds[col]}`} saleChannelId={channel.id} priceGroupId={row.id} formatId={row.formatIds[col]!} value={value} groupName={row.name} formatName={model.formats[col]!} channelName={channel.name} />}
       renderAddPour={(row, pour) => <PourForm priceGroupId={row.id} groupName={row.name} name={pour} trigger={addPourTrigger(pour, row.name)} />}

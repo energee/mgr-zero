@@ -118,7 +118,7 @@ export function CatalogView({
           }))}
         />}
       {navRow("Price groups", model.priceGroups, links && (links.priceGroups ? model.priceGroupsHref : null))}
-      {navRow("Water profiles", WATER_PROFILES_CAPTION, links && (links.waterProfiles ? model.waterProfilesHref : null))}
+      {links?.waterProfiles !== false && navRow("Water profiles", WATER_PROFILES_CAPTION, links && model.waterProfilesHref)}
       {formats && <FormatsView model={formats} header={<div id="formats" className="flex scroll-m-20 flex-col gap-2 md:flex-row md:items-center md:justify-between">{E.group("Formats")}{formatAction !== undefined ? formatAction : E.btn("New format")}</div>} />}
       {sheet}
     </>

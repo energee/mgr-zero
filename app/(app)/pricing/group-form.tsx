@@ -21,11 +21,12 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import { toCents } from "@/lib/mgr/money";
 import { priceGroupReason } from "@/lib/mgr/price-group-view";
 
-export function GroupForm({ groupId, model }: { groupId?: string; model: PriceGroupViewModel }) {
+export function GroupForm({ groupId, model, defaultOpen }: { groupId?: string; model: PriceGroupViewModel; defaultOpen?: boolean }) {
   const [draft, setDraft] = useState(model);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const edit = (key: "name" | "position" | "costCeilingInput") => (value: string) => setDraft((d) => ({ ...d, [key]: value }));
   const form = useCommandForm("upsert_price_group", {
+    defaultOpen,
     target: groupId,
     validationFields: ["name"],
     build: () => ({
