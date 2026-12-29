@@ -187,15 +187,19 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Everything from ORD-0005 is already in your cart.", expect.anything());
   });
 
-  it("uses the old order's ship-to in a new cart, and keeps the one a started cart has", () => {
+  it("uses the old order's ship-to unless the cart already holds beer", () => {
     const annex = "00000000-0000-4000-8000-000000000011";
     const twoDocks = [{ ...shipTos[0], is_default: true }, { id: annex, label: "Annex", country: "US" }];
     const toAnnex = { ...reorder, shipTos: twoDocks, reorder: { ...reorder.reorder, shipToId: annex } };
     render(toAnnex);
     expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields.shipToId).toBe(annex);
-    saveWorkingCart(() => local, scope, { fields, qty: {} }, items);
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "1" } }, items);
     reload(toAnnex);
     expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: shipTo, poNumber: "PO-7" });
+    // Nothing left in the cart: only the old order ships, so its ship-to is the right one.
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "0" } }, items);
+    reload(toAnnex);
+    expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: annex, poNumber: "PO-7" });
   });
 
   it("names what can no longer be ordered, also once the address has changed", () => {

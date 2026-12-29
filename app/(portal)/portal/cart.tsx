@@ -99,8 +99,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     const removed = either(initial?.removed, working?.removed);
     if (reorder && !recovery.attempt) {
       const cart = addReorder({ qty, offers }, reorder.lines);
-      // A cart already started keeps its own ship-to.
-      const shipToId = (!working && reorder.shipToId) || fields.shipToId;
+      // A cart that already holds beer keeps its own ship-to.
+      const shipToId = (cartLines(qty)?.length === 0 && reorder.shipToId) || fields.shipToId;
       return { prefilled: cart.added > 0, fields: { ...fields, shipToId }, qty: cart.qty, offers: cart.offers, removed: either(removed, reorder.removed), reordered: { notice: reorderNotice(reorder, cart.added) } };
     }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
