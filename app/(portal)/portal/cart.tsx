@@ -308,6 +308,10 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
     {conflict && <div ref={intoView} className="scroll-mb-24">
       {E.info("Your cart changed in another tab. Copy any edits you want to keep before loading the latest cart.", "alert")}
+      {(fields.poNumber || fields.note) && <div className="max-h-32 overflow-y-auto whitespace-pre-wrap wrap-anywhere select-text">
+        {fields.poNumber && E.fld("PO number", fields.poNumber)}
+        {fields.note && E.fld("Note", fields.note)}
+      </div>}
       <Button type="button" onClick={reload}>Load latest cart</Button>
     </div>}
     {attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}

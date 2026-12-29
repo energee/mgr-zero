@@ -64,6 +64,12 @@ let local: MemoryStorage;
 function render(input = props) {
   hooks.cursor = 0;
   const ready = Cart(input) as ReactElement<ComponentProps<typeof Cart>>;
+  // React remounts ReadyCart on a new key, preserving only Cart's own hooks.
+  const keySlot = hooks.cursor++;
+  if (hooks.values[keySlot] !== ready.key) {
+    hooks.values.length = keySlot;
+    hooks.values.push(ready.key);
+  }
   const tree = (ready.type as (props: ComponentProps<typeof Cart>) => ReactElement<{ children: ReactElement[] }>)(ready.props);
   for (const effect of hooks.effects.splice(0)) effect();
   return { tree, shop: tree.props.children[0] as ReactElement<ComponentProps<typeof ShopView>>, dialog: tree.props.children[1] as ReactElement<{ open: boolean }> };
@@ -133,6 +139,34 @@ describe("shared working cart", () => {
     expect(restoreWorkingCart(() => local, other, items, shipTos, Date.now())?.qty).toEqual({ [stockId]: "7" });
   });
 
+  it.each(["storage", "pageshow"])("refreshes quantities and closes stale Review on %s without writing back", async event => {
+    const events = new EventTarget();
+    vi.stubGlobal("window", events);
+    otherTab("2");
+    transport.send.mockResolvedValueOnce(quote({ lines: [fields.lines[0]] }));
+    render(input).shop.props.controls!.review!();
+    await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
+    otherTab("7");
+    const writes = vi.spyOn(local, "setItem");
+    events.dispatchEvent(Object.assign(new Event(event), { key: workingCartKey(scope) }));
+    const refreshed = render(input);
+    expect(refreshed.shop.props.quantities).toEqual({ [stockId]: "7" });
+    expect(refreshed.dialog.props.open).toBe(false);
+    expect(writes).not.toHaveBeenCalled();
+  });
+
+  it("clears the mounted shop after saving so a later PO edit cannot restore its lines", async () => {
+    otherTab("2");
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const cleared = render(input);
+    expect(cleared.shop.props.quantities).toEqual({});
+    cleared.shop.props.controls!.po!("Next order");
+    render(input);
+    expect(working()).toMatchObject({ qty: {}, fields: { poNumber: "Next order" } });
+  });
+
   it("keeps a conflicting PO visible without overwriting newer quantities before the storage event", () => {
     otherTab("2");
     const tab = render(input);
@@ -142,7 +176,11 @@ describe("shared working cart", () => {
     const stale = render(input);
     expect(working()?.qty).toEqual({ [stockId]: "7" });
     expect(stale.shop.props.locked).toBe(true);
-    expect(find(stale.tree, p => p.children === "Load latest cart")).toBeDefined();
+    expect(find(stale.shop.props.messages, p => p.children === "PO-NEW")).toBeDefined();
+    expect(find(stale.shop.props.messages, p => p.children === fields.note)).toBeDefined();
+    const load = find(stale.tree, p => p.children === "Load latest cart")!;
+    (load.props.onClick as () => void)();
+    expect(render(input).shop.props.quantities).toEqual({ [stockId]: "7" });
   });
 
   it.each(["review", "saveDraft"] as const)("blocks stale %s without clearing the new cart", action => {
