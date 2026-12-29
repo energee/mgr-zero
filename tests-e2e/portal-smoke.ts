@@ -146,6 +146,84 @@ function runFlow(session: string, engine: Engine, customerEmail: string) {
   assert(review.text.includes("$72.00"), `Review missing the seeded two-unit subtotal: ${review.text}`);
   assert(review.text.includes("1 Main St"), `Review missing the seeded delivery address: ${review.text}`);
 
+  const field = '[role="dialog"] input[aria-label="IPA · 24-can case quantity"]';
+  const click = (name: string) => ab(session, ["find", "role", "button", "click", "--name", name, "--exact"]);
+  const press = (key: string) => ab(session, ["press", key]);
+  const selectQuantity = () => {
+    ab(session, ["click", field]);
+    press("Home");
+    press("Shift+End");
+  };
+  const expectQuantity = (qty: string) => {
+    const input = ab(session, ["get", "value", field]);
+    assert(input && typeof input === "object" && "value" in input);
+    assert.equal(input.value, qty);
+  };
+  const openReview = () => {
+    ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+    click("Review order");
+    ab(session, ["wait", field]);
+  };
+  const expectBlocked = () => {
+    const place = ab(session, ["eval", `Array.from(document.querySelectorAll('[role="dialog"] button'))
+      .find(button => button.textContent.startsWith("Place order"))?.disabled`]) as { result: boolean };
+    assert.equal(place.result, true, "A pending quantity must block the old quote");
+  };
+
+  click("Back to edit");
+  ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+  for (const [width, height] of [["390", "844"], ["1440", "900"]]) {
+    ab(session, ["set", "viewport", width, height]);
+    ab(session, ["find", "label", quantityLabel, "fill", "2", "--exact"]);
+    press("Tab");
+    openReview();
+    expectQuantity("2");
+    selectQuantity();
+    press("1");
+    expectQuantity("1");
+    expectBlocked();
+    press("2");
+    expectQuantity("12");
+    press("Tab");
+    expectBlocked();
+    click("Apply quantity");
+    openReview();
+    expectQuantity("12");
+    const total = ab(session, ["get", "text", '[aria-label="Order total"]']) as { text: string };
+    assert.match(total.text, /Before tax\s*\$432\.00/);
+
+    click("Decrease IPA · 24-can case quantity");
+    expectQuantity("11");
+    click("Increase IPA · 24-can case quantity");
+    expectQuantity("12");
+    selectQuantity();
+    press("Backspace");
+    expectQuantity("");
+    expectBlocked();
+    press("1");
+    press(".");
+    press("5");
+    ab(session, ["wait", "--text", "Enter a whole number of zero or more."]);
+    press("Enter");
+    expectBlocked();
+    click("Cancel change");
+    expectQuantity("12");
+    selectQuantity();
+    press("Backspace");
+    if (width === "390") {
+      press("0");
+      press("Enter");
+      ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+      assertReviewEnabled(session, false);
+    } else {
+      press("2");
+      press("4");
+      press("Enter");
+      openReview();
+      expectQuantity("24");
+    }
+  }
+
   // Match the accessible action's stable prefix, not its variable amount or
   // optional "before tax" suffix. The role excludes unrelated page copy.
   ab(session, ["find", "role", "button", "click", "--name", "Place order ·"]);

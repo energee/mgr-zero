@@ -117,6 +117,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [review, setReview] = useState(false);
+  const [quantityEdit, setQuantityEdit] = useState<{ id: string; value: string } | null>(null);
   // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
   const [detailsOpen, setDetailsOpen] = useState(false);
   // One quote per order the cart becomes (shipGroups), in ship order.
@@ -167,7 +168,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   async function run(purpose: "draft" | "submit") {
     if (inFlight.current || !ready) return;
     if (!attempt && disabled) return;
-    if (!attempt && purpose === "submit" && !quotes) return;
+    if (!attempt && purpose === "submit" && (!quotes || quantityEdit)) return;
     inFlight.current = true;
     setBusy(true); setError(null);
     let active = attempt;
@@ -277,7 +278,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   });
   shopModel.subtotal = unavailable.length ? "Unavailable for the pending request" : money(subtotal);
   shopModel.requestedDateError = dateError;
-  const backToEdit = () => { setReview(false); setQuotes(null); };
+  const backToEdit = () => { setReview(false); setQuotes(null); setQuantityEdit(null); };
   // Each quoted order as Review draws it, under the title and with the pallet fit of the order it becomes.
   const reviews = quotes?.map(order => {
     const shipment = shopModel.summary.shipments.find(s => s.key === (order.shipsFrom || "now"));
@@ -326,13 +327,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
         {feedback}
       </>} />
-    <CommandForm open={review && reviews !== null} onOpenChange={open => { setReview(open); if (!open) setQuotes(null); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
+    <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
       footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
-        disabled={disabled} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
+        disabled={disabled || quantityEdit !== null} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
       {reviews?.map(({ order, title, model }, index) => <Fragment key={order.shipsFrom}>
         {reviews.length > 1 ? E.group(title) : null}
-        <ReviewOrderView model={model} locked={locked}
+        <ReviewOrderView model={model} locked={locked} quantityEdit={quantityEdit} onEditQuantity={setQuantityEdit}
           onQuantity={(id, value) => { setQty(prev => ({ ...prev, [id]: value })); backToEdit(); }}
           onChangeDetails={() => { backToEdit(); setDetailsOpen(true); }} messages={index === reviews.length - 1 ? feedback : undefined} />
       </Fragment>)}

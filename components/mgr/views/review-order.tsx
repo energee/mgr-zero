@@ -9,6 +9,10 @@ import { OrderQuantity } from "./new-order";
 import { PalletFitBlock } from "./pallet-fit";
 import { BrandedName } from "./branded-name";
 import type { ReviewOrderViewModel } from "@/lib/mgr/review-order-view";
+import { cartQtyError } from "@/lib/portal-cart";
+import { numberNotationError } from "@/lib/mgr/quantity-input";
+
+type QuantityEdit = { id: string; value: string };
 
 /** Back to edit, then the verb that places the order (or every order of a split cart). The caller pins it (E.pin). */
 export function ReviewOrderFooter({ label, onBack, onPlace, disabled = false, submitting = false }: {
@@ -21,17 +25,30 @@ export function ReviewOrderFooter({ label, onBack, onPlace, disabled = false, su
 }
 
 /** `onChangeDetails` opens Delivery details: the PO, like the ship-to and date, is frozen in the quote, so changing it leaves Review. */
-export function ReviewOrderView({ model, onQuantity, onChangeDetails, messages, locked = false }: {
+export function ReviewOrderView({ model, quantityEdit, onEditQuantity, onQuantity, onChangeDetails, messages, locked = false }: {
   model: ReviewOrderViewModel; onQuantity?: (id: string, value: string) => void;
+  quantityEdit?: QuantityEdit | null; onEditQuantity?: (edit: QuantityEdit | null) => void;
   onChangeDetails?: () => void; messages?: ReactNode; locked?: boolean;
 }) {
   return (
     <>
-      <fieldset disabled={locked} className="contents">{model.lines.map((line) => (
-        <Fragment key={line.key}>
-          {E.row(<BrandedName name={line.name} alias={line.alias} />, line.price, <OrderQuantity label={line.qtyLabel} value={line.qty} step="1" onChange={onQuantity && (value => onQuantity(line.key, value))} />)}
-        </Fragment>
-      ))}</fieldset>
+      <fieldset disabled={locked} className="contents">{model.lines.map(line => {
+        const edit = quantityEdit?.id === line.key ? quantityEdit : null;
+        const error = edit && (edit.value === "" ? "Enter a quantity or use zero to remove." : numberNotationError(edit.value) ?? cartQtyError(edit.value));
+        return <form key={line.key} noValidate onSubmit={event => {
+          event.preventDefault();
+          if (edit && !error) onQuantity?.(line.key, edit.value);
+        }}>
+          {E.row(<BrandedName name={line.name} alias={line.alias} />, line.price,
+            <OrderQuantity label={line.qtyLabel} value={edit?.value ?? line.qty} step="1" error={error ?? undefined}
+              readOnly={Boolean(quantityEdit && !edit)}
+              onChange={onEditQuantity && (value => onEditQuantity({ id: line.key, value }))} />)}
+          {edit && <div className="flex justify-end gap-2 pb-2">
+            <Button type="button" variant="ghost" onClick={() => onEditQuantity?.(null)}>Cancel change</Button>
+            <Button type="submit" disabled={Boolean(error)}>Apply quantity</Button>
+          </div>}
+        </form>;
+      })}</fieldset>
       <section aria-label="Delivery" className="flex min-w-0 flex-col gap-2 border-t py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">Delivery</h2>
