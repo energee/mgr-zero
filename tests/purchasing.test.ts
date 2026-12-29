@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
+import { expectedFromLeadTime } from "@/lib/mgr/new-po-view";
 import { BUSINESS_DAY_CASES } from "./business-day-cases";
 import "@/lib/commands/all";
 
@@ -875,6 +876,34 @@ describe("planning: draft purchase orders from material gaps", () => {
     const vessel = await runCommand("upsert_vessel", { name: "Pending FV", kind: "fermenter", capacityBbl: 40 }, f.own) as { id: string };
     await runCommand("record_brew_day", { batchId: f.batch.id, vesselId: vessel.id, brewedOn: f.day(0), initialBbl: 30, ingredientsPending: true }, f.own);
     expect(await f.requirement()).toMatchObject({ required: 110, purchase_units_short: 2 });
+  });
+
+  it("draws the vendor's contracts soonest to end first, each at its own price, then orders the rest with neither", async () => {
+    const f = await plannedBatch({ perBblQty: 20, plannedBbl: 1 });
+    const contract = async (qtyCommitted: number, unitCostCents: number, more: { vendorId?: string; startsOn?: string; endsOn?: string } = {}) =>
+      (await runCommand("upsert_material_contract", { vendorId: f.vendor.id, materialId: f.material.id, qtyCommitted, unitCostCents, ...more }, f.own) as { id: string }).id;
+    // None of these may be drawn: under one purchase unit left, ended, not started, and another vendor's (which ends later).
+    const other = await runCommand("upsert_vendor", { name: "Other supplier" }, f.own) as { id: string };
+    await contract(0.5, 100, { vendorId: other.id, endsOn: f.day(5) });
+    await contract(0.5, 200, { endsOn: f.day(10) });
+    await contract(50, 300, { endsOn: f.day(-10) });
+    await contract(50, 400, { startsOn: f.day(10) });
+    await contract(50, 500, { vendorId: other.id });
+    const old = await contract(5, 3000, { endsOn: f.day(30) });
+    const next = await contract(8.5, 3500, { endsOn: f.day(300) });
+    expect(await f.requirement()).toMatchObject({ vendor_id: f.vendor.id, contract_id: old });
+    expect(await f.draft()).toEqual([expect.objectContaining({ vendorId: f.vendor.id, lines: [[5, 3000, old], [8, 3500, next], [7, null, null]] })]);
+
+    // With room on the next contract, nothing is left without a price.
+    await runCommand("upsert_material_contract", { id: next, vendorId: f.vendor.id, materialId: f.material.id, qtyCommitted: 1000, unitCostCents: 3500, endsOn: f.day(300) }, f.own);
+    expect((await f.draft())[0].lines).toEqual([[5, 3000, old], [15, 3500, next]]);
+  });
+
+  it("expects the order on today plus the vendor's lead time, or on no date without one", async () => {
+    const dated = await plannedBatch({ perBblQty: 1, plannedBbl: 10, leadTimeDays: 10 });
+    const [{ expectedOn }] = await dated.draft();
+    expect(expectedOn).toBe(expectedFromLeadTime(dated.day(0), 10));
+    expect((await (await plannedBatch({ perBblQty: 1, plannedBbl: 10 })).draft())[0].expectedOn).toBeNull();
   });
 });
 

@@ -618,7 +618,7 @@ defineQuery({
 
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
+  description: "Draft one purchase order per vendor for the chosen material gaps, rounded up to whole purchase units and expected today plus the vendor's lead time; draws the vendor's contracts in force, soonest to end first, each at its own price, and leaves the rest unpriced; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],
