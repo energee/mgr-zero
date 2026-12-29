@@ -34,10 +34,18 @@ a whole year from 1900 to 2100, recorded on the lot. Omit it to leave the lot's 
 
 For a new receipt, send each counted line's optional, nonnegative `qtyDue` as the quantity still due
 shown by `get_purchase_order` (`qty_open`), in purchase units. If any submitted line's due quantity
-has changed, the whole receipt is refused with `409 conflict`; reload the order, check the current
-quantities and submit a new request. A correct `qtyDue` still permits counting above the amount due,
-and omitted lines are not compared. Omitting `qtyDue` keeps the existing receiving behavior; an exact
-retry with the same request ID returns its saved result even if the quantity due has since changed.
+has changed, the whole receipt is refused with `409 conflict`. A receipt or a correction can change
+the amount due, including one made by the same person in another tab. For a definitive first-send
+refusal, reload the order, re-enter the actual counts against current quantities and use a new request
+ID. A rejection on retry does not establish the original outcome: check the order and its receipts
+before retiring that saved request or sending replacement quantities. In the staff app, use
+**Retry saved request** in **Unresolved requests**; if it still conflicts, check the record before
+**Discard saved request** and **Confirm discard**. Discard does not reverse a committed receipt.
+The refreshed staff form resets entries to current defaults, even on unchanged lines; re-enter every
+count and check lots, dates, costs and destination before receiving again.
+A correct `qtyDue` still permits counting above the amount due, and omitted lines are not compared.
+Omitting `qtyDue` keeps the existing receiving behavior; an exact retry with the same request ID
+returns its saved result even if the quantity due has since changed.
 Do not send `qtyDue` on `correct_purchase_receipt`.
 
 An order that will not arrive in full is closed with a reason. `cancel_purchase_order` takes a draft or

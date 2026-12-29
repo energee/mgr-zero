@@ -336,6 +336,27 @@ describe("purchase orders: draft, mark sent, receive", () => {
       await runCommand("receive_purchase_order", { ...input, lines: [{ poLineId: lines[1].id, qtyCounted: 20, qtyDue: 20 }] }, other);
     });
 
+    it("describes a same-person stale tab after a correction without inventing another delivery", async () => {
+      const { own, materials, lines, input } = await setup();
+      const receipt = await runCommand("receive_purchase_order", {
+        ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 15, qtyDue: 100 }],
+      }, own) as { receipt_id: string };
+      await runCommand("correct_purchase_receipt", {
+        receiptId: receipt.receipt_id, reason: "Count corrected from 15 to 10",
+        lines: [{ poLineId: lines[0].id, qtyCounted: 10 }],
+      }, own);
+      await expect(runCommand("receive_purchase_order", {
+        ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 5, qtyDue: 85 }],
+      }, own)).rejects.toMatchObject({
+        status: 409, code: "conflict",
+        message: "Rice hulls now has 90 still due, not 85. The amount due changed after this order was loaded.",
+      });
+      expect((await admin.from("receipt_lines").select("qty_counted").eq("receipt_id", receipt.receipt_id)).data)
+        .toEqual([{ qty_counted: 15 }]);
+      expect((await admin.from("material_movements").select("qty").eq("material_id", materials[0].id)).data?.reduce((sum, row) => sum + Number(row.qty), 0)).toBe(10);
+      expect((await admin.from("receipts").select("id").eq("po_id", input.poId)).data).toHaveLength(2);
+    });
+
     it("serializes simultaneous stale counts so only one adds stock", async () => {
       const { own, other, materials, lines, input } = await setup();
       const count = { ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 100, qtyDue: 100 }] };

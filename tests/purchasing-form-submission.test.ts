@@ -340,16 +340,52 @@ describe("live receiving commands", () => {
     receiptForm().closure.props.onSubmit({ preventDefault() {} });
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["cancel_purchase_order", { poId: "po", reason: "Vendor cancelled" }]);
   });
-  it("refreshes stale receiving quantities and preserves the conflict message outside the replaced form", () => {
-    const message = "Malt now has 2 still due, not 4. Check what is left and receive again.";
+  it("warns persistently that refreshing a stale receipt resets even unchanged lines before receiving again", () => {
+    const message = "Malt now has 2 still due, not 4. The amount due changed after this order was loaded.";
+    const input = { ...receiptProps, lines: [...receiptProps.lines, { ...receiptProps.lines[0], id: "unchanged", qty_open: 60 }] };
     harness.run.mockImplementation((_name, _input, _success, options) => {
       options?.onFailure?.({ kind: "definitive", code: "conflict", message });
       return Promise.resolve(false);
     });
+    receiptForm(input).controls.quantity("unchanged", "15");
+    receiptForm(input).controls.lot("unchanged", "ACTUAL");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).toHaveBeenCalledOnce();
+    expect(harness.toastError).toHaveBeenCalledWith(
+      `${message} Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`,
+      { duration: Infinity, closeButton: true },
+    );
+    // The server's status/receipt-count key remounts the form. The warning must survive that reset.
+    harness.states = [];
+    const refreshed = receiptForm({ ...input, lines: [{ ...input.lines[0], qty_open: 2 }, input.lines[1]] });
+    expect(refreshed.view.props.model.lines[1]).toMatchObject({ qty: "60", lot: "NL26-M123" });
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("keeps a retried conflict's unknown result and recovery instructions outside the remounted form", () => {
+    const message = "Malt now has 2 still due, not 4. The amount due changed after this order was loaded.";
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "unknown", code: "conflict", message });
+      return Promise.resolve(false);
+    });
     receiptForm().form.props.onSubmit({ preventDefault() {} });
     expect(harness.refresh).toHaveBeenCalledOnce();
-    expect(harness.toastError).toHaveBeenCalledWith(message);
+    expect(harness.toastError).toHaveBeenCalledWith(
+      `${message} The original result is still unknown. Check the order and its receipts. In Unresolved requests, use Retry saved request to recover the original result; if it still conflicts, check the record before choosing Discard saved request and Confirm discard. Discarding does not undo a receipt. Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`,
+      { duration: Infinity, closeButton: true },
+    );
     expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("keeps correction conflicts inline without claiming that receiving entries were reset", () => {
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "conflict", message: "Receipt is already superseded." });
+      return Promise.resolve(false);
+    });
+    const input = { ...receiptProps, correctionReceiptId: "original", model: { title: "Correct receipt", state: "correction", locationId: "loc", binId: "bin" } };
+    receiptForm(input).controls.reason?.("Correct count");
+    receiptForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).toHaveBeenCalledOnce();
+    expect(harness.refresh).not.toHaveBeenCalled();
+    expect(harness.toastError).not.toHaveBeenCalled();
   });
   it("does not discard receiving counts for a non-conflict failure", () => {
     harness.run.mockImplementation((_name, _input, _success, options) => {

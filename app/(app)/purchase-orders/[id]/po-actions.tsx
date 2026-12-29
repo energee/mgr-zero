@@ -98,8 +98,11 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       const receiptId = (data as { receipt_id?: string }).receipt_id;
       if (receiptId) router.push(receiptHref(`/purchase-orders/${poId}`, receiptId));
     }, { onFailure: failure => {
-      if (failure.code === "conflict") {
-        toast.error(failure.message);
+      if (!correcting && failure.code === "conflict") {
+        const recovery = failure.kind === "unknown"
+          ? " The original result is still unknown. Check the order and its receipts. In Unresolved requests, use Retry saved request to recover the original result; if it still conflicts, check the record before choosing Discard saved request and Confirm discard. Discarding does not undo a receipt."
+          : "";
+        toast.error(`${failure.message}${recovery} Refreshing resets receiving entries to current defaults, including unchanged lines. Re-enter every count and check lots, dates, costs and destination before receiving again.`, { duration: Infinity, closeButton: true });
         router.refresh();
       }
     } });
