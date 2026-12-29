@@ -13,11 +13,14 @@ import type { RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
   states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null,
+  context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
 }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
+  useMemo: (compute: () => unknown) => compute(),
+  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useState: (initial: unknown) => {
     const index = harness.cursor++;
     if (!(index in harness.states)) harness.states[index] = typeof initial === "function" ? initial() : initial;
@@ -27,6 +30,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
@@ -37,7 +41,7 @@ const props = {
     { id: "untracked", name: "Cans", purchase_uom: "each", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false },
     { id: "tracked", name: "Malt", purchase_uom: "sack", purchase_uom_factor: 50, lot_tracked: true, default_vendor_id: "vendor", purchase_unit_cost_cents: null, label: false },
   ],
-  contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null }],
+  contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null, contract_no: "MALT-1", qty_available: 2, purchase_uom: "sack" }],
   draft: { id: "draft", title: "Edit PO-0001", vendorId: "vendor", expectedOn: "2027-01-02", lines: [{ materialId: "tracked", qty: "1.5", cost: "28.50", lot: "MALT-1" }] },
 };
 function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
@@ -49,10 +53,121 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
 }
 beforeEach(() => {
   harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null;
+  harness.context = { actorId: "actor", breweryId: "brewery" };
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  });
   harness.push.mockReset(); harness.run.mockReset();
+  return () => vi.unstubAllGlobals();
 });
 
 describe("live purchase draft recovery", () => {
+  const remount = () => { harness.states = []; };
+  it("restores all New PO fields in this tab and offers Start over", () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.expected("2027-02-03");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "12.25");
+    draftForm(input).controls.cost(0, "15.25");
+    draftForm(input).controls.lot(0, "BOX-7");
+    draftForm(input).controls.add();
+    remount();
+    const restored = draftForm(input);
+    expect(restored.view.props.model).toMatchObject({
+      vendor: "vendor", expected: "2027-02-03",
+      lines: [{ materialId: "tracked", qty: "12.25", cost: "15.25", lot: "BOX-7" }, { materialId: "", qty: "", cost: "" }],
+    });
+    expect(renderToStaticMarkup(restored.view)).toContain("Restored the purchase order you had not saved.");
+    const notice = restored.view.props.messages.props.children[0];
+    notice.props.onStartOver();
+    remount();
+    expect(draftForm(input).view.props.model).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] });
+  });
+  it.each(["actorId", "breweryId"] as const)("never restores another %s's New PO", field => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    harness.context = { ...harness.context, [field]: "other" };
+    remount();
+    expect(draftForm(input).view.props.model.vendor).toBe("");
+  });
+  it("asks again for choices no longer offered and leaves Edit PO on its saved data", () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    remount();
+    expect(draftForm({ ...input, vendors: [], materials: [] }).view.props.model).toMatchObject({
+      vendor: "", lines: [{ materialId: "", qty: "3", cost: "" }],
+    });
+    remount();
+    expect(draftForm().view.props.model.lines[0].qty).toBe("1.5");
+  });
+  it.each([false, true])("clears the kept PO as soon as saving succeeds, even if sending fails (%s)", async send => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    harness.run.mockImplementation(async (name, _input, success) => {
+      if (name === "send_purchase_order") return false;
+      success?.({ id: "saved" });
+      return true;
+    });
+    if (send) await draftForm(input).controls.saveAndSend();
+    else draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    remount();
+    expect(draftForm(input).view.props.model.vendor).toBe("");
+  });
+  it("adds together every line using the same contract without blocking a save", () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "1.5");
+    draftForm(input).controls.add();
+    draftForm(input).controls.material(1, "tracked");
+    draftForm(input).controls.quantity(1, "1.5");
+    const { view, form } = draftForm(input);
+    expect(view.props.reason).toBeNull();
+    for (const line of view.props.model.lines) {
+      expect(line.contractNote).toBe("2 sack left on contract MALT-1.");
+      expect(line.contractWarning).toBe("1 sack more than contract MALT-1 covers. The vendor may charge a different price for it.");
+    }
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines).toHaveLength(2);
+  });
+  it("keeps a failed save and warns honestly when tab storage cannot be read or written", async () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    harness.run.mockResolvedValue(false);
+    await draftForm(input).controls.saveAndSend();
+    remount();
+    expect(draftForm(input).view.props.model.lines[0].qty).toBe("3");
+    vi.spyOn(sessionStorage, "getItem").mockImplementation(() => { throw new Error("Storage denied"); });
+    remount();
+    expect(renderToStaticMarkup(draftForm(input).view)).toContain("could not be restored");
+    vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new Error("Storage denied"); });
+    draftForm(input).controls.quantity(0, "7");
+    const view = draftForm(input).view;
+    expect(view.props.model.lines[0].qty).toBe("7");
+    expect(renderToStaticMarkup(view)).toContain("could not be kept in this tab");
+  });
+  it.each([0, 2])("leaves contract notes out when %i contracts apply", count => {
+    const input = { ...props, contracts: Array.from({ length: count }, (_, index) => ({ ...props.contracts[0], id: `contract-${index}` })) };
+    const line = draftForm(input).view.props.model.lines[0];
+    expect(line.contractNote).toBeUndefined();
+    expect(line.contractWarning).toBeUndefined();
+  });
+  it("shows available contract quantities without warning until the total goes over", () => {
+    const input = { ...props, contracts: [{ ...props.contracts[0], qty_available: 1.5 }] };
+    const line = draftForm(input).view.props.model.lines[0];
+    expect(line.contractNote).toBe("1.5 sack left on contract MALT-1.");
+    expect(line.contractWarning).toBeUndefined();
+  });
   it("shows quantity and cost corrections in their labelled fields only after blur", () => {
     const model = { vendors: [], materials: [], vendor: "", expected: "", lines: [{ key: "a", materialId: "", qty: "-4", cost: "-3" }] };
     const edit = vi.spyOn(E, "edit");
@@ -138,8 +253,8 @@ describe("live purchase draft recovery", () => {
     await draftForm().controls.saveAndSend?.();
     const { form, view, controls } = draftForm();
     expect(view.props.reason).toBe("The draft is saved. Open it to mark it sent.");
-    expect(view.props.messages.props.children[0].props.error).toContain("The draft is saved, but it was not marked sent: Send refused");
-    expect(renderToStaticMarkup(view.props.messages.props.children[1])).toContain('href="/purchase-orders/saved-id"');
+    expect(view.props.messages.props.children[1].props.error).toContain("The draft is saved, but it was not marked sent: Send refused");
+    expect(renderToStaticMarkup(view.props.messages.props.children[2])).toContain('href="/purchase-orders/saved-id"');
     await controls.saveAndSend?.();
     form.props.onSubmit({ preventDefault() {} });
     expect(harness.run).toHaveBeenCalledTimes(2);
@@ -249,6 +364,12 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
   return { form, closure, view, controls };
 }
 describe("live receiving commands", () => {
+  it("previews the actual purchase-unit price, falling back to the ordered price when blank", () => {
+    receiptForm().controls.cost("line", "15.25");
+    expect(receiptForm().view.props.model.tape[0][1]).toContain("$15.25/sack");
+    receiptForm().controls.cost("line", "");
+    expect(receiptForm().view.props.model.tape[0][1]).toContain("$28.50/sack");
+  });
   it("uses the fullest bin of the first open material with stock, not the largest quantity across units", () => {
     const line = receiptProps.lines[0];
     const input = { ...receiptProps,

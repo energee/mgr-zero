@@ -74,9 +74,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           return <section key={line.key} className="flex min-w-0 flex-col gap-3" aria-label={line.title}>
             {E.group(line.title)}
             {line.ordered !== undefined && !correcting ? <div>
-              {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
-              {E.fld("Already received", `${line.received} ${line.unit}`)}
-              {E.fld("Still due", `${line.due} ${line.unit}`)}
+              <p className="text-sm text-muted-foreground">{`${line.ordered} ${line.unit} ordered, ${line.received} received, ${line.due} due`}</p>
               {line.expectedLot && E.fld("Expected lot", line.expectedLot)}
             </div> : <p className="text-sm text-muted-foreground">{line.detail}</p>}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -122,12 +120,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           const count = String(line.qty);
           const balance = receiptLineBalance(line.due, count);
           return <div key={line.key}>
-            <p className="text-sm font-medium">{line.title}</p>
-            {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
-            {E.fld("Previously received", `${line.received} ${line.unit}`)}
-            {E.fld("Receiving now", count.trim() === "" ? "Skipped" : balance ? `${line.qty} ${line.unit}` : "Check count")}
-            {balance && E.fld("Remaining after receipt", `${balance.remaining} ${line.unit}`)}
-            {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit}`)}
+            {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit} · ${line.title}`)}
             {line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
           </div>;
         })}

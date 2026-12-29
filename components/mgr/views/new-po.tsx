@@ -64,12 +64,16 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
                   empty: noMaterialsPick("/materials"),
                 })}
               </div>
-              {E.edit("Quantity", String(line.qty), "number", undefined, {
-                required: true, min: 0, step: "any", id: `${id}-qty-${index}`, "aria-label": `Line ${index + 1} quantity`,
-                onBlur: () => touched.touch(index),
-                onChange: value => controls.quantity(index, value),
-                error: errors.qty,
-              })}
+              <div className="flex min-w-0 flex-col gap-2">
+                {E.edit("Quantity", String(line.qty), "number", undefined, {
+                  required: true, min: 0, step: "any", id: `${id}-qty-${index}`, "aria-label": `Line ${index + 1} quantity`,
+                  onBlur: () => touched.touch(index),
+                  onChange: value => controls.quantity(index, value),
+                  error: errors.qty,
+                  "aria-describedby": line.contractNote ? `${id}-contract-${index}` : undefined,
+                })}
+                {line.contractNote && <FieldDescription id={`${id}-contract-${index}`}>{line.contractNote}</FieldDescription>}
+              </div>
               <div className="flex min-w-0 flex-col gap-2">
                 {E.edit("Unit cost ($)", cost, "number", undefined, {
                   onChange: value => controls.cost(index, value),
@@ -81,6 +85,7 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
               </div>
             </FieldGroup>
             {amount !== undefined && <div className="mt-2">{E.polite(`Line total ${money(amount)}`)}</div>}
+            {line.contractWarning && <div className="mt-2">{E.note(line.contractWarning)}</div>}
             {line.lot !== undefined && <div className="mt-4">
               {E.edit("Expected lot · optional", line.lot, "text", undefined, {
                 onChange: value => controls.lot(index, value),

@@ -10,7 +10,7 @@ import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
-import { dollarsInput, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { dollarsInput, optionalMoneyError, priceText, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import type { PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 
@@ -76,8 +76,12 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     tape: counted.map(line => {
       const count = Number(counts[line.id]), difference = count - line.qty_open;
       const quantity = line.material?.purchase_uom_factor != null ? fromPacks(count, 0, Number(line.material.purchase_uom_factor)) : count;
+      const cost = costs[line.id] ?? "";
+      const cents = optionalMoneyError(cost, PRICE_DECIMALS) ? undefined : toCents(cost, PRICE_DECIMALS) ?? line.unit_cost_cents;
       return [`+${quantity} ${line.material?.base_uom ?? line.material?.purchase_uom ?? "purchase units"} ${line.material?.name ?? `Line ${line.id}`} · preview`,
-        [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined, difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
+        [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined,
+          cents == null ? undefined : `${priceText(cents)}/${line.material?.purchase_uom ?? "purchase unit"}`,
+          difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
     }),
     info: correcting ? CORRECTION_INFO : "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out. The order stays open until every line is met.",
   };
