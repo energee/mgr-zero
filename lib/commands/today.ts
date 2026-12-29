@@ -70,7 +70,7 @@ defineQuery({
     // A taproom order has no customer, so it goes by the taproom it is for, in the words the Orders list uses.
     const unnamedOrders = rows.filter((r) => r.subject_type === "order" && !r.customer_name).map((r) => r.subject_id);
     const parties = new Map((await inChunks(unnamedOrders, async (chunk) =>
-      (await unwrap(ctx.db.from("orders").select(`id, ${ORDER_PARTY}`).eq("brewery_id", ctx.breweryId).in("id", chunk)))!))
+      (await unwrap(ctx.db.from("orders").select(`id, ${ORDER_PARTY}`).eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length)))!))
       .map((order) => [order.id, orderParty(order)]));
     // Uninvoiced beer links to Add to route; someone who cannot plan routes gets the order instead.
     const hrefFor = (r: Row) => r.reason === "shipped_not_invoiced" && !canRun(ctx, "save_route") ? `/orders/${r.subject_id}` : r.href;
