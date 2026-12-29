@@ -105,8 +105,12 @@ export function DeliveryOutcomeForm({ lines, heading, draftKey, invoicedAtShip, 
     setDraft(entries);
     if (!draftKey) return;
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ basis, entries }));
-      if (notice !== RESTORED) setNotice(null);
+      const untouched = !entries.transferRefused && !entries.reason && !entries.note
+        && (entries.signedBy === undefined || (!entries.signedBy && !receivedSuggestions?.length))
+        && Object.values(entries.refused).every(value => value === "0");
+      if (untouched) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify({ basis, entries }));
+      if (untouched || notice !== RESTORED) setNotice(null);
     } catch {
       // Never restore stale counts as the latest edit if the tab has filled up.
       setNotice(NOT_KEPT);
@@ -155,7 +159,8 @@ export function DeliveryOutcomeForm({ lines, heading, draftKey, invoicedAtShip, 
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: value => change({ signedBy: value }), required: !fullRefusal })}
     {error && E.status(error, "w")}
     <CommandFormFooter>
-      <ConfirmDeleteControl title="Leave for later" triggerLabel="Not delivered · leave for a later route" busyLabel="Leaving…" tone="irreversible"
+      {/* An uncertain result closes the portaled sheet so the saved-request controls are reachable. */}
+      <ConfirmDeleteControl key={blocked ? "locked" : "available"} title="Leave for later" triggerLabel="Not delivered · leave for a later route" busyLabel="Leaving…" tone="irreversible"
         name={`Take ${heading} off this route?`} warning={`The ${transfer ? "transfer" : "order"} goes back to Deliveries for a later route.`}
         busy={busy} error={error} onDelete={blocked ? undefined : onLeave} />
       {E.submit(fullRefusal ? "Record refusal" : hasRefusal ? "Record partial delivery" : "Delivered", {

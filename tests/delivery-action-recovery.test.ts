@@ -16,7 +16,8 @@ it("freezes both verbs and fields after an uncertain result", () => {
   action.failure = { kind: "unknown" };
   expect(render()).toMatch(/<fieldset[^>]*disabled/);
   expect(render()).toContain("Retry saved request");
-  expect(render()).toContain("Not delivered");
+  expect(render()).toContain("Not delivered · leave for a later route");
+  expect(render()).not.toContain('aria-label="Leave for later"');
 });
 
 it.each(["confirm_delivery", "leave_delivery_for_later"])("freezes a reopened stop with a saved %s request", (name) => {
