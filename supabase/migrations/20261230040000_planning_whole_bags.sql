@@ -1,7 +1,8 @@
 -- A recipe line is stored per barrel at six decimals, so 2 bags of 55 lb in
 -- 30 bbl came back as 110.00001 lb and Planning ordered a third bag. Round each
 -- line to four decimals, the precision stock is kept in and what brew day asks
--- for (batchQty in lib/mgr/pack-qty.ts).
+-- for (batchQty in lib/mgr/pack-qty.ts). From 100 bbl up, the six-decimal amount
+-- can still come back 0.0001 or more too high, here and on brew day alike.
 -- This edits the live view instead of restating it, so any newer change to
 -- material_requirements is kept.
 do $migration$
