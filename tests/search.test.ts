@@ -166,6 +166,14 @@ describe("search_entities", () => {
     ]);
     expect(await search("inch", brewer, ["recipe"])).toEqual([]);
   });
+  it("finds a renamed beer's SKUs by the new name and not the old one (#2732)", async () => {
+    const brand = await runCommand("upsert_brand", { name: "Gilded Wern" }, adminCtx) as { id: string };
+    const format = await ins("formats", { brewery_id: b.id, name: "Wren case", basis: "packaged", package_type: "can", bbl_per_unit: 0.07 });
+    const sku = await runCommand("create_sku", { brandId: brand.id, formatId: format.id }, adminCtx) as { id: string };
+    await runCommand("upsert_brand", { id: brand.id, name: "Gilded Finch" }, adminCtx);
+    expect(await search("Gilded Finch", salesCtx, ["sku"])).toEqual([expect.objectContaining({ id: sku.id, label: "Gilded Finch · Wren case" })]);
+    expect(await search("Gilded Wern", salesCtx, ["sku"])).toEqual([]);
+  });
   it("a document number past the column's range is no match, not an error", async () => {
     await expect(search("ORD-99999999999999999999")).resolves.toEqual([]);
     await expect(search("INV-2147483648")).resolves.toEqual([]);

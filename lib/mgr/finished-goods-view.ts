@@ -132,8 +132,8 @@ function brandBbl(skus: FinishedGoodsSku[]) {
 }
 
 /** What a row is called. Under a brand heading it is the format ("Case"): the skus table allows a
- *  brand one SKU per format, and a SKU keeps the name it was created with, so a renamed brand's SKUs
- *  still carry the old name. A SKU with no brand, or no format read, keeps its own name. */
+ *  brand one SKU per format, and a SKU given its own name need not name either. A SKU with no brand, or
+ *  no format read, keeps its own name. */
 const rowName = (sku: FinishedGoodsSku) => (sku.brands && sku.formats ? sku.formats.name : sku.name);
 
 export function toFinishedGoodsViewProps({ skus, backHref, value }: FinishedGoodsSnapshot): FinishedGoodsViewModel {

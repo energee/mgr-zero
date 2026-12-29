@@ -103,7 +103,7 @@ describe("Finished goods view", () => {
   });
 
   it("names and orders a brand's rows by format, whatever the SKUs are named", () => {
-    // A SKU keeps the name it was created with, so a renamed brand's SKUs carry its old name.
+    // A SKU can have its own name, which need not match its brand or format.
     const brands = { name: "Australian Spotted Jellyfish", alias: "One Drop Collab" };
     const { rows } = toFinishedGoodsViewProps({ skus: [
       { id: "new", name: "Australian Spotted Jellyfish · Sixtel", brands, formats: { name: "Sixtel" }, on_hand: 1, atp: 1 },

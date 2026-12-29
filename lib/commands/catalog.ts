@@ -45,7 +45,7 @@ defineCommand({
 // brewery's own styles list; description, category, price group and hops are
 // the optional Brand-screen facts.
 defineCommand({
-  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it",
+  name: "upsert_brand", description: "Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it. A new name also renames the brand's SKUs, except one given its own name",
   compensation: "Reverse an edit with upsert_brand and the previous values; a new brand cannot be deleted.",
   input: z.object({
     id: z.string().uuid().optional().describe("The brand to edit; omit to create one"), name: z.string().trim().min(1).describe("The brand's name"), style: z.string().optional(), abv: z.number().min(BRAND_ABV.min, BRAND_ABV.message).max(BRAND_ABV.max, BRAND_ABV.message).optional(),
@@ -118,7 +118,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves, and also renames the SKUs sold in the format, except one given its own name. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),

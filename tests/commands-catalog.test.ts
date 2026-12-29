@@ -1,9 +1,9 @@
 import type { Database } from "@/lib/supabase/database";
 import type { StaffRole } from "@/lib/commands/registry";
 // tests/commands-catalog.test.ts — catalog commands must use the idempotent database API.
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { makeBrewery, makeStaffCtx, seedCatalog, seedPriceGroup } from "./helpers";
+import { admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedCustomer, seedPriceGroup, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
 
@@ -188,6 +188,57 @@ describe("list_brands COLA facts", () => {
       const rows = await runCommand("list_brands", {}, ctx) as { id: string; colas: { ttb_id: string; approved_on: string | null }[] }[];
       expect(rows.map((b) => [b.id, b.colas.map(({ ttb_id, approved_on }) => ({ ttb_id, approved_on }))])).toEqual([[brand.id, [{ ttb_id: "00123456789012", approved_on: "2026-10-02" }]]]);
     }
+  });
+});
+
+// #2732: a SKU keeps the name MGR gave it in step with its brand and format.
+describe("renaming a brand or a format", () => {
+  afterEach(closePgSessions);
+  const save = (command: "upsert_brand" | "upsert_format", input: Record<string, unknown>) => runCommand(command, input, salesCtx) as Promise<{ id: string }>;
+  const can = (name: string) => ({ name, basis: "packaged", packageType: "can", bblPerUnit: 0.004 });
+  const sku = (brandId: string, formatId: string, name?: string) => runCommand("create_sku", { brandId, formatId, name }, salesCtx) as Promise<{ id: string }>;
+  const namesOf = async (brandId: string) =>
+    (await runCommand("list_skus", {}, salesCtx) as { name: string; brand_id: string }[]).filter(s => s.brand_id === brandId).map(s => s.name).sort();
+
+  it("renames the brand's SKUs, except one with its own name, and leaves issued invoice lines alone", async () => {
+    const [four, six, own] = [await save("upsert_format", can("Kite four-pack")), await save("upsert_format", can("Kite six-pack")), await save("upsert_format", can("Kite single"))];
+    const brand = await save("upsert_brand", { name: "Copper Kiet" });
+    const billed = await sku(brand.id, four.id);
+    await sku(brand.id, six.id);
+    await sku(brand.id, own.id, "Festival can");
+    const { customerId } = await seedCustomer(salesCtx.breweryId);
+    const invoice = await ins("invoices", { brewery_id: salesCtx.breweryId, customer_id: customerId, kind: "invoice", issued_on: "2026-09-01", due_on: "2026-10-01" });
+    const line = await ins("invoice_lines", { brewery_id: salesCtx.breweryId, invoice_id: invoice.id, kind: "sku", sku_id: billed.id, qty: 1, unit_price_cents: 100, description: "Copper Kiet · Kite four-pack" });
+
+    // Saving without a new name changes nothing.
+    await save("upsert_brand", { id: brand.id, name: "Copper Kiet", abv: 5 });
+    expect(await namesOf(brand.id)).toEqual(["Copper Kiet · Kite four-pack", "Copper Kiet · Kite six-pack", "Festival can"]);
+    await save("upsert_brand", { id: brand.id, name: "Copper Kite", abv: 5 });
+    expect(await namesOf(brand.id)).toEqual(["Copper Kite · Kite four-pack", "Copper Kite · Kite six-pack", "Festival can"]);
+    expect((await admin.from("invoice_lines").select("description").eq("id", line.id).single().throwOnError()).data).toEqual({ description: "Copper Kiet · Kite four-pack" });
+  });
+
+  it("renames the format's SKUs under every brand", async () => {
+    const [format, other] = [await save("upsert_format", can("Case")), await save("upsert_format", can("Tray"))];
+    const [amber, brown] = [await save("upsert_brand", { name: "Rename Amber" }), await save("upsert_brand", { name: "Rename Brown" })];
+    for (const brand of [amber, brown]) for (const f of [format, other]) await sku(brand.id, f.id);
+    await save("upsert_format", { id: format.id, ...can("16 oz case") });
+    expect(await namesOf(amber.id)).toEqual(["Rename Amber · 16 oz case", "Rename Amber · Tray"]);
+    expect(await namesOf(brown.id)).toEqual(["Rename Brown · 16 oz case", "Rename Brown · Tray"]);
+  });
+
+  it("takes both new names when the brand and its format are renamed at the same time", async () => {
+    const [format, brand] = [await save("upsert_format", can("Half tray")), await save("upsert_brand", { name: "Twin Kiet" })];
+    await sku(brand.id, format.id);
+    const [formatSave, brandSave, observer] = [await staffSession(salesCtx.userId), await staffSession(salesCtx.userId), await pgSession()];
+    await formatSave.query("select public.upsert_format($1,$2,'Full tray','packaged','can',null,null,0.004,gen_random_uuid())", [salesCtx.breweryId, format.id]);
+    const { pid } = (await brandSave.query("select pg_backend_pid() as pid")).rows[0];
+    const waiting = brandSave.query("select public.upsert_brand($1,$2,'Twin Kite',null,null,null,null,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id]);
+    await expect.poll(async () => (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type, { timeout: 3000 }).toBe("Lock");
+    await formatSave.query("commit");
+    await waiting;
+    await brandSave.query("commit");
+    expect(await namesOf(brand.id)).toEqual(["Twin Kite · Full tray"]);
   });
 });
 
