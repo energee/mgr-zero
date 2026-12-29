@@ -45,10 +45,11 @@ describe("reporting workflow", () => {
 
   it.each([["keg", "Kegs"], ["can", "Cans"], ["bottle", "Bottles"]])("explains negative %s stock beside the disabled filing action", (packageType, label) => {
     const warning = `${packageType} has negative stock`;
-    const message = `${label} show less than zero stock. Check for beer that was never entered. Beer entered before Books opened on is not counted.`;
+    const message = `${label} show less than zero stock. Check opening stock and source records for missing beer. Beer entered before Books opened on is not counted; ask Admin to check that date in Settings → Brewery details, or use Correct reporting basis after a filing.`;
     expect(complianceWarning(warning)).toBe(message);
     const negative = { ...report, figures: { ...report.figures, balances: false }, warnings: [warning] };
     expect(reportFilingReason(negative)).toBe(`Save is off: ${message}`);
+    expect(reportingWorkflow("generate_compliance_report", negative)?.recovery).toContain(message);
   });
 
   it("requires an exact calendar TTB period without imposing that rule on a state report", () => {

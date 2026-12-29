@@ -485,18 +485,24 @@ describe("generate_compliance_report", () => {
     expect(first.lines.find(line => line.class === "can")!.in).toBe(18);
   });
 
-  it("blocks filing negative stock from an opening count before the books open, then files with the correct date (#2682)", async () => {
+  it("blocks missing opening stock and stock entered before the books open, then files with the correct basis (#2682)", async () => {
     const brewery = await makeBrewery();
     const owner = await makeStaffCtx(brewery.id);
     const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
     const location = await seedLocation(brewery.id);
     const wholesale = await channelId(brewery.id, "Wholesale");
     const base = { brewery_id: brewery.id, sku_id: skuId, location_id: location.id, bin_id: location.binId, created_by: owner.userId };
-    insertFixture("inventory_movements", [
-      { ...base, qty: 30, type: "opening_balance", created_at: "2026-10-30T12:00:00Z" },
-      { ...base, qty: -10, type: "sale_removal", sale_channel_id: wholesale, tax_treatment: "taxable", dest_state: "PA", created_at: "2026-11-12T12:00:00Z" },
-    ]);
+    insertFixture("inventory_movements", {
+      ...base, qty: -10, type: "sale_removal", sale_channel_id: wholesale, tax_treatment: "taxable", dest_state: "PA", created_at: "2026-11-12T12:00:00Z",
+    });
     const period = { jurisdiction: "TTB", periodStart: "2026-11-01", periodEnd: "2026-11-30" };
+    const missing = await runCommand("generate_compliance_report", period, owner) as Report;
+    expect(missing.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });
+    expect(missing.figures.balances).toBe(false);
+    expect(missing.warnings).toEqual(["keg has negative stock"]);
+    await expect(runCommand("file_compliance_report", period, owner)).rejects.toThrow(/keg has negative stock/);
+
+    insertFixture("inventory_movements", { ...base, qty: 30, type: "opening_balance", created_at: "2026-10-30T12:00:00Z" });
     await runCommand("set_books_opened_on", { booksOpenedOn: "2026-11-01" }, owner);
     const blocked = await runCommand("generate_compliance_report", period, owner) as Report;
     expect(blocked.figures.lines.find(line => line.class === "keg")).toMatchObject({ begin: 0, in: 0, out: 5, end: -5 });

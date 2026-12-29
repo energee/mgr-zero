@@ -12,7 +12,7 @@ export function complianceWarning(warning: string): string {
   const unbalanced = /^(keg|can|bottle) does not balance$/.exec(warning)?.[1] as keyof typeof CLASS_LABEL | undefined;
   if (unbalanced) return `${CLASS_LABEL[unbalanced]} do not balance.`;
   const negative = /^(keg|can|bottle) has negative stock$/.exec(warning)?.[1] as keyof typeof CLASS_LABEL | undefined;
-  if (negative) return `${CLASS_LABEL[negative]} show less than zero stock. Check for beer that was never entered. Beer entered before Books opened on is not counted.`;
+  if (negative) return `${CLASS_LABEL[negative]} show less than zero stock. Check opening stock and source records for missing beer. Beer entered before Books opened on is not counted; ask Admin to check that date in Settings → Brewery details, or use Correct reporting basis after a filing.`;
   const unclassified = /^unclassified movement type (.+)$/.exec(warning)?.[1];
   if (unclassified) return `${sentenceCase(unclassified)} movements have no report column.`;
   return warning;
@@ -38,7 +38,7 @@ function reportDecision(report: Report): WorkflowDecision {
     return {
       state: "report_unbalanced", attention,
       actions: [{ command: "file_compliance_report", label: "Save filed snapshot", blockedBy: "report_does_not_balance" }],
-      recovery: "Resolve the report's blocking warnings in the source records, then generate it again. MGR does not transmit filings.",
+      recovery: `${reportFilingReason(report)} Resolve the blocking warnings, then generate the report again. MGR does not transmit filings.`,
     };
   }
   if (report.figures.jurisdiction === "TTB" && periodKey(report.figures.periodStart, report.figures.periodEnd) === null) {

@@ -7,7 +7,7 @@ import type { LossReview } from "@/lib/commands/compliance";
 import type { BeforeBooksState, ComplianceFiguresViewModel, MonthlyComplianceViewModel } from "@/lib/mgr/monthly-compliance-view";
 import { formatDateTime } from "@/lib/date-format";
 
-function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: ComplianceFiguresViewModel; inProcessDetail: string; warnings?: string[] }) {
+function ComplianceFigures({ model, inProcessDetail, warnings = model.stockWarnings }: { model: ComplianceFiguresViewModel; inProcessDetail: string; warnings?: string[] }) {
   return <>
     {/* Unsorted, here and in the state totals: rows follow the TTB report's
         order, and staff copy them row by row onto the form. */}
@@ -42,7 +42,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
 }) {
   // Check filing status and period end before offering Save.
   let record: ReactNode;
-  let figuresStatus = model.balances ? "Live figures" : "Does not balance";
+  let figuresStatus = model.balances ? "Live figures" : "Blocking warnings";
   if (model.filing) {
     figuresStatus = model.filing.date ? `Filed ${model.filing.date}` : "Filed";
     record = E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok");
@@ -62,7 +62,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
         <p>{amendment.oldBasis} to {amendment.newBasis} · {amendment.reason}</p>
         <p className="break-words text-sm text-muted-foreground"><time dateTime={amendment.at}>{formatDateTime(amendment.at, model.timeZone)}</time> · Actor {amendment.actor}</p>
         {amendment.invalidPeriod ? E.note("This period starts before the corrected books-opened date. Resolve its external filing with your compliance owner; it cannot be generated under this basis.") : null}
-        {!amendment.figures.balances ? E.note("The corrected figures do not balance. Resolve the source records before preparing an amended filing.") : null}
+        {!amendment.figures.balances && amendment.figures.stockWarnings.length === 0 ? E.note("The corrected figures do not balance. Resolve the source records before preparing an amended filing.") : null}
         <ComplianceFigures model={amendment.figures} inProcessDetail="Shows what was in tanks at correction, not at the end of the period." />
       </div>)}
     </section> : null}
