@@ -29,14 +29,14 @@ describe("what a tap sheet still needs (#1114)", () => {
   const fields = (patch: Partial<typeof tap.fields>) => ({ ...tap, fields: { ...tap.fields, ...patch } });
 
   it("names the packaged keg SKU an own keg is missing", () => {
-    expect(tapSheetNeeds(tap)).toEqual({ skuId: "a packaged keg SKU" });
-    expect(tapSheetReason(tap)).toBe("Still needed: a packaged keg SKU.");
+    expect(tapSheetNeeds(tap)).toEqual({ skuId: "a beer" });
+    expect(tapSheetReason(tap)).toBe("Still needed: a beer.");
     expect(tapSheetReason(fields({ skuId: id }))).toBeNull();
   });
 
   it("names each guest field on its own, and refuses a size that is not above zero", () => {
-    expect(tapSheetReason(fields({ identity: "guest" }))).toBe("Still needed: a guest keg label and a guest nominal bbl above zero.");
-    expect(tapSheetNeeds(fields({ identity: "guest", guestLabel: "  ", guestNominalBbl: "-1" }))).toEqual({ guestLabel: "a guest keg label", guestNominalBbl: "a guest nominal bbl above zero" });
+    expect(tapSheetReason(fields({ identity: "guest" }))).toBe("Still needed: a guest beer and a keg size above zero.");
+    expect(tapSheetNeeds(fields({ identity: "guest", guestLabel: "  ", guestNominalBbl: "-1" }))).toEqual({ guestLabel: "a guest beer", guestNominalBbl: "a keg size above zero" });
     expect(tapSheetReason(fields({ identity: "guest", guestLabel: "Dry cider", guestNominalBbl: "0.25" }))).toBeNull();
   });
 
@@ -48,21 +48,27 @@ describe("what a tap sheet still needs (#1114)", () => {
   });
 
   it("refuses to build the payload the withheld button names", () => {
-    expect(() => beginTapBoardAttempt({ snapshot, sheet: tap }, nextId)).toThrow("Still needed: a packaged keg SKU.");
+    expect(() => beginTapBoardAttempt({ snapshot, sheet: tap }, nextId)).toThrow("Still needed: a beer.");
   });
 
   it("starts a new tap with no keg SKU chosen, so Tap keg waits for a pick", () => {
     const fresh = openTapBoardSheet(snapshot, "tap", null, id).sheet!;
     expect(fresh.fields.skuId).toBe("");
-    expect(tapSheetReason(fresh)).toBe("Still needed: a packaged keg SKU.");
+    expect(tapSheetReason(fresh)).toBe("Still needed: a beer.");
     const guest = { id, location_id: id, sku_id: null, label: "Cider", nominal_bbl: .5, tap_number: null, opening_fill: 1, not_in_inventory: true, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: null };
     expect(openTapBoardSheet({ open: [guest], history: [] }, "swap", guest, id).sheet!.fields.skuId).toBe("");
   });
 
-  it("names the failed check when a same-SKU swap has no SKU to reuse", () => {
-    const guest = { id, location_id: id, sku_id: null, label: "Cider", nominal_bbl: .5, tap_number: null, opening_fill: 1, not_in_inventory: true, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: null };
-    const state = editTapBoardSheet(openTapBoardSheet({ open: [guest], history: [] }, "swap", guest), { identity: "same" });
-    expect(() => beginTapBoardAttempt(state, nextId)).toThrow("The open keg has no SKU to reuse. Choose Own keg or Guest keg.");
+  it("omits the incoming keg when the selected beer is the outgoing beer, including after another choice", () => {
+    const own = { id, location_id: id, sku_id: id, label: null, nominal_bbl: .5, tap_number: null, opening_fill: 1, not_in_inventory: false, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: "Porter" };
+    const state = openTapBoardSheet({ open: [own], history: [] }, "swap", own);
+    expect(state.sheet?.fields).toMatchObject({ identity: "own", skuId: id });
+    const changed = editTapBoardSheet(state, { skuId: nextId });
+    expect(beginTapBoardAttempt(changed, nextId).sheet?.attempt).toMatchObject({ payload: { incomingKeg: { skuId: nextId } } });
+    const restored = editTapBoardSheet(changed, { skuId: id });
+    const attempt = beginTapBoardAttempt(restored, nextId).sheet!.attempt;
+    expect(attempt).toMatchObject({ payload: { openIntervalId: id } });
+    expect(attempt).not.toHaveProperty("payload.incomingKeg");
   });
 });
 
@@ -79,6 +85,17 @@ describe("what closing a tap does to stock", () => {
     expect(tapSheetReason(pulled)).toBe("Still needed: how much is left.");
     expect(tapSheetReason(sheet("kick", own, { ...closingFields("Flavor change"), closeFill: .5 }))).toBeNull();
     expect(closingFields("Kicked empty").closeFill).toBe(0);
+  });
+
+  it.each(["kick", "swap"] as const)("requires Remaining for every nonempty reason on %s and accepts Full", kind => {
+    for (const reason of ["Flavor change", "Quality hold", "Tapped by mistake"]) {
+      const pulled = sheet(kind, own, closingFields(reason));
+      expect(tapSheetReason(pulled)).toBe("Still needed: how much is left.");
+      for (const closeFill of [.75, 1] as const) {
+        const ready = { ...pulled, fields: { ...pulled.fields, closeFill } };
+        expect(beginTapBoardAttempt({ snapshot, sheet: ready }, nextId).sheet?.attempt).toMatchObject({ payload: { closeFill, reason } });
+      }
+    }
   });
 
   it("says what each choice does to stock before it is saved", () => {
@@ -140,7 +157,7 @@ describe("tap board controlled state", () => {
     const guest = { id, location_id: id, sku_id: null, label: "Cider", nominal_bbl: .5, tap_number: "7", opening_fill: 1, not_in_inventory: true, opened_at: "2026-09-08T12:00:00Z", opened_by: id, opened_by_label: "dana", brand_id: null, brand_name: null, sku_name: null };
     const state = openTapBoardSheet({ open: [guest], history: [] }, "swap", guest);
     expect(state.sheet?.fields.identity).toBe("guest");
-    expect(() => beginTapBoardAttempt(state, nextId)).toThrow("Still needed: a guest keg label and a guest nominal bbl above zero.");
+    expect(() => beginTapBoardAttempt(state, nextId)).toThrow("Still needed: a guest beer and a keg size above zero.");
   });
 
   it("freezes an uncertain payload and request through polls and every retry failure", () => {
@@ -161,7 +178,7 @@ describe("tap board controlled state", () => {
   it("retires only a definitive first client refusal", () => {
     let state = openTapBoardSheet(snapshot, "tap", null);
     state = editTapBoardSheet(state, { identity: "guest", guestLabel: "Dry cider", guestNominalBbl: "0" });
-    expect(() => beginTapBoardAttempt(state, id)).toThrow("Still needed: a guest nominal bbl above zero.");
+    expect(() => beginTapBoardAttempt(state, id)).toThrow("Still needed: a keg size above zero.");
     state = editTapBoardSheet(state, { guestNominalBbl: "0.25" });
     state = beginTapBoardAttempt(state, id);
     state = failTapBoardAttempt(state, 400, "invalid", false);

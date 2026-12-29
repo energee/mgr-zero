@@ -472,7 +472,7 @@ interval names no lot or bin.
 
 **Fill levels are estimates for a report, never ledger quantities.** `bbl` feeds excise math, and an
 eyeball figure has no place in a federal filing. Opening fill is .25, .5, .6 or 1. Closing fill is 0,
-.25 or .5.
+.25, .5, .75 or 1.
 
 Two open kegs of one SKU split sales, and the number is labelled as split.
 

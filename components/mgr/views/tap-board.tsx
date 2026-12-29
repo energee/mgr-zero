@@ -14,8 +14,10 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, CLOSING_REASONS, closingFields, tapSheetNeeds, tapSheetReason, tapStockNote, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory } from "@/lib/mgr/tap-board-state";
 import { TAP_NUMBER_MAX_DIGITS } from "@/lib/tap-number";
+import { KEG_BBL } from "@/lib/mgr/format-view";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 
-export type TapSku = { id: string; name: string; nominalBbl: number };
+export type TapSku = { id: string; name: string; nominalBbl: number; active: boolean; here: number };
 const volume = (value: number) => bblExact(value, 4);
 const actor = (label: string | null) => label || "staff";
 // "opened full" / "opened 60%": the Opening fill chip's own word (#1192).
@@ -31,19 +33,20 @@ function fillChips<Fill extends number>(label: string, options: readonly (readon
   return E.chips(options.map(([, text]) => text), options.findIndex(([fill]) => fill === value), { label, onChange: index => onChange(options[index][0]) });
 }
 
-const NO_KEG_SKUS = "No keg SKUs with a keg volume yet. Choose Guest keg under Identity to tap a guest without a packaged keg SKU.";
+const NO_KEG_SKUS = "No beers with a keg size yet. Choose Guest under Whose keg to tap a guest beer.";
 /** Builds the keg SKU picker's empty state, shown when no active keg SKU has
  *  a keg volume. With `skusHref` (Catalog, for a user who may create a SKU) it
  *  links there; without it it says who adds them. */
 const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => skusHref
-  ? { text: NO_KEG_SKUS, label: "Add a keg SKU", href: skusHref }
-  : { text: `${NO_KEG_SKUS} An admin or sales member adds keg SKUs in Catalog.` };
+  ? { text: NO_KEG_SKUS, label: "Add a keg beer", href: skusHref }
+  : { text: `${NO_KEG_SKUS} An admin or sales member adds keg beers in Catalog.` };
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442).
  *  `taproomBin` names the bin a tapped keg of ours moves to (TapBoardNavigation). */
 export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin, timeZone, onEdit, closedFact, onReload }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; taproomBin?: string; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onReload?: () => void }) {
   const idPrefix = useId();
   const [internalSheet, setInternalSheet] = useState(controlledSheet);
+  const [customGuestSize, setCustomGuestSize] = useState(false);
   // Field errors wait until the user leaves the field.
   const [blurred, setBlurred] = useState<{ guestLabel?: true; guestNominalBbl?: true; tapNumber?: true }>({});
   const sheet = onEdit ? controlledSheet : internalSheet;
@@ -55,10 +58,13 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
   // E.submit and IrreversibleSubmit show "Saving" themselves from submit.submitting.
   const label = sheet.attempt.kind === "unknown" ? "Retry unchanged" : VERBS[sheet.kind];
   const submit = { submitting: sheet.attempt.kind === "submitting", reason: tapSheetReason(sheet) };
-  // A swap's held-over open keg SKU leads when it has left the active list.
-  const heldOverSku = sheet.fields.identity === "same" && sheet.interval?.sku_id && !skus.some(sku => sku.id === sheet.interval?.sku_id)
-    ? [{ value: sheet.interval.sku_id, label: `${tapLabel(sheet.interval)} · ${volume(sheet.interval.nominal_bbl)}` }] : [];
-  const skuOptions = [...heldOverSku, ...skus.map(sku => ({ value: sku.id, label: `${sku.name} · ${volume(sku.nominalBbl)}` }))];
+  // Only this swap may reuse its inactive beer; it is not offered on a new tap.
+  const skuOptions = skus.filter(sku => sku.active || (sheet.kind === "swap" && sku.id === sheet.interval?.sku_id))
+    .sort((a, b) => Number(a.here <= 0) - Number(b.here <= 0))
+    .map(sku => ({ value: sku.id, label: `${sku.name} · ${volume(sku.nominalBbl)} · ${sku.here} here` }));
+  const standardSize = Object.keys(KEG_BBL).find(size => KEG_BBL[size] === Number(sheet.fields.guestNominalBbl));
+  let guestSize = standardSize ?? "";
+  if (customGuestSize || (!standardSize && sheet.fields.guestNominalBbl)) guestSize = "other";
   return <>
     {closedFact && E.row("Already swapped", closedFact, <Button type="button" variant="outline" onClick={onReload}>Reload</Button>, "w")}
     <fieldset disabled={locked} className="flex flex-col gap-3">
@@ -71,12 +77,13 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
       {stockNote && E.info(stockNote)}
       {sheet.kind !== "kick" && <>
         {E.ttl("Going on")}
-        {sheet.fields.identity !== "guest" && E.pick("Packaged keg SKU", sheet.fields.identity === "same" ? sheet.interval?.sku_id ?? "" : sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), onChange: (nextValue: string) => edit({ identity: "own", skuId: nextValue }), required: true })}
-        {E.pick("Identity", String(sheet.fields.identity), [...(sheet.kind === "swap" ? [{ value: "same", label: "Same own SKU", disabled: !sheet.interval?.sku_id }] : []), { value: "own", label: "Own keg" }, { value: "guest", label: "Guest keg" }], { id: `${idPrefix}-identity`, onChange: (nextValue: string) => edit({ identity: nextValue as TapSheetFields["identity"] }) })}
+        {E.pick("Whose keg", sheet.fields.identity, [{ value: "own", label: "Ours" }, { value: "guest", label: "Guest" }], { id: `${idPrefix}-identity`, onChange: (nextValue: string) => edit({ identity: nextValue as TapSheetFields["identity"] }) })}
+        {sheet.fields.identity === "own" && E.pick("Beer", sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), onChange: (nextValue: string) => edit({ skuId: nextValue }), required: true })}
         {sheet.fields.identity !== "guest" && taproomBin && E.info(`If ${taproomBin} has no spare, one moves there from a bin that does.`)}
         {sheet.fields.identity === "guest" && <>
-          {E.edit("Guest keg label", sheet.fields.guestLabel, "text", undefined, { id: `${idPrefix}-guest-label`, onChange: (nextValue: string) => edit({ guestLabel: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestLabel: true })), error: fieldError("guestLabel"), required: true, maxLength: 200 })}
-          {E.edit("Guest nominal bbl", sheet.fields.guestNominalBbl, "number", undefined, { id: `${idPrefix}-guest-bbl`, onChange: (nextValue: string) => edit({ guestNominalBbl: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestNominalBbl: true })), error: fieldError("guestNominalBbl"), required: true, min: "0", step: "any" })}
+          {E.edit("Guest beer", sheet.fields.guestLabel, "text", undefined, { id: `${idPrefix}-guest-label`, onChange: (nextValue: string) => edit({ guestLabel: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestLabel: true })), error: fieldError("guestLabel"), required: true, maxLength: 200 })}
+          {E.pick("Keg size", guestSize, [...Object.keys(KEG_BBL).map(size => ({ value: size, label: SIZE_LABEL[size] })), { value: "other", label: "Other" }], { id: `${idPrefix}-guest-size`, placeholder: "Choose a size", required: true, onChange: (size: string) => { setCustomGuestSize(size === "other"); edit({ guestNominalBbl: size === "other" ? "" : String(KEG_BBL[size]) }); } })}
+          {guestSize === "other" && E.edit("Size (bbl)", sheet.fields.guestNominalBbl, "number", undefined, { id: `${idPrefix}-guest-bbl`, onChange: (nextValue: string) => edit({ guestNominalBbl: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestNominalBbl: true })), error: fieldError("guestNominalBbl"), required: true, min: "0", step: "any" })}
         </>}
         {E.edit("Tap number · optional", sheet.fields.tapNumber, "text", undefined, { id: `${idPrefix}-tap-number`, inputMode: "numeric", onChange: (nextValue: string) => edit({ tapNumber: nextValue }), onBlur: () => setBlurred(current => ({ ...current, tapNumber: true })), error: fieldError("tapNumber"), maxLength: TAP_NUMBER_MAX_DIGITS, help: "Two kegs can share a number. A keg with no number sorts last." })}
         {E.ttl("Opening fill")}

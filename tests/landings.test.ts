@@ -38,6 +38,32 @@ describe("get_beer_overview", () => {
     }
   });
 
+  it("reads one taproom's whole-location stock without granting general inventory reads", async () => {
+    const own = await makeBrewery(), foreign = await makeBrewery();
+    const catalog = await seedCatalog(own.id, { packageType: "keg", bblPerUnit: .5 });
+    const location = await seedLocation(own.id, { name: "Selected taproom", uses: ["taproom"] });
+    const other = await seedLocation(own.id, { name: "Other taproom", uses: ["taproom"] });
+    const warehouseLocation = await seedLocation(own.id, { name: "Warehouse" });
+    const foreignLocation = await seedLocation(foreign.id, { uses: ["taproom"] });
+    const taproom = await makeStaffCtx(own.id, "taproom");
+    const anotherBin = (await admin.from("bins").select("id").eq("location_id", location.id).eq("name", "Walk-in").single()).data!.id;
+    expect((await admin.from("bins").update({ for_taproom: true }).eq("id", location.binId)).error).toBeNull();
+    for (const [site, binId, qty] of [[location, location.binId, 2], [location, anotherBin, 3], [other, other.binId, 11], [warehouseLocation, warehouseLocation.binId, 13]] as const) {
+      await ins("inventory_movements", { brewery_id: own.id, sku_id: catalog.skuId, location_id: site.id, bin_id: binId, qty, type: "opening_balance", created_by: taproom.userId });
+    }
+    for (const ctx of [taproom, await makeStaffCtx(own.id, "warehouse"), await makeStaffCtx(own.id, "admin")]) {
+      expect(await runCommand("get_beer_overview", { taproomLocationId: location.id }, ctx)).toEqual({
+        taproomStock: [{ skuId: catalog.skuId, locationId: location.id, sku: "IPA case", location: "Selected taproom", qty: 5 }],
+      });
+      for (const deniedLocation of [warehouseLocation.id, foreignLocation.id]) {
+        await expect(runCommand("get_beer_overview", { taproomLocationId: deniedLocation }, ctx)).rejects.toThrow("Choose a taproom location.");
+      }
+    }
+    for (const restricted of ["get_on_hand", "get_bin_on_hand", "get_atp"]) {
+      await expect(runCommand(restricted, {}, taproom)).rejects.toMatchObject({ status: 403 });
+    }
+  });
+
   it("keeps strict below-par comparisons for missing, negative, zero and positive stock", async () => {
     const own = await makeBrewery();
     const owner = await makeStaffCtx(own.id);

@@ -62,13 +62,21 @@ export function labeledTaproomStock(
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers",
-  input: z.object({}), roles: STAFF_ROLES,
-  handler: async (ctx) => {
+  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Taproom-only members receive labeled physical stock instead. Pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
+  input: z.object({ taproomLocationId: z.string().uuid().optional().describe("Read stock at this owned taproom location instead of landing counts") }), roles: STAFF_ROLES,
+  handler: async (ctx, i) => {
     const b = ctx.breweryId;
-    if (onlyRoles(ctx.roles, ["taproom"])) {
-      const stock = await completeRows("Stock", start => ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" })
-        .eq("brewery_id", b).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1));
+    if (i.taproomLocationId || onlyRoles(ctx.roles, ["taproom"])) {
+      if (i.taproomLocationId) {
+        const location = await unwrap(ctx.db.from("locations").select("id").eq("brewery_id", b)
+          .eq("id", i.taproomLocationId).contains("uses", ["taproom"]).maybeSingle());
+        if (!location) throw new CommandError("Choose a taproom location.", 400, "invalid_input");
+      }
+      const stock = await completeRows("Stock", start => {
+        let query = ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" }).eq("brewery_id", b);
+        if (i.taproomLocationId) query = query.eq("location_id", i.taproomLocationId);
+        return query.order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1);
+      });
       // Resolve only referenced labels in bounded batches, through the same RLS boundary.
       async function names(table: "skus" | "locations", ids: string[]) {
         const rows = await inChunks(ids, async chunk => (await unwrap(ctx.db.from(table).select("id, name").eq("brewery_id", b).in("id", chunk))) ?? []);

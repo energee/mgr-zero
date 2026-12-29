@@ -15,7 +15,7 @@ const boardTaps = [
   fixtureTap("11", "Barrel Dark · ⅙ bbl", 1 / 6, "06"), fixtureTap(null, "Wild Ale · ⅙ bbl", 1 / 6, "10"),
 ];
 
-export const tapBoardSkus = [...new Map(boardTaps.map(tap => [tap.sku_id!, { id: tap.sku_id!, name: tap.sku_name!, nominalBbl: tap.nominal_bbl }])).values()];
+export const tapBoardSkus = [...new Map(boardTaps.map(tap => [tap.sku_id!, { id: tap.sku_id!, name: tap.sku_name!, nominalBbl: tap.nominal_bbl, active: true, here: 5 }])).values()];
 
 export const tapBoard: TapBoardState = { sheet: null, snapshot: {
   open: [...boardTaps, { ...fixtureTap("7", "Guest cider", .5, "09", 1, true), sku_id: null, sku_name: null, brand_id: null, brand_name: null, label: "Guest cider" }],
