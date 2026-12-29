@@ -194,6 +194,7 @@ const pureTests = [
   "tests/priced-sku-feedback.test.ts",
   "tests/order-pick-pages.test.ts",
   "tests/edit-draft-page.test.ts",
+  "tests/edit-draft-kept.test.ts",
   "tests/menu-item-not-found.test.ts",
   "tests/production-view.test.ts",
   "tests/recipe-outcomes-view.test.ts",

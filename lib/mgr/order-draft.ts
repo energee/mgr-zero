@@ -3,6 +3,7 @@
 // another page or an expired session does not lose it. It holds form text, and
 // the input it was sent as while that save has no answer. A sibling of pick-counts.ts and
 // recipe-draft.ts: each draft has its own shape, so it has its own schema.
+// Edit draft keeps the same fields per order, with the saved draft they were typed over (#2757).
 import { z } from "zod";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
 
@@ -48,4 +49,34 @@ export function readOrderDraft(saved: string | null, { customers, locations, lin
     customerId: offered(order.customerId, customers), shipToId: offered(order.shipToId, customer?.shipTos),
     fromLocationId: offered(order.fromLocationId, locations), toLocationId: offered(order.toLocationId, locations),
   } };
+}
+
+/** Edit draft's fields. */
+const editDraft = orderDraft.pick({ shipToId: true, requestedShipDate: true, poNumber: true, pickup: true, lines: true });
+export type EditDraftFields = z.infer<typeof editDraft>;
+/** `saved`: the draft as the page read it. `typed`: the form over it. */
+const keptEdit = z.object({ saved: editDraft, typed: editDraft });
+
+/** Kept changes are private to this actor, brewery, order and browser tab. */
+export function editDraftKey(context: CommandContextExpectation, orderId: string) {
+  return `mgr:edit-draft:${context.actorId}:${context.breweryId}:${orderId}`;
+}
+
+/** Two forms that save the same order compare equal: the order of the lines and the way a number is written are not changes. */
+function comparable({ lines, poNumber, ...fields }: EditDraftFields) {
+  return JSON.stringify([fields.shipToId, fields.requestedShipDate, fields.pickup, poNumber.trim(), lines.map(line => `${line.skuId}:${Number(line.qty)}`).sort()]);
+}
+
+/** Storage errors reach the form. */
+export function writeEditDraft(storage: Pick<Storage, "setItem">, key: string, saved: EditDraftFields, typed: EditDraftFields) {
+  storage.setItem(key, JSON.stringify({ saved, typed }));
+}
+
+/** The kept changes, null when there are none, "saved" when the draft already holds them (a save whose answer never
+ *  came), or "changed" when it was changed elsewhere since. A malformed record throws; the form says so. */
+export function readEditDraft(kept: string | null, current: EditDraftFields): EditDraftFields | "saved" | "changed" | null {
+  if (kept === null) return null;
+  const { saved, typed } = keptEdit.parse(JSON.parse(kept));
+  if (comparable(current) === comparable(typed)) return "saved";
+  return comparable(current) === comparable(saved) ? typed : "changed";
 }

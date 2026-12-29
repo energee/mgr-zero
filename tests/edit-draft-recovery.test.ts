@@ -6,6 +6,9 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ r
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { editDraftOrder } from "./fixtures/edit-draft-order";
+// The form is called as a function here, so its state and storage are stubs; tests/edit-draft-kept.test.ts covers both.
+vi.mock("react", async importOriginal => ({ ...await importOriginal<object>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, () => {}], useEffect: () => {} }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 it("mounts the shared editor and scopes its command recovery to the saved order", () => {
   const node = EditDraftForm({ orderId: "saved-order", model: editDraftOrder });
   expect(node.type).toBe(EditDraftOrderView);
