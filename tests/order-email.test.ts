@@ -208,6 +208,53 @@ it("counts mail an outage holds or lost, never a bad address, and clears by itse
   expect((await rawDatabase(staff.db).rpc("count_undelivered_order_emails")).error?.code).toBe("42501");
 });
 
+it.each(["first attempt", "retry"])("suppresses a cancelled order before its %s", async attempt => {
+  const { orderId, deliveryId } = await confirmed();
+  if (attempt === "retry") {
+    const first = (await lease(deliveryId))!;
+    const result = await rawDatabase(admin).rpc("finish_order_email", {
+      p_delivery: deliveryId, p_lease: first.lease_token, p_provider_id: null, p_error: "provider_uncertain",
+    });
+    expect(result.data).toBe(true);
+    sql(`update private.order_email_deliveries set next_attempt_at=now() where id='${deliveryId}'`);
+  }
+  await runCommand("cancel_order", { orderId, reason: "Customer changed their mind" }, staff);
+  expect(await lease(deliveryId)).toBeUndefined();
+  expect(sql(`select state||':'||last_error from private.order_email_deliveries where id='${deliveryId}'`, true))
+    .toEqual(["suppressed:order_cancelled"]);
+});
+
+it.each(["confirmed", "picked", "shipped"])("keeps a %s order's confirmation eligible", async status => {
+  const { orderId, deliveryId } = await confirmed();
+  const [sent] = sql(`begin;
+    update public.orders set status='${status}' where id='${orderId}';
+    select public.lease_order_emails('orders@example.test') @> '[{"id":"${deliveryId}"}]'::jsonb;
+    rollback;`, true);
+  expect(sent).toBe("t");
+});
+
+it("leases confirmations before older weekly mail and keeps each kind oldest first", async () => {
+  const first = await confirmed();
+  const second = await confirmed();
+  // The worker is global. Isolate the due set and roll back both leases.
+  const batches = sql(`begin;
+    lock table private.order_email_deliveries in share row exclusive mode;
+    update private.order_email_deliveries set next_attempt_at='infinity' where state in ('pending','sending');
+    update private.order_email_deliveries set state='pending', next_attempt_at=now(),
+      created_at=case when id='${first.deliveryId}' then now()-interval '1 minute' else now() end
+      where id in ('${first.deliveryId}','${second.deliveryId}');
+    insert into private.order_email_deliveries (brewery_id, customer_id, user_id, recipient, digest_week, created_at, payload)
+      select brewery_id, customer_id, user_id, recipient, date '2025-01-06' + 7*i,
+        now()-interval '1 day'+i*interval '1 minute', jsonb_build_object('week',i)
+      from private.order_email_deliveries cross join generate_series(1,18) i where id='${first.deliveryId}';
+    select public.lease_order_emails('orders@example.test');
+    select public.lease_order_emails('orders@example.test');
+    rollback;`, true).map(row => JSON.parse(row) as { id: string; payload: { week?: number } }[]);
+  expect(batches[0].slice(0, 2).map(row => row.id)).toEqual([first.deliveryId, second.deliveryId]);
+  expect(batches[0].slice(2).map(row => row.payload.week)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(batches[1].map(row => row.payload.week)).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+});
+
 it("rechecks buyer access and never retargets a changed email", async () => {
   const { deliveryId } = await confirmed();
   await admin.from("customer_users").delete().eq("customer_id", customer.customerId).eq("user_id", buyer.id);

@@ -845,6 +845,7 @@ Confirming a wholesale order also sends a separate confirmation email, within se
 Admin and Sales can check **Confirmation email** under **Order details**; Warehouse does not see it. It counts the saved outcomes for all buyers: **Queued**, **Sending**, **Retry pending**, **Accepted by provider**, **Blocked**, or **Suppressed**. Refresh the order to read the latest.
 
 - **Accepted by provider** does not prove the email reached an inbox, and **No confirmation email recorded** is not proof that one was sent.
+- **Suppressed** means the buyer was removed, their email address changed, or the order was cancelled before MGR could send or retry the confirmation.
 - A blocked email says whether there was no linked portal buyer, the provider rejected it, or the retry window expired. While the order is confirmed or picked, a rejected or expired email also shows a warning at the top of the order. Read the reason, then tell the buyer yourself that the order is confirmed. If the provider rejected it, check the buyer's address under the customer's **Portal users**.
 - For **Retry pending** or **Blocked**, ask the person who manages your email setup to investigate; do not resend an uncertain email as a new message.
 
