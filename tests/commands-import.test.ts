@@ -112,6 +112,20 @@ describe("import_csv rows", () => {
     expect(outcomes).toEqual([{ row: 1, status: "blocked", error: "ABV must be a percent from 0 to 99.99" }]);
     expect((await admin.from("brands").select("id").eq("brewery_id", ctx.breweryId).eq("name", "Negative ABV brand")).data).toEqual([]);
   });
+  it("checks ABV before rounding and replays the original mixed batch (#2633)", async () => {
+    const rows = ["99.991", "5.555", "-0.001"].map((abv, i) => ({ product: `Precision ${i}`, formatId: format, abv }));
+    const requestId = crypto.randomUUID();
+    const result = await execute("products_skus", rows, requestId);
+    const blocked = { status: "blocked", error: "ABV must be a percent from 0 to 99.99" };
+    expect(result).toMatchObject({ committed: 1, blocked: 2, outcomes: [
+      { row: 1, ...blocked }, { row: 2, status: "committed" }, { row: 3, ...blocked },
+    ] });
+    expect(await execute("products_skus", rows, requestId)).toEqual(result);
+    const brands = await admin.from("brands").select("name, abv").eq("brewery_id", ctx.breweryId).in("name", rows.map(row => row.product));
+    expect(brands.data).toEqual([{ name: "Precision 1", abv: 5.56 }]);
+    rows[1].abv = "5.56";
+    await expect(execute("products_skus", rows, requestId)).rejects.toThrow(/different payload/);
+  });
   it("rejects nonadmin and direct row calls without a matching manifest", async () => {
     await expect(runCommand("import_csv", { kind: "customers", rows: [] }, sales)).rejects.toThrow(/permission/);
     expect((await ctx.db.rpc("import_csv_row", { p_brewery: ctx.breweryId, p_request_id: crypto.randomUUID(), p_row_n: 0 })).error).not.toBeNull();
