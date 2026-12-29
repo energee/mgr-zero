@@ -15,8 +15,14 @@ vi.mock("@/lib/commands/registry", async (original) => ({
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ auth }), verifyCurrentPassword }));
 vi.mock("@/lib/auth/request-context", async (original) => ({
   ...await original<typeof import("@/lib/auth/request-context")>(),
+  getRequestIdentity: async () => ({ userId: "owner" }),
   createRequestAuthContext: () => ({ getIdentity: async () => ({ userId: "owner" }), getSupabaseClient: async () => ({ auth }), getStaffMemberships: async () => memberships.staff, getCustomerMemberships: async () => memberships.customer }),
 }));
+vi.mock("@/lib/commands/context", async (original) => ({
+  ...await original<typeof import("@/lib/commands/context")>(),
+  buildRouteContext: async () => ({}),
+}));
+vi.mock("@/lib/env/server", () => ({ getServerEnv: () => ({ dedicated: false }) }));
 vi.mock("next/headers", () => ({
   cookies: async () => cookieStore,
   headers: async () => new Headers({ origin: "https://attacker.invalid" }),
@@ -28,6 +34,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { acceptAccountInvitation, acceptInvite, emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import CreateBreweryPage from "@/app/(auth)/create-brewery/page";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
 vi.stubEnv("APP_URL", "https://mgr.example");
@@ -338,5 +345,27 @@ describe("a form that fails on the server (#2765)", () => {
     form.set("customerId", "second");
     await expect(switchCustomer(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause: { code: "permission_denied" } });
     expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("create brewery (#2696, #2765)", () => {
+  async function submit() {
+    const page = await CreateBreweryPage();
+    const { action, requestId } = page.props.children.props;
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ requestId, actorId: crypto.randomUUID(), name: "Alder Brewing" })) form.set(name, value);
+    return action({}, form);
+  }
+
+  it("remembers the new brewery as long as the sign-in lasts", async () => {
+    pendingInvitations.mockResolvedValueOnce("new-brewery" as unknown as unknown[]);
+    await expect(submit()).rejects.toThrow(new Error("redirect:/"));
+    expect(cookieStore.set).toHaveBeenLastCalledWith("brewery", "new-brewery", expect.objectContaining({ maxAge: 400 * 24 * 60 * 60, httpOnly: true }));
+  });
+
+  it("marks an unexpected failure", async () => {
+    const cause = new Error("database is down");
+    pendingInvitations.mockRejectedValueOnce(cause);
+    await expect(submit()).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
   });
 });
