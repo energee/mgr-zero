@@ -118,7 +118,7 @@ A member can hold more than one staff role and gets everything each role allows:
 | --- | --- |
 | **Admin** | Every staff screen and action, except [Ask MGR](#ask-mgr) and [**Switch user**](#sign-in), which no brewery role grants. |
 | **Sales** | Catalog; customers and pricing; create, submit, confirm, adjust, and cancel orders, plus credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
-| **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; view replenishment suggestions (only Admin and Sales can change them); schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
+| **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; replenishment suggestions and creating the replenishment order, but not setting pars or standing allocations; schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
 | **Taproom** | Today links the tap board, weekly count, and four-week variance with their last observed facts. Beer shows stock at this brewery’s taproom locations and opens the same tools. **Me** holds your Chat and gravity unit settings: you can link or unlink your Slack account, mute personal reminder reasons, and select an existing verified personal delivery destination. Warehouse stock, lot history, Work, More, Search, business records, shared channels, brewery quiet-hour changes, and direct inventory writes are unavailable. |
 | **Brewer** | Today; linking your Slack account from App Home; Recipes; Batches, vessels, the Prep pull list, and recording brew day; Cellar transfers and fermentation readings; packaging runs (schedule, pick a tank, start, and close), but not **Repack**; vendors, materials, contracts and material counts, and reading Planning, but not drafting its orders. See [Navigate MGR](#navigation). |
 
@@ -786,7 +786,7 @@ On a wide screen the list is a table with **Order**, **Customer**, **Requested s
 
 Selecting an order number opens the order in a sheet over the list, so the list keeps its place and filters. Close it with **Close**, Escape or your browser's Back button. A link to an order that is not in your brewery leaves the sheet closed. The order's own steps, such as **Confirm**, **Edit draft**, **Put back** and **Ship**, still open the full order page.
 
-*Admin and Sales create and manage orders. Admin and Warehouse record picks and shipments. Admin, Sales, and Warehouse can view the order list and detail.*
+*Admin and Sales create and manage orders. Warehouse creates only a taproom’s order from [Replenishment](#replenishment). Admin and Warehouse record picks and shipments. Admin, Sales, and Warehouse can view the order list and detail.*
 
 `draft` → `submitted` → `confirmed` → `picked` → `shipped`
 
@@ -1539,7 +1539,7 @@ Select a customer or mismatch row to open that customer's keg balance. With no k
 
 ## Taproom replenishment [#replenishment]
 
-*Admin, Sales, and Warehouse can open Replenishment. Admin and Sales can set pars, reserve or release standing stock, and create replenishment orders. Warehouse can choose a taproom and review suggestions, standing reservations and shortfalls, but **From** and **Transfer qty** are read-only. Warehouse does not see the buttons for the other actions; ask Admin or Sales.*
+*Admin, Sales, and Warehouse can open Replenishment, change the quantities and create the replenishment order. Only Admin and Sales can set pars and reserve or release standing stock; Warehouse does not see those buttons. Warehouse can open and pick the order it created, but only Admin or Sales can cancel it.*
 
 **Replenishment** (Work) has three sections: **Taproom replenishment**, **Standing allocations**, and **Shortfalls across all locations**. **Location** selects the taproom for the first two. It does not change the shortfall figures. The back link returns to **Work**, even when you arrived from a Finished goods shortfall.
 
