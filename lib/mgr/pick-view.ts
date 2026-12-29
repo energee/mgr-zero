@@ -1,9 +1,8 @@
 // lib/mgr/pick-view.ts — view-model for the Pick sheet.
-import { formatDate } from "@/lib/date-format";
 import { formatLabel, byFormat, type BrandedSku } from "./brand-lines";
-import { docNo, orderParty } from "./doc-no";
+import { docNo } from "./doc-no";
 import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "./quantity-input";
-import { shipSourceLabel } from "./ship-view";
+import { orderFulfillmentSubtitle, shipSourceLabel, type ShipSnapshot } from "./ship-view";
 import { submitReason } from "./submit-reason";
 import type { ShipSources } from "@/lib/commands/orders";
 
@@ -43,7 +42,7 @@ export type PickViewModel = {
 
 export type PickSnapshot = {
   backHref?: string;
-  order: { id: string; order_no: number | null; from_location_id: string; requested_ship_date?: string | null; customers?: { name: string } | null; to_location?: { name: string } | null; kind?: string; needs_restock?: boolean; pickup?: boolean; note?: string | null };
+  order: ShipSnapshot["order"] & { kind?: string; needs_restock?: boolean; note?: string | null };
   lines: {
     id: string;
     sku_id: string;
@@ -105,7 +104,7 @@ export function toPickViewProps({ order, lines, locations, backHref, sourceOnHan
     backTo: docNo("ORD", order.order_no, "Order"),
     backHref,
     title: `Pick · ${source}`,
-    subtitle: `${orderParty(order)}${order.requested_ship_date ? ` · ships ${formatDate(order.requested_ship_date)}` : ""}${order.pickup ? " · pickup" : ""}`,
+    subtitle: orderFulfillmentSubtitle(order),
     note: order.note?.trim() || undefined,
     lines: views,
     reason: submitReason(views.some((l) => l.error) ? ["a count from 0 to the ordered quantity (at most two decimals) on every line"] : []),

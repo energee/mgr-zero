@@ -1,6 +1,7 @@
 // lib/mgr/complete-transfer-view.ts — view-model for Complete transfer.
 import { docNo } from "./doc-no";
 import { formatVolume } from "@/lib/volume";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type CompleteTransferLineView = {
   key: string;
@@ -52,13 +53,14 @@ export function toCompleteTransferViewProps({ order, lines, locations, backHref 
       const picked = Number(l.qty_picked ?? 0);
       const ordered = Number(l.qty_ordered);
       const qty = Number(l.qty_shipped ?? picked);
+      const remaining = fromTicks(toTicks(picked) - toTicks(qty));
       return {
         key: l.id,
         name: l.skus?.name ?? "Line",
-        detail: `${qty} / ${picked}`,
+        detail: `${qty} / ${picked}${remaining > 0 ? ` · ${remaining} to put back` : ""}`,
         picked,
         qty,
-        tone: picked < ordered ? "w" : "ok",
+        tone: picked < ordered || remaining > 0 ? "w" : "ok",
       };
     }),
   };

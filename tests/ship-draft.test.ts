@@ -38,17 +38,17 @@ type View = {
 };
 let tab: Map<string, string>;
 /** Draw the form on its stored state. */
-function draw(current = snapshot, stock = available) {
+function draw(current = snapshot, stock = available, canReturn = false) {
   harness.next = 0;
-  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC" }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC", canReturn }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { ...form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 /** Load the page afresh, as a reload does. */
-function load(current = snapshot, stock = available) {
+function load(current = snapshot, stock = available, canReturn = false) {
   harness.slots = []; harness.effects = [];
-  draw(current, stock);
+  draw(current, stock, canReturn);
   harness.effects.forEach(effect => effect());
-  return draw(current, stock);
+  return draw(current, stock, canReturn);
 }
 const notice = (view: { notice: ReactNode }) => view.notice ? renderToStaticMarkup(view.notice) : "";
 const split: ShipmentAllocations = { a: [{ key: "bin:one", qty: "3", toBinId: "" }, { key: "bin:two", qty: "2", toBinId: "" }] };
@@ -66,6 +66,27 @@ beforeEach(() => {
   harness.setError.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
+});
+
+it.each(["wholesale", "taproom_transfer"])("keeps a single source in step with the %s quantity, but leaves split sources alone", kind => {
+  const current = { ...snapshot, order: { ...order, kind } };
+  const stock = { ...available, stock: [lot("one", 10)], destinationBins: [{ id: "dest", name: "Taproom cold", location_id: "t" }] };
+  load(current, stock).onQuantity("a", "4");
+  expect(draw(current, stock).sources.props.allocations.a).toEqual([{ key: "bin:one", qty: "4", toBinId: "dest" }]);
+  expect(load(current, stock).sources.props.allocations.a[0].qty).toBe("4");
+  draw(current, stock).sources.props.onChange(split);
+  draw(current, stock).onQuantity("a", "3");
+  expect(draw(current, stock).sources.props.allocations).toEqual(split);
+});
+
+it.each([false, true])("preserves return permission %s on the confirmation drawn immediately after shipping", canReturn => {
+  const stock = { ...available, stock: [lot("one", 10)] };
+  load(snapshot, stock, canReturn).submit();
+  harness.run.mock.calls[0][2]({ invoice_id: "invoice" });
+  harness.next = 0;
+  const result = ShipForm({ snapshot, available: stock, timeZone: "UTC", canReturn }) as ReactElement<{ model: { returnHref?: string; info: string } }>;
+  expect(result.props.model.returnHref).toBe(canReturn ? "/invoices/invoice/return" : undefined);
+  expect(result.props.model.info.includes("ask Admin or Sales")).toBe(!canReturn);
 });
 
 it("brings back the quantities, bins, lots and shipping details after a reload, and says so", () => {

@@ -94,7 +94,7 @@ const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if yo
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
  *  past midnight ships on the new day. A transfer has no Shipped on. */
-export function ShipForm({ snapshot, available, timeZone }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string }) {
+export function ShipForm({ snapshot, available, timeZone, canReturn = false }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string; canReturn?: boolean }) {
   const router = useRouter();
   const transfer = snapshot.order.kind === "taproom_transfer";
   const { busy, error, setError, run } = useCommandAction();
@@ -156,7 +156,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       key: `${stock.bin_id}:${stock.lot_id ?? ""}`,
       label: shipSourceLabel(stock, available.bins),
     })),
-  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} disabled={busy} />;
+  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} requiresDestination={transfer} disabled={busy} />;
   const needs = [
     ...(transfer ? [] : shortReasonNeeds(snapshot.lines, qtys, reasons)),
     ...shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer),
@@ -165,7 +165,14 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   if (pickedDay === "") needs.unshift("a shipped date");
   const reason = submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
-  const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
+  const onQuantity = (id: string, value: string) => {
+    setError(null);
+    const rows = allocations[id] ?? [];
+    change({
+      qtys: { ...qtys, [id]: value },
+      ...(rows.length === 1 ? { allocations: { ...allocations, [id]: [{ ...rows[0], qty: value }] } } : {}),
+    });
+  };
   const messages = <CommandFormMessage error={error} />;
   const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
@@ -182,7 +189,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       sessionStorage.removeItem(key);
       if (transfer) { router.push(`/orders/${snapshot.order.id}`); return; }
       const { invoice_id: invoiceId, warnings } = data as { invoice_id: string | null; warnings?: KegShortage[] };
-      setResult(toShipmentDoneViewProps({ ...proposed, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
+      setResult(toShipmentDoneViewProps({ ...proposed, canReturn, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
     });
   }}>
     {transfer

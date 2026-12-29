@@ -1,5 +1,6 @@
 // lib/mgr/ship-view.ts — view-model for Ship (invoice now and on delivery).
-import { docNo } from "./doc-no";
+import { docNo, orderParty } from "./doc-no";
+import { formatDate } from "@/lib/date-format";
 import { lineLabel, type BrandedSku } from "./brand-lines";
 import { saleVolume } from "@/lib/volume";
 import type { ShipSources } from "@/lib/commands/orders";
@@ -23,6 +24,7 @@ export type ShipViewModel = {
   backTo: string;
   backHref?: string;
   title: string;
+  subtitle: string;
   fulfillmentSource: string;
   lines: ShipLineView[];
   shortNote?: string;
@@ -39,7 +41,10 @@ export type ShipSnapshot = {
     order_no: number | null;
     from_location_id: string;
     pickup?: boolean;
-    ship_tos?: { country: string; state: string | null } | null;
+    customers?: { name: string } | null;
+    to_location?: { name: string } | null;
+    requested_ship_date?: string | null;
+    ship_tos?: { country: string; city?: string | null; state: string | null } | null;
   };
   lines: {
     id: string;
@@ -54,6 +59,12 @@ export type ShipSnapshot = {
   locations: { id: string; name: string }[];
   invoiceTiming?: "now" | "on_delivery";
 };
+
+/** Customer, destination and requested day, shared by Pick and Ship. */
+export function orderFulfillmentSubtitle(order: ShipSnapshot["order"]): string {
+  const destination = order.pickup ? "pickup" : [order.ship_tos?.city, order.ship_tos?.state].filter(Boolean).join(", ");
+  return [orderParty(order), destination, order.requested_ship_date ? `ships ${formatDate(order.requested_ship_date)}` : ""].filter(Boolean).join(" · ");
+}
 
 /** "Cooler A · L-0901 · 12 available": one bin and lot holding a line's beer, on Pick and on Ship. */
 export function shipSourceLabel(stock: ShipSources["stock"][number], bins: { id: string; name: string }[]): string {
@@ -95,6 +106,7 @@ export function toShipViewProps({ order, lines, locations, invoiceTiming: asked 
     backTo: docNo("ORD", order.order_no, "Order"),
     backHref,
     title: "Ship",
+    subtitle: orderFulfillmentSubtitle(order),
     fulfillmentSource: source,
     lines: lines.map((l) => {
       const ordered = Number(l.qty_ordered);

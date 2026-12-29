@@ -279,8 +279,8 @@ function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lin
     const extra = stagedQty(order.status, l);
     return extra > 0 ? [`${extra} ${lineLabel(l.skus).name}`] : [];
   });
-  if (!bits.length) return "Staged beer stayed on the floor after this order changed.";
-  return `Put back ${bits.join(", ")}. They stayed staged after the order changed.`;
+  if (!bits.length) return "Picked beer still needs putting back.";
+  return `Put back ${bits.join(", ")}. Picked but not shipped.`;
 }
 
 /** Cost, then margin; with uncosted units the margin is withheld and the gap named, so a partial cost never reads as a full one.
