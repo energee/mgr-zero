@@ -12,12 +12,11 @@ import { bblExact } from "@/lib/volume";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
-import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, CLOSING_REASONS, closingFields, tapSheetNeeds, tapSheetReason, tapStockNote, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory } from "@/lib/mgr/tap-board-state";
+import { tapLabel, fillLabel, OPENING_FILLS, CLOSING_FILLS, CLOSING_REASONS, closingFields, tapSheetNeeds, tapSheetReason, tapStockNote, openTapBoardSheet, editTapBoardSheet, type TapBoardState, type TapBoardSheet, type TapSheetFields, type TapInterval, type TapHistory, type TapSku } from "@/lib/mgr/tap-board-state";
 import { TAP_NUMBER_MAX_DIGITS } from "@/lib/tap-number";
 import { KEG_BBL } from "@/lib/mgr/format-view";
 import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 
-export type TapSku = { id: string; name: string; nominalBbl: number; active: boolean; here: number };
 const volume = (value: number) => bblExact(value, 4);
 const actor = (label: string | null) => label || "staff";
 // "opened full" / "opened 60%": the Opening fill chip's own word (#1192).
@@ -78,7 +77,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
       {sheet.kind !== "kick" && <>
         {E.ttl("Going on")}
         {E.pick("Whose keg", sheet.fields.identity, [{ value: "own", label: "Ours" }, { value: "guest", label: "Guest" }], { id: `${idPrefix}-identity`, onChange: (nextValue: string) => edit({ identity: nextValue as TapSheetFields["identity"] }) })}
-        {sheet.fields.identity === "own" && E.pick("Beer", sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), onChange: (nextValue: string) => edit({ skuId: nextValue }), required: true })}
+        {sheet.fields.identity === "own" && E.pick("Beer", sheet.fields.skuId, skuOptions, { id: `${idPrefix}-sku`, placeholder: "Choose a keg", empty: kegSkuEmptyState(skusHref), help: "Recorded stock across every bin here, including kegs already on tap or picked for an order or transfer. It is not a count of spare kegs.", onChange: (nextValue: string) => edit({ skuId: nextValue }), required: true })}
         {sheet.fields.identity !== "guest" && taproomBin && E.info(`If ${taproomBin} has no spare, one moves there from a bin that does.`)}
         {sheet.fields.identity === "guest" && <>
           {E.edit("Guest beer", sheet.fields.guestLabel, "text", undefined, { id: `${idPrefix}-guest-label`, onChange: (nextValue: string) => edit({ guestLabel: nextValue }), onBlur: () => setBlurred(current => ({ ...current, guestLabel: true })), error: fieldError("guestLabel"), required: true, maxLength: 200 })}

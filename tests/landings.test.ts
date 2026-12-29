@@ -46,12 +46,16 @@ describe("get_beer_overview", () => {
     const warehouseLocation = await seedLocation(own.id, { name: "Warehouse" });
     const foreignLocation = await seedLocation(foreign.id, { uses: ["taproom"] });
     const taproom = await makeStaffCtx(own.id, "taproom");
+    for (const role of ["brewer", "sales"] as const) {
+      const denied = await makeStaffCtx(own.id, role);
+      await expect(runCommand("get_beer_overview", { taproomLocationId: location.id }, denied)).rejects.toMatchObject({ status: 403 });
+    }
     const anotherBin = (await admin.from("bins").select("id").eq("location_id", location.id).eq("name", "Walk-in").single()).data!.id;
     expect((await admin.from("bins").update({ for_taproom: true }).eq("id", location.binId)).error).toBeNull();
     for (const [site, binId, qty] of [[location, location.binId, 2], [location, anotherBin, 3], [other, other.binId, 11], [warehouseLocation, warehouseLocation.binId, 13]] as const) {
       await ins("inventory_movements", { brewery_id: own.id, sku_id: catalog.skuId, location_id: site.id, bin_id: binId, qty, type: "opening_balance", created_by: taproom.userId });
     }
-    for (const ctx of [taproom, await makeStaffCtx(own.id, "warehouse"), await makeStaffCtx(own.id, "admin")]) {
+    for (const ctx of [taproom, await makeStaffCtx(own.id, "warehouse"), await makeStaffCtx(own.id, "admin"), await makeStaffCtx(own.id, ["brewer", "taproom"])]) {
       expect(await runCommand("get_beer_overview", { taproomLocationId: location.id }, ctx)).toEqual({
         taproomStock: [{ skuId: catalog.skuId, locationId: location.id, sku: "IPA case", location: "Selected taproom", qty: 5 }],
       });

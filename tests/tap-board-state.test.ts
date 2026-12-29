@@ -14,6 +14,7 @@ import {
   replaceTapBoardSnapshot,
   submitAndRefreshTapBoard,
   TAP_BOARD_POLL_MS,
+  tapBoardSkus,
   tapSheetNeeds,
   tapSheetReason,
   tapStockNote,
@@ -116,6 +117,13 @@ describe("what closing a tap does to stock", () => {
     expect(missingKegNotice(sheet("kick", own, { closeFill: .5 }), { movement_id: null })).toBeUndefined();
     expect(missingKegNotice(sheet("kick", guest), { movement_id: null })).toBeUndefined();
     expect(missingKegNotice(sheet("tap", null), {})).toBeUndefined();
+  });
+
+  it("keeps a polled outgoing beer visible when the catalog read did not include it", () => {
+    expect(tapBoardSkus([], [{ skuId: id, qty: 4 }], [own, own])).toEqual([
+      { id, name: "Porter", nominalBbl: .5, active: false, here: 4 },
+    ]);
+    expect(tapBoardSkus([], [], [guest])).toEqual([]);
   });
 
   it("lists our own kegs on tap by beer for the count, leaving guests out", () => {

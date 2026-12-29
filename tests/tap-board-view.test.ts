@@ -170,12 +170,31 @@ it("says which bin a tapped keg of ours moves to, and nothing for a guest keg or
 it("a kick that found no keg says so until it is read, and Back does not bring back an old count page", async () => {
   live.values = [];
   live.run.mockImplementation(async (_name: string, _input: unknown, done: (saved: unknown) => void) => { done({ movement_id: null }); return true; });
-  live.load.mockResolvedValue([]);
+  live.load.mockImplementation((_brewery: string, name: string) => Promise.resolve(name === "get_beer_overview" ? { taproomStock: [] } : []));
   drawBoard().props.onOpen!("kick", kickKeg.interval);
   await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
   expect(live.warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("no free keg"), { duration: Infinity, closeButton: true });
   // router.refresh() after the save is what drops the pages Next keeps for Back.
   expect(live.run.mock.calls[0][3].refresh).not.toBe(false);
+});
+
+it("refreshes picker stock and an outgoing beer together with polled tiles", async () => {
+  live.values = [];
+  const incoming = { ...tapBoard.snapshot.open[0], id: "new-tap", sku_id: "new-beer", sku_name: "New beer" };
+  live.load.mockImplementation((_brewery: string, name: string) => Promise.resolve(
+    name === "list_open_taps" ? [incoming] :
+    name === "get_beer_overview" ? { taproomStock: [{ skuId: "new-beer", qty: 3 }] } : [],
+  ));
+  await drawBoard().props.onReload!();
+  expect(drawBoard().props.state.snapshot.open).toEqual([incoming]);
+  expect(drawBoard().props.skus).toEqual([{ id: "new-beer", name: "New beer", nominalBbl: incoming.nominal_bbl, active: false, here: 3 }]);
+  drawBoard().props.onOpen!("swap", incoming);
+  const pick = vi.spyOn(E, "pick");
+  renderToStaticMarkup(drawBoard());
+  expect(pick.mock.calls.find(([label]) => label === "Beer")![2]).toEqual([
+    { value: "new-beer", label: `New beer · ${incoming.nominal_bbl} bbl · 3 here` },
+  ]);
+  pick.mockRestore();
 });
 
 it("freezes kick fields while retaining the unchanged retry", () => {
@@ -374,7 +393,7 @@ describe("A swap refused because the board changed", () => {
       options.onFailure({ kind: "definitive", status: 409, code: "conflict", message: refusal });
       return false;
     });
-    live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve([]));
+    live.load.mockImplementation((_brewery: string, name: string) => name === "list_tap_history" ? history() : Promise.resolve(name === "get_beer_overview" ? { taproomStock: [] } : []));
     drawBoard(initial).props.onOpen!("swap", interval);
     await drawBoard(initial).props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
     return renderToStaticMarkup(drawBoard(initial));

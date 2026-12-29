@@ -27,7 +27,24 @@ export type TapHistory = TapInterval & {
   close_reason: string;
 };
 
-export type TapBoardSnapshot = { open: TapInterval[]; history: TapHistory[] };
+export type TapSku = { id: string; name: string; nominalBbl: number; active: boolean; here: number };
+export type TapSkuSource = { id: string; name: string; active: boolean; format_volume: { bbl_per_unit: number | null } | null };
+/** Live refreshes include picker data; the initial server render can supply it separately. */
+export type TapBoardSnapshot = { open: TapInterval[]; history: TapHistory[]; skus?: TapSku[] };
+
+/** One adapter for the server page and live refreshes, including an outgoing beer
+ *  absent from the catalog read (for example, one tapped while those reads raced). */
+export function tapBoardSkus(catalog: TapSkuSource[], stock: { skuId: string; qty: number }[], open: TapInterval[]): TapSku[] {
+  const here = new Map(stock.map(row => [row.skuId, Number(row.qty)]));
+  const skus = catalog.filter(sku => Number(sku.format_volume?.bbl_per_unit) > 0)
+    .map(sku => ({ id: sku.id, name: sku.name, nominalBbl: Number(sku.format_volume!.bbl_per_unit), active: sku.active, here: here.get(sku.id) ?? 0 }));
+  for (const tap of open) {
+    if (tap.sku_id && !skus.some(sku => sku.id === tap.sku_id)) {
+      skus.push({ id: tap.sku_id, name: tapLabel(tap), nominalBbl: Number(tap.nominal_bbl), active: false, here: here.get(tap.sku_id) ?? 0 });
+    }
+  }
+  return skus;
+}
 type IncomingKeg = { skuId: string } | { label: string; nominalBbl: number };
 export type TapCommandPayload =
   | { locationId: string; keg: IncomingKeg; tapNumber?: string; openingFill: .25 | .5 | .6 | 1 }

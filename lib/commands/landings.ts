@@ -2,8 +2,8 @@
 // (Program 10 task 2). get_beer_overview counts what each Beer area has to say
 // for itself; list_work unions Today's document tasks with open purchase orders and
 // routes the caller's role may open, each tagged with the Work chip that
-// filters it. Both read through the RLS-bound ctx.db and refuse nothing: a
-// role that may not open an area simply gets no rows from it.
+// filters it. Both read through the RLS-bound ctx.db. Landing counts omit
+// areas a role may not open; scoped stock requires Tap board permission.
 import { z } from "zod";
 import { canRun, CommandError, completeRows, defineQuery, inChunks, PAGE_SIZE, runCommand, STAFF_ROLES, unwrap } from "./registry";
 import type { TodayItem } from "./today";
@@ -62,10 +62,13 @@ export function labeledTaproomStock(
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Taproom-only members receive labeled physical stock instead. Pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
+  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Taproom-only members receive labeled physical stock instead. Admin, Warehouse and Taproom may pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
   input: z.object({ taproomLocationId: z.string().uuid().optional().describe("Read stock at this owned taproom location instead of landing counts") }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     const b = ctx.breweryId;
+    if (i.taproomLocationId && !canRun(ctx, "list_open_taps")) {
+      throw new CommandError("Tap board access is required to read this stock.", 403, "permission_denied");
+    }
     if (i.taproomLocationId || onlyRoles(ctx.roles, ["taproom"])) {
       if (i.taproomLocationId) {
         const location = await unwrap(ctx.db.from("locations").select("id").eq("brewery_id", b)

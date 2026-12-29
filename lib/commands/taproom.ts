@@ -256,7 +256,7 @@ const kegIdentity = z.union([
 const tapNumber = z.string().trim().min(1).max(80).optional();
 defineCommand({
   name: "tap_keg", description: "Open a keg interval at an owned taproom. keg is {skuId} for an own packaged keg or {label, nominalBbl} for a guest; freezes size. Optional tap numbers may repeat. When the location's taproom bin has no spare keg of that beer, one moves into it from another bin there, oldest lot first, never a keg picked for an order or transfer. not_in_inventory is true for a guest keg, and when the location had no free keg",
-  compensation: "Reverse with kick_keg at closeFill .25 or .5, which leaves stock alone; closeFill 0 would remove a keg. Return a keg the tap moved with move_stock_bin.",
+  compensation: "Close a mistaken tap with kick_keg, reason Tapped by mistake, and the truthful closeFill (.25, .5, .75 or 1 when beer remains). A nonzero fill leaves stock alone; 0 would remove a keg. Return a keg the tap moved with move_stock_bin.",
   input: z.object({ locationId: z.string().uuid(), keg: kegIdentity, tapNumber, openingFill }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("tap_keg", { p_brewery: ctx.breweryId, p_location: i.locationId, p_sku: i.keg.skuId ?? null,
     p_label: i.keg.label ?? null, p_nominal_bbl: i.keg.nominalBbl ?? null, p_tap_number: i.tapNumber ?? null, p_opening_fill: i.openingFill, p_request_id: e.requestId })),
@@ -269,7 +269,7 @@ defineCommand({
 });
 defineCommand({
   name: "swap_keg", description: "Atomically close the outgoing interval and open its replacement at the same location. incomingKeg is {skuId} or {label, nominalBbl}; omission defaults to the outgoing own SKU, while guests require explicit identity. Exact retries return the original pair; an already-closed conflict returns its safe closer label and timestamp. An own outgoing keg closed empty leaves finished goods as in kick_keg, with its depletion in outgoing.movement_id; an own incoming keg moves stock as in tap_keg",
-  compensation: "Reverse the stock with reverse_inventory_movement on outgoing.movement_id, then use another swap_keg back to the outgoing keg, with closeFill .25 or .5 so it removes nothing. Return a keg the swap moved with move_stock_bin.",
+  compensation: "Reverse the stock with reverse_inventory_movement on outgoing.movement_id if it removed a keg, then swap back to the outgoing beer with reason Tapped by mistake and the truthful closeFill (.25, .5, .75 or 1 when beer remains). Return a keg the swap moved with move_stock_bin.",
   input: z.object({ openIntervalId: z.string().uuid(), incomingKeg: kegIdentity.optional(), tapNumber, incomingOpeningFill: openingFill,
     closeFill: closingFill, reason: z.string().trim().min(1).max(200).describe("Why the keg came off tap") }), roles: [...COUNT_ROLES],
   handler: (ctx,i,e) => unwrap(ctx.db.rpc("swap_keg", { p_brewery: ctx.breweryId, p_interval: i.openIntervalId, p_closing_fill: i.closeFill, p_reason: i.reason,
