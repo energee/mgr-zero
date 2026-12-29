@@ -253,7 +253,9 @@ defineQuery({
     const page = await readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" })
       .eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i);
     if (!page.rows.length) return page;
-    const shipments = await unwrap(ctx.db.from("portal_shipments").select("order_id, invoice_timing").in("order_id", page.rows.map(row => row.id)));
+    // shipments.order_id is unique: each order on this page contributes at most one row.
+    const shipments = await unwrap(ctx.db.from("portal_shipments").select("order_id, invoice_timing")
+      .in("order_id", page.rows.map(row => row.id)).limit(page.rows.length));
     const timing = new Map(shipments!.map(s => [s.order_id, s.invoice_timing]));
     return { ...page, rows: page.rows.map(row => ({ ...row, invoice_timing: timing.get(row.id) ?? null })) };
   },
