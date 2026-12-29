@@ -405,7 +405,7 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
+    // Only a new receipt takes a crop year: a correction works out the new lot's year in SQL.
     lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
   }),
   roles: [...PO_ROLES],
