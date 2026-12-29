@@ -886,7 +886,7 @@ If MGR can't read your kept changes, the page says **Your unsaved line changes c
 When a save on **Pick**, **Ship** or **Complete transfer** is refused because someone changed the order while you had it open, nothing is saved and MGR reads the order again. If the order now needs another step, the page for that step opens: the order page with its **Changed after pick** note, **Put back**, or the **Shipped** page when someone else shipped it.
 
 - **Pick** or its **Short** sheet says **This order was changed after you opened it. Check the current lines and counts before saving again.** Each changed line shows its new **Ordered** amount and its count starts again there, so count that line again. Your counts on the other lines stay.
-- **Ship** starts over from the order's current lines and counts, and says so.
+- **Ship** starts over from the order's current lines and counts, and says **This order was changed after you opened it. Check the current lines and counts before shipping.**
 
 An order with nothing on it cannot ship. When every line is at 0, **Ship** and **Complete transfer** say **Nothing to ship. Ask Sales or Admin to cancel this order.** Cancelling records why, and sends any beer already picked to **Put back**.
 

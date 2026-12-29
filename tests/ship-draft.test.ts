@@ -212,6 +212,8 @@ it("starts over from the order's current lines when they changed while Ship was 
   const view = draw(repicked);
   expect(view).toMatchObject({ quantities: { a: "8", b: "2" }, carrier: "" });
   expect(notice(view)).toContain("changed since");
+  // Beside the button, the refusal described the old quantities; it now says what happened to them.
+  expect(harness.setError).toHaveBeenLastCalledWith("This order was changed after you opened it. Check the current lines and counts before shipping.");
 });
 
 it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and sends the worker to cancellation (#2784)", kind => {

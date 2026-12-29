@@ -137,6 +137,8 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
     setOpened(reopened);
     setChoices(reopened.initial);
     setNotice(CHANGED);
+    // The refusal beside the button is about the old quantities, and the notice may be scrolled out of view.
+    setError("This order was changed after you opened it. Check the current lines and counts before shipping.");
   }
   const { qtys, allocations, reasons, pickedDay, carrier, tracking, invoiceTiming } = choices;
   const today = breweryDate(timeZone);
