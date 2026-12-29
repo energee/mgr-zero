@@ -47,6 +47,7 @@ const AUTHENTICATED_RPCS = [
   "set_brewery_books_opened_on(uuid,date,uuid)",
   "correct_reporting_basis(uuid,date,date,text,uuid)",
   "list_compliance_active_months(uuid,date,date)",
+  "list_compliance_transactions(uuid,text,date,date)",
   "set_brewery_ai_model(uuid,text,uuid)",
 
   "begin_csv_import(uuid,text,jsonb,uuid)",
@@ -260,6 +261,7 @@ const AUTHENTICATED_RPCS = [
   "ship_order(uuid,jsonb,text,text,uuid,text,date)",
   "staff_roles(uuid)",
   "has_staff_role(uuid,staff_role[])",
+  "has_joined_staff(uuid)",
   "submit_order(uuid,uuid,uuid,uuid)",
   "cancel_stock_transfer(uuid,text,uuid)",
   "today_live_reasons()",
