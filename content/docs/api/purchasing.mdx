@@ -66,9 +66,11 @@ asset account serves all materials, and connecting a different company clears bo
 vendor-name matching or per-material account.
 
 `post_receipt_bill` takes a saved `receiptId` and creates one Bill for that receipt and its corrections,
-never a QuickBooks purchase order. Each positive receipt line is the frozen movement's base quantity times
-`unit_cost_cents`, rounded to cents. A missing vendor mapping, account mapping or recorded cost blocks the
-first attempt before QuickBooks is contacted.
+never a QuickBooks purchase order. Each positive receipt line uses its frozen `purchase_unit_cost_cents`
+times the counted purchase quantity, rounded once to cents. A historical receipt without that captured
+purchase price keeps its frozen movement valuation. Existing pending or posted Bill attempts keep their
+original amounts. A missing vendor mapping, account mapping or recorded cost blocks the first attempt
+before QuickBooks is contacted.
 
 The first call saves the exact payload and company. Success returns
 `{ receiptId, status: "pushed", remoteId }`. What to do otherwise:

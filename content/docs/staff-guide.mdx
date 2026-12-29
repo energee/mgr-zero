@@ -2326,7 +2326,7 @@ The order's status then reads **Cancelled** or **Closed short** followed by the 
 
 ### Post a receipt Bill to QuickBooks
 
-Admin can choose **Post Bill to QuickBooks** on the latest saved receipt. MGR posts one Bill for that receipt, not the purchase order, with its lines in receipt order. Each positive counted line is the receipt's unit cost times the purchase units counted, rounded to cents; the PO's ordered quantity and later price changes do not count. A missing cost blocks posting; enter it while receiving, or use **Correct receipt** to record the invoice price first.
+Admin can choose **Post Bill to QuickBooks** on the latest saved receipt. MGR posts one Bill for that receipt, not the purchase order, with its lines in receipt order. Each positive counted line is the receipt's unit cost times the purchase units counted, rounded to cents; the PO's ordered quantity and later price changes do not count. New Bills round each line once from the receipt's purchase quantity and price; an already saved or posted Bill keeps its original amounts. A missing cost blocks posting; enter it while receiving, or use **Correct receipt** to record the invoice price first.
 
 The receipt's **QuickBooks Bill** section shows **Bill status**: **Not posted**, **Posting result unknown**, **Rejected by QuickBooks**, or **Posted** with its Bill ID. **QuickBooks connection required** means no post or retry is offered until you connect or reconnect under **Settings → Accounting** (see [Accounting](#accounting)).
 
