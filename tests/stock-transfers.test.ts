@@ -308,6 +308,8 @@ describe("receive_stock_transfer", () => {
     expect(kegs!.map((r) => [r.location_id, r.qty])).toEqual([[from.id, 2], [to.id, 3]]);
     const { data: fleet } = await admin.from("keg_fleet_totals").select("qty").eq("pool_id", pool!.id).single();
     expect(fleet!.qty).toBe(5); // a transfer never changes the fleet
+    const { data: moved } = await admin.from("keg_events").select("reason,qty,note").eq("pool_id", pool!.id).neq("reason", "acquired").order("reason");
+    expect(moved).toEqual(["transferred_out", "transferred_in"].map(reason => ({ reason, qty: 3, note: "empty kegs TRF-0001" }))); // by number, not id (#2814)
 
     const { data: hdr } = await admin.from("stock_transfers").select("status, received_at").eq("id", transferId).single();
     expect(hdr!.status).toBe("received");
