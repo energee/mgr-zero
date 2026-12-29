@@ -271,6 +271,24 @@ describe("get_first_run_state", () => {
     expect(await hasStaff({ ...owner, db, userId: brewer.userId, roles: ["brewer"] })).toBe(true);
   });
 
+  it("does not count a pending admin after the only joined member becomes a brewer", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
+    await runCommand("invite_staff", { email: `${crypto.randomUUID()}@test.local`, role: "admin" }, owner);
+    await runCommand("update_staff_role", { userId: owner.userId, roles: ["brewer"] }, owner);
+    const brewer: Ctx = { ...owner, roles: ["brewer"] };
+    expect(await hasStaff(brewer)).toBe(false);
+    await expect(runCommand("list_team_members", {}, brewer)).rejects.toThrow(/permission denied/);
+  });
+
+  it("reports joined staff to Taproom but not to another brewery", async () => {
+    const taproom = await makeStaffCtx(b.id, "taproom");
+    expect(await hasStaff(taproom)).toBe(true);
+    const outsider = await makeStaffCtx((await makeBrewery()).id);
+    const result = await outsider.db.rpc("has_joined_staff", { p_brewery: b.id });
+    expect(result.error).toBeNull();
+    expect(result.data).toBe(false);
+  });
+
   it("counts an existing account as staff only after it accepts (#2634)", async () => {
     const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
     const guest = await makeStaff(b.id, "sales");

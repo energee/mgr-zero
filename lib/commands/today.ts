@@ -116,14 +116,10 @@ defineQuery({
       const data = await unwrap(ctx.db.from(table).select("brewery_id").eq("brewery_id", ctx.breweryId).limit(1));
       return (data?.length ?? 0) > 0;
     };
-    // An invited person is a member before their first sign-in, so the team list says who has joined.
-    // Only an Admin can be alone on a team: any other caller is someone who joined, and may not be allowed the list.
-    const someoneJoined = async () => {
-      if (!hasAnyRole(ctx.roles, ["admin"])) return true;
-      const team = (await unwrap(ctx.db.rpc("list_team_members", { p_brewery: ctx.breweryId })))!;
-      return team.filter((member) => !member.invited).length > 1;
-    };
-    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([has("locations"), has("brands"), has("inventory_movements"), someoneJoined()]);
+    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([
+      has("locations"), has("brands"), has("inventory_movements"),
+      unwrap(ctx.db.rpc("has_joined_staff", { p_brewery: ctx.breweryId })),
+    ]);
     return { hasLocation, hasBrand, hasMovement, hasStaff };
   },
 });
