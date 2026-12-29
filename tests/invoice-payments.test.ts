@@ -136,8 +136,8 @@ describe("credit memos reduce an MGR invoice balance (#1627)", () => {
     const second = await credit(f, 1);
     const warehouse = await makeStaffCtx(f.breweryId, "warehouse");
     const sale = await runCommand("get_invoice", { invoiceId: f.invoiceId }, warehouse);
-    expect(sale).toMatchObject({ relatedDocuments: expect.arrayContaining([first, second].map(memo =>
-      expect.objectContaining({ id: memo.invoice_id, kind: "credit_memo", invoice_no: expect.any(Number) }))) });
+    expect(sale).toMatchObject({ relatedDocuments: [first, second].map(memo =>
+      ({ id: memo.invoice_id, kind: "credit_memo", invoice_no: expect.any(Number) })) });
     for (const memo of [first, second]) {
       expect(await runCommand("get_invoice", { invoiceId: memo.invoice_id }, f.sales)).toMatchObject({
         relatedDocuments: [{ id: f.invoiceId, kind: "invoice", invoice_no: expect.any(Number) }],

@@ -580,7 +580,8 @@ async function invoiceRelations(ctx: Ctx, kind: QboInvoiceIdentity["kind"], line
   // A local payment on the sale prevents pushing its credit memo to QuickBooks.
   const paidSales = memo ? await inChunks([...documents.keys()], async batch => (await unwrap(ctx.db.from("invoice_totals")
     .select("invoice_id").eq("brewery_id", ctx.breweryId).in("invoice_id", batch).gt("local_paid_cents", 0).limit(1))) ?? []) : [];
-  return { relatedDocuments: [...documents.values()], creditedSalePaid: paidSales.length > 0 };
+  const relatedDocuments = [...documents.values()].sort((a, b) => (a.invoice_no ?? Infinity) - (b.invoice_no ?? Infinity));
+  return { relatedDocuments, creditedSalePaid: paidSales.length > 0 };
 }
 
 defineQuery({

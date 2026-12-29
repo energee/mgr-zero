@@ -50,7 +50,7 @@ it.each([
       qbo_balance_cents: null, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, shipments: null,
       customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" },
     }],
-    invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE }, memoLine],
+    invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE, invoices: { id: SALE, invoice_no: 1041, kind: "invoice" } }, memoLine],
     invoice_lines_with_returns: [memoLine],
     // The memo itself never has a payment; its sale's total carries the unvoided sum.
     invoice_totals: [{ invoice_id: SALE, brewery_id, local_paid_cents: salePaidCents, local_credit_cents: 5000 }, { invoice_id: MEMO, brewery_id, local_paid_cents: 0, local_credit_cents: 0 }],
