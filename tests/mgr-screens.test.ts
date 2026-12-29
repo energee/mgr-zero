@@ -824,7 +824,7 @@ describe("Product views and shared controls", () => {
     const formats = markup(createElement(FormatsView, { model: toFormatsViewProps(formatsInventory) }));
     expect(formats).not.toContain("min-w-max");
     expect(formats).toContain('role="listitem"');
-    const menu = markup(createElement(PosMenuView, { model: {
+    const menu = markup(createElement(PosMenuView, { roles: ["admin"], model: {
       locations: [], selectedLocationId: "", locationName: "Taproom", items: [], excluded: [], externalItems: [],
     } }));
     const pos = markup(createElement(PointOfSaleView, { model: {
