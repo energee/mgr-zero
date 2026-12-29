@@ -28,6 +28,7 @@ export function PortalOrderView({
     <>
       {E.back("Order history", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.status, model.status === "Cancelled" ? "" : "ok")}</span>, undefined, model.backHref)}
       {model.preOrder ? E.polite(model.preOrder) : null}
+      {model.changeContact && E.info(<>To change this order, contact {model.changeContact.name}.{model.changeContact.phone && E.call(model.changeContact.phone)}</>)}
       {model.shipped ? E.fld("Shipped", model.shipped) : null}
       {model.ships ? E.fld("Ships", model.ships) : null}
       {model.shipTo ? E.fld("Ship-to", model.shipTo) : null}

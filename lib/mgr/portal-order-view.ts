@@ -38,6 +38,7 @@ export type PortalOrderInvoiceView = {
 
 export type PortalOrderViewModel = {
   backHref?: string;
+  changeContact?: { name: string; phone?: string | null };
   title: string;
   /** One buyer word, "Placed"; the day and any pre-order explanation have their own fields. */
   status: string;
@@ -65,6 +66,8 @@ export type PortalOrderViewModel = {
 
 export type PortalOrderSnapshot = {
   backHref?: string;
+  breweryName?: string;
+  breweryPhone?: string | null;
   /** breweries.timezone: the day shipment.shipped_at falls on. Needed only when the shipment has shipped_at. */
   timeZone?: string;
   order: {
@@ -155,7 +158,7 @@ function orderTotals(status: string, lines: ChargedLine[]): [string, string][] {
 }
 
 /** Map a portal_order payload onto PortalOrderView. */
-export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
+export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone, breweryName, breweryPhone }: PortalOrderSnapshot): PortalOrderViewModel {
   // On-delivery invoices bill what the buyer accepted; otherwise what shipped, or was ordered until then.
   const chargedLines = lines.map((l) => {
     const refused = shipment?.invoice_timing === "on_delivery" ? Number(l.qty_refused ?? 0) : 0;
@@ -179,6 +182,7 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
     status,
+    changeContact: breweryName && (order.status === "submitted" || confirmed) ? { name: breweryName, phone: breweryPhone } : undefined,
     preOrder: opening === status ? undefined : opening,
     shipTo: ship ? shipToLine(ship) : undefined,
     po: order.po_number ?? undefined,

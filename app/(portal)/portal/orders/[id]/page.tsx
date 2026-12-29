@@ -35,7 +35,8 @@ export default async function PortalOrderDetailPage({ params }: { params: Promis
   const scope = { actorId: ctx.userId, customerId: customer.customerId, breweryId: customer.breweryId };
   return (
     <PortalOrderView
-      model={toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone })}
+      model={toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone,
+        breweryName: customer.breweryName, breweryPhone: customer.breweryPhone })}
       brandHeading={line => <PortalBrandHeading name={line.group!} alias={line.alias} brand={brands.find(b => b.brandId === line.brandId)} scope={scope} />}
       linkRows
       reorderHref={`/portal?reorder=${snapshot.order.id}`}

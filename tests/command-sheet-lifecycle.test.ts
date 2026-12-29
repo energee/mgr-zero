@@ -78,7 +78,7 @@ const cases: Record<string, Case> = {
     sheet: () => ChannelForm({}), body: inForm,
     type: body => body.controls.name(TYPED),
   },
-  "Question invoice": {
+  "Ask about this invoice": {
     sheet: () => QuestionForm({ invoiceId: "invoice", label: "INV-1", breweryName: "Brewery" }), body: inForm,
     type: body => body.onBody(TYPED),
   },
@@ -141,7 +141,7 @@ describe.each(Object.entries(cases))("%s", (name, { sheet, body, type, send }) =
   it("closes once the command succeeds", async () => {
     openAndSend();
     await answer();
-    if (name === "Question invoice") { // It says the question was sent, with its own Close.
+    if (name === "Ask about this invoice") { // It says the question was sent, with its own Close.
       expect(view().sent).toBe(true);
       view().onClose();
     }

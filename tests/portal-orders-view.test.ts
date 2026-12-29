@@ -16,6 +16,21 @@ import { money } from "../lib/mgr/money";
 const htmlOf = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement("div", null, node));
 
+it.each(["submitted", "confirmed", "picked", "cancelled", "draft", "shipped"])("offers help changing a %s order only while it can be changed", status => {
+  const model = toPortalOrderViewProps({
+    ...portalOrderShipped, order: { ...portalOrderShipped.order, status }, shipment: null,
+    breweryName: "Demo Brewing", breweryPhone: "6105550142",
+  });
+  const html = htmlOf(createElement(PortalOrderView, { model }));
+  if (["submitted", "confirmed", "picked"].includes(status)) {
+    expect(html).toContain("To change this order, contact Demo Brewing.");
+    expect(html).toContain('href="tel:6105550142"');
+  } else {
+    expect(html).not.toContain("To change this order");
+    expect(html).not.toContain("tel:");
+  }
+});
+
 describe("Order history view", () => {
   it("maps portal_orders rows through buyerStatus, Reorder on shipped, nav elsewhere", () => {
     const model = toPortalOrdersViewProps(portalOrdersList);
