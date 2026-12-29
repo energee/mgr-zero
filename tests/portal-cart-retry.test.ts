@@ -35,8 +35,9 @@ vi.mock("sonner", () => ({ toast: { success: transport.toast } }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
 
 import { Cart } from "@/app/(portal)/portal/cart";
+import { ForgetDiscardedDraft } from "@/app/(portal)/portal/orders/[id]/forget-discarded-draft";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, type PortalFields } from "@/lib/portal-cart";
+import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -390,5 +391,76 @@ describe("portal kept cart whose release closed", () => {
   it("says nothing while every chosen release is still offered", () => {
     saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
     expect(notice(render({ ...props, initial: undefined }).tree)).toBeUndefined();
+  });
+});
+
+describe("a draft discarded while its request has no answer (#2533)", () => {
+  const newCart = { ...props, initial: undefined };
+  const reload = (input: ComponentProps<typeof Cart>) => { hooks.values = []; hooks.effects = []; return render(input); };
+  /** The buyer opens the page of an order that was cancelled while still a draft. */
+  function openDiscarded(id = orderId) {
+    hooks.cursor = 0; hooks.values = []; hooks.effects = [];
+    ForgetDiscardedDraft({ orderId: id, scope });
+    for (const effect of hooks.effects.splice(0)) effect();
+  }
+  const locked = () => reload(newCart).shop.props.locked;
+  beforeEach(() => {
+    saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Mine" }, qty: { [stockId]: "9" } }, items);
+  });
+
+  it("drops the request and the staged rest of a split draft, and shows the buyer's own cart again", async () => {
+    submitWithLostResponse();
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(locked()).toBe(true);
+    openDiscarded();
+    expect(locked()).toBe(false);
+    expect(render(newCart).shop.props).toMatchObject({ quantities: { [stockId]: "9" }, model: { po: "Mine" } });
+    expect(working(session)).toBeNull();
+  });
+
+  it("drops an unanswered save", async () => {
+    transport.send.mockRejectedValueOnce(new Error("response lost"));
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    expect(locked()).toBe(true);
+    openDiscarded();
+    expect(locked()).toBe(false);
+    expect(working()?.qty).toEqual({ [stockId]: "9" });
+  });
+
+  it("leaves another order's request and its staged rest alone", async () => {
+    submitWithLostResponse();
+    await place();
+    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    const kept = [portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key));
+    openDiscarded("00000000-0000-4000-8000-000000000012");
+    expect([portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key))).toEqual(kept);
+    expect(locked()).toBe(true);
+  });
+
+  it("keeps the rest of an earlier split order when the discarded draft staged nothing", async () => {
+    // Left by an order that was placed; this draft ships on one date, so it has no rest of its own.
+    saveWorkingCart(() => session, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    const oneDate = { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [{ skuId: stockId, qty: 2 }] } } };
+    submitWithLostResponse();
+    await place(oneDate);
+    await vi.waitFor(() => expect(render(oneDate).shop.props.preparing).toBe(false));
+    openDiscarded();
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(reload(newCart).shop.props).toMatchObject({ locked: false, quantities: { [laterId]: "3" } });
+  });
+
+  it("changes nothing when this tab has no request for it", () => {
+    saveWorkingCart(() => session, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    const kept = session.getItem(workingCartKey(scope));
+    openDiscarded();
+    expect(session.getItem(workingCartKey(scope))).toBe(kept);
+    expect(working()?.qty).toEqual({ [stockId]: "9" });
+    // The cart reports a request it cannot read; dropping it here would hide that.
+    session.setItem(portalAttemptKey(scope), "broken");
+    openDiscarded();
+    expect(session.getItem(portalAttemptKey(scope))).toBe("broken");
   });
 });

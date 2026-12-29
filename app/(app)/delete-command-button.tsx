@@ -11,12 +11,10 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 
 type ControlProps = { name: string; busy?: boolean; error?: string | null; onDelete?: () => Promise<boolean> };
 
-export function DeleteCommandButton({ control: Control, command, input, name, redirect, onDeleted }: {
+export function DeleteCommandButton({ control: Control, command, input, name, redirect }: {
   control: ComponentType<ControlProps>; command: string; input: Record<string, string>; name: string; redirect: string;
-  /** Runs once the command has succeeded, before leaving the page. */
-  onDeleted?: () => void;
 }) {
   const router = useRouter();
   const { busy, error, run } = useCommandAction();
-  return <Control name={name} busy={busy} error={error} onDelete={() => run(command, input, () => { onDeleted?.(); router.replace(redirect); }, { target: Object.values(input).join(":") })} />;
+  return <Control name={name} busy={busy} error={error} onDelete={() => run(command, input, () => router.replace(redirect), { target: Object.values(input).join(":") })} />;
 }

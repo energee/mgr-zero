@@ -98,7 +98,7 @@ describe("row deletes go through the confirm sheet", () => {
 
   it.each([
     ["app/(app)/settings/channels/page.tsx", "delete_sale_channel", /control=\{DeleteChannelControl\} command="delete_sale_channel"/],
-    ["app/(portal)/portal/orders/[id]/discard-draft.tsx", "portal_discard_draft", /control=\{DiscardDraftControl\} command="portal_discard_draft"/],
+    ["app/(portal)/portal/orders/[id]/page.tsx", "portal_discard_draft", /control=\{DiscardDraftControl\} command="portal_discard_draft"/],
     ["app/(app)/pricing/group-form.tsx", "delete_format", /<RemovePourControl[^]*?onDelete=\{\(\) => form\.run\("delete_format"/],
     ["app/(app)/pricing/group-form.tsx", "delete_price_group", /<DeletePriceGroupControl[^]*?onDelete=\{\(\) => form\.run\("delete_price_group"/],
     ["app/(app)/locations/bin-form.tsx", "delete_bin", /<RemoveBinControl[^]*?onDelete=\{\(\) => form\.run\("delete_bin"/],

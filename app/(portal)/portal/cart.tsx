@@ -206,7 +206,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           // where the exact request only knows about the order in flight.
           if (attempt) return;
           if (keepRest) {
-            saveWorkingCart(cartStorage, scope, { fields, qty: rest, offers, shipWith }, items);
+            saveWorkingCart(cartStorage, scope, { fields, qty: rest, offers, shipWith, stagedFor: "orderId" in next.input ? next.input.orderId : undefined }, items);
             stagedRest = true;
           } else if (ownsCart || placed) clearWorkingCart(cartStorage, scope);
         });

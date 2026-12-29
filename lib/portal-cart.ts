@@ -99,14 +99,6 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
   try { storage.setItem(portalAttemptKey(attempt.scope), JSON.stringify(attemptSchema.parse(attempt))); }
   catch { throw new Error("Could not save order recovery. Enable session storage and retry; no new request was sent."); }
 }
-/** Drops this tab's unanswered request for one order, once that order is known to be cancelled: a retry could only be
- *  refused, and the cart stays locked until the request goes. A request for another order, or for none, stays. */
-export function forgetPortalAttempt(storage: CartStorage, scope: PortalScope, orderId: string) {
-  try {
-    const attempt = restorePortalAttempt(storage().getItem(portalAttemptKey(scope)), scope);
-    if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) storage().removeItem(portalAttemptKey(scope));
-  } catch { /* Blocked or unreadable: the cart reports that itself when it opens. */ }
-}
 /** Browser-persistent working cart (#710). The unsaved new Shop cart is kept in
  *  localStorage under one buyer, customer account and brewery, for seven days
  *  after the last edit. It holds raw edits only: never a request, quote or
@@ -127,16 +119,29 @@ const workingCartSchema = z.object({
   lines: z.array(z.object({ skuId: z.string(), name: z.string(), qty: z.string(), offer: z.string().optional() })),
   // The buyer's "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with.
   shipWith: z.record(z.string(), z.string()).optional(),
+  // The saved draft these lines were set aside from, while its first order is being placed. Absent on any other cart.
+  stagedFor: z.string().optional(),
 });
-export function saveWorkingCart(storage: CartStorage, scope: PortalScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string> }, items: { skuId: string; name: string }[], now = Date.now()) {
+export function saveWorkingCart(storage: CartStorage, scope: PortalScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string>; stagedFor?: string }, items: { skuId: string; name: string }[], now = Date.now()) {
   const { shipToId, poNumber, note, requestedShipDate } = cart.fields;
   const lines = Object.entries(cart.qty).filter(([, qty]) => qty.trim()).map(([skuId, qty]) => ({ skuId, qty, name: items.find(i => i.skuId === skuId)?.name ?? skuId, ...(cart.offers?.[skuId] ? { offer: cart.offers[skuId] } : {}) }));
-  try { storage().setItem(workingCartKey(scope), JSON.stringify({ savedAt: now, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith })); }
+  try { storage().setItem(workingCartKey(scope), JSON.stringify({ savedAt: now, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith, stagedFor: cart.stagedFor })); }
   catch { /* Full, blocked or missing storage: the cart stays in memory only. */ }
 }
 export function clearWorkingCart(storage: CartStorage, scope: PortalScope) {
   try { storage().removeItem(workingCartKey(scope)); }
   catch { /* Nothing was stored if storage is unavailable. */ }
+}
+/** Clears what a tab kept for a draft that was cancelled before it was placed: its unanswered request, which a retry
+ *  could only see refused while the cart stays locked, and the lines set aside from it. Another order's request or
+ *  lines stay. */
+export function forgetPortalDraft(tab: CartStorage, scope: PortalScope, orderId: string) {
+  try {
+    const attempt = restorePortalAttempt(tab().getItem(portalAttemptKey(scope)), scope);
+    if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) tab().removeItem(portalAttemptKey(scope));
+    const setAside = tab().getItem(workingCartKey(scope));
+    if (setAside && workingCartSchema.parse(JSON.parse(setAside)).stagedFor === orderId) clearWorkingCart(tab, scope);
+  } catch { /* Blocked or unreadable: the cart reports that itself when it opens. */ }
 }
 /** The saved cart for this scope, or null when none, expired or unreadable.
  *  Packages no longer in the catalog are dropped and named in `removed`; a
