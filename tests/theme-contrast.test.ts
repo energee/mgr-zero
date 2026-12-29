@@ -65,6 +65,17 @@ for (const mode of [":root", ".dark"]) {
   });
 }
 
+// It outranks .dark, so a printed document looks the same from either theme (#2531).
+it("a printed document is dark text on white", () => {
+  const selector = ":root:has([data-print-document])";
+  const print = css.slice(css.indexOf("@media print {")).split("\n}\n")[0];
+  expect(print).toContain(`${selector} {`);
+  const tokens = tokensOf(selector);
+  expect(tokens.background).toBe("#ffffff");
+  for (const ink of ["foreground", "muted-foreground"]) expect(contrast(tokens[ink], tokens.background), ink).toBeGreaterThanOrEqual(7);
+  expect(contrast(tokens["warning-foreground"], tokens.warning)).toBeGreaterThanOrEqual(7);
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

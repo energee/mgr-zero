@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PrintButton } from "../app/(app)/pick/print-button";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
 import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
 import { ALS } from "./fixtures/demo";
@@ -274,6 +275,7 @@ describe("Invoice view", () => {
     expect(src).not.toMatch(/qboGate=|<QboInvoiceRow/);
     expect(src).toMatch(/<QboInvoiceActions/);
     expect(src).toMatch(/<MarkAnswered\b/);
+    expect(src).toMatch(/printAction=\{<PrintButton reason=\{null\} \/>\}/);
   });
 
   it("offers Return only on an invoice that is still owed or paid, never voided, deleted, or written off (#418)", () => {
@@ -482,5 +484,29 @@ describe("#1517 invoice ↔ order", () => {
   it("draws a linked fact as a link", () => {
     const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps({ ...invoiceFailedAls, invoice: shipped, backHref: "/invoices" }) }));
     expect(html).toMatch(/<a[^>]*href="\/orders\/order-1"[^>]*>ORD-0003<\/a>/);
+  });
+});
+
+describe("printed invoice (#2531)", () => {
+  const html = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(invoiceLocalPartlyPaid), printAction: createElement(PrintButton, { reason: null }), quickbooks: { detail: "not pushed" } }));
+  const section = (id: string) => html.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[^>]*>`))?.[0];
+
+  it("keeps the number, status and customer on paper, without the back link or Print", () => {
+    // app/globals.css hides every <header> in print.
+    expect(html).not.toContain("<header");
+    const heading = html.match(/<div class="print:\[&amp;_:is\(a,button\)\]:hidden">([\s\S]*?)<section/)?.[1];
+    for (const text of ["INV-1039", "Partially paid", ALS.name, ">Invoices</a>", ">Print</button>"]) expect(heading).toContain(text);
+  });
+
+  it("prints the facts, summary and lines, not the staff sections", () => {
+    expect(html).toContain("data-print-document");
+    for (const id of ["invoice-details", "price-summary", "invoice-lines"]) expect(section(id)).not.toContain("print:hidden");
+    for (const id of ["invoice-payments", "invoice-accounting", "invoice-questions", "invoice-correction"]) expect(section(id)).toContain("print:hidden");
+  });
+
+  it("prints the lines as the table, whose rows stay whole, not as the phone list", () => {
+    expect(html).toMatch(/<div class="[^"]*print:block[^"]*"><div data-slot="table-container"/);
+    expect(html).toMatch(/<ul class="[^"]*md:hidden print:hidden"/);
+    expect(html.match(/<tr[^>]*print:break-inside-avoid/g)).toHaveLength(invoiceLocalPartlyPaid.lines.length);
   });
 });

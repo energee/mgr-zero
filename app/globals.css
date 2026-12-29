@@ -418,6 +418,15 @@
   [data-slot="sidebar"] {
     display: none;
   }
+  /* A page marked data-print-document (the invoice) goes to a customer, so it
+     is dark text on white from either theme. :root:has() outranks .dark. */
+  :root:has([data-print-document]) {
+    --background: #ffffff;
+    --foreground: #000000;
+    --muted-foreground: #444444;
+    --warning: #ffffff;
+    --warning-foreground: #000000;
+  }
 }
 
 /* Keep inactive tabs readable without modifying the upstream shadcn primitive. */
