@@ -86,8 +86,10 @@ describe("countLineView", () => {
 });
 
 describe("countRecordedMessage", () => {
-  it("confirms a saved count, since the sheet closes and a matching count changes nothing on the page", () => {
+  it("confirms a saved count, including a count that matches stock", () => {
     expect(countRecordedMessage(1)).toBe("Count recorded");
     expect(countRecordedMessage(3)).toBe("Count recorded for 3 materials");
+    expect(countRecordedMessage(1, "Walk-in")).toBe("Count recorded in Walk-in");
+    expect(countRecordedMessage(3, "Dry")).toBe("Count recorded for 3 materials in Dry");
   });
 });

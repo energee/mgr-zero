@@ -121,9 +121,9 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
   };
 }
 
-/** What the toast says once a count is saved. The sheet closes on success, and a
- *  count that matches stock changes nothing on the page, so this is the only sign
- *  it was recorded. `materials` is how many lines the count sent. */
-export function countRecordedMessage(materials: number): string {
-  return materials === 1 ? "Count recorded" : `Count recorded for ${materials} materials`;
+/** Confirm the recorded lines, naming the bin on a Count sheet. A matching count
+ *  changes no stock, so this also confirms counts with no variance. */
+export function countRecordedMessage(materials: number, binName?: string): string {
+  const message = materials === 1 ? "Count recorded" : `Count recorded for ${materials} materials`;
+  return binName === undefined ? message : `${message} in ${binName}`;
 }

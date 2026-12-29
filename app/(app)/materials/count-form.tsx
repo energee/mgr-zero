@@ -41,9 +41,13 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   const [open, setOpen] = useState(false);
   const [{ locationId, binId }, setPlace] = useState(() => countDefaultBin(onHand, locations, bins));
   const binsHere = bins.filter(bin => bin.location_id === locationId);
-  const [counts, setCounts] = useState<Record<string, string>>({});
+  // A sheet keeps each bin's draft apart; a row's Count moves its number with the bin.
+  const place = sheet ? binId : "";
+  const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+  const counts = typed[place] ?? {};
   // The materials whose count is typed in packs (bottles, boxes) and not in base units.
-  const [inPacks, setInPacks] = useState<Record<string, boolean>>({});
+  const [packUnits, setPackUnits] = useState<Record<string, Record<string, boolean>>>({});
+  const inPacks = packUnits[place] ?? {};
   const [plan, setPlan] = useState<MaterialCountPreview | null>(null);
   const [phase, setPhase] = useState<"idle" | "previewing" | "ready">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -100,14 +104,25 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   async function submit(event: FormEvent) {
     event.preventDefault(); event.stopPropagation();
     if (action.busy || action.pending === undefined) return;
-    // `sent` is the number of lines the recorded request carried (#2060's toast).
-    const success = (sent: number) => () => { toast.success(countRecordedMessage(sent)); setOpen(false); setCounts({}); clearPreview(); router.refresh(); };
+    const success = (sent: number, recordedBinId: string) => () => {
+      const recordedPlace = sheet ? recordedBinId : "";
+      const remaining = { ...typed };
+      delete remaining[recordedPlace];
+      const remainingPacks = { ...packUnits };
+      delete remainingPacks[recordedPlace];
+      const nextBin = sheet ? bins.find(bin => Object.values(remaining[bin.id] ?? {}).some(value => value !== "")) : undefined;
+      setTyped(remaining); setPackUnits(remainingPacks);
+      if (nextBin) setPlace({ locationId: nextBin.location_id, binId: nextBin.id });
+      else setOpen(false);
+      toast.success(countRecordedMessage(sent, sheet ? bins.find(bin => bin.id === recordedBinId)?.name : undefined));
+      clearPreview(); router.refresh();
+    };
     if (action.pending) {
-      await action.run(action.pending.name, action.pending.input, success((action.pending.input as CountInput).lines.length), { requestId: action.pending.requestId, refresh: false });
+      await action.run(action.pending.name, action.pending.input, success(pendingInput!.lines.length, pendingInput!.binId), { requestId: action.pending.requestId, refresh: false });
       return;
     }
     if (phase !== "ready" || !plan || !reviewed || previewReason || !lines) return;
-    const recorded = await action.run("record_material_count", { locationId, binId, revision: plan.revision, lines }, success(lines.length), { refresh: false });
+    const recorded = await action.run("record_material_count", { locationId, binId, revision: plan.revision, lines }, success(lines.length, binId), { refresh: false });
     if (!recorded) { setPlan(null); setPhase("idle"); }
   }
   const shownLocation = pendingInput?.locationId ?? locationId;
@@ -123,7 +138,7 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     if (action.pending) return;
     // Search and filters change the list around this mounted form, so each opening picks its bin again.
     if (next) setPlace(countDefaultBin(onHand, locations, bins));
-    setCounts({}); clearPreview();
+    setTyped({}); setPackUnits({}); clearPreview();
   }} title={sheet ? "Count sheet" : "Cycle count"}
     trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
     footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
@@ -132,8 +147,8 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
         locationId: shownLocation, binId: shownBin, locations, bins: pendingInput ? bins.filter(bin => bin.location_id === shownLocation) : binsHere,
         lines: shownLines,
         empty: shownLines.length ? undefined : "No material on this list has stock in this bin.",
-      }} onQuantity={(key, value) => { setCounts(current => ({ ...current, [key]: value })); clearPreview(); }}
-        onUnit={(key, unitIndex) => { setInPacks(current => ({ ...current, [key]: unitIndex === 1 })); clearPreview(); }} onBin={value => { setPlace({ locationId, binId: value }); clearPreview(); }}
+      }} onQuantity={(key, value) => { setTyped(current => ({ ...current, [place]: { ...current[place], [key]: value } })); clearPreview(); }}
+        onUnit={(key, unitIndex) => { setPackUnits(current => ({ ...current, [place]: { ...current[place], [key]: unitIndex === 1 } })); clearPreview(); }} onBin={value => { setPlace({ locationId, binId: value }); clearPreview(); }}
         onLocation={value => { setPlace({ locationId: value, binId: bins.find(bin => bin.location_id === value)?.id ?? "" }); clearPreview(); }}
         onPreview={() => { void preview(); }} previewing={phase === "previewing"} frozen={action.blocked} submitting={action.busy} previewReason={previewReason}
         messages={<>{action.pending && <CommandFormMessage tone="warning">An earlier count request is unresolved. Retry its saved quantities and preview revision before entering another count.</CommandFormMessage>}<CommandFormMessage error={error ?? action.error} /></>} />
