@@ -3,8 +3,8 @@
 // read (zeros allowed); list_work unions Today's rows with the open purchase
 // orders and routes the caller's role may open, each tagged with a Work chip.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, asUser, channelId, ins, insertFixture, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
-import { runCommand } from "@/lib/commands/registry";
+import { admin, asUser, channelId, ins, insertFixture, makeBrewery, makeCustomerUser, makeStaff, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { runCommand, type PreTenantCtx } from "@/lib/commands/registry";
 import { boundToolResult } from "@/lib/chat/agent";
 import { defaultWorkKinds, type WorkRow } from "@/lib/commands/landings";
 import "@/lib/commands/all";
@@ -247,5 +247,55 @@ describe("get_first_run_state", () => {
     await runCommand("create_location", { name: "WH", uses: ["warehouse"] }, owner);
     await makeStaffCtx(fresh.id, "sales");
     expect(await runCommand("get_first_run_state", {}, owner)).toMatchObject({ hasLocation: true, hasBrand: false, hasStaff: true });
+  });
+
+  const hasStaff = async (ctx: Ctx) => (await runCommand("get_first_run_state", {}, ctx) as { hasStaff: boolean }).hasStaff;
+
+  it("counts a new-account invitee as staff from their first sign-in, not from the invitation (#2634)", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const invite = async () => {
+      const email = `${crypto.randomUUID()}@test.local`;
+      return { email, ...await runCommand("invite_staff", { email, role: "brewer" }, owner) as { userId: string } };
+    };
+    const removed = await invite();
+    expect(await hasStaff(owner)).toBe(false);
+    await runCommand("revoke_staff", { userId: removed.userId }, owner);
+    expect(await hasStaff(owner)).toBe(false);
+
+    const brewer = await invite();
+    expect((await admin.auth.admin.updateUserById(brewer.userId, { password: "test-password-1", email_confirm: true })).error).toBeNull();
+    expect(await hasStaff(owner)).toBe(false);
+    const db = await asUser(brewer.email);
+    expect(await hasStaff(owner)).toBe(true);
+    // Brewer cannot read the team list, but is the person who joined.
+    expect(await hasStaff({ ...owner, db, userId: brewer.userId, roles: ["brewer"] })).toBe(true);
+  });
+
+  it("does not count a pending admin after the only joined member becomes a brewer", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
+    await runCommand("invite_staff", { email: `${crypto.randomUUID()}@test.local`, role: "admin" }, owner);
+    await runCommand("update_staff_role", { userId: owner.userId, roles: ["brewer"] }, owner);
+    const brewer: Ctx = { ...owner, roles: ["brewer"] };
+    expect(await hasStaff(brewer)).toBe(false);
+    await expect(runCommand("list_team_members", {}, brewer)).rejects.toThrow(/permission denied/);
+  });
+
+  it("reports joined staff to Taproom but not to another brewery", async () => {
+    const taproom = await makeStaffCtx(b.id, "taproom");
+    expect(await hasStaff(taproom)).toBe(true);
+    const outsider = await makeStaffCtx((await makeBrewery()).id);
+    const result = await outsider.db.rpc("has_joined_staff", { p_brewery: b.id });
+    expect(result.error).toBeNull();
+    expect(result.data).toBe(false);
+  });
+
+  it("counts an existing account as staff only after it accepts (#2634)", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const guest = await makeStaff(b.id, "sales");
+    const { inviteId } = await runCommand("invite_staff", { email: guest.email, role: "sales" }, owner) as { inviteId: string };
+    expect(await hasStaff(owner)).toBe(false);
+    const recipient: PreTenantCtx = { db: await asUser(guest.email), userId: guest.id, breweryId: null, roles: [] };
+    await runCommand("accept_account_invitation", { inviteId }, recipient);
+    expect(await hasStaff(owner)).toBe(true);
   });
 });

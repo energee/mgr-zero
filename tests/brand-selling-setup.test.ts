@@ -22,6 +22,18 @@ describe("Brand selling setup", () => {
     expect(html).not.toContain("Edit pours");
   });
 
+  it("shows Sales the assigned group without a pricing picker or suggestion action", () => {
+    const html = renderToStaticMarkup(createElement(BrandView, {
+      model: toBrandViewProps(brandHazy), canAssignPriceGroup: false, pricingHref: "/pricing", linkRows: true,
+    }));
+    expect(html).toContain("Price group");
+    expect(html).toContain('href="/pricing"');
+    expect(html).not.toContain('aria-label="Price group"');
+    expect(html).not.toContain(">Use<");
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/pricing\\?group=${brandHazy.brand.price_group_id}"[^>]*>View pours</a>`));
+    expect(html).not.toContain("Edit pours");
+  });
+
   it("offers eligible off switches without claiming an existing SKU", () => {
     const html = brandHtml();
     expect(html).toContain('aria-label="Sells as Half"');

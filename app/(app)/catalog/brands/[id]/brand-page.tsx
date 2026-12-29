@@ -46,9 +46,9 @@ export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[]
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
-export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
+export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, canAssignPriceGroup, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
   brand: BrandRow | null; styles: string[]; categories: string[]; priceGroups: BrandSnapshot["priceGroups"]; compliance: BrandSnapshot["compliance"]; cost: BrandSnapshot["cost"];
-  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean;
+  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean; canAssignPriceGroup: boolean;
   /** get_brand_label; absent draws no Labels row. */
   label?: BrandSnapshot["label"];
   /** The member may run track_brand_labels (not whether the beer can be tracked: that is label.canTrackLabels). */
@@ -80,7 +80,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }));
   const [f, setFields] = useState(initial);
   const [notice, setNotice] = useState<string | null>(null);
-  const [opening] = useState(() => ({ priceGroups, categories }));
+  const [opening] = useState(() => ({ priceGroups: canAssignPriceGroup ? priceGroups : [], categories }));
   // A refresh after editing a category must not replay the draft over newer typing.
   useEffect(() => {
     function restore() {
@@ -154,14 +154,17 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   const controls = {
     name: set("name"), alias: set("alias"), style: set("style"), abv: set("abv"), category: set("category"), description: set("description"), hops: set("hops"),
-    priceGroup: (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id),
+    priceGroup: canAssignPriceGroup ? (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id) : undefined,
   };
   const similar = useSimilarNames("brand", brand ?? undefined);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setValidationAttempted(true);
     if (busy || !ready) return;
-    await run("upsert_brand", { id: brand?.id, ...brandInput(f) }, (row) => {
+    const input = brandInput(f);
+    // Only an authorized edit can clear an assignment. New drafts omit an empty group.
+    const priceGroupId = canAssignPriceGroup ? input.priceGroupId ?? (brand ? null : undefined) : undefined;
+    await run("upsert_brand", { id: brand?.id, ...input, priceGroupId }, (row) => {
       toast.success("Brand saved");
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (key) {
@@ -177,6 +180,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       <BrandView
         model={model}
         controls={controls}
+        canAssignPriceGroup={canAssignPriceGroup}
         validationAttempted={validationAttempted}
         nameError={fieldErrors.name}
         nameBlur={() => similar.check(f.name)}
