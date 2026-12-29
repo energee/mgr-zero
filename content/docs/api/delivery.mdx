@@ -17,9 +17,16 @@ depends on `needs_credit` in `list_refused_returns`:
   (Admin or Warehouse). This includes on-delivery refusals and invoices
   written off in MGR or voided or deleted in QuickBooks.
 
-Each `list_routes` stop and `get_delivery_stop`'s `delivery` includes
-`needs_credit`. Route stops also include `outstanding_qty` and keep
-`invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
+Use `needs_credit` to choose a recovery action only while refused beer remains
+outstanding. `list_refused_returns` lists that outstanding beer. Each
+`list_routes` stop also includes `outstanding_qty` and `needs_credit`; the latter
+is false when nothing remains. Route stops keep `invoice_timing` (`now` or
+`on_delivery`; `null` for a stock transfer).
+
+For shipment stops, `get_delivery_stop`'s `delivery` includes `needs_credit`,
+but not the outstanding quantity. It may remain true after a live invoice's
+refusal is fully returned; read `list_refused_returns` before offering an action.
+A stop with no refusal returns false. Transfer stops omit `needs_credit`.
 Check-in rechecks credit eligibility after locking the invoice. A partial
 refusal credit and a later stock-only return both reduce the same outstanding
 quantity; already returned units cannot be checked in again.
@@ -210,7 +217,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment, including the one-way keg fee. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
+Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -1,6 +1,7 @@
 // Return page: credit an invoice's beer lines (back to stock, or to loss when
 // damaged) and refund its keg deposit lines, in one return_shipment credit memo.
-// An invoice that takes no credit (invoiceIsCreditable) redirects to its page.
+// An invoice that takes no credit redirects to its page; a refusal link whose
+// invoice needs no credit redirects to stock-only check-in or role guidance.
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getActiveBrewery } from "@/lib/brewery";
