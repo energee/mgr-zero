@@ -10,7 +10,7 @@
 // back leads instead while beer is staged) and CancelOrderAction in the bottom
 // row, both inside OrderActionScope so they share one command action. Draft edits use /orders/[id]/edit. Confirming happens only
 // through Review and confirm at /orders/[id]/confirm (#713). The ship-to, requested
-// ship date and customer PO change in a sheet (order-date-and-po-form.tsx). Lines change,
+// ship date, customer PO and note change in a sheet (order-date-and-po-form.tsx). Lines change,
 // add and remove in place (order-lines-form.tsx, #1503), with list_skus for
 // an added line's picker; a taproom transfer completes at
 // /orders/[id]/complete, and Put back at /orders/[id]/restock. An unknown

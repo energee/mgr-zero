@@ -102,6 +102,15 @@ describe("set_order_date_and_po", () => {
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: "PO-2" });
   });
 
+  it("treats an empty draft note as absent for both the comparison and history", async () => {
+    const orderId = await order("submitted");
+    sql(`update public.orders set note = '' where id = '${orderId}'`);
+    await runCommand("set_order_date_and_po", { orderId, note: " " }, adminCtx);
+    expect(await changes(orderId)).toEqual([]);
+    await runCommand("set_order_date_and_po", { orderId, note: "Ring bell" }, adminCtx);
+    expect(await changes(orderId)).toMatchObject([{ before: { note: null }, note: "Ring bell" }]);
+  });
+
   it("records no PO change when the stored PO was blank text", async () => {
     const orderId = await order("submitted");
     // The portal cart and Edit draft store an empty PO as "".

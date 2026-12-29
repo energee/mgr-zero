@@ -15,12 +15,16 @@ vi.mock("react", async importOriginal => ({
     return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
+  useId: () => "draft",
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
-import { OrderLinesEditor, SaveLinesActions, type useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { OrderLinesEditor, SaveLinesActions, useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { E } from "@/components/mgr/e";
+import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
+import { editDraftOrder } from "./fixtures/edit-draft-order";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
@@ -43,17 +47,18 @@ function words(node: unknown): string {
 
 const lines = [{ id: "ipa", sku_id: "sku-ipa", qty_ordered: 500 }, { id: "stout", sku_id: "sku-stout", qty_ordered: 12 }];
 const onSaved = vi.fn();
+function submitFocus(onSubmit: ReturnType<typeof useLineQuantities>["onSubmit"]) {
+  let focused: string | undefined;
+  const target = { querySelector: (selector: string) => ({ focus: () => { focused = selector; } }) };
+  onSubmit({ preventDefault() {}, target, currentTarget: target } as never);
+  return focused;
+}
 function render(saved = lines, editable = true) {
   harness.next = 0;
   harness.effects = [];
   const form = OrderLinesEditor({ orderId: "order", lines: saved, editable, skus: [], warnings: [], onSaved, model: toOrderViewProps(orderConfirmedWholesale) });
   const view = find(form, OrderView)!.props as unknown as Parameters<typeof OrderView>[0];
-  const submit = () => {
-    let focused: string | undefined;
-    const target = { querySelector: (selector: string) => ({ focus: () => { focused = selector; } }) };
-    form.props.onSubmit({ preventDefault() {}, target, currentTarget: target } as never);
-    return focused;
-  };
+  const submit = () => submitFocus(form.props.onSubmit);
   const bar = find(form, SaveBar);
   const edit = find(bar, SaveLinesActions)?.props.edit as ReturnType<typeof useLineQuantities> | undefined;
   return { form, view, submit, bar: bar && words(bar), edit };
@@ -159,6 +164,38 @@ it("restores nothing where the lines cannot be edited", () => {
   const shipped = visit(lines, false);
   expect(shipped.bar).toBeUndefined();
   expect(shipped.view.quantities).toEqual({ ipa: "500", stout: "12" });
+});
+
+it("focuses the required free-text reason on Confirm order without submitting", () => {
+  harness.slots = [];
+  harness.next = 0;
+  useLineQuantities("order", lines).setQty("ipa", "60");
+  harness.next = 0;
+  expect(submitFocus(useLineQuantities("order", lines).onSubmit)).toBe("#line-change-reason");
+  expect(harness.setError).toHaveBeenLastCalledWith("Reason required");
+  expect(harness.run).not.toHaveBeenCalled();
+});
+
+it("omits an untouched draft note but sends an edit and an explicit clear", () => {
+  harness.slots = [];
+  const onSave = vi.fn();
+  const field = vi.spyOn(E, "edit");
+  function save() {
+    harness.next = 0;
+    const form = EditDraftOrderView({ model: editDraftOrder, onSave });
+    form.props.onSubmit({ preventDefault() {} });
+    return onSave.mock.lastCall![0].note;
+  }
+  try {
+    expect(save()).toBeUndefined();
+    const changeNote = field.mock.calls.find(([label]) => label === "Note")![4]!.onChange!;
+    changeNote("Side door");
+    expect(save()).toBe("Side door");
+    changeNote("");
+    expect(save()).toBe("");
+  } finally {
+    field.mockRestore();
+  }
 });
 
 it("focuses the missing reason or Other note without a browser prompt or a save", () => {
