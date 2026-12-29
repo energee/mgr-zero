@@ -883,7 +883,12 @@ If the tab can't keep a change, the page says **These changes could not be kept 
 
 If MGR can't read your kept changes, the page says **Your unsaved line changes could not be read. Enter them again.**
 
-If a line was removed while Pick was open, **Done picking** saves none of the counts and asks you to reload Pick. Your working counts stay in this tab until a successful pick or an explicit discard; after reloading, review every surviving line before saving.
+When a save on **Pick**, **Ship** or **Complete transfer** is refused because someone changed the order while you had it open, nothing is saved and MGR reads the order again. If the order now needs another step, the page for that step opens: the order page with its **Changed after pick** note, **Put back**, or the **Shipped** page when someone else shipped it.
+
+- **Pick** or its **Short** sheet says **This order was changed after you opened it. Check the current lines and counts before saving again.** Each changed line shows its new **Ordered** amount and its count starts again there, so count that line again. Your counts on the other lines stay.
+- **Ship** starts over from the order's current lines and counts, and says so.
+
+Your working counts on Pick stay in this tab until a successful pick or an explicit discard.
 
 **Short line** also lowers the order's keg-deposit quantity to the count, keeping its original per-keg deposit price. Refusal counts at delivery accept non-keg fractions to two decimal places, including a complete refusal of a half case. Kegs must still be whole. A complete refusal needs a reason but no **Received by**, and an **On delivery** shipment with nothing accepted creates no invoice.
 

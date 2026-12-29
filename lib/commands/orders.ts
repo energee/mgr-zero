@@ -18,6 +18,8 @@ const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().posit
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
   .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
 const readRoles = ["admin", "sales", "warehouse"] as const;
+/** The ordered quantity a pick was counted against, so a line changed since is not picked by an old count. */
+const reviewedOrdered = z.number().positive().optional().describe("The line's qty_ordered from get_order; the save is refused if it has changed since; omit to save without the check");
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
 defineCommand({
@@ -160,10 +162,12 @@ defineCommand({
   roles: [...warehouseRoles],
   input: z.object({
     orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
+    ordered: reviewedOrdered,
     reason: z.string().trim().min(1).describe("Why the line came up short"), resolution: z.literal("adjust_down"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_short_pick", {
     p_order: i.orderId, p_line: i.lineId, p_qty_picked: i.qtyPicked, p_reason: i.reason, p_resolution: i.resolution, p_request_id: execution.requestId,
+    p_qty_ordered: i.ordered,
   })),
 });
 
@@ -184,7 +188,7 @@ defineCommand({
   })),
 });
 
-const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1);
+const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"), ordered: reviewedOrdered })).min(1);
 
 defineCommand({
   name: "record_pick", description: "Record picked quantities per line after any pending put-back; order becomes picked once all lines are counted",
@@ -192,7 +196,7 @@ defineCommand({
   roles: [...warehouseRoles],
   input: z.object({ orderId: z.string().uuid(), picks: pickLines }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_pick", {
-    p_order: i.orderId, p_picks: i.picks.map(p => ({ line_id: p.lineId, qty_picked: p.qty })), p_request_id: execution.requestId,
+    p_order: i.orderId, p_picks: i.picks.map(p => ({ line_id: p.lineId, qty_picked: p.qty, qty_ordered: p.ordered })), p_request_id: execution.requestId,
   })),
 });
 

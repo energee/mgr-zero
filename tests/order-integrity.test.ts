@@ -78,12 +78,61 @@ describe("order integrity", () => {
     const original = await order("confirmed", true);
     const stale = original.lines.map(line => ({ lineId: line.id, qty: 1 }));
     await runCommand("adjust_order_lines", { orderId: original.orderId, expectedLines: original.expectedLines, reasonCode: "customer_request", lines: [{ skuId, qty: 3 }] }, seller);
-    await expect(runCommand("record_pick", { orderId: original.orderId, picks: stale }, picker)).rejects.toThrow(/changed.*reload/i);
+    await expect(runCommand("record_pick", { orderId: original.orderId, picks: stale }, picker)).rejects.toThrow(/order was changed after you opened it/);
     expect((await admin.from("order_lines").select("qty_picked").eq("order_id", original.orderId).single().throwOnError()).data?.qty_picked).toBeNull();
     expect((await admin.from("order_events").select("id").eq("order_id", original.orderId).eq("event", "picked").throwOnError()).data).toEqual([]);
     const line = original.lines.find(line => line.sku_id === skuId)!;
     await runCommand("record_pick", { orderId: original.orderId, picks: [{ lineId: line.id, qty: 3 }] }, picker);
     expect((await admin.from("orders").select("status").eq("id", original.orderId).single().throwOnError()).data?.status).toBe("picked");
+  });
+
+  // #2707: the picker's count answers the quantity on screen, so a changed one is counted again, never cut or marked short.
+  const CHANGED = "This order was changed after you opened it. Check the current lines and counts before saving again.";
+  const state = async (orderId: string) => ({
+    status: (await admin.from("orders").select("status").eq("id", orderId).single().throwOnError()).data?.status,
+    line: (await admin.from("order_lines").select("qty_ordered,qty_picked").eq("order_id", orderId).eq("sku_id", skuId).single().throwOnError()).data,
+  });
+  const setOrdered = async (orderId: string, qty: number) => {
+    const { lines } = await runCommand("get_order", { orderId }, seller) as { lines: { id: string; qty_ordered: number }[] };
+    await runCommand("adjust_order_lines", { orderId, expectedLines: Object.fromEntries(lines.map(line => [line.id, line.qty_ordered])), reasonCode: "customer_request", lines: [{ skuId, qty }] }, seller);
+  };
+  const short = (o: { orderId: string; lines: { id: string }[] }, ordered?: number) =>
+    ({ orderId: o.orderId, lineId: o.lines[0].id, qtyPicked: 1, ordered, reason: "One keg dented", resolution: "adjust_down" });
+  const pick = (o: { orderId: string; lines: { id: string }[] }, ordered?: number, qty = 3) =>
+    ({ orderId: o.orderId, picks: [{ lineId: o.lines[0].id, qty, ordered }] });
+
+  it.each([6, 2])("refuses a pick and a short pick counted against 3 after the order went to %i, and saves nothing", async ordered => {
+    const original = await order("confirmed");
+    await setOrdered(original.orderId, ordered);
+    const conflict = { status: 409, code: "conflict", message: CHANGED };
+    await expect(runCommand("resolve_short_pick", short(original, 3), picker)).rejects.toMatchObject(conflict);
+    await expect(runCommand("record_pick", pick(original, 3), picker)).rejects.toMatchObject(conflict);
+    expect(await state(original.orderId)).toEqual({ status: "confirmed", line: { qty_ordered: ordered, qty_picked: null } });
+    expect((await admin.from("allocations").select("qty").eq("ref", original.lines[0].id).eq("status", "open").throwOnError()).data).toEqual([{ qty: ordered }]);
+    await runCommand("record_pick", pick(original, ordered, ordered), picker);
+    expect(await state(original.orderId)).toEqual({ status: "picked", line: { qty_ordered: ordered, qty_picked: ordered } });
+  });
+
+  it("refuses a short pick on a line that was taken off the order", async () => {
+    const original = await order("confirmed", true);
+    const removed = original.lines.filter(line => line.sku_id === otherSkuId);
+    await setOrdered(original.orderId, 3);
+    await expect(runCommand("resolve_short_pick", short({ ...original, lines: removed }, 2), picker)).rejects.toMatchObject({ code: "conflict", message: CHANGED });
+  });
+
+  it("replays a finished pick or short pick after a later raise, and still takes both without the reviewed quantity", async () => {
+    const finished = { record_pick: pick, resolve_short_pick: short };
+    for (const command of ["record_pick", "resolve_short_pick"] as const) {
+      const original = await order("confirmed");
+      const requestId = crypto.randomUUID();
+      const execution = { requestId, correlationId: requestId };
+      const saved = await runCommand(command, finished[command](original, 3), picker, execution);
+      await setOrdered(original.orderId, 6);
+      expect(await runCommand(command, finished[command](original, 3), picker, execution)).toEqual(saved);
+      expect((await state(original.orderId)).line).toEqual({ qty_ordered: 6, qty_picked: null });
+      await runCommand(command, finished[command](original), picker);
+      expect((await state(original.orderId)).line).toEqual(command === "record_pick" ? { qty_ordered: 6, qty_picked: 3 } : { qty_ordered: 1, qty_picked: 1 });
+    }
   });
 
   it("keeps the frozen deposit price but lowers the order deposit and invoice after a three-to-two short pick", async () => {

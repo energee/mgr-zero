@@ -16,7 +16,7 @@ let submit: (event: { preventDefault(): void }) => void;
 const close = vi.fn();
 function Harness({ shortage }: { shortage: boolean }) {
   // ShortPickForm is a CommandForm around its form; PickForm is its form beside the (closed) Short sheet.
-  const element = shortage ? ShortPickForm({ snapshot: { order, line, locations: [] }, onClose: close }) : PickForm({ snapshot: { order, lines: [line], locations: [] } });
+  const element = shortage ? ShortPickForm({ snapshot: { order, line, locations: [] }, onClose: close, onChanged: () => {} }) : PickForm({ snapshot: { order, lines: [line], locations: [] } });
   const form = shortage ? element.props.children : element.props.children[0];
   if (shortage && !form.props.children.props.reasonValue) {
     form.props.children.props.onReason("Fictional shortage");

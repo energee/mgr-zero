@@ -5,7 +5,7 @@ import type * as ReactModule from "react";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), refresh: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one form; effects run once, after its first render.
@@ -16,7 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: harness.refresh }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
@@ -64,6 +64,7 @@ beforeEach(() => {
   tab = new Map();
   harness.run.mockReset();
   harness.setError.mockReset();
+  harness.refresh.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -183,4 +184,31 @@ it("does not bring back older entries after a later one could not be kept", () =
   form.onCarrier("Another truck");
   expect(notice(draw())).toContain("could not be kept");
   expect(tab.has(key)).toBe(false);
+});
+
+it.each(["wholesale", "taproom_transfer"])("reads a %s order again when its shipment is refused, not when the outcome is unknown (#2783)", kind => {
+  const current = { ...snapshot, order: { ...order, kind } } as ShippingSnapshot;
+  const stock = { ...available, stock: [lot("one", 9)], destinationBins: [{ id: "t", name: "t", location_id: "t" }] };
+  load(current, stock).submit();
+  const { onFailure } = harness.run.mock.calls[0][3];
+  onFailure({ kind: "unknown" });
+  expect(harness.refresh).not.toHaveBeenCalled();
+  onFailure({ kind: "definitive" });
+  expect(harness.refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps what was entered when a refused ship only finds other stock (#2783)", () => {
+  enter();
+  const view = draw(snapshot, { ...available, stock: [lot("one", 3), lot("two", 5)] });
+  expect(view).toMatchObject({ quantities: { a: "5" }, carrier: "Own truck" });
+  expect(notice(view)).toBe("");
+});
+
+it("starts over from the order's current lines when they changed while Ship was open (#2783)", () => {
+  enter();
+  const repicked = { ...snapshot, lines: [{ ...line, qty_ordered: 8, qty_picked: 8 }, { ...line, id: "b", sku_id: "other", qty_picked: 2 }] } as ShippingSnapshot;
+  draw(repicked);
+  const view = draw(repicked);
+  expect(view).toMatchObject({ quantities: { a: "8", b: "2" }, carrier: "" });
+  expect(notice(view)).toContain("changed since");
 });

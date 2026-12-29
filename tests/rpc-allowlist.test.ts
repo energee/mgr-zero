@@ -226,7 +226,7 @@ const AUTHENTICATED_RPCS = [
   "release_allocation(uuid,uuid)",
   "replace_format_bom(uuid,uuid,jsonb,uuid)",
   "replace_format_components(uuid,uuid,jsonb,uuid)",
-  "resolve_short_pick(uuid,uuid,numeric,text,text,uuid)",
+  "resolve_short_pick(uuid,uuid,numeric,text,text,uuid,numeric)",
   "return_shipment(uuid,jsonb,uuid,text,uuid,uuid,boolean,uuid)",
   "reorder_refused_delivery(uuid,uuid)",
   "reverse_inventory_movement(uuid,uuid,text,uuid)",

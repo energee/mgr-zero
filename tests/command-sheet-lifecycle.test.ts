@@ -87,7 +87,7 @@ const cases: Record<string, Case> = {
     type: body => body.onChange({ name: TYPED, alias: "" }), send: body => body.onSave(),
   },
   "Short pick": {
-    sheet: () => parentOpen ? ShortPickForm({ snapshot: orderShortPick, onClose: () => { parentOpen = false; } }) : null, body: inForm,
+    sheet: () => parentOpen ? ShortPickForm({ snapshot: orderShortPick, onClose: () => { parentOpen = false; }, onChanged() {} }) : null, body: inForm,
     type: body => body.onReason(TYPED),
   },
   "Recipe name": {

@@ -6400,7 +6400,7 @@ isOneToOne: false
 { Args: { "p_action": string,"p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
 "resolve_short_pick":
-{ Args: { "p_line": string,"p_order": string,"p_qty_picked": number,"p_reason": string,"p_request_id": string,"p_resolution": string }; Returns: Json
+{ Args: { "p_line": string,"p_order": string,"p_qty_ordered"?: number,"p_qty_picked": number,"p_reason": string,"p_request_id": string,"p_resolution": string }; Returns: Json
                            },
 "retire_pos_location_mapping":
 { Args: { "p_brewery": string,"p_external_location": string,"p_request_id": string }; Returns: Json

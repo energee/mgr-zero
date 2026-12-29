@@ -6,6 +6,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { pickCountDraftKey, reconcileShortPick } from "@/lib/mgr/pick-counts";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
@@ -14,7 +15,12 @@ import { Button } from "@/components/ui/button";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { shortPickNeeds, toShortPickViewProps, type ShortPickSnapshot } from "@/lib/mgr/short-pick-view";
 
-export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapshot; onClose: () => void }) {
+export function ShortPickForm({ snapshot, onClose, onChanged }: {
+  snapshot: ShortPickSnapshot; onClose: () => void;
+  /** Says on Pick that the order changed: the sheet goes away with its line when that line was removed. */
+  onChanged: (message: string) => void;
+}) {
+  const router = useRouter();
   const committed = useRef(false);
   const [saved, setSaved] = useState(false);
   const key = pickCountDraftKey(useCommandContext(), snapshot.order.id);
@@ -27,7 +33,7 @@ export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapsh
     <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
       if (needs || busy || committed.current) return;
-      void run("resolve_short_pick", { orderId: snapshot.order.id, lineId: snapshot.line.id, qtyPicked: Number(qty), reason, resolution: "adjust_down" },
+      void run("resolve_short_pick", { orderId: snapshot.order.id, lineId: snapshot.line.id, qtyPicked: Number(qty), ordered: Number(snapshot.line.qty_ordered), reason, resolution: "adjust_down" },
         () => {
           committed.current = true; setSaved(true);
           try { reconcileShortPick(sessionStorage, key, snapshot.line.id); }
@@ -36,6 +42,13 @@ export function ShortPickForm({ snapshot, onClose }: { snapshot: ShortPickSnapsh
             return;
           }
           onClose();
+        }, {
+          // The order may have changed while Pick was open: read it again, and the sheet shows the line as it is now.
+          onFailure: ({ kind, code, message }) => {
+            if (kind !== "definitive") return;
+            if (code === "conflict") onChanged(message);
+            router.refresh();
+          },
         });
     }}>
       <ShortPickView model={model} countedValue={qty} onCounted={setQty} reasonValue={reason} onReason={setReason}

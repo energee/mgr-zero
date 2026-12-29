@@ -92,6 +92,24 @@ const CHANGED = "This order's lines, pick, stock or bins changed since you enter
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before shipping.";
 
+/** The lines Ship is drawn from, as text to compare: which lines, how many ordered, how many picked. */
+function lineQuantities(lines: ShippingSnapshot["lines"]): string {
+  return JSON.stringify(lines.map(line => [line.id, line.qty_ordered, line.qty_picked]));
+}
+
+/** What Ship opens with: the lines and stock its choices are made against, and the choices it suggests for them. */
+function openShip(lines: ShippingSnapshot["lines"], available: ShipSources): { lines: string; basis: string; initial: ShipChoices } {
+  const qtys = Object.fromEntries(lines.map(line => [line.id, String(line.qty_picked ?? 0)]));
+  return {
+    lines: lineQuantities(lines), basis: shipBasis(lines, available),
+    initial: {
+      qtys, allocations: defaultShipAllocations(lines, qtys, available),
+      reasons: Object.fromEntries(lines.map(line => [line.id, line.short_reason ?? ""])),
+      carrier: "", tracking: "", invoiceTiming: "now",
+    },
+  };
+}
+
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
  *  past midnight ships on the new day. A transfer has no Shipped on. */
@@ -101,17 +119,17 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   const { busy, error, setError, run } = useCommandAction();
   const key = shipDraftKey(useCommandContext(), snapshot.order.id);
   // Fixed when the page loads: a later refresh of the stock must not vouch for choices made before it.
-  const [basis] = useState(() => shipBasis(snapshot.lines, available));
-  const [initial] = useState((): ShipChoices => {
-    const qtys = Object.fromEntries(snapshot.lines.map(line => [line.id, String(line.qty_picked ?? 0)]));
-    return {
-      qtys, allocations: defaultShipAllocations(snapshot.lines, qtys, available),
-      reasons: Object.fromEntries(snapshot.lines.map(line => [line.id, line.short_reason ?? ""])),
-      carrier: "", tracking: "", invoiceTiming: "now",
-    };
-  });
+  const [opened, setOpened] = useState(() => openShip(snapshot.lines, available));
+  const { basis, initial } = opened;
   const [choices, setChoices] = useState(initial);
   const [notice, setNotice] = useState<string | null>(null);
+  // A refused ship reads the order again. Choices made for other lines or counts cannot ship, so the page starts over.
+  if (opened.lines !== lineQuantities(snapshot.lines)) {
+    const reopened = openShip(snapshot.lines, available);
+    setOpened(reopened);
+    setChoices(reopened.initial);
+    setNotice(CHANGED);
+  }
   const { qtys, allocations, reasons, pickedDay, carrier, tracking, invoiceTiming } = choices;
   const today = breweryDate(timeZone);
   // The server drew this page without the tab's storage, so the kept choices come in after it loads.
@@ -181,6 +199,9 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       if (transfer) { router.push(`/orders/${snapshot.order.id}`); return; }
       const { invoice_id: invoiceId, warnings } = data as { invoice_id: string | null; warnings?: KegShortage[] };
       setResult(toShipmentDoneViewProps({ ...proposed, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
+    }, {
+      // The order may have changed while Ship was open: read it again, and the page opens the step it now needs.
+      onFailure: ({ kind }) => { if (kind === "definitive") router.refresh(); },
     });
   }}>
     {transfer

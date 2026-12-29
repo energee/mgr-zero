@@ -63,7 +63,7 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
     event.preventDefault();
     // model.reason withholds Done picking for a blank or out-of-range count (#433, #1484).
     if (committed.current || busy || needsCounts.length || model.reason) return;
-    void run("record_pick", { orderId: snapshot.order.id, picks: snapshot.lines.map(line => ({ lineId: line.id, qty: Number(qtys[line.id]) })) }, () => {
+    void run("record_pick", { orderId: snapshot.order.id, picks: snapshot.lines.map(line => ({ lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered) })) }, () => {
       committed.current = true; setSaved(true);
       try { retire(); }
       catch {
@@ -71,6 +71,9 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
         return;
       }
       router.push(pickDoneHref(snapshot.order, snapshot.lines, qtys));
+    }, {
+      // The order may have changed while Pick was open: read it again, and a changed line restarts at its new amount.
+      onFailure: ({ kind }) => { if (kind === "definitive") router.refresh(); },
     });
   }}>
     <PickView model={model} quantities={qtys} onQuantity={(id, value) => {
@@ -84,6 +87,6 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
       onShort={setShortId}
       onPrint={() => window.print()} submitting={busy} disabled={needsCounts.length > 0 || saved} messages={<><CommandFormMessage error={error ?? (needsCounts.length ? "Re-enter every line before saving." : draftError)} />{saved && error && <Link className="text-sm underline" href={pickDoneHref(snapshot.order, snapshot.lines, qtys)}>Continue to saved order</Link>}</>} />
   </form>
-  {shortLine && <ShortPickForm key={shortLine.id} snapshot={{ order: snapshot.order, line: { ...shortLine, qty_picked: Number(qtys[shortLine.id]) }, locations: snapshot.locations }} onClose={() => setShortId(null)} />}
+  {shortLine && <ShortPickForm key={shortLine.id} snapshot={{ order: snapshot.order, line: { ...shortLine, qty_picked: Number(qtys[shortLine.id]) }, locations: snapshot.locations }} onClose={() => setShortId(null)} onChanged={setError} />}
   </>;
 }
