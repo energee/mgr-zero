@@ -256,7 +256,7 @@ The guide leaves your app page, filters, and unsaved entries in the original tab
 The brewery name in the header is the brewery whose records you are looking at. Navigation has up to four sections: **Today**, **Beer**, **Work**, and **More**. Taproom has only **Today** and **Beer**. Pages your role cannot open are not shown. On a phone the sections are tabs along the bottom, and tapping one opens its main page. On a wider screen they sit in a left rail, which lists the pages of the section you are in; select another section to open its main page and see its pages. On a page outside your sections, such as **Changes to approve**, the rail shows only the section names. The toggle beside the brewery name collapses it to icons.
 
 - **Beer** opens **Finished goods**, **Weekly count**, **Tap board**, **Variance by brand**, **Cellar**, **Materials on hand**, and **Keg fleet**. Warehouse also sees [**Locations**](#locations), which Admin opens from **Settings**. Most rows carry a count: taproom SKUs below par, kegs on tap, occupied tanks, and kegs out at customers. Finished-goods shortages appear only on **Finished goods**, which opens Inventory. **Materials on hand** is where each material is edited and counted. For material shortages from planned work, open **More → Planning**.
-- **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, a sent or partially received purchase order past its expected day, and a packaging run still open after its planned day are marked **Overdue**. Late packaging runs show for Admin and Brewer. The full lists are **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Select **New order** (Admin and Sales) to start an order.
+- **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, and a sent or partially received purchase order past its expected day are marked **Overdue**. Admin and Brewer see planned brews and open packaging runs on **Today** and **Work** from their planned day. They are **Overdue** only from the next day in the brewery's time zone. The full lists are **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Select **New order** (Admin and Sales) to start an order.
 - **More** lists your setup and office pages: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Menu** (Admin and Warehouse), **Customers**, **Price groups**, **Compliance**, **Recipes**, **Vendors**, **Planning**, and **Settings**. [**Settings**](#settings) is Admin's one home for setup and connections, such as **Import**, **Sale channels**, **Locations**, **Team**, **Accounting** (QuickBooks), and **Point of sale** (Square). **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
 
 <Callout type="warn">
@@ -271,11 +271,11 @@ Work's lists show the Work tabs for your role beneath the heading. On a wider sc
 **Filter the queue.** Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work; multiple roles combine theirs.
 
 - **Sales:** order tasks.
-- **Brewer:** overdue readings, late packaging runs, and brews and tanks waiting to be reconciled.
+- **Brewer:** brews and packaging runs due today or overdue, overdue readings, and brews and tanks waiting to be reconciled.
 - **Warehouse:** order tasks, purchase orders and routes.
 - **Admin:** all available kinds.
 
-Only Admin and Warehouse can see purchase orders. Choose a filter to see just that kind of work; you see only filters your roles can use, and the browser remembers your choice on this device. A taproom transfer is an order. Stock transfers have their own list, not a queue filter. The **Packaging** filter, for Admin and Brewer, holds only runs still open after their planned day; every other run is on the **Packaging** page. When Work has no rows, or Orders is empty without a filter, Admin and Sales can select **New order** beneath the message.
+Only Admin and Warehouse can see purchase orders. Choose a filter to see just that kind of work; you see only filters your roles can use, and the browser remembers your choice on this device. A taproom transfer is an order. Stock transfers have their own list, not a queue filter. For future plans, open the full **Batches** or **Packaging** page. When Work has no rows, or Orders is empty without a filter, Admin and Sales can select **New order** beneath the message.
 
 **How fresh a list is.** While visible, **Orders** checks for changes every five seconds, and **New order** checks its customer, location and SKU options every 30 seconds. Checks pause in hidden tabs and resume when you return or reconnect. A slow or interrupted connection can delay them. On Orders, **Last checked** shows the most recent successful check, in the brewery's timezone, not your device's. **Updating** keeps existing data and your typed draft visible. A connection pause or failed refresh identifies **last-known data** rather than claiming it is current; failed reads offer **Try again**.
 
@@ -300,11 +300,12 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
   - **Admin and Sales:** buyer invoice questions with [**Answer**](#invoices), and refused beer from an **Invoice now** shipment with [**Return and credit**](#invoices).
   - **Admin and Warehouse:** refused beer from an **On delivery** shipment with [**Check in**](#deliveries).
   - **Admin and Warehouse:** **More than recorded** for extra stock found in a [taproom count](#taproom-counts), with **Check count**. These notices don't appear on Work.
-  - **Admin and Brewer:** a [packaging run](#packaging) that is still open after its planned day, marked **Packaging due** and **Overdue**, with **not started** or **started, not closed**. **View run** opens it. The row leaves when the run is closed, cancelled or moved to today or later. A run whose tank was emptied before its counts were entered shows only as **Packaging pending**.
+  - **Admin and Brewer:** a [planned batch](#batches) shows **Brew due** from its planned day. **View batch** opens it. It leaves the queue when brewed, cancelled or moved to a future day.
+  - **Admin and Brewer:** an open [packaging run](#packaging) shows **Packaging due** from its planned day, with **not started** or **started, not closed**. **View run** opens it. The row leaves when the run is closed, cancelled or moved to a future day. A run whose tank was emptied before its counts were entered shows only as **Packaging pending**.
   - **Admin, Sales and Warehouse:** **Shipped, not invoiced** for beer shipped with **Invoice on delivery** that is on no route. MGR raises that invoice when the stop is delivered, so without a route the customer is never billed. **Add to route** opens **New route** with the order ticked. Sales cannot plan routes, so their row says **View order**. The row leaves once the order is on a route.
   - **Admin and the assigned Warehouse driver:** [**Resume**](#deliveries) opens the next stop on a departed route that has not returned, once its delivery date arrives. If no driver is assigned, all Warehouse members see the row, but only an Admin can confirm or release the stop or return the route.
 
-  Rows are listed earliest due first; a row without a due time sorts last. Once an order's or route's date, or a reading's due time, has passed in the brewery's timezone, the row is marked **Overdue**. A dot on the icon marks a row needing attention. A fermentation reading shows **due 6:00 PM**, or **since 12:30 PM** once it passes, with the date when it falls on another day.
+  Rows are listed earliest due first; a row without a due time sorts last. Orders, routes, planned brews and packaging runs are marked **Overdue** the day after their due date in the brewery's time zone. A reading is **Overdue** as soon as its due time arrives. A dot on the icon marks a row needing attention. A fermentation reading shows **due 6:00 PM**, or **since 12:30 PM** once it passes, with the date when it falls on another day.
 
   An order's **Ships** is its requested ship day. Its **Amount** is the order amount before tax (ordered items at captured prices, one-way fees and keg deposits); a taproom transfer has none. Its detail can say **no ship date**, or:
 
@@ -1172,7 +1173,10 @@ The invoice then reads **Written off** and is no longer overdue. A partly paid i
 2. Enter the quantity coming back for each line. Leave unrelated lines blank or at zero.
    - Each line shows its shipped quantity and what remains allowed, for example *shipped 5 · 2 remaining to return*. Earlier credits reduce that allowance, and so does refused beer still awaiting **Return and credit**; use that refusal's form for the refused quantity. A line with zero remaining stays visible but cannot be returned again.
    - Beer accepts fractions to two decimal places. A quantity above the allowance is marked under that line at once, and any other bad quantity, such as a negative one, once you leave it. **Still needed** beside **Return shipment** names the line.
-   - On a keg deposit line, enter the whole number of kegs whose deposit you are refunding. Its allowance is reduced by earlier refunds, not by outstanding beer refusals.
+   - Returning a full keg fills in its matching deposit up to the remaining refund allowance. Review both credits in the preview. You can change the deposit, including to 0. Changing the beer quantity won’t overwrite a deposit you entered.
+   - If the deposit charged for that beer differs from the shipped keg’s pool or size, MGR leaves the deposit alone. A warning above **Return shipment** counts the kegs still missing a refund after any deposit you enter. Kegs shipped without a deposit charge need no refund and show no warning.
+   - On older invoices without a record of the shipped keg’s pool and size, MGR neither fills in the deposit nor warns you. Enter any deposit refund yourself.
+   - For a deposit-only refund, enter the whole number of deposits to refund. Earlier refunds reduce the allowance; outstanding beer refusals do not.
 3. If a beer line shipped from more than one bin or lot, split its returned quantity under **Original shipped source**. The source amounts must add up to the line quantity, and a source cannot return more than it shipped. Until they add up, **Return shipment** stays unavailable and names the beer, such as *Still needed: shipped source quantities that add up to 3 for Night Ferry Stout.* A line with one shipped source shows no boxes, because its whole quantity comes from that source. For any beer line, choose **Return to** and **Return to bin** (both required), and a reason. **Unsold** and **Wrong item** put the beer back as sellable stock at that location. **Damaged** puts it back and writes the same quantity to loss in the same step, so broken beer never lands on a pick list.
 4. Check the quantities, any split between sources, location, bins and reason, then select **Return shipment**. The saved return and its credit memo cannot be undone. To bill the beer again, create a new order.
 
@@ -1693,9 +1697,13 @@ MGR never guesses an alpha acid. A hop with no **Alpha acid**, a boil hop with n
 
 ### Batch size and packs [#batch-size-and-packs]
 
-**Batch size** is the batch the recipe is written for, in barrels. It is in the sentence under the recipe's name, as in *at 22 bbl*, or *no batch size yet*; select it to open **Recipe numbers**. It is optional and saved with **Save changes**. Each saved copy keeps its own batch size, so clearing the field saves the recipe without one. Amounts are still kept per barrel, so a batch of another size scales them as before. Until there is a batch size, the page says *Enter a batch size to see each amount for the batch.* A size in exponent notation, such as `1e1`, is marked at the field, shows no batch amounts, and stops the save until it is fixed or cleared.
+**Batch size** is the batch the recipe is written for, in barrels. It is in the sentence under the recipe's name, as in *at 22 bbl*, or *no batch size yet*; select it to open **Recipe numbers**. It is optional and saved with **Save changes**. Each saved copy keeps its own batch size, so clearing the field saves the recipe without one. A size in exponent notation, such as `1e1`, is marked at the field, shows no batch amounts, and stops the save until it is fixed or cleared.
 
-With a batch size, every row reads its amount for the batch. Without one, a row reads per barrel, such as *57.5 lb / bbl*. The recipe's water and salts are not per barrel, so they read the same either way.
+Changing the size from 15 to 30 bbl doubles the malt, hops, mash water, sparge water, salts and pre-boil volume. Check the totals under **Goes in on brew day**. Adjust water and salts in **Water** and the pre-boil volume in **Recipe numbers** before saving.
+
+Without a batch size, ingredient rows read per barrel, such as *57.5 lb / bbl*. Water, salts and pre-boil volume stay as entered and are marked **not scaled**. Entering the first size doesn't change those amounts. To scale from that size, close **Recipe numbers** before you change it again.
+
+On **Brew day**, a batch planned for 10 bbl from a 15 bbl recipe calls for 80 g of a 120 g salt addition. The amount you confirm comes off stock. Without a recipe size, the full 120 g stays on the plan. Changing the recipe does not change batches already brewed.
 
 - **Whole packs** read as a count in the material's **Sold by** word, such as *23 bags*, *1 bottle* or *1 pitch*, or against its pack size when it has no word, such as *19 × 50 lb*. The row also shows the amount in the material's unit, such as *88 lb* for *2 boxes*. A material counted in *each* whose pack is one unit shows only its count.
 - **Any other amount** reads in the material's unit, such as *968 lb*. Under 100, an amount that is not a whole number reads to three significant digits, such as *0.253 lb*. That is only how the page reads: the amount per barrel is saved as you entered it.
@@ -1779,7 +1787,7 @@ If saving is refused, the message shows above **Done pulling** and your entries 
 
 ### Brew day: log and record the brew [#brew-day]
 
-Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. Each stage heading shows how many of its ingredients you've confirmed, such as *2 of 4 confirmed*, and the recipe's target for it, such as *152 °F · 60 min · pH 5.3* for Mash or *180 °F · 20 min · 15 min rest* for Whirlpool. A stage the recipe sets nothing for shows no target. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Tap another stage's heading to open it.
+Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. A stage heading with ingredients shows how many you've confirmed, such as *2 of 4 confirmed*, unless **Ingredients pending** is on. Headings also show any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. When the recipe has a batch size, these volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Knockout opens instead when no ingredient is left to confirm, or when **Ingredients pending** is on. Tap another stage's heading to open it.
 
 Each ingredient sits in the stage the recipe gives it. Lines start from the saved Prep pulls, already confirmed. A line Prep left off starts at zero and unconfirmed. Before Prep is saved, every line starts at plan. Either way, its source is already chosen when the material sits in only one bin. A line pulled above or below plan reads *pulled …* before its plan. A short line is amber until you confirm it.
 
@@ -1795,9 +1803,11 @@ Process readings sit in their stage. All are optional, and a blank one stays unr
 | Lauter | **Sparge water gallons**, **Pre-boil barrels** |
 | Boil | **Boil minutes** |
 | Whirlpool | **Whirlpool °F**, **Whirlpool minutes**, **Whirlpool rest minutes** |
-| Knockout | **Knockout °F** |
+| Knockout | **Knockout °F** and **Starting gravity** |
 
 Knockout holds the facts you only know at the end of the brew. **Vessel** is the tank it knocked out into, and starts at the tank chosen on Prep. **Knockout barrels** must be above zero, with at most three decimal places, and starts at the planned barrels. It cannot exceed the vessel's capacity; the reason names the limit, such as *at most 25.5 bbl into FV1*. **Brewed on** starts at today. Once all three can be recorded, Knockout shows the loss baseline, such as *Knockout 22 bbl → FV-3*.
+
+**Starting gravity** is optional. Enter it in your gravity unit (for example, 12.5 °P or 1.050 SG). MGR saves it as the tank's first reading when you record the brew. For a backdated brew, the reading goes at the end of **Brewed on** in the brewery's time zone. MGR uses it for ABV and attenuation. Later brew turns leave it alone. To fix a mistake, [correct the reading](#correct-a-reading), not the brew turn. If you leave it blank, the first gravity you log becomes the starting gravity.
 
 If the ingredient sheet is missing, choose **Ingredients pending** on **Brew day** or **Add brew turn**. Record the vessel, knockout barrels, brew date and any process readings. The tank fills and you can log fermentation readings immediately. No ingredients come out of stock, including any saved Prep pulls. Enter the actual use later [on this turn](#after-the-brew), not as another brew.
 
@@ -1809,7 +1819,7 @@ When nothing was actually used, choose **Confirm no ingredients used** instead. 
 2. every amount is a number at zero or above, and every line pulled above zero has a source;
 3. the lines pulled from each lot and bin together fit what it holds;
 4. something is pulled, or **Confirm no ingredients used** is on;
-5. Knockout has a vessel, barrels above zero and a brew date.
+5. Knockout has a vessel, barrels above zero, a brew date and either a valid **Starting gravity** or a blank gravity field.
 
 **Record brew day** freezes the plan, stamps the brew date and opens the vessel's occupancy. Unless ingredients are pending, it takes confirmed amounts out of their lots and bins. The whole action is refused, with the message above the button, when:
 
@@ -1820,7 +1830,9 @@ When nothing was actually used, choose **Confirm no ingredients used** instead. 
 
 Changing an amount on Brew day doesn't change the Prep list.
 
-The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount is converted to the unit its material is stocked in, so 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**. An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then add it with **Add ingredient** in that turn's [**Correct turn**](#after-the-brew).
+The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount scales to the planned barrels before conversion to stock units, so a planned 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Without a recipe batch size, the **not scaled** notice means water, salts and pre-boil volume stay as entered. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**.
+
+An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then add it with **Add ingredient** in that turn's [**Correct turn**](#after-the-brew).
 
 **Later, in cellar** follows the stages, with the same list as Prep. Brew day has no **Add ingredient**, and you can't swap in a different material.
 
@@ -1835,6 +1847,8 @@ If the plan, the recipe or the saved Prep pulls changed in the meantime, the ing
 If **Record brew day** gets no answer, your entries stay on the page but are locked until you settle the request in **Unresolved requests**. See [Recover an uncertain form submission](#recover-an-uncertain-form-submission). If the brew was recorded after all, the page shows the recorded batch instead. Once the brew is recorded, MGR clears what it kept.
 
 ### After the brew [#after-the-brew]
+
+On **Add brew turn**, the **Pinned recipe plan** scales water additions to the knockout barrels you enter. On **Reconcile ingredients** and **Correct turn**, the **Frozen recipe plan** shows the original recipe dose with its batch size, not the amount used. Without a recipe size the dose is marked *not scaled*. Enter actual use in stock units.
 
 **Reconcile ingredients.** Admins and brewers can follow the **Ingredients pending** reminder on Today or open the batch, and choose **Reconcile ingredients** for the matching turn.
 
@@ -2075,6 +2089,8 @@ A run without a tank shows **Source tank** and **Start run** on its page: choose
 
 A closed run shows its **Source** tank, **Planned** date and the day it **Closed**, then its committed **Lot**, **Packaged on**, **Barrels drawn**, **Actual outputs**, and **Material record history**. Actual quantities come from the saved close or latest output correction, not the plan; a missing recorded value says **Not recorded**. A run closed with no packaging materials shows **No packaging materials.** in its history and offers no material correction. **Correct material actuals** requires a reason and appends a replacement record with exact reversals of the previous usage and loss. Its **Materials** list has the same rows as the close form, and each row shows what its source holds after the reversal. Check **Still needed** for a missing reason or incomplete actuals. Used and lost quantities together cannot exceed the stock available at that source after reversal. It preserves the original record, finished output quantities and tank draw. Correction is refused after finished goods are sold, transferred, repacked or adjusted, after batch completion, or when a filed report depends on the run.
 
+Above **Close packaging run** and on the closed run, **Packaged** shows how much beer went into packages. **Drawn but not packaged on this run** is the difference from **Barrels drawn**, not the beer left in the tank or the batch’s remaining loss. **Record additional packaging** can reduce that loss without changing the original run’s figures. If you lost beer at the filler, enter the full draw including that loss. Check the counts and draw if the packaged volume exceeds the draw.
+
 **Correct counts** on a closed run fixes a mistaken finished count or **Barrels drawn**. Admin, Brewer and Warehouse can use it. It does not reopen the run. It lists every planned SKU with its recorded count, and starts from what is recorded. Change the counts that are wrong, check **Barrels drawn**, and enter a **Correction reason**. Changing a count does not change **Barrels drawn** for you. The replacement stock goes to the bin the run was closed into. A run that never made stock asks for a **Finished goods location** and **Finished goods bin** instead. Select **Correct counts** to save. The original count stays in history, its stock is exactly reversed, and replacement stock is dated to the original **Packaged on** day on the same lot. The lot balance, finished stock, batch packaged volume, compliance production and tank draw all reflect the correction. Packaging material actuals stay unchanged; use **Correct material actuals** if they were wrong too. If someone else corrected the run after you opened it, your correction is refused; reload and check the new counts. The history of earlier counts is available from [output correction history](/docs/api/packaging#get_packaging_output_corrections).
 
 **Correct counts** is not shown on a **Reconcile packaging** or **Record additional packaging** run, on a historical run recorded without stock, or once the batch is completed. While a tank awaits reconciliation, it is also hidden on earlier runs from that tank stay.
@@ -2262,11 +2278,11 @@ For **Mark sent**, choose how it went out, **From my mail client** or **Phoned, 
 
 **Receive an order.** A sent order's page is the receiving form.
 
-1. Choose the location and bin everything lands in and the received date. The bin starts on the one holding the most of the order's first material still due, or on the first location's first bin when none is on hand.
+1. Check **Received into**, **Bin** and the received date. MGR looks down the lines still due for the first material with stock and suggests the bin holding the most of it. If none has stock, choose a location and bin. With just one location, MGR fills it in and selects its first bin.
 2. For each line still due, type what you **counted**. It starts at the full quantity still due: if 60 lb are due and you enter 15 lb, 45 lb remain open. Over and short are both allowed and both recorded.
 3. For a lot-tracked line, enter the **lot code off the package**, an optional best-by date and an optional **Crop year**. The code is prefilled from the **Expected lot** shown beside the ordered amounts. If the vendor shipped another lot, type what the box says.
-4. Check the **Unit cost ($)** and the preview, which shows counted base-unit quantities and over/short differences.
-5. Select **Receive purchase order**. It writes the receipt, its lines, the lots, and receipt movements into that bin in one step.
+4. Check the **Unit cost ($)** and **Receipt preview**. The preview shows the location and bin for the whole delivery, counted base-unit quantities and over/short differences.
+5. Select **Receive purchase order**. It writes the receipt, its lines, the lots, and receipt movements into that bin in one step. The saved receipt shows the location and bin under **Received into**.
 
 A line left blank is not part of this receipt, and its cost and lot details are inactive until you enter a count again. A count of 0 records that line as short, with no lot code or lot, but only beside a line counted above zero. A receipt of only zeros records nothing, so **Still needed** asks for *a count above zero on at least one line*. It also names a line with a negative or non-number count, and a missing location, bin, received day, or lot code.
 
@@ -2793,7 +2809,7 @@ Some channels cannot be removed, so their rows have no **Delete**. The **Delete*
 
 *Everyone. Only Admin sets the brewery default; the personal preference is yours alone.*
 
-Your gravity unit only changes how gravity is shown and typed: in the fermentation reading form and log, and in the predicted OG and FG on a recipe. Your readings are not changed. It is the only unit you choose.
+Your gravity unit only changes how gravity is shown and typed: in **Starting gravity** at Knockout, in the fermentation reading form and log, and in the predicted OG and FG on a recipe. Your readings are not changed. It is the only unit you choose.
 
 - **Brewery default**: Admin sets it under **Settings → Production defaults → Gravity unit**. Everyone here sees it unless they choose their own.
 - **Your own**: under **Me → Gravity unit**, choose **Plato (°P)**, **Specific gravity (SG)**, or **Use brewery default**. Below it, one reading is shown in the unit you see, such as *A reading of 12.5 °P shows as 1.050 SG.*
@@ -2825,7 +2841,7 @@ Clear both times to follow the brewery's quiet hours, in the brewery’s timezon
 
 The page shows **Saving…** while a request is pending and **Saved** only after that setting saves. Editing it hides **Saved** until the values match the save again. Saving a reminder switch never saves a quiet-hours draft. Failed or uncertain requests keep their error and saved-request recovery.
 
-**App Home** shows a **Today** queue for your role with up to 20 current items, the work your role can also get as a chat reminder. Your MGR Today tab lists more, such as picked orders to ship, late packaging runs and beer shipped but not invoiced.
+**App Home** shows a **Today** queue for your role with up to 20 current items, the work your role can also get as a chat reminder. Your MGR Today tab lists more, such as picked orders to ship, brews and packaging runs due or overdue, and beer shipped but not invoiced.
 
 - Admin sees all live items, except the next stop on a route assigned to another driver. **Today** in MGR still shows Admin those stops.
 - Sales sees submitted orders to review and buyer questions about invoices.

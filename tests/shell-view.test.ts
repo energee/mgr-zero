@@ -326,8 +326,20 @@ describe("Work view", () => {
     expect(overdue("2026-12-10T13:30:00Z")).toBeUndefined();
     expect(overdue(null)).toBeUndefined();
   });
+  it("keeps brews and runs on time until the next brewery day", () => {
+    const rows = (["batches", "runs"] as const).map(kind => ({
+      kind, id: kind, batchId: kind === "batches" ? "b1" : undefined, label: kind, detail: "planned Dec 9, 2026", href: `/${kind}`, verb: "View", tone: "info" as const, dueAt: "2026-12-09T05:00:00Z",
+    }));
+    const planned = workFromQuery(rows, ["batches", "runs"], { ...CLOCK, now: new Date("2026-12-10T04:59:59Z") });
+    const late = workFromQuery(rows, ["batches", "runs"], { ...CLOCK, now: new Date("2026-12-10T05:00:00Z") });
+    for (const row of planned.rows) {
+      expect(row.overdue).toBeUndefined();
+      expect(row.warning).toBe(false);
+    }
+    expect(late.rows).toMatchObject([{ overdue: true, warning: true }, { overdue: true, warning: true }]);
+  });
   it("marks a packaging run Overdue, as Today and the Packaging list do", () => {
-    const run = { kind: "runs" as const, id: "run1", label: "RUN-0007 · Hazy IPA", detail: "planned Dec 9, 2026 · not started", href: "/packaging/run1", verb: "View run", tone: "attention" as const, dueAt: "2026-12-09T05:00:00Z" };
+    const run = { kind: "runs" as const, id: "run1", label: "RUN-0007 · Hazy IPA", detail: "planned Dec 9, 2026 · not started", href: "/packaging/run1", verb: "View run", tone: "info" as const, dueAt: "2026-12-09T05:00:00Z" };
     const model = workFromQuery([run], ["runs"], CLOCK);
     expect(model.rows[0].overdue).toBe(true);
     expect(filterWorkRows(model, "runs")).toHaveLength(1);

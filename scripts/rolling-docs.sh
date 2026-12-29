@@ -35,21 +35,18 @@ if [ "$operation" = prepare ]; then
         exit 1
       }
     done < "$RUNNER_TEMP/pending-paths"
-    # Daily triage can still review a ticket against dev and save a validated
-    # artifact. Detect conflicts before applying any part of the pending PR.
-    if [ "${DAILY:-false}" = true ]; then
-      # Match the path-based patch below: a moved page is a delete/edit conflict.
-      git merge-tree --write-tree -X no-renames HEAD "$sha" >/dev/null || {
-        status=$?
-        [ "$status" = 1 ] || exit "$status"
-        message="Pending documentation PR #${open%%:*} conflicts with dev. Daily triage will use dev and save any validated correction as an artifact only. Resolve the PR conflict before publishing."
-        echo "::warning::$message"
-        echo "$message" >> "$GITHUB_STEP_SUMMARY"
-        tree=$(git rev-parse 'HEAD^{tree}')
-        printf 'publishable=false\ntree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
-        exit 0
-      }
-    fi
+    # Check before staging any part of the PR. Like the patch below, treat a
+    # moved page as a delete/edit conflict, not a new destination for edits.
+    git merge-tree --write-tree -X no-renames HEAD "$sha" >/dev/null || {
+      status=$?
+      [ "$status" = 1 ] || exit "$status"
+      message="Pending documentation PR #${open%%:*} conflicts with dev. This run will review dev and save any validated correction as an artifact only. Resolve the PR conflict and reconcile saved patches against current dev by hand. Do not rerun the old merge event."
+      echo "::warning::$message"
+      echo "$message" >> "$GITHUB_STEP_SUMMARY"
+      tree=$(git rev-parse 'HEAD^{tree}')
+      printf 'publishable=false\ntree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
+      exit 0
+    }
     git diff --no-renames --binary "HEAD...$sha" | git apply --3way --index --allow-empty
   fi
   # Validate the model's delta against the staged tree; publish the combined diff against dev.

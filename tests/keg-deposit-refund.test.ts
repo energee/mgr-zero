@@ -78,6 +78,10 @@ describe("keg deposit refund credit memo", () => {
     const deposit = await admin.from("invoice_lines").select("keg_pool_id").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single();
     expect(deposit.error).toBeNull();
     expect(deposit.data!.keg_pool_id).not.toBe(replacement.id);
+    const sales = await makeStaffCtx(f.brewery.id, "sales");
+    expect(await runCommand("get_invoice_return_sources", { invoiceId }, sales)).toEqual([
+      expect.objectContaining({ sku_id: f.keg.skuId, shell: expect.objectContaining({ pool_id: replacement.id, keg_size: "half_bbl" }) }),
+    ]);
     const line = await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId).eq("kind", "sku").single();
     expect(line.error).toBeNull();
     await runCommand("return_shipment", { invoiceId, locationId: f.source.id, reason: "unsold", lines: [{ invoiceLineId: line.data!.id, qty: 1 }] }, f.adminCtx);

@@ -243,7 +243,8 @@ One new migration adds the reason `label_order_due`. It does not wait for Phase 
 - A draft, a late delivery or a short order does not clear a remaining gap.
 - Decide on purpose whether Slack sends it. The Slack scan reads
   `private.today_candidates`. A reason only Today and Work show goes in
-  `public.get_late_work_items` (`20261224090400_today_late_work.sql`).
+  `public.get_due_work_items` (`20261228000200_today_production_due.sql`).
+  Keep the previous reader working during migration-first deployments.
 
 ## Not in this plan: shipping
 

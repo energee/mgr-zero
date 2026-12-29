@@ -13,8 +13,8 @@ import { formatDate } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 
 export type TodayItem = {
-  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "packaging_overdue" | "shipped_not_invoiced" | "taproom_excess";
-  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "packaging_run" | "taproom_count_line";
+  reason: "submitted_order" | "pick_due" | "ship_due" | "restock_due" | "delivery_next" | "refused_return" | "refused_credit" | "fermentation_reading_overdue" | "invoice_question" | "packaging_pending" | "ingredients_pending" | "brew_due" | "packaging_overdue" | "shipped_not_invoiced" | "taproom_excess";
+  subjectType: "order" | "delivery" | "occupancy" | "invoice" | "brew_record" | "batch" | "packaging_run" | "taproom_count_line";
   subjectId: string;
   /** For a taproom_count_line, subjectId names the bucket; countId opens its receipt. */
   countId?: string;
@@ -40,7 +40,7 @@ type Row = {
 
 defineQuery({
   name: "get_today",
-  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, packaging runs still open after their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)",
+  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)",
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
@@ -53,9 +53,9 @@ defineQuery({
     if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
     // Pending packaging is Today-only. Keep it out of the shared Slack scan.
     // An occupancy-specific read is the Reading page, not the whole queue.
-    const [due, late, pending, excesses] = await Promise.all([
+    const [shared, work, pending, excesses] = await Promise.all([
       unwrap(query) as Promise<Row[]>,
-      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_late_work_items", clock)) as Promise<Row[]>,
+      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
       !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "brewer"])
         ? runCommand("list_late_packaging_sources", {}, ctx) as Promise<LatePackagingSource[]>
         : Promise.resolve([]),
@@ -64,7 +64,7 @@ defineQuery({
         : [],
     ]);
     // Each read is already earliest due first with undated rows last; keep that order across both.
-    const rows = [...due, ...late].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
+    const rows = [...shared, ...work].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
     // Uninvoiced beer links to Add to route; someone who cannot plan routes gets the order instead.
     const hrefFor = (r: Row) => r.reason === "shipped_not_invoiced" && !canRun(ctx, "save_route") ? `/orders/${r.subject_id}` : r.href;
     const items: TodayItem[] = rows.map((r) => ({

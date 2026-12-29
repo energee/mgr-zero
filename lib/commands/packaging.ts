@@ -652,7 +652,7 @@ defineQuery({
 
 defineQuery({
   name: "get_packaging_run",
-  description: "One packaging run with planned and recorded actual outputs (each with its SKU's barrels per unit, null when the format has no volume) and its committed lot identity and packaging dates. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none",
+  description: "One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none",
   input: z.object({ runId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const run = (await unwrap(ctx.db.from("packaging_runs").select(RUN_COLUMNS)
@@ -663,7 +663,7 @@ defineQuery({
       brandNames(ctx, [run.brand_id]),
       runSources(ctx, [run.occupancy_id]),
       unwrap(ctx.db.from("packaging_run_outputs")
-        .select("id, sku_id, qty_planned, qty_actual")
+        .select("id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl)")
         .eq("brewery_id", ctx.breweryId).eq("run_id", i.runId).order("id")).then((r) => r ?? []),
       runLot(ctx, i.runId),
     ]);
@@ -690,13 +690,15 @@ defineQuery({
         vessel_name: run.occupancy_id ? vessels.get(run.occupancy_id)?.name ?? null : null,
         ...(!run.closed_at && !run.cancelled_at && run.occupancy_id && vessels.get(run.occupancy_id)?.pending && { packaging_pending: true }),
       },
-      outputs: rows.map((o) => ({
-        id: o.id as string, sku_id: o.sku_id as string,
-        qty_planned: Number(o.qty_planned), qty_actual: o.qty_actual === null ? null : Number(o.qty_actual),
-        sku_name: skuNames.get(o.sku_id as string) ?? null,
-        whole: kegSkus.has(o.sku_id as string),
-        bbl_per_unit: bblPerUnit.get(o.sku_id as string) ?? null,
-      })).sort((a, b) => (a.sku_name ?? "").localeCompare(b.sku_name ?? "")), // Replacing outputs gives them new ids.
+      outputs: rows.map((o) => {
+        const perUnit = bblPerUnit.get(o.sku_id) ?? null;
+        const qty = o.qty_actual === null ? null : Number(o.qty_actual);
+        return {
+          id: o.id, sku_id: o.sku_id, qty_planned: Number(o.qty_planned), qty_actual: qty,
+          sku_name: skuNames.get(o.sku_id) ?? null, whole: kegSkus.has(o.sku_id),
+          bbl_per_unit: perUnit, bbl: qty === null ? null : outputBbl(o.movement?.bbl ?? null, qty, perUnit),
+        };
+      }).sort((a, b) => (a.sku_name ?? "").localeCompare(b.sku_name ?? "")), // Replacing outputs gives them new ids.
     };
   },
 });

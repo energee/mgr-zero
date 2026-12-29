@@ -9,7 +9,7 @@ import { formatDate } from "@/lib/date-format";
 import { PackagingMaterialActuals } from "./packaging-materials";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import type { PackagingActualDraft } from "@/lib/mgr/packaging-actuals";
-import { countCorrectionReason, packagingCloseReason, type PackagingCloseFieldsModel, type PackagingCountCorrectionModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
+import { countCorrectionReason, packagingBalance, packagingCloseReason, type PackagingCloseFieldsModel, type PackagingCountCorrectionModel, type ClosePackagingRunViewModel } from "@/lib/mgr/close-packaging-run-view";
 import { packageQtyError } from "@/lib/mgr/schedule-packaging-run-view";
 
 export function ClosePackagingRunView({
@@ -109,6 +109,7 @@ export function PackagingCloseFields({ model, disabled, retry, addable = [], onA
     </div>
     <PackagingMaterialActuals plan={model.plan} rows={model.actuals} locations={model.locations} bins={model.bins} disabled={disabled} onChange={onActual} onAdd={onAdd} onRemove={onRemove} />
     {messages}
+    {model.outputs.every(row => row.qty.trim() && !packageQtyError(row.qty, row.whole)) ? E.info(packagingBalance(model.packagedBbl, model.bblDrawn)) : null}
     {E.pin(<IrreversibleSubmit label={retry ? "Retry unchanged close" : "Close packaging run"} type="button" reason={reason} disabled={disabled && !retry} onClick={onSubmit} />)}
   </div>;
 }

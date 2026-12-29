@@ -7,12 +7,13 @@ description: "A member's work list, notifications, search and chat."
 of a fixed moment. Pass `occupancyId` to check just that tank occupancy. The
 result is empty if no reading is overdue or the caller cannot see it.
 
-These reasons appear on Today and Work and are never sent to chat:
+These reasons appear on Today and Work and are never sent as chat notifications:
 
 | Reason | Who sees it | When |
 | --- | --- | --- |
 | `ingredients_pending` | Admin, Brewer | Each outstanding brew turn, until it is reconciled, even after batch completion. `subjectType` is `brew_record`, `subjectId` is the revision ID and `href` opens the batch. |
-| `packaging_overdue` | Admin, Brewer | A packaging run still open after its planned day. `subjectType` is `packaging_run`, `href` opens the run and `dueAt` is the start of the planned day. Work lists it under `runs`. |
+| `brew_due` | Admin, Brewer | A batch from its planned day until it is brewed, closed or cancelled. `subjectType` is `batch`, `subjectId` is the batch ID and `href` opens it. `dueAt` is the start of the planned day. Work lists it under `batches`. |
+| `packaging_overdue` | Admin, Brewer | A packaging run still open from its planned day until it is closed or cancelled. A run whose tank is awaiting reconciliation is not listed here. `subjectType` is `packaging_run`, `href` opens the run and `dueAt` is the start of the planned day. Work lists it under `runs`. |
 | `shipped_not_invoiced` | Admin, Sales, Warehouse | Beer shipped with invoice timing `on_delivery` that has no invoice and is on no route. `dueAt` is null. `href` adds the shipment to a new route, or opens the order for a caller who cannot plan routes. |
 | `refused_credit` | Admin, Sales | A refusal on an invoice-at-ship shipment, always due, even after the route returns, until those units are physically returned and credited. `href` opens the invoice return and carries `refusedDeliveryId`. Work lists it under Orders. |
 | `refused_return` | Admin, Warehouse | A refusal on an on-delivery shipment that still needs check-in. |
@@ -23,8 +24,11 @@ dated work.
 
 Some rows carry extra fields:
 
-- `taproom_excess` appears only on Today for Warehouse and Admin, not in
-  `list_work` or chat. Its `subjectId` identifies the count line. Pass its
+- `taproom_excess` rows come from `get_today` only, and only for Warehouse and
+  Admin. Each taproom's latest saved count supplies them. `list_work` leaves
+  them out, and chat notifications never send them. Every Admin or Warehouse
+  reader of `get_today` gets them, including the chat agent and MCP `run_query`;
+  other roles do not. Its `subjectId` identifies the count line. Pass its
   `countId` to `get_taproom_count` to read the saved receipt.
 
 - An order carries `amountCents`, its amount before tax. It is null for other
@@ -311,7 +315,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom
 
-Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, packaging runs still open after their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)
+Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -376,7 +380,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Not a full document list: it has only the packaging runs still open after their planned day, and stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
+Work queue: Today's tasks except taproom excess notices, plus open purchase orders and routes the caller may open, sorted by due date. Planned brews and open packaging runs appear from their planned day. Stock transfers are in their own list. Purchase-order rows include poNumber (formatted PO ID) and supplierName alongside the combined label.
 
 Takes no input.
 

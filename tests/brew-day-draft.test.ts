@@ -48,6 +48,7 @@ const pull = (ingredient: string, lot: string, qty: number): BrewPull => ({ ...s
 function page({ lines = [malt, hops], pulls = [] as BrewPull[], sources = [stock("m", "one"), stock("m", "two"), stock("h", "one")] } = {}): BrewTimelineViewModel {
   return {
     title: "B-0012 · Pils", vesselId: "fv1", targets: {}, later: [], initialBbl: "10", brewedOn: "2026-12-26", process: {}, sources,
+    startingGravity: { text: "", unit: "plato" },
     vessels: [{ id: "fv1", name: "FV1", kind: "fermenter", capacity_bbl: 20 }, { id: "fv2", name: "FV2", kind: "fermenter", capacity_bbl: 20 }],
     ingredients: brewIngredients({ ingredients: lines }, pulls, sources, 10),
   };
@@ -108,6 +109,21 @@ it("brings back readings, confirmations, amounts, vessel, barrels and date after
   expect(model).toEqual({ ...planned, process: readings, ingredients: pulled(planned), confirmEmpty: false, vesselId: "fv2", initialBbl: "9.5", brewedOn: "2026-12-24" });
   expect(notice).toContain("Restored what you had entered");
   expect(notice).toContain("Start over");
+});
+
+it("restores a starting gravity with the unit it was typed in", () => {
+  load();
+  enter({ startingGravity: { text: "12.5", unit: "plato" } });
+  expect(load({ ...planned, startingGravity: { text: "", unit: "sg" } }).model.startingGravity).toEqual({ text: "12.5", unit: "plato" });
+});
+
+it("uses the new unit after clearing gravity while keeping other entries", () => {
+  load();
+  enter({ startingGravity: { text: "12.5", unit: "plato" } });
+  enter({ startingGravity: { text: "", unit: "plato" } });
+  enter({ initialBbl: "9" });
+  const startingGravity = { text: "", unit: "sg" } as const;
+  expect(load({ ...planned, startingGravity }).model).toMatchObject({ initialBbl: "9", startingGravity });
 });
 
 it("keeps nothing and says nothing until something is entered, or once it is put back", () => {

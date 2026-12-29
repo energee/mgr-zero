@@ -38,7 +38,13 @@ const newRecipeShape = z.object({
   requestId: z.string().optional(),
 });
 type NewRecipe = z.infer<typeof newRecipeShape>;
-const keptDraft = z.object({ baseVersionId: z.string().nullable(), draft: draftShape, newRecipe: newRecipeShape.optional() });
+// The resize basis survives a reload but is not itself a change to the recipe (shouldKeepDraft).
+const keptDraft = z.object({
+  baseVersionId: z.string().nullable(), newRecipe: newRecipeShape.optional(),
+  draft: draftShape.extend({
+    resizeBasis: z.object({ batchBbl: z.string(), preBoil: z.string(), water: draftShape.shape.water }).optional(),
+  }),
+});
 type DraftStorage = Pick<Storage, "setItem">;
 
 /** A kept draft is private to this actor, brewery, recipe and browser tab. A recipe not created yet has no id: "new". */

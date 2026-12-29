@@ -24,10 +24,8 @@ export type PoLine = {
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
 
-/** `today` is the brewery's day (breweryToday on the server page), the received-on default.
- *  `onHand` is the PO's first open material by bin (get_material_on_hand): the
- *  receipt starts on the bin holding the most of it, as a count does (#1507). */
-export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model, correctionReceiptId }: { correctionReceiptId?: string; poId: string; lines: PoLine[]; locations: Location[]; bins: Bin[]; onHand: { location_id: string; bin_id: string; qty: number | string }[]; today: string; model: ReceivePoViewModel }) {
+/** `today` is the brewery's day (breweryToday on the server page), the received-on default. */
+export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model, correctionReceiptId }: { correctionReceiptId?: string; poId: string; lines: PoLine[]; locations: Location[]; bins: Bin[]; onHand: { material_id: string; location_id: string; bin_id: string; qty: number | string }[]; today: string; model: ReceivePoViewModel }) {
   const router = useRouter();
   const mode = receiveMode(model.state);
   const correcting = mode === "correct";
@@ -42,7 +40,18 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const [costs, setCosts] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, dollarsInput(line.unit_cost_cents)])));
   const [reason, setReason] = useState("");
   const [closureReason, setClosureReason] = useState("");
-  const [start] = useState(() => correcting ? { locationId: model.locationId ?? "", binId: model.binId ?? "" } : countDefaultBin(onHand, locations, bins));
+  const [start] = useState(() => {
+    if (correcting) return { locationId: model.locationId ?? "", binId: model.binId ?? "" };
+    // Compare quantities only within one material. Counts may fall back to the first location; receipts may not.
+    const stock = Map.groupBy(onHand, row => row.material_id);
+    for (const line of open) {
+      const rows = stock.get(line.material_id);
+      if (rows?.some(row => Number(row.qty) > 0 && locations.some(location => location.id === row.location_id))) {
+        return countDefaultBin(rows, locations, bins);
+      }
+    }
+    return locations.length === 1 ? countDefaultBin([], locations, bins) : { locationId: "", binId: "" };
+  });
   const [locationId, setLocationId] = useState(start.locationId);
   const binsHere = bins.filter(bin => bin.location_id === locationId);
   const [binId, setBinId] = useState(start.binId);

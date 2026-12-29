@@ -127,8 +127,8 @@ export const EMPTY_WATER: WaterDraft = { targetProfileId: "", sourceProfileId: "
 export const WATER_VOLUME_UNITS = ["gal", "L"] as const;
 /** A typed volume times `factor`, rounded to `digits` places. Empty or unreadable text comes back as typed, so the
  *  field's own check names the problem. */
-const scaledVolume = (text: string, factor: number, digits: number) =>
-  text.trim() === "" || !Number.isFinite(Number(text)) ? text : String(Number((Number(text) * factor).toFixed(digits)));
+export const scaledVolume = (text: string, factor: number, digits: number) =>
+  !isNumber(text) ? text : String(Number((Number(text) * factor).toFixed(digits)));
 /** Typed liters as the gallons a recipe stores: two places, the column's scale. */
 export const waterGallons = (liters: string) => scaledVolume(liters, 1 / LITERS_PER_GALLON, 2);
 /** Stored gallons as liters to one place. A hundredth of a gallon is 0.04 L, so liters typed to a tenth read back unchanged. */

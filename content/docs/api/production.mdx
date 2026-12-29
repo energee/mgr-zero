@@ -25,7 +25,13 @@ ranges:
 
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
 `version.batch_bbl`, or `null`; it is never copied from the previous version. Ingredient amounts stay
-per barrel in `perBblQty`.
+per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
+`process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
+
+`get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by
+`batch.planned_bbl / plan.version.batch_bbl` before converting additions to stock units. Without
+a recipe batch size, keep the totals unchanged and mark them as not scaled. `record_brew_day`
+consumes the confirmed actuals, not the recipe totals.
 
 A recipe that starts from a base recipe is a final recipe. Set the base with `baseRecipeId` on
 `create_recipe`, or with `set_recipe_base` while the recipe has no version. A final recipe has no brew
@@ -44,6 +50,8 @@ For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zer
 `confirmEmpty: true`. If usage is unknown, send `ingredientsPending: true` and omit `actuals` and
 `confirmEmpty`. This opens or tops up the tank and records the process without deducting materials. Use
 the returned occupancy for readings. Do not send a second brew turn to add ingredients.
+
+`startingGravityPlato` is the starting gravity in °P (Plato). Send it only on the first brew turn, while the batch has no brew day yet. A later turn that sends it is refused with `Starting gravity belongs to the first brew turn only.` The brew turn and the reading are saved in one transaction with one replay key. The reading is dated the end of `brewedOn` in the brewery's time zone, or now if that is earlier, and never before the tank opens. Omit the field to save no reading. To correct it, void the reading as described under [Correct a fermentation reading](#correct-a-fermentation-reading).
 
 `get_brew_record` keeps the original `ingredients_pending` flag in history. Only a flagged revision with
 no later record pointing to it through `corrects_id` is outstanding. Reconcile it with
@@ -77,7 +85,7 @@ refuses unless `confirmInTankBbl` equals the previewed `inTankBbl`. That beer is
 tank volume changes after review, completion refuses with the new figures; review and confirm again.
 Smaller residue needs no confirmation. Completion has no reopening or undo.
 
-### Correct a fermentation reading
+### Correct a fermentation reading [#correct-a-fermentation-reading]
 
 A fermentation reading is not edited. Void it with `void_fermentation_reading`:
 the reading stays in the log, marked voided with its reason, and no gravity,
@@ -529,7 +537,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Record a brew turn and its process, opening or topping up its tank. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
+Record a brew turn and its process, opening or topping up its tank. Only the first turn can include startingGravityPlato, saved as the tank's first reading. Confirm actual ingredients or mark them pending for later reconciliation without consuming stock.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -540,6 +548,7 @@ Record a brew turn and its process, opening or topping up its tank. Confirm actu
 | `actuals` | array of object | no |
 | `process` | object | no |
 | `confirmEmpty` | boolean | no |
+| `startingGravityPlato` | number | no |
 | `ingredientsPending` | boolean | no |
 
 ```bash

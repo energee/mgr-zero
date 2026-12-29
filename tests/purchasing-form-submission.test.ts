@@ -190,7 +190,9 @@ it("requires explicit Bill confirmation, keeps a failed attempt open, and closes
   const dialog = () => {
     harness.cursor = 0;
     const view = ReceiptView({ model, onPostBill: post });
-    return view.props.children[5].props.children.find((child: React.ReactElement) => isValidElement(child) && child.type === CommandForm);
+    return view.props.children
+      .flatMap((child: React.ReactNode) => isValidElement<{ children?: React.ReactNode }>(child) ? child.props.children : [])
+      .find((child: React.ReactNode) => isValidElement(child) && child.type === CommandForm);
   };
   expect(post).not.toHaveBeenCalled();
   dialog().props.onOpenChange(true);
@@ -233,7 +235,7 @@ describe("live Bill recovery", () => {
 const receiptProps = {
   poId: "po", today: "2026-12-30", locations: [{ id: "loc", name: "Warehouse" }, { id: "other", name: "Cold room" }],
   bins: [{ id: "bin", location_id: "loc", name: "Shelf" }, { id: "cold", location_id: "other", name: "Cold shelf" }],
-  onHand: [{ location_id: "loc", bin_id: "bin", qty: 20 }],
+  onHand: [{ material_id: "malt", location_id: "loc", bin_id: "bin", qty: 20 }],
   lines: [{ id: "line", material_id: "malt", qty_ordered: 4, qty_received: 0, qty_open: 4, expected_lot_code: "NL26-M123", unit_cost_cents: 2850,
     material: { name: "Malt", purchase_uom: "sack", purchase_uom_factor: 55, base_uom: "lb", lot_tracked: true } }],
   model: { title: "PO-0001", state: "sent", closure: "cancel" as const },
@@ -247,6 +249,29 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
   return { form, closure, view, controls };
 }
 describe("live receiving commands", () => {
+  it("uses the fullest bin of the first open material with stock, not the largest quantity across units", () => {
+    const line = receiptProps.lines[0];
+    const input = { ...receiptProps,
+      lines: [line, { ...line, id: "second", material_id: "hops" }, { ...line, id: "third", material_id: "cans" }],
+      onHand: [
+        { ...receiptProps.onHand[0], qty: 0 },
+        { material_id: "cans", location_id: "loc", bin_id: "bin", qty: 5000 },
+        { material_id: "hops", location_id: "loc", bin_id: "bin", qty: 1 },
+        { material_id: "hops", location_id: "other", bin_id: "cold", qty: 2 },
+      ] };
+    expect(receiptForm(input).view.props.model).toMatchObject({ locationId: "other", binId: "cold" });
+  });
+  it("requires a choice without positive stock at multiple locations", () => {
+    const input = { ...receiptProps, onHand: [{ ...receiptProps.onHand[0], qty: -1 }] };
+    const { view, form } = receiptForm(input);
+    expect(view.props.model).toMatchObject({ locationId: "", binId: "" });
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+  it("prefills the only location even without stock", () => {
+    const input = { ...receiptProps, locations: receiptProps.locations.slice(1), onHand: [] };
+    expect(receiptForm(input).view.props.model).toMatchObject({ locationId: "other", binId: "cold" });
+  });
   it("says an untouched line posts the amount due, on a receipt and not on a correction", () => {
     const rule = "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out.";
     expect(receiptForm().view.props.model.info).toContain(rule);

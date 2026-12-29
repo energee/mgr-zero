@@ -5807,6 +5807,14 @@ isOneToOne: false
 "get_chat_settings_installation":
 { Args: { "p_actor": string,"p_brewery": string,"p_installation": string }; Returns: Json
                            },
+"get_due_work_items":
+{ Args: { "p_brewery": string,"p_now": string }; Returns: unknown[]
+                          SetofOptions: {
+        from: "*"
+        to: "today_candidates"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "get_keg_report_aging":
 { Args: { "p_brewery": string }; Returns: Json
                            },
@@ -6248,7 +6256,7 @@ isOneToOne: false
 { Args: { "p_bin": string,"p_brewery": string,"p_counted_on": string,"p_lines": Json,"p_request_id": string }; Returns: Json
                            },
 "record_brew_day":
-{ Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_ingredients_pending"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json
+{ Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_ingredients_pending"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_starting_gravity_plato"?: number,"p_vessel": string }; Returns: Json
                            },
 "record_cellar_loss":
 { Args: { "p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on"?: string,"p_request_id": string }; Returns: Json

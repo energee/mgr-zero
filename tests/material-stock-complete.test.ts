@@ -39,7 +39,7 @@ it.each([999, 1000, 1001])("returns exact material/bin balances across %i stock 
   expect(await runCommand("get_material_on_hand", { locationId: foreignLocation.id }, ctx)).toEqual([]);
 });
 
-it("narrows to one material, so Receive PO reads only its first material's bins (#1507)", async () => {
+it("narrows to one material or the requested set of PO materials", async () => {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, "warehouse");
   const location = await seedLocation(brewery.id);
@@ -49,4 +49,5 @@ it("narrows to one material, so Receive PO reads only its first material's bins 
   await seedMovement(brewery.id, { materialId: hops, locationId: location.id, binId: location.binId, qty: 2, createdBy: ctx.userId });
   const rows = await runCommand("get_material_on_hand", { materialId: malt }, ctx) as Stock[];
   expect(rows.map(row => [row.material_id, row.bin_id, Number(row.qty)])).toEqual([[malt, location.binId, 5]]);
+  expect(await runCommand("get_material_on_hand", { materialIds: [malt, crypto.randomUUID(), malt] }, ctx)).toEqual(rows);
 });

@@ -50,7 +50,7 @@ export type RunClosedViewModel = {
   /** heelPrompt's text: shown above the run's facts, beside the Complete batch slot. */
   heel?: string;
   lot?: { id: string; code: string; packaged_on: string; best_by: string | null } | null;
-  outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null }[];
+  outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null; bbl: number | null }[];
   records?: PackagingMaterialRecord[];
   /** breweries.timezone: a record's created_at is printed as the day it falls on there. */
   timeZone: string;
