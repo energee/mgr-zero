@@ -39,6 +39,21 @@ describe("item 1: Reading from each tile, back to where it opened", () => {
     expect(html).toContain('href="/cellar/o2/reading?from=/cellar"');
   });
 
+  it("marks only Today's overdue tanks in both layouts without restoring gravity or temperature", () => {
+    const model = toCellarMapViewProps(vessels, two, {}, {}, reading, "UTC", new Date("2026-12-29T12:00:00Z"), [
+      { reason: "fermentation_reading_overdue", subjectId: "o1" },
+      { reason: "packaging_pending", subjectId: "o2" },
+    ]);
+    expect(model.tiles.map(tile => tile.overdue)).toEqual([true, false, undefined]);
+    for (const layout of ["Tiles", "Rows"] as const) {
+      const html = renderToStaticMarkup(createElement(CellarMapView, { model: { ...model, layout } }));
+      expect(html).toContain("Overdue");
+      expect(html).not.toContain("°P");
+      expect(html).not.toContain("°F");
+    }
+    expect(toCellarMapViewProps(vessels, two).tiles.some(tile => tile.overdue)).toBe(false);
+  });
+
   it("returns to Cellar, Batches or the batch the sheet opened from, else the vessel", () => {
     const batch = "/batches/0f8fad5b-d9cb-469f-a165-70867728950e";
     expect(readingReturnHref("/cellar", "v1")).toBe("/cellar");

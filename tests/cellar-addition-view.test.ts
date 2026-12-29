@@ -20,12 +20,12 @@ const base: CellarAdditionViewModel = {
 describe("additionPreview", () => {
   it("a lot-tracked material needs a lot before the verb is live", () => {
     expect(additionPreview(base)).toMatchObject({ valid: false, need: "a lot (Citra is lot-tracked)" });
-    expect(additionPreview({ ...base, lotId: "l1" })).toEqual({ valid: true, qty: 18, text: "Preview: −18 lb Citra · L-0790 · consumption · Dry hop · Hazy IPA · B-0416" });
+    expect(additionPreview({ ...base, lotId: "l1" })).toEqual({ valid: true, qty: 18, text: "Preview: −18 lb Citra · L-0790 · consumption · Dry hop · Hazy IPA · B-0416. This cannot be undone." });
   });
   it("a tank, a material and a positive quantity are each required", () => {
     expect(additionPreview({ ...base, occupancyId: "" })).toMatchObject({ valid: false, need: "a tank" });
     expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "0" })).toMatchObject({ valid: false, need: "a quantity above zero" });
-    expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "4" })).toEqual({ valid: true, qty: 4, text: "Preview: −4 g Gypsum · consumption · Other · Hazy IPA · B-0416" });
+    expect(additionPreview({ ...base, materialId: "m2", stage: "other", qty: "4" })).toEqual({ valid: true, qty: 4, text: "Preview: −4 g Gypsum · consumption · Other · Hazy IPA · B-0416. This cannot be undone." });
   });
   it("the day defaults to today and is always sent, so a page left open past midnight keeps the day shown; a later day is refused", () => {
     expect(readFileSync("app/(app)/cellar/cellar-addition-form.tsx", "utf8")).toMatch(/addedOn: fields\.on \}/);

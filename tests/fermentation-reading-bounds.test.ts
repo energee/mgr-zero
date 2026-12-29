@@ -7,13 +7,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fermentationReadingInput, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
-import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { gravityUnitHint, readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import { parseGravity } from "@/lib/mgr/gravity-unit";
 
 const noTemp = { occupancyId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", at: "2026-09-23T12:00:00.000Z" };
 const base = { ...noTemp, tempF: 66 };
 
 describe("fermentation reading bounds (#468)", () => {
+  it("warns about three-decimal SG-looking Plato without converting or blocking the reading", () => {
+    expect(gravityUnitHint("1.050", "plato")).toBe("Looks like specific gravity. 1.050 is about 12.4 °P.");
+    for (const value of ["1.1", "2.5", "12.5", "0.989", "1.201", "1.0500", ""]) expect(gravityUnitHint(value, "plato")).toBeUndefined();
+    expect(gravityUnitHint("1.050", "sg")).toBeUndefined();
+    for (const value of ["0.990", "1.200"]) expect(gravityUnitHint(value, "plato")).toContain("Looks like specific gravity.");
+    const values = { observedAt: "2026-12-29T10:00:00", tempF: "68", gravity: "1.050", ph: "", note: "" };
+    expect(readingValidation(values, "plato").measurements?.gravityPlato).toBe(1.05);
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, {
+      formId: "f", unit: "plato", timeZone: "UTC", identity: { vessel: "FV1" }, values,
+    }));
+    expect(html).toContain('id="fr-gravity-note"');
+    expect(html).toContain("Looks like specific gravity. 1.050 is about 12.4 °P.");
+    expect(html).not.toContain("Increase pH");
+    expect(html).not.toContain("Decrease pH");
+  });
   it("accepts normal readings", () => {
     expect(fermentationReadingInput.safeParse({ ...base, ph: 4.4, gravityPlato: 12.5 }).success).toBe(true);
     expect(fermentationReadingInput.safeParse({ ...base, tempF: 34 }).success).toBe(true);

@@ -3,6 +3,16 @@ import { formatGravity, INVALID_GRAVITY, gravityUnitShort, parseGravity, type Gr
 import { isNumber, numberNotationError } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 import type { VesselReading } from "./vessel-detail-view";
+import { sgToPlato } from "@/lib/recipe-gravity";
+
+/** Warn about hydrometer-style text in a Plato field without changing or rejecting a valid low reading. */
+export function gravityUnitHint(value: string, unit: GravityUnit): string | undefined {
+  const text = value.trim();
+  if (unit !== "plato" || !/^[01]\.\d{3}$/.test(text)) return undefined;
+  const sg = Number(text);
+  if (sg < 0.990 || sg > 1.200) return undefined;
+  return `Looks like specific gravity. ${text} is about ${sgToPlato(sg).toFixed(1)} °P.`;
+}
 
 /** One parse drives field errors, readiness and the fresh outbox payload. */
 export function readingValidation(values: { observedAt: string; tempF: string; gravity: string; ph: string }, unit: GravityUnit) {
