@@ -56,6 +56,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
+    case "get_brewery": return { portal_fulfillment_location_id: "location" };
     case "list_routes": return { routes: [
       { id: "planned", name: "North loop", delivery_date: "2026-09-11", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: null, returned_at: null, stops: [] },
       { id: "gone", name: "Hill route", delivery_date: "2026-09-10", driver_user_id: "driver-1", driver_email: "sam@example.test", vehicle: null, note: null, departed_at: "2026-09-10T14:00:00Z", returned_at: null, stops: [{ id: "s1", stop_no: 1, delivered_at: null }] },
@@ -235,10 +236,12 @@ it("Location detail's Bins section retains actual stock move inputs and suppress
   expect(bins.props.footer.props.stock).toEqual([{ bin_id: "bin", skuId: "sku", qty: 4 }]);
   expect(bins.props.footer.props.bins[0].id).toBe("bin");
   // #1154: the page names the location and the row says what the bin holds.
+  expect(page.props.headerAction.props.shipsPortalOrders).toBe(true);
   expect(render(page)).toMatch(/Cold room[\s\S]*Bins[\s\S]*Cold[\s\S]*1 kind of stock/);
   state.roles = ["sales"]; state.calls = [];
   const readonly = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
   expect(state.calls).not.toContain("get_bin_move_stock");
+  expect(state.calls).not.toContain("get_brewery");
   // Sales never reads bin stock, so the row claims neither a count nor Empty.
   expect(render(readonly)).not.toMatch(/Add bin|Edit bin|Move stock|of stock|Empty|Nothing is stored/);
 });
