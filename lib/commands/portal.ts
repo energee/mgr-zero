@@ -246,10 +246,17 @@ defineQuery({
 });
 
 defineQuery({
-  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time; use portal_order for one order's events and shipment",
+  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time. Each row includes invoice_timing from its shipment (null before shipping). Subtract qty_refused from qty_shipped only for on_delivery. Use portal_order for one order's events and shipment.",
   roles: "customer",
   input: numberedHistorySchema({}),
-  handler: (ctx, i) => readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i),
+  handler: async (ctx, i) => {
+    const page = await readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i);
+    if (!page.rows.length) return page;
+    const shipments = await unwrap(ctx.db.from("portal_shipments").select("order_id, invoice_timing").in("order_id", page.rows.map(row => row.id)));
+    const timing = new Map(shipments!.map(s => [s.order_id, s.invoice_timing]));
+    return { ...page, rows: page.rows.map(row => ({ ...row, invoice_timing: timing.get(row.id) ?? null })) };
+  },
 });
 
 defineQuery({
