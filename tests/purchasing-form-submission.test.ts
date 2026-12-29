@@ -18,6 +18,8 @@ const harness = vi.hoisted(() => ({
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
+  // Entries kept in the tab are covered by tests/receive-draft.test.ts.
+  useEffect: () => {},
   useState: (initial: unknown) => {
     const index = harness.cursor++;
     if (!(index in harness.states)) harness.states[index] = typeof initial === "function" ? initial() : initial;
@@ -28,6 +30,7 @@ vi.mock("react", async original => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: harness.error, run: harness.run, pending: harness.pending }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
 
@@ -50,6 +53,8 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
 beforeEach(() => {
   harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null;
   harness.push.mockReset(); harness.run.mockReset();
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+  return () => { vi.unstubAllGlobals(); };
 });
 
 describe("live purchase draft recovery", () => {

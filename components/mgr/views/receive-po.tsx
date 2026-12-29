@@ -24,8 +24,10 @@ export type ReceivePoControls = {
  *  the status once the order is sent. A draft also offers its label break note (`model.breakNote`), Mark sent and
  *  Edit draft (`model.editHref`, Edit PO).
  *  A label line's unit cost shows the price per 1,000 under it. */
-export function ReceivePoView({ model, controls, messages, submitting = false }: {
+export function ReceivePoView({ model, controls, notice, messages, submitting = false }: {
   model: ReceivePoViewModel; controls: ReceivePoControls; messages?: ReactNode;
+  /** What became of entries kept from an earlier visit. */
+  notice?: ReactNode;
   submitting?: boolean;
 }) {
   const mode = receiveMode(model.state);
@@ -43,6 +45,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   </div> : E.info(model.email.note));
   return <>
     {E.back("Purchase orders", model.title, undefined, model.backHref ?? "/purchase-orders")}
+    {notice}
     {model.status && E.fld("Status", model.status)}
     {model.total && E.fld("PO total", model.total)}
     {model.expected && E.fld("Expected", model.expected)}

@@ -1,13 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
 import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineTitle, poLineTotal, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
+import { readReceiveDraft, receiveBasis, receiveDraftKey, writeReceiveDraft, type ReceiveEntries } from "@/lib/mgr/receive-draft";
 import { receiptBillRequest, receiptHref, type ReceiptViewModel } from "@/lib/mgr/receipt-view";
 import { fromPacks } from "@/lib/mgr/pack-qty";
+import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
@@ -25,6 +28,11 @@ export type PoLine = {
 type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
 
+const RESTORED = "Restored what you had entered. Check it before you receive.";
+const CHANGED = "This order changed since you counted, so the page starts over.";
+const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
+const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before receiving.";
+
 /** `today` is the brewery's day (breweryToday on the server page), the received-on default. */
 export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model, correctionReceiptId }: { correctionReceiptId?: string; poId: string; lines: PoLine[]; locations: Location[]; bins: Bin[]; onHand: { material_id: string; location_id: string; bin_id: string; qty: number | string }[]; today: string; model: ReceivePoViewModel }) {
   const router = useRouter();
@@ -32,16 +40,9 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const correcting = mode === "correct";
   const receiving = mode === "receive" || correcting;
   const open = mode === "receive" ? lines.filter(line => line.qty_open > 0) : lines;
-  const [counts, setCounts] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, String(line.qty_counted ?? line.qty_open)])));
-  const [lots, setLots] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, line.expected_lot_code ?? ""])));
-  const [bestBy, setBestBy] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, line.recorded_best_by ?? ""])));
-  // A crop year as typed; until one is, the field shows the year the lot code carries (cropYearFromLotCode).
-  const [cropYears, setCropYears] = useState<Record<string, string>>({});
-  const cropYear = (id: string) => cropYears[id] ?? cropYearFromLotCode(lots[id]?.trim() ?? "");
-  const [costs, setCosts] = useState<Record<string, string>>(Object.fromEntries(open.map(line => [line.id, dollarsInput(line.unit_cost_cents)])));
   const [reason, setReason] = useState("");
   const [closureReason, setClosureReason] = useState("");
-  const [start] = useState(() => {
+  function startPlace() {
     if (correcting) return { locationId: model.locationId ?? "", binId: model.binId ?? "" };
     // Compare quantities only within one material. Counts may fall back to the first location; receipts may not.
     const stock = Map.groupBy(onHand, row => row.material_id);
@@ -52,13 +53,61 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       }
     }
     return locations.length === 1 ? countDefaultBin([], locations, bins) : { locationId: "", binId: "" };
-  });
-  const [locationId, setLocationId] = useState(start.locationId);
+  }
+  const [initial] = useState((): ReceiveEntries => ({
+    counts: Object.fromEntries(open.map(line => [line.id, String(line.qty_counted ?? line.qty_open)])),
+    lots: Object.fromEntries(open.map(line => [line.id, line.expected_lot_code ?? ""])),
+    bestBy: Object.fromEntries(open.map(line => [line.id, line.recorded_best_by ?? ""])),
+    costs: Object.fromEntries(open.map(line => [line.id, dollarsInput(line.unit_cost_cents)])),
+    cropYears: {}, ...startPlace(),
+  }));
+  const [entries, setEntries] = useState(initial);
+  const { counts, lots, bestBy, cropYears, costs, locationId, binId, pickedDay } = entries;
+  const cropYear = (id: string) => cropYears[id] ?? cropYearFromLotCode(lots[id]?.trim() ?? "");
   const binsHere = bins.filter(bin => bin.location_id === locationId);
-  const [binId, setBinId] = useState(start.binId);
-  const [receivedOn, setReceivedOn] = useState(today);
+  const receivedOn = pickedDay ?? today;
   const [via, setVia] = useState("mailto");
-  const { busy, error, run } = useCommandAction();
+  const { busy, error, setError, run } = useCommandAction();
+  const [notice, setNotice] = useState<string | null>(null);
+  const key = receiveDraftKey(useCommandContext(), poId);
+  // Only a new receipt is kept: Mark sent has nothing typed, and a correction starts from its saved receipt.
+  const kept = mode === "receive";
+  // Fixed when the page loads: a later refresh of the order must not vouch for counts made before it.
+  const [{ basis, places }] = useState(() => ({ basis: receiveBasis(lines, model.history ?? []), places: { locations, bins } }));
+  // The server drew this page without the tab's storage, so the kept entries come in after it loads.
+  useEffect(() => {
+    function restore() {
+      try {
+        const draft = readReceiveDraft(sessionStorage.getItem(key), basis, places);
+        if (draft === "changed") {
+          sessionStorage.removeItem(key);
+          setNotice(CHANGED);
+        } else if (draft) {
+          setEntries(draft);
+          setNotice(RESTORED);
+        }
+      } catch { setNotice(NOT_RESTORED); }
+    }
+    if (kept) restore();
+  }, [key, basis, places, kept]);
+  function change(patch: Partial<ReceiveEntries>) {
+    const next = { ...entries, ...patch };
+    setEntries(next);
+    if (!kept) return;
+    try {
+      // Cleared first: a write that fails must not leave older entries to come back.
+      sessionStorage.removeItem(key);
+      // A form put back to how it opened has nothing to restore.
+      if (JSON.stringify(next) !== JSON.stringify(initial)) writeReceiveDraft(sessionStorage, key, basis, next);
+      if (notice === NOT_KEPT) setNotice(null);
+    } catch { setNotice(NOT_KEPT); }
+  }
+  function startOver() {
+    sessionStorage.removeItem(key);
+    setEntries(initial);
+    setNotice(null);
+    setError(null);
+  }
   const counted = open.filter(line => isCount(counts[line.id] ?? ""));
   const view: ReceivePoViewModel = {
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
@@ -92,18 +141,19 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     void run(correcting ? "correct_purchase_receipt" : "receive_purchase_order", correcting
       ? { receiptId: correctionReceiptId, reason, locationId, binId, lines: countedLines }
       : { poId, locationId, binId, receivedOn, lines: countedLines }, data => {
+      if (kept) sessionStorage.removeItem(key);
       const receiptId = (data as { receipt_id?: string }).receipt_id;
       if (receiptId) router.push(receiptHref(`/purchase-orders/${poId}`, receiptId));
     });
   }}>
-    <ReceivePoView model={view} controls={{
-      quantity: (id, value) => setCounts(prev => ({ ...prev, [id]: value })),
-      cost: (id, value) => setCosts(prev => ({ ...prev, [id]: value })),
-      lot: (id, value) => setLots(prev => ({ ...prev, [id]: value })),
-      bestBy: (id, value) => setBestBy(prev => ({ ...prev, [id]: value })),
-      cropYear: (id, value) => setCropYears(prev => ({ ...prev, [id]: value })),
-      location: value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); },
-      bin: setBinId, receivedOn: setReceivedOn, sentVia: setVia, reason: setReason,
+    <ReceivePoView model={view} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>} controls={{
+      quantity: (id, value) => change({ counts: { ...counts, [id]: value } }),
+      cost: (id, value) => change({ costs: { ...costs, [id]: value } }),
+      lot: (id, value) => change({ lots: { ...lots, [id]: value } }),
+      bestBy: (id, value) => change({ bestBy: { ...bestBy, [id]: value } }),
+      cropYear: (id, value) => change({ cropYears: { ...cropYears, [id]: value } }),
+      location: value => change({ locationId: value, binId: bins.find(bin => bin.location_id === value)?.id ?? "" }),
+      bin: value => change({ binId: value }), receivedOn: value => change({ pickedDay: value }), sentVia: setVia, reason: setReason,
       closureReason: setClosureReason,
     }} submitting={busy} messages={<CommandFormMessage error={error} />} />
   </form>
