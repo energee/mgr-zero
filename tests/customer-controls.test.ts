@@ -12,7 +12,7 @@ async function customer() {
 }
 beforeAll(async () => {
   breweryId = (await makeBrewery()).id;
-  ctx = await makeStaffCtx(breweryId, "sales");
+  ctx = await makeStaffCtx(breweryId, "admin");
   channel = await channelId(breweryId, "Wholesale");
 });
 describe("customer controls", () => {
