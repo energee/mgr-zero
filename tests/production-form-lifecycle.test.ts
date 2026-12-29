@@ -422,3 +422,17 @@ it("lets Correct counts choose a bin for a run that never made stock", () => {
   }));
   expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
 });
+
+it("saves a reading only from its buttons: Enter in a box does nothing (#2736)", () => {
+  const view = reading().props.children;
+  const form = view.type(view.props) as React.ReactElement<{ onKeyDown: (event: unknown) => void }>;
+  const press = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    form.props.onKeyDown({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(press("Enter", "INPUT")).toBe(true);
+  expect(press("Enter", "BUTTON")).toBe(false);
+  expect(press("Enter", "SUMMARY")).toBe(false);
+  expect(press("Tab", "INPUT")).toBe(false);
+});

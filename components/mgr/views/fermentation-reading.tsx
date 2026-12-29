@@ -7,6 +7,7 @@ import { E } from "@/components/mgr/e";
 import { READING_BOUNDS, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { batNo } from "@/lib/mgr/doc-no";
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { SubmitButton } from "@/components/mgr/submit-button";
 import { formatDateTime } from "@/lib/date-format";
 
@@ -91,7 +92,7 @@ export function FermentationReadingView({
     onChange: onChange ? (value: string) => onChange(name, value) : undefined,
   });
   return (
-    <form id={formId} onSubmit={onSubmit} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={onSubmit} className="flex flex-col gap-4">
       <p className="text-sm">
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
