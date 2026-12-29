@@ -298,6 +298,73 @@ describe("purchase orders: draft, mark sent, receive", () => {
     });
   });
 
+  describe("receipt quantity-due concurrency (#2689)", () => {
+    async function setup() {
+      const own = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+      const other = await makeStaffCtx(own.breweryId, "admin");
+      const wh = await seedLocation(own.breweryId);
+      const vendor = await runCommand("upsert_vendor", { name: "Concurrency supplier" }, own) as { id: string };
+      const materials = await Promise.all(["Rice hulls", "Fining"].map(name =>
+        runCommand("upsert_material", { name, category: "other", baseUom: "lb", purchaseUom: "lb" }, own) as Promise<{ id: string }>));
+      const po = await runCommand("create_purchase_order", {
+        vendorId: vendor.id, lines: materials.map((material, index) => ({ materialId: material.id, qtyOrdered: index === 0 ? 100 : 20 })),
+      }, own) as { id: string };
+      await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, own);
+      const detail = await runCommand("get_purchase_order", { poId: po.id }, own) as { lines: { id: string; material_id: string }[] };
+      const lines = materials.map(material => detail.lines.find(line => line.material_id === material.id)!);
+      return { own, other, materials, lines, input: { poId: po.id, locationId: wh.id, binId: wh.binId } };
+    }
+
+    it("refuses a stale two-line receipt atomically, without double stock", async () => {
+      const { own, other, materials, lines, input } = await setup();
+      await runCommand("receive_purchase_order", { ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 100, qtyDue: 100 }] }, own);
+      // Put the unchanged line first to prove the whole transaction rolls back.
+      await expect(runCommand("receive_purchase_order", { ...input, lines: [
+        { poLineId: lines[1].id, qtyCounted: 20, qtyDue: 20 },
+        { poLineId: lines[0].id, qtyCounted: 100, qtyDue: 100 },
+      ] }, other)).rejects.toMatchObject({ status: 409, code: "conflict", message: expect.stringContaining("Rice hulls now has 0 still due, not 100") });
+      expect((await admin.from("receipts").select("id").eq("po_id", input.poId)).data).toHaveLength(1);
+      expect((await admin.from("material_movements").select("qty, material_id").in("material_id", materials.map(material => material.id))).data)
+        .toEqual([{ qty: 100, material_id: materials[0].id }]);
+      expect(await runCommand("get_purchase_order", { poId: input.poId }, other)).toMatchObject({
+        lines: expect.arrayContaining([
+          expect.objectContaining({ id: lines[0].id, qty_received: 100, qty_open: 0 }),
+          expect.objectContaining({ id: lines[1].id, qty_received: 0, qty_open: 20 }),
+        ]),
+      });
+      // Only submitted lines are compared: receiving the other line still works.
+      await runCommand("receive_purchase_order", { ...input, lines: [{ poLineId: lines[1].id, qtyCounted: 20, qtyDue: 20 }] }, other);
+    });
+
+    it("serializes simultaneous stale counts so only one adds stock", async () => {
+      const { own, other, materials, lines, input } = await setup();
+      const count = { ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 100, qtyDue: 100 }] };
+      const results = await Promise.allSettled([runCommand("receive_purchase_order", count, own), runCommand("receive_purchase_order", count, other)]);
+      expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+      expect(results.find(result => result.status === "rejected")).toMatchObject({ reason: { status: 409, code: "conflict" } });
+      expect((await admin.from("material_movements").select("qty").eq("material_id", materials[0].id)).data).toEqual([{ qty: 100 }]);
+      expect((await admin.from("receipts").select("id").eq("po_id", input.poId)).data).toHaveLength(1);
+    });
+
+    it.each([true, false])("accepts intentional overreceipt and exact replay with qtyDue present=%s", async guarded => {
+      const { own, lines, input } = await setup();
+      const requestId = crypto.randomUUID();
+      const count = { ...input, lines: [{ poLineId: lines[0].id, qtyCounted: 105, ...(guarded ? { qtyDue: 100 } : {}) }] };
+      // Save the legacy wire payload directly to prove omission stays canonical.
+      const saved = await own.db.rpc("receive_purchase_order", {
+        p_brewery: own.breweryId, p_po: input.poId, p_location: input.locationId, p_bin: input.binId, p_received_on: null,
+        p_lines: [{ po_line_id: lines[0].id, qty_counted: 105, lot_code: null, best_by: null, ...(guarded ? { qty_due: 100 } : {}) }],
+        p_request_id: requestId,
+      });
+      expect(saved.error).toBeNull();
+      expect(await runCommand("receive_purchase_order", count, own, { requestId, correlationId: requestId })).toEqual(saved.data);
+      const receipt = saved.data as { receipt_id: string };
+      expect((await admin.from("receipt_lines").select("qty_expected, qty_counted, variance").eq("receipt_id", receipt.receipt_id)).data)
+        .toEqual([{ qty_expected: 100, qty_counted: 105, variance: 5 }]);
+      expect((await admin.from("receipts").select("id").eq("po_id", input.poId)).data).toHaveLength(1);
+    });
+  });
+
   it("records an overreceipt once and makes the missing damage/disposition contract explicit", async () => {
     const wh = await seedLocation(b.id, { name: "Overreceipt dock" });
     const vendor = await runCommand("upsert_vendor", { name: "Variance supplier" }, ctx) as { id: string };

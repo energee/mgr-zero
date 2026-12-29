@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
@@ -86,13 +87,22 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     if (busy) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
-    const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
+    const countedLines = counted.map(line => ({
+      poLineId: line.id, qtyCounted: Number(counts[line.id]), ...(!correcting ? { qtyDue: line.qty_open } : {}),
+      unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined,
+      cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined,
+    }));
     void run(correcting ? "correct_purchase_receipt" : "receive_purchase_order", correcting
       ? { receiptId: correctionReceiptId, reason, locationId, binId, lines: countedLines }
       : { poId, locationId, binId, receivedOn, lines: countedLines }, data => {
       const receiptId = (data as { receipt_id?: string }).receipt_id;
       if (receiptId) router.push(receiptHref(`/purchase-orders/${poId}`, receiptId));
-    });
+    }, { onFailure: failure => {
+      if (failure.code === "conflict") {
+        toast.error(failure.message);
+        router.refresh();
+      }
+    } });
   }}>
     <ReceivePoView model={view} controls={{
       quantity: (id, value) => setCounts(prev => ({ ...prev, [id]: value })),

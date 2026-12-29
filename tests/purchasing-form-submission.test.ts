@@ -12,7 +12,7 @@ import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
 import type { RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
-  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null,
+  states: [] as unknown[], cursor: 0, push: vi.fn(), refresh: vi.fn(), toastError: vi.fn(), run: vi.fn(), busy: false, error: null as string | null,
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
 }));
 vi.mock("react", async original => ({
@@ -26,7 +26,8 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh }) }));
+vi.mock("sonner", () => ({ toast: { error: harness.toastError } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
@@ -49,7 +50,7 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
 }
 beforeEach(() => {
   harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null;
-  harness.push.mockReset(); harness.run.mockReset();
+  harness.push.mockReset(); harness.refresh.mockReset(); harness.toastError.mockReset(); harness.run.mockReset();
 });
 
 describe("live purchase draft recovery", () => {
@@ -328,7 +329,7 @@ describe("live receiving commands", () => {
     form.props.onSubmit({ preventDefault() {} });
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["receive_purchase_order", {
       poId: "po", locationId: "other", binId: "cold", receivedOn: "2026-12-30",
-      lines: [{ poLineId: "line", qtyCounted: 1.5, unitCostCents: 1941, lotCode: "NL26-M123", bestBy: undefined, cropYear: 2026 }],
+      lines: [{ poLineId: "line", qtyCounted: 1.5, qtyDue: 4, unitCostCents: 1941, lotCode: "NL26-M123", bestBy: undefined, cropYear: 2026 }],
     }]);
     expect(harness.push).toHaveBeenCalledWith("/purchase-orders/po?receipt=receipt");
   });
@@ -338,6 +339,28 @@ describe("live receiving commands", () => {
     receiptForm().controls.closureReason?.("Vendor cancelled");
     receiptForm().closure.props.onSubmit({ preventDefault() {} });
     expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["cancel_purchase_order", { poId: "po", reason: "Vendor cancelled" }]);
+  });
+  it("refreshes stale receiving quantities and preserves the conflict message outside the replaced form", () => {
+    const message = "Malt now has 2 still due, not 4. Check what is left and receive again.";
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "conflict", message });
+      return Promise.resolve(false);
+    });
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).toHaveBeenCalledOnce();
+    expect(harness.toastError).toHaveBeenCalledWith(message);
+    expect(harness.push).not.toHaveBeenCalled();
+  });
+  it("does not discard receiving counts for a non-conflict failure", () => {
+    harness.run.mockImplementation((_name, _input, _success, options) => {
+      options?.onFailure?.({ kind: "definitive", code: "validation", message: "Choose a bin" });
+      return Promise.resolve(false);
+    });
+    receiptForm().controls.quantity("line", "2");
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    expect(harness.refresh).not.toHaveBeenCalled();
+    expect(harness.toastError).not.toHaveBeenCalled();
+    expect(receiptForm().view.props.model.lines[0].qty).toBe("2");
   });
   it("does not navigate on receipt failure and keeps the operator's counts available", () => {
     harness.run.mockResolvedValue(false);

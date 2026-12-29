@@ -32,6 +32,14 @@ latest priced receipt's Bill.
 On a lot-tracked line counted above zero, `receive_purchase_order` also accepts an optional `cropYear`,
 a whole year from 1900 to 2100, recorded on the lot. Omit it to leave the lot's crop year as it is.
 
+For a new receipt, send each counted line's optional, nonnegative `qtyDue` as the quantity still due
+shown by `get_purchase_order` (`qty_open`), in purchase units. If any submitted line's due quantity
+has changed, the whole receipt is refused with `409 conflict`; reload the order, check the current
+quantities and submit a new request. A correct `qtyDue` still permits counting above the amount due,
+and omitted lines are not compared. Omitting `qtyDue` keeps the existing receiving behavior; an exact
+retry with the same request ID returns its saved result even if the quantity due has since changed.
+Do not send `qtyDue` on `correct_purchase_receipt`.
+
 An order that will not arrive in full is closed with a reason. `cancel_purchase_order` takes a draft or
 sent order with no receipts. `close_purchase_order_short` takes one with at least one receipt, keeps the
 received stock and releases the rest. Each is refused for the other case.
