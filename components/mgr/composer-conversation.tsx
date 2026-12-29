@@ -85,7 +85,6 @@ export default function ComposerConversation({ timeZone, chatConfigured, open, o
   function resetThread() {
     activeId.current = undefined;
     currentPreview.current = undefined;
-    setPrompt("");
     setReceipt(undefined);
     setDismissedPreviewToken(undefined);
     setAttemptedPreview(undefined);
@@ -135,6 +134,7 @@ export default function ComposerConversation({ timeZone, chatConfigured, open, o
     latestSetup.current?.abort();
     const load = latestSetup.current = new AbortController();
     resetThread();
+    setPrompt("");
     setSelectedId(id);
     setConversationId(undefined);
     setInitialMessages([]);

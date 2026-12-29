@@ -1,5 +1,5 @@
-// lib/composer/setup.ts — opens the Ask MGR panel's conversation: restores the
-// person's latest one with its newest text turns, or creates the first. A
+// lib/composer/setup.ts — opens the selected Ask MGR conversation or, on first
+// open, restores the latest conversation or creates the first one. A
 // timeout bounds the whole load, so a stalled request ends in the panel's
 // failure state with Try again instead of an endless opening message (#1105).
 import type { UIMessage } from "ai";
@@ -16,7 +16,8 @@ export const COMPOSER_SETUP_ACTIVITY = "Opening your conversation… You can typ
 export const COMPOSER_SETUP_TIMEOUT_MS = 15_000;
 export const COMPOSER_SETUP_TIMEOUT_MESSAGE = "Ask MGR could not start. Check your connection, then try again.";
 
-/** `createRequest` holds the create_chat_conversation request id. The caller
+/** `selectedId` loads only that chat's newest text turns without listing or creating.
+ *  `createRequest` holds the create_chat_conversation request id. The caller
  *  keeps one holder across retries, so a create that committed after a timeout
  *  is not repeated. The caller aborts `signal` when a newer load replaces this one. */
 export async function loadComposerSetup(run: SetupRun, createRequest: { current: string | undefined }, signal: AbortSignal, selectedId?: string) {

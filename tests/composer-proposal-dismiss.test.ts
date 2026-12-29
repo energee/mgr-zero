@@ -163,6 +163,7 @@ it("does not create a new conversation in the same tick as a movement commit", a
 it("reuses a failed new-chat identity and freezes movement actions until it answers", async () => {
   const { promise, resolve } = Promise.withResolvers<{ id: string; title: string; created_at: string }>();
   vi.mocked(command).mockRejectedValueOnce(new Error("response lost")).mockReturnValueOnce(promise);
+  render().strip.props.onChange!("Question for a new chat");
   render().conversation.props.onNewChat!();
   await vi.waitFor(() => expect(render().conversation.props.onRetry).toBeDefined());
   render().conversation.props.onRetry!();
@@ -170,6 +171,7 @@ it("reuses a failed new-chat identity and freezes movement actions until it answ
   render().proposal!.props.onCommit!();
   resolve({ id: "new-conversation", title: "MGR conversation", created_at: "2026-01-01T12:00:00Z" });
   await vi.waitFor(() => expect(render().proposal).toBeUndefined());
+  expect(render().strip.props.value).toBe("Question for a new chat");
   const calls = vi.mocked(command).mock.calls;
   expect(calls).toHaveLength(2);
   expect(calls[0][1]).toBe("create_chat_conversation");
@@ -187,7 +189,9 @@ it("opens only the selected history, discards old actions and sends to the reope
   await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("a"));
   const chats = render().conversation.props.chats!;
   expect(chats[0].label).not.toBe(chats[1].label);
+  render().strip.props.onChange!("Only for A");
   render().conversation.props.onSelect!("b");
+  expect(render().strip.props.value).toBe("");
   await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("b"));
   expect(render().conversation.props.messages).toEqual([]);
   render().conversation.props.onSelect!("a");
