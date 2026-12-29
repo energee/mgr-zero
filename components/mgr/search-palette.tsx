@@ -15,6 +15,7 @@ import { useBrewery } from "@/lib/brewery-provider";
 import { command } from "@/lib/commands/client";
 import type { StaffRole } from "@/lib/commands/registry";
 import type { SearchHit, SearchKind } from "@/lib/commands/search";
+import { rememberPageScroll } from "@/lib/mgr/page-scroll";
 import { searchCacheKey, searchDestinations, searchEmptyMessage, searchLoading, type SearchStatus } from "@/lib/mgr/search-palette-state";
 
 const HEADING: Record<SearchKind, string> = {
@@ -56,6 +57,7 @@ export function SearchSheet({ roles }: { roles: readonly StaffRole[] }) {
   };
   const navigate = (href: string) => {
     changeOpen(false);
+    rememberPageScroll(); // A result is opened by the router, not by a link.
     router.push(href);
   };
   useEffect(() => {

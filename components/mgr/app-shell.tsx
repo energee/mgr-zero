@@ -24,6 +24,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { guideHrefFor } from "@/lib/mgr/guide-anchors";
 import { activeChild, activeTab, isUnder, PORTAL_NAV, STAFF_NAV, type NavItem } from "@/lib/mgr/nav";
+import { usePageScroll } from "@/lib/mgr/page-scroll";
 import { HelpCircleIcon } from "@hugeicons/core-free-icons";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ export type AppShellProps = {
 
 export function AppShell({ brand, items, headerRight, banner, composer, sidebarOpen, children }: AppShellProps) {
   const pathname = usePathname();
+  usePageScroll(pathname);
   // Locations is at its own address, so it lights the page that links to it: Settings, or Beer without Settings.
   const hasSettings = items.some((tab) => tab.children?.some((child) => child.href === "/settings"));
   const locationsParent = hasSettings ? "/settings" : "/beer";

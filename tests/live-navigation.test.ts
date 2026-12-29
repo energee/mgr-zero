@@ -1,13 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
+import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MeSheetActions } from "../components/mgr/me-sheet";
+import { AppShell } from "@/components/mgr/app-shell";
 import { canOpen } from "@/lib/mgr/nav";
+import { openingScrollTop } from "@/lib/mgr/page-scroll";
 
 vi.mock("@/app/(auth)/actions", () => ({ logout: async () => {} }));
 vi.mock("@/app/(auth)/masquerade/actions", () => ({ endMasquerade: async () => {} }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/unmapped" }));
+const layoutEffects = vi.hoisted(() => [] as { run: () => void; deps: unknown[] }[]);
+vi.mock("react", async importOriginal => ({
+  ...await importOriginal<typeof ReactModule>(),
+  useLayoutEffect: (run: () => void, deps: unknown[]) => { layoutEffects.push({ run, deps }); },
+}));
 
 describe("Me guide link (#718)", () => {
   it("opens the audience's guide in a new tab", () => {
@@ -44,4 +52,33 @@ it("redirects the Repack bookmark to its Packaging dialog", async () => {
   });
   const page = readFileSync("app/(app)/packaging/page.tsx", "utf8");
   expect(page).toContain('autoOpen={repack === "1"}');
+});
+
+describe("where a page opens in the shell's scroll box (#2752)", () => {
+  it("is the place saved for Back, else the top, and an address with a # target is left alone", () => {
+    expect(openingScrollTop({ pageScrollTop: 700 }, "")).toBe(700);
+    expect(openingScrollTop({ pageScrollTop: 0 }, "#change-plan")).toBe(0);
+    expect(openingScrollTop({ __NA: true }, "")).toBe(0);
+    expect(openingScrollTop(null, "")).toBe(0);
+    expect(openingScrollTop(null, "#change-plan")).toBeNull();
+  });
+
+  it("is applied by the shell each time the path changes", () => {
+    renderToStaticMarkup(createElement(AppShell, { brand: "Demo", items: [], children: "body" }));
+    const [{ run, deps }] = layoutEffects;
+    expect(deps).toEqual(["/unmapped"]);
+    const page = { scrollTop: 500 };
+    const open = (state: unknown, hash = "") => {
+      vi.stubGlobal("document", { getElementById: (id: string) => id === "main" ? page : null });
+      vi.stubGlobal("history", { state });
+      vi.stubGlobal("location", { hash });
+      run();
+      return page.scrollTop;
+    };
+    try {
+      expect(open(null, "#pending-reconciliation")).toBe(500);
+      expect(open(null)).toBe(0);
+      expect(open({ pageScrollTop: 700 })).toBe(700);
+    } finally { vi.unstubAllGlobals(); }
+  });
 });
