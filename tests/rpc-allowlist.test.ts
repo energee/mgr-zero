@@ -102,6 +102,7 @@ const AUTHENTICATED_RPCS = [
   "void_fermentation_reading(uuid,uuid,text,numeric,numeric,numeric,text,uuid)",
   "has_qbo_credit_push(invoices)",
   "invoice_has_unpaid_balance(invoices)",
+  "invoice_balance_unknown(invoices)",
   "invoice_has_mgr_payment(invoices)",
   "invoice_push_facts(uuid,uuid[])",
   "start_qbo_push(uuid,uuid,text,uuid,jsonb,boolean)",

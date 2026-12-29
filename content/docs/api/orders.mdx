@@ -550,7 +550,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices, overdue invoices or documents not sent to QuickBooks
+Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices, overdue invoices or documents not sent to QuickBooks. Overdue includes only known positive balances due before today in the brewery's time zone. Unpaid also includes unknown QuickBooks balances until marked paid.
 
 | Field | Type | Required |
 | --- | --- | --- |

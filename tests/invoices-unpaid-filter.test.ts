@@ -36,7 +36,7 @@ beforeAll(async () => {
     { id: settled.creditMemo, kind: "credit_memo" },
   ];
   const { error } = await admin.from("invoices").insert(rows.map((row, i) => ({
-    brewery_id: brewery.id, customer_id: customerId, kind: "invoice",
+    brewery_id: brewery.id, customer_id: customerId, kind: "invoice", issued_on: "2026-10-01", due_on: "2026-10-20",
     created_at: new Date(Date.UTC(2026, 9, 20, 12, 0, 59 - i)).toISOString(), ...row,
   })), { defaultToNull: false }); // a column one row leaves out keeps its default
   if (error) throw error;
@@ -66,6 +66,18 @@ for (const role of ["sales", "warehouse"] as const) {
     expect(last.rows.map(row => row.id)).toEqual([owed.pending, owed.previouslyPushed]);
     expect(last.nextCursor).toBeNull();
   });
+
+  it(`keeps ledger balances but not unknown, pending or previously pushed balances in Overdue for ${role}`, async () => {
+    const ctx = role === "sales" ? staff : warehouse;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-22T12:00:00Z"));
+      const overdue = await runCommand("list_invoices", { status: "overdue", page: 1 }, ctx) as Page;
+      expect(overdue.rows.map(row => row.id)).toEqual([owed.ledger, owed.qboOwed, owed.qboOwedMarkedPaid]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 }
 
 it("counts only owing and unknown provider balances before numbered pagination", async () => {
@@ -74,7 +86,7 @@ it("counts only owing and unknown provider balances before numbered pagination",
   expect(page.rows.map(row => row.id)).toEqual([owed.qboOwedMarkedPaid, owed.qboUnknown]);
 });
 
-it("filters before paging at brewery midnight and carries an unknown balance across pages", async () => {
+it("filters unknown balances before paging Overdue at brewery midnight but keeps them in Unpaid", async () => {
   const b = await makeBrewery();
   const ctx = await makeStaffCtx(b.id, "sales");
   const { customerId } = await seedCustomer(b.id);
@@ -84,10 +96,11 @@ it("filters before paging at brewery midnight and carries an unknown balance acr
     brewery_id: b.id, customer_id: customerId, kind: "invoice" as const, due_on, issued_on: "2026-10-01",
     qbo_invoice_id: id(), qbo_sync_status: "pushed" as const, qbo_balance_cents: 4500, ...overrides,
   });
-  const earlier = id(), unknown = id();
+  const earlier = id(), oldest = id();
   await admin.from("invoices").insert([
     bill("2026-10-18", { id: earlier, created_at: "2026-10-20T16:00:00Z" }),
-    bill("2026-10-17", { id: unknown, qbo_invoice_id: "unknown", qbo_balance_cents: null, created_at: "2026-10-20T15:00:00Z" }),
+    bill("2026-10-17", { qbo_balance_cents: null, created_at: "2026-10-20T15:00:00Z" }),
+    bill("2026-10-16", { id: oldest, created_at: "2026-10-20T14:00:00Z" }),
     bill("2026-10-19"), bill("2026-10-20"), bill("2026-10-18", { qbo_balance_cents: 0 }),
     bill("2026-10-18", { customer_id: other.customerId }),
   ], { defaultToNull: false }).throwOnError();
@@ -97,9 +110,9 @@ it("filters before paging at brewery midnight and carries an unknown balance acr
     const filter = { status: "overdue", customerId, limit: 1 };
     const first = await runCommand("list_invoices", { ...filter, page: 1 }, ctx) as NonNullable<Parameters<typeof unpaidInvoices>[3]>;
     expect(first).toMatchObject({ total: 2, rows: [{ id: earlier }] });
-    expect(await runCommand("list_invoices", { ...filter, cursor: first.nextCursor }, ctx)).toMatchObject({ rows: [{ id: unknown }] });
-    expect(await unpaidInvoices(ctx, customerId, "overdue", first)).toEqual({ cents: null, invoices: 2 });
-    expect(await unpaidInvoices(ctx, customerId, "unpaid")).toEqual({ cents: null, invoices: 4 });
+    expect(await runCommand("list_invoices", { ...filter, cursor: first.nextCursor }, ctx)).toMatchObject({ rows: [{ id: oldest }], nextCursor: null });
+    expect(await unpaidInvoices(ctx, customerId, "overdue", first)).toEqual({ cents: 9000, invoices: 2 });
+    expect(await unpaidInvoices(ctx, customerId, "unpaid")).toEqual({ cents: null, invoices: 5 });
     expect(await unpaidInvoices(ctx, other.customerId, "overdue")).toEqual({ cents: 4500, invoices: 1 });
     vi.setSystemTime(new Date("2026-10-20T04:00:00Z"));
     expect(await runCommand("list_invoices", { ...filter, page: 1 }, ctx)).toMatchObject({ total: 3 });
