@@ -67,6 +67,22 @@ describe("starting gravity", () => {
   });
 });
 
+describe("correcting a turn's process readings (#2715)", () => {
+  it("keeps the recorded readings when a correction leaves process out, clears them for {} and replaces them with a sent set", async () => {
+    const f = await plannedBrew();
+    const brewed = await runCommand("record_brew_day", { ...f.input, process: { targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 } }, f.brewer) as { record: { id: string } };
+    const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const correct = async (recordId: string, extra: object = {}, execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() }) =>
+      (await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 1.9, actuals: f.input.actuals, ...extra }, f.brewer, execution) as { record: { id: string; process: object } }).record;
+    const kept = await correct(brewed.record.id, {}, request);
+    expect(kept.process).toEqual({ targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 });
+    expect(await correct(brewed.record.id, {}, request)).toEqual(kept);
+    const replaced = await correct(kept.id, { process: { boilMinutes: 75 } });
+    expect(replaced.process).toEqual({ boilMinutes: 75 });
+    expect((await correct(replaced.id, { process: {} })).process).toEqual({});
+  });
+});
+
 describe("ingredients pending", () => {
   it("fills the tank and accepts readings without using stock, then reconciles the same turn once after completion", async () => {
     const f = await plannedBrew();

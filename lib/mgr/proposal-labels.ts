@@ -6,7 +6,8 @@
 // ID_KINDS_BY_COMMAND covers the names that mean different things in different commands.
 // A command that edits a record by `id` also gets each top-level field's current value
 // (`before`), read from the record's column of the same name, so the card shows what changes.
-// A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
+// A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED), as does a brew
+// reading a correction's readings leave out (READINGS_REPLACED).
 // A command that replaces every line of a record (LINES_REPLACED) is compared the same way, line by line,
 // and each current line it leaves out gets a row, because approving deletes that line or sets it to zero.
 import { getCommandDefinition, inChunks, rows, unwrap, type Ctx } from "@/lib/commands/registry";
@@ -131,6 +132,9 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
   save_route: ["name", "driverUserId", "vehicle", "note"],
   update_purchase_order: ["expectedOn"],
 };
+
+/** The object input whose readings replace every one the edited record has, when it is sent. Left out, all are kept. */
+const READINGS_REPLACED: Record<string, string> = { correct_brew_record: "process" };
 
 /** The input fields of a command that replaces every line: the record's id, its list of lines, and each line's item and
  * quantity. A line names one of `items`: a route's stop is a shipment or a transfer. `columns` gives the stored column of
@@ -331,6 +335,18 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
   const entries = [...found.values()];
   for (const { at, name, value } of lines?.omitted ?? []) entries.push({ at, value, field: leaves.find(leaf => leaf.name === name)!, id: null });
 
+  // The recorded readings by their place in the input ("process.boilMinutes"), when the input replaces them.
+  const readings = new Map<string, unknown>();
+  const readingsField = READINGS_REPLACED[commandName];
+  if (record && readingsField && Object.hasOwn(input as object, readingsField)) {
+    const recorded = record[readingsField] as Row;
+    for (const field of leaves.filter(leaf => leaf.path[0] === readingsField)) {
+      const at = field.path.join("."), before = recorded[field.name] ?? null;
+      readings.set(at, before);
+      if (before !== null && !found.has(at)) entries.push({ at, value: null, field, id: null });
+    }
+  }
+
   // A top-level field (its place is its name) has a before when the edited record has its column. A value the
   // record keeps as another record (a brand's style, in style_id) reads from `<column>_id`, named by that kind.
   // `kinds` says which records can name the before, when it is an id.
@@ -340,6 +356,7 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
       const name = at.split(".").at(-1)!;
       return { before: lines.befores.get(at), kinds: isIdField(name) ? idFieldKinds(commandName, name) : [] };
     }
+    if (readings.has(at)) return { before: readings.get(at), kinds: [] };
     if (column(at) in record) return { before: record[column(at)], kinds: isIdField(at) ? idFieldKinds(commandName, at) : [] };
     const viaId = `${column(at)}_id`;
     if (viaId in record && at in LABELS) return { before: record[viaId], kinds: [at] };

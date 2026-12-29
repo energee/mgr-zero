@@ -824,12 +824,18 @@ defineCommand({
   name: "correct_brew_record", description: "Reconcile pending ingredients or correct a brew turn using linked material compensation and replacement actuals, even after packaging or completion. Volume changes require an open occupancy with sufficient volume and unfiled books.",
   compensation: "Reverse by correcting the latest revision again with correct_brew_record.",
   input: z.object({ recordId: z.string().uuid().describe("The brew record to correct"), reason: z.string().trim().min(1).describe("Why the brew record is corrected"), initialBbl: z.number().positive().multipleOf(0.001),
-    actuals: z.array(brewActual), process: brewProcess.default({}), confirmEmpty: z.boolean().default(false) }),
+    actuals: z.array(brewActual),
+    process: brewProcess.optional().describe("The turn's process readings. Leave it out to keep the recorded ones. When sent it replaces all of them, so {} clears them"),
+    confirmEmpty: z.boolean().default(false) }),
   roles: ["admin", "brewer"],
-  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("correct_brew_record", {
-    p_brewery: ctx.breweryId, p_record: i.recordId, p_reason: i.reason, p_initial_bbl: i.initialBbl,
-    p_actuals: brewActualRows(i.actuals), p_process: i.process, p_confirm_empty: i.confirmEmpty, p_request_id: execution.requestId,
-  })),
+  handler: async (ctx, i, execution) => {
+    // A brew record is never edited, so this read cannot change between a request and its retry.
+    const process = i.process ?? (await unwrap(ctx.db.from("brew_records").select("process").eq("brewery_id", ctx.breweryId).eq("id", i.recordId).maybeSingle()))?.process ?? {};
+    return unwrap(ctx.db.rpc("correct_brew_record", {
+      p_brewery: ctx.breweryId, p_record: i.recordId, p_reason: i.reason, p_initial_bbl: i.initialBbl,
+      p_actuals: brewActualRows(i.actuals), p_process: process, p_confirm_empty: i.confirmEmpty, p_request_id: execution.requestId,
+    }));
+  },
 });
 
 // Imported history (docs/plans/readings-on-batch.md): brew and close a planned
