@@ -92,7 +92,11 @@ export function toOrdersListViewProps({ roles, status, customer, customerId, lin
       let beer: string | undefined;
       if (customer) {
         const lines = o.order_lines ?? [];
-        const largest = lines.reduce<(typeof lines)[number] | undefined>((best, line) => !best || line.qty_ordered > best.qty_ordered ? line : best, undefined);
+        const largest = lines.reduce<(typeof lines)[number] | undefined>((best, line) => {
+          if (!best || line.qty_ordered > best.qty_ordered) return line;
+          if (line.qty_ordered === best.qty_ordered && lineLabel(line.skus).name.localeCompare(lineLabel(best.skus).name) < 0) return line;
+          return best;
+        }, undefined);
         beer = largest ? `${largest.qty_ordered} × ${lineLabel(largest.skus).name}` : "No beer lines";
         if (lines.length > 1) beer += `, +${lines.length - 1} more`;
       }

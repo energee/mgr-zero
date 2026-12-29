@@ -215,6 +215,10 @@ describe("Orders list view loop", () => {
     };
     const scoped = toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline", customerId: "c1", orders: [order] });
     expect(scoped.rows[0].beer).toBe("4 × Night Ferry Stout · Sixtel keg, +2 more");
+    const tied = order.order_lines.map(line => ({ ...line, qty_ordered: 4 }));
+    for (const lines of [tied, tied.toReversed()]) {
+      expect(toOrdersListViewProps({ roles: ["sales"], customer: "Ridgeline", orders: [{ ...order, order_lines: lines }] }).rows[0].beer).toBe("4 × Night Ferry Stout · Sixtel keg, +2 more");
+    }
     const html = renderToStaticMarkup(createElement(OrdersView, { model: scoped }));
     expect(html).toContain(">Beer<");
     expect(html).toContain("4 × Night Ferry Stout");

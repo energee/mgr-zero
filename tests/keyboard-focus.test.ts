@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
+import { RecordSheet } from "@/components/mgr/record-sheet";
 import { E } from "@/components/mgr/e";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
@@ -102,9 +103,14 @@ describe("what a form focuses as it opens", () => {
     expect(tip.disabled).toBe(false);
   });
 
-  it("is wired into the command form and the record sheet", () => {
-    expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); focusOnOpen(event); }");
-    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={focusOnOpen}");
+  it.each([false, true])("focuses a record surface instead of an edit field (coarse pointer: %s)", coarse => {
+    vi.stubGlobal("matchMedia", () => ({ matches: coarse }));
+    const surface = { focus: vi.fn() };
+    const event = { target: surface, preventDefault: vi.fn() } as unknown as Event;
+    const sheet = RecordSheet({ title: "Customer", children: null });
+    sheet.props.children.props.onOpenAutoFocus(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(surface.focus).toHaveBeenCalledOnce();
   });
 });
 
