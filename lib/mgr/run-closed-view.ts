@@ -34,6 +34,15 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
   };
 }
 
+/** Free only this empty stay; completing its batch would also remove beer elsewhere. */
+export function emptyTankPrompt(occupancyId: string | null, occupancies: HeelOccupancy[], unfinishedRuns: { occupancy_id: string | null }[]) {
+  const source = occupancies.find(o => o.occupancy_id === occupancyId);
+  if (!source || source.bbl !== 0) return null;
+  if (!occupancies.some(o => o.batch_id === source.batch_id && o.bbl > 0)) return null;
+  if (unfinishedRuns.some(run => run.occupancy_id === occupancyId)) return null;
+  return source;
+}
+
 export type RunClosedViewModel = {
   backHref?: string;
   backTo?: string;

@@ -18,7 +18,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
   // Freeze the reviewed balance. A refresh must never increase an acknowledged loss.
   const [source, setSource] = useState<TransferOccupancy | null>(null);
   const [releaseSource, setReleaseSource] = useState<TransferOccupancy | null>(null);
-  const lossSources = sources.filter(tank => tank.has_transfer_out);
+  const lossSources = sources.filter(tank => tank.bbl > 0 && tank.has_transfer_out);
   const [lostOn, setLostOn] = useState(today);
   const [confirmed, setConfirmed] = useState(false);
   const form = useCommandForm("record_cellar_loss", {
@@ -42,7 +42,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
               setReleaseSource(tank);
             }}>
               <Button type="button" variant="ghost" className="h-auto w-full justify-start whitespace-normal text-left">
-                {tank.vessel_name} · {occupancyIdentity(tank)} · {tank.bbl} bbl
+                {tank.vessel_name} · {occupancyIdentity(tank)} · {tank.bbl === 0 ? "Free tank" : `${tank.bbl} bbl`}
               </Button>
             </DropdownMenu.Item>)}
           </DropdownMenu.Group>
