@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
+import { BrewPrepView } from "@/components/mgr/views/brew-prep";
 import { beginRecovery, finishRecovery } from "@/lib/commands/recovery";
 import { anyPulled, brewIngredients, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, pullDetail, pullTone, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
@@ -317,7 +318,19 @@ describe("waterAdditionRows", () => {
     const plan = { version: { batch_bbl: 15, pre_boil_bbl: 17, mash_water_gal: 400, sparge_water_gal: 250 },
       waterAdditions: [{ ...water.waterAdditions![0], qty: 120, baseUnit: "g" }, ...water.waterAdditions!.slice(1)] };
     const source = { ...gypsum, unit: "g" };
-    const { rows, reminders } = waterAdditionRows(plan, [source], 10);
+    const { rows, reminders, planned } = waterAdditionRows(plan, [source], 10);
+    expect(planned.map(row => [row.materialName, row.qty, row.unit, row.stage])).toEqual([
+      ["Gypsum", 80, "g", "mash"], ["Calcium chloride", 1.3333, "oz", "sparge"],
+      ["Kettle salt", 6.6667, "g", "kettle"], ["Lactic acid", 3.3333, "mL", "mash"],
+    ]);
+    const prepModel = { ...prep, waterAdditions: planned };
+    expect(prepReason(prepModel)).toBeNull();
+    expect(brewPullsPayload(prepModel)).toEqual(brewPullsPayload(prep));
+    const html = renderToStaticMarkup(createElement(BrewPrepView, { model: prepModel }));
+    for (const [name, amount] of [["Gypsum", "80 g planned"], ["Calcium chloride", "1.3333 oz planned"], ["Kettle salt", "6.6667 g planned"], ["Lactic acid", "3.3333 mL planned"]]) {
+      expect(html).toContain(name);
+      expect(html).toContain(amount);
+    }
     expect(rows.map(row => row.plan)).toEqual([80, 37.7994, 6.6667]);
     expect(reminders[0].qty).toBe(3.3333);
     expect(timelineRecordPayload({ ...sourced, sources: [source], ingredients: [{ ...rows[0], confirmed: true }] }, "bat-1")[1].actuals)
@@ -339,7 +352,7 @@ describe("waterAdditionRows", () => {
   });
   it("leaves an addition whose unit cannot become its base unit as a reminder", () => {
     expect(waterAdditionRows(water, [], 10).reminders.map(r => r.materialName)).toEqual(["Lactic acid"]);
-    expect(waterAdditionRows({}, [], 10)).toEqual({ rows: [], reminders: [] });
+    expect(waterAdditionRows({}, [], 10)).toEqual({ rows: [], reminders: [], planned: [] });
   });
   it("records a confirmed water row as an actual with no recipe line", () => {
     const [gyp] = waterAdditionRows(water, [gypsum], 10).rows;

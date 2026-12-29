@@ -8,10 +8,10 @@ import { runNo } from "@/lib/mgr/doc-no";
 import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
 import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
 import { RecordTable } from "./record-table";
-import { Button } from "@/components/ui/button";
+import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, brewDayReason, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
@@ -94,7 +94,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     });
   };
   const vessel = value.vessels.find(item => item.id === value.vesselId);
-  const ready = canRecordBrewDay(value);
+  const reason = brewDayReason(value), ready = reason === null;
   const errors = processErrors(value.process ?? {});
   const currentRecords = currentBrewRecords(model.records ?? []);
   const reconciling = value.records?.find(record => record.id === value.correctionRecordId)?.ingredients_pending;
@@ -176,7 +176,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       {processFields.map(([key, label]) => <Fragment key={key}>{E.edit(label, value.process?.[key] ?? "", "number", undefined, { disabled: busy, error: errors[key], step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>)}
       {ready && E.tape([[knockoutBaseline, "loss baseline"]])}
       <CommandFormMessage error={error} />
-      <Button type="submit" data-variant="irreversible" className="w-full bg-irreversible text-irreversible-foreground hover:bg-irreversible/90 md:w-fit" disabled={busy || !ready}>{value.correctionRecordId ? "Confirm correction" : value.addingTurn ? "Record brew turn" : "Record brew day"}</Button>
+      <IrreversibleSubmit label={value.correctionRecordId ? "Confirm correction" : value.addingTurn ? "Record brew turn" : "Record brew day"} reason={reason} submitting={busy} />
     </form>}
   </>;
 }

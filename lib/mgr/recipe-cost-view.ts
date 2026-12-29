@@ -56,6 +56,7 @@ export function recipeCostTable(
   costs: Readonly<Record<string, MaterialCost | undefined>>,
   material: { name: (materialId: string) => string; unit: (materialId: string) => string | undefined },
   bbl: number,
+  hasWaterAdditions = false,
 ): RecipeCostTable | undefined {
   const perBbl = new Map<string, number>();
   for (const line of lines) {
@@ -86,9 +87,13 @@ export function recipeCostTable(
       : `Ingredient cost unknown · ${uncostedText(unpriced.sort())}.`,
     typed.length ? `Typed price, no receipt cost: ${namesUpTo3(typed.sort())}.` : "",
     outOfStock.length ? `None in stock: ${namesUpTo3(outOfStock.sort())}.` : "",
+    hasWaterAdditions ? "Water salts not counted." : "",
   ].filter(Boolean).join(" ");
   return {
     summary, basis: bbl > 0 ? `for ${bbl} bbl` : "per bbl", rows,
-    total, totalNote: unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+    total, totalNote: [
+      unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+      hasWaterAdditions ? "Water salts not counted." : "",
+    ].filter(Boolean).join(" · "),
   };
 }

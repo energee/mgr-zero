@@ -381,7 +381,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         startsFrom: creating ? (final ? { title: bases?.find((b) => b.value === parent.baseId)?.label ?? "", href: `/recipes/${parent.baseId}` } : undefined) : page?.startsFrom,
         basePick: !creating && bases ? { value: baseId ?? "", options: [{ value: "", label: "No base recipe" }, ...bases] } : undefined,
         // The cost follows the sheet as typed, at today's prices, whether or not it is saved.
-        cost: recipeCostTable(lines, costs, material, batchSize(batchBbl)),
+        cost: recipeCostTable(lines, costs, material, batchSize(batchBbl), water.additions.length > 0),
       }}
       parentForm={creating ? <>
         {/* The row lays the parent fields out side by side; a notice takes a whole row of it. */}

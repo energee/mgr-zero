@@ -55,6 +55,8 @@ export type BrewPrepViewModel = {
   vesselId: string;
   vessels: BrewDayVessel[];
   ingredients: BrewIngredient[];
+  /** Planned salts and acids in recipe units, for pulling only; sources are confirmed on Brew day. */
+  waterAdditions?: BrewWaterAddition[];
   /** Stock a line without its exact source can be pulled from (get_brew_day_plan sources). Absent (the inventory), Choose lot is a plain verb; given, it opens an inline pick, or is disabled when none of it is that material. */
   sources?: BrewMaterialSource[];
   /** What happens after knockout, totalled for the planned barrels (cellarPlanRows). */
@@ -141,18 +143,20 @@ const WATER_STAGE: Record<string, BrewDayStage> = { mash: "mash", sparge: "mash"
 
 /** Scale additions to planned barrels before converting to stock units. Without a recipe size keep the entered dose.
  *  An incompatible unit (mL of a material stocked by weight) stays a reminder in the recipe unit for Correct turn. */
-export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[] } {
-  const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [];
+export function waterAdditionRows(plan: BrewPlan, sources: BrewMaterialSource[], plannedBbl: number): { rows: BrewIngredient[]; reminders: BrewWaterAddition[]; planned: BrewWaterAddition[] } {
+  const rows: BrewIngredient[] = [], reminders: BrewWaterAddition[] = [], planned: BrewWaterAddition[] = [];
   const ratio = plan.version?.batch_bbl ? plannedBbl / plan.version.batch_bbl : 1;
   for (const addition of plan.waterAdditions ?? []) {
     const amount = addition.qty * ratio;
+    const scaled = { ...addition, qty: fromTicks(toTicks(amount)) };
+    planned.push(scaled);
     const qty = convertUom(amount, addition.unit, addition.baseUnit);
-    if (qty === null) { reminders.push({ ...addition, qty: fromTicks(toTicks(amount)) }); continue; }
+    if (qty === null) { reminders.push(scaled); continue; }
     const only = soleSource(sources, addition.material_id);
     rows.push({ ...startAtPlan({ key: addition.id, name: addition.materialName, materialId: addition.material_id, stage: WATER_STAGE[addition.stage],
       plan: fromTicks(toTicks(qty)), unit: addition.baseUnit, packSize: 1, source: only ? lineSource(only) : null }), water: true });
   }
-  return { rows, reminders };
+  return { rows, reminders, planned };
 }
 
 /** A later line's detail: "Dry hop · day 4 · 1.2 lb / bbl · 17.5 lb for 14.6 bbl". The total is left off unless `bbl` is above zero. */
