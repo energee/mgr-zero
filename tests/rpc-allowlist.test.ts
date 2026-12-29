@@ -260,6 +260,7 @@ const AUTHENTICATED_RPCS = [
   "ship_order(uuid,jsonb,text,text,uuid,text,date)",
   "staff_roles(uuid)",
   "has_staff_role(uuid,staff_role[])",
+  "has_joined_staff(uuid)",
   "submit_order(uuid,uuid,uuid,uuid)",
   "cancel_stock_transfer(uuid,text,uuid)",
   "today_live_reasons()",
