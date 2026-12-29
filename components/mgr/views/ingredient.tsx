@@ -22,7 +22,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { noMaterialsPick } from "@/lib/mgr/materials-view";
 import { hasPack } from "@/lib/mgr/pack-qty";
 import type { PackName } from "@/lib/mgr/enums";
-import { ingredientReason, INGREDIENT_STAGES, isBrewDayStage, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, type IngredientFields, type TimingLimits } from "@/lib/mgr/recipe-process-view";
+import { ingredientReason, INGREDIENT_STAGES, isBrewDayStage, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, withIngredientStage, type IngredientFields, type IngredientStage, type TimingLimits } from "@/lib/mgr/recipe-process-view";
 
 export type { IngredientFields };
 /** `unit` is the material's base unit as the command returns it; absent until a material is picked.
@@ -37,7 +37,7 @@ export const CELLAR_STAGE_OPTIONS = INGREDIENT_STAGE_OPTIONS.filter((o) => !isBr
 /** No boil time and no schedule: the one-day and 120-day ceilings. */
 const DEFAULT_LIMITS: TimingLimits = { fermentationDays: 0 };
 
-export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, batchBbl, cellarOnly = false, onChange, onSave, onDelete, footer }: {
+export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, batchBbl, cellarOnly = false, onChange, onSave, onSaveAnother, onDelete, footer }: {
   fields: IngredientFields; materials: IngredientMaterial[];
   /** The recipe starts from a base, so the Stage pick offers only the stages after knockout (CELLAR_STAGE_OPTIONS). */
   cellarOnly?: boolean;
@@ -45,7 +45,7 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
   limits?: TimingLimits;
   /** The recipe's batch size in bbl; absent or 0 means it has none, and the line is typed per barrel only. */
   batchBbl?: number;
-  onChange?: (patch: Partial<IngredientFields>) => void; onSave?: () => void; onDelete?: (() => void) | null; footer?: ReactNode;
+  onChange?: (patch: Partial<IngredientFields>) => void; onSave?: () => void; onSaveAnother?: () => void; onDelete?: (() => void) | null; footer?: ReactNode;
 }) {
   const bind = (key: keyof IngredientFields) => onChange && { onChange: (value: string) => onChange({ [key]: value } as Partial<IngredientFields>) };
   const id = useId();
@@ -62,7 +62,9 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
   const [typedTotal, setTypedTotal] = useState("");
   return <>
     {E.searchPick("Material", fields.materialId, materials.map((m) => ({ value: m.id, label: m.category ? `${m.name} · ${m.category}` : m.name })), { id: `${id}-material`, placeholder: "Choose a material", empty: onChange ? { ...noMaterialsPick("/materials"), label: "Add a material (opens in a new tab)", target: "_blank" } : noMaterialsPick(), ...bind("materialId") })}
-    {E.pick("Stage", fields.stage, cellarOnly ? CELLAR_STAGE_OPTIONS : INGREDIENT_STAGE_OPTIONS, bind("stage"))}
+    {E.pick("Stage", fields.stage, cellarOnly ? CELLAR_STAGE_OPTIONS : INGREDIENT_STAGE_OPTIONS, {
+      onChange: onChange ? (stage) => onChange(withIngredientStage(fields, stage as IngredientStage)) : undefined,
+    })}
     {total ? E.edit(totalLabel(total), packsFieldText(fields.perBblQty, typedTotal, total), "number", undefined, {
       id: `${id}-total`, min: 0,
       ...(onChange && { onChange: (value: string) => { setTypedTotal(value); onChange({ perBblQty: packsToPerBbl(value, total) }); } }),
@@ -78,6 +80,7 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
     )}
     {footer !== undefined ? footer : <CommandFormFooter>
       {onDelete !== null && <Button type="button" variant="outline" onClick={onDelete}>Delete ingredient</Button>}
+      {onSaveAnother && <Button type="button" variant="outline" disabled={Boolean(ingredientReason(fields, limits))} onClick={onSaveAnother}>Save and add another</Button>}
       {E.submit("Save ingredient", { type: "button", reason: ingredientReason(fields, limits), onClick: onSave })}
     </CommandFormFooter>}
   </>;

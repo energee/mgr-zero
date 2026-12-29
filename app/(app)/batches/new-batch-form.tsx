@@ -19,7 +19,7 @@ import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { brandAfterRecipePick, scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 type Brand = { id: string; name: string; alias?: string | null };
-type RecipeVersion = { id: string; label: string; brandId?: string | null };
+type RecipeVersion = { id: string; label: string; brandId?: string | null; batchBbl?: number | null };
 
 export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipeVersionId: linkedVersionId = "" }: { brands: Brand[]; recipeVersions: RecipeVersion[]; today?: string; brandsHref: string | null; recipeVersionId?: string }) {
   const router = useRouter();
@@ -27,7 +27,10 @@ export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipe
   const [intendedBrandId, setIntendedBrandId] = useState(linkedBrandId);
   const [recipeVersionId, setRecipeVersionId] = useState(linkedVersionId);
   const [plannedOn, setPlannedOn] = useState(today ?? "");
-  const [plannedBbl, setPlannedBbl] = useState("");
+  // null means the brewer has not typed: follow the selected recipe, including one with no batch size.
+  const [typedPlannedBbl, setPlannedBbl] = useState<string | null>(null);
+  const recipe = recipeVersions.find(version => version.id === recipeVersionId);
+  const plannedBbl = typedPlannedBbl ?? (recipe?.batchBbl == null ? "" : String(recipe.batchBbl));
   const [note, setNote] = useState("");
   const dropLink = () => { if (linkedVersionId) router.replace("/batches", { scroll: false }); };
   const form = useCommandForm("schedule_batch", {
@@ -36,13 +39,13 @@ export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipe
       intendedBrandId: intendedBrandId || undefined, recipeVersionId: recipeVersionId || undefined,
       plannedOn, plannedBbl: Number(plannedBbl), note: note || undefined,
     }),
-    reset: () => { setIntendedBrandId(linkedBrandId); setRecipeVersionId(linkedVersionId); setPlannedOn(today ?? ""); setPlannedBbl(""); setNote(""); },
+    reset: () => { setIntendedBrandId(linkedBrandId); setRecipeVersionId(linkedVersionId); setPlannedOn(today ?? ""); setPlannedBbl(null); setNote(""); },
     onSuccess: dropLink,
   });
   const reason = scheduleBatchReason({ date: plannedOn, plannedBbl });
   const model = {
     recipeId: recipeVersionId,
-    recipe: recipeVersions.find(({ id }) => id === recipeVersionId)?.label ?? "Not decided",
+    recipe: recipe?.label ?? "Not decided",
     recipeOptions: recipeVersions,
     brandId: intendedBrandId,
     brand: brands.find(({ id }) => id === intendedBrandId)?.name ?? "Not decided",

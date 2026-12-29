@@ -266,7 +266,7 @@ const RECIPE_COLUMNS = "id, name, brand_id, note, created_at, base_recipe_id, br
 type RecipeRow = TitledRecipe & { id: string; brand_id: string | null; note: string | null; created_at: string; base_recipe_id: string | null };
 const titled = <T extends TitledRecipe>(r: T) => ({ ...r, title: recipeTitle(r), description: recipeDescription(r) });
 
-type ListedRecipe = RecipeRow & { latest: { id: string; version: number }[] };
+type ListedRecipe = RecipeRow & { latest: { id: string; version: number; batch_bbl: number | null }[] };
 
 /** Recipes whose name, or whose brand's name or alias, matches `regex` (case-insensitive): what the title and
  *  description show. Postgres filters both reads; the brand one embeds the brand !inner, so only recipes whose
@@ -280,7 +280,7 @@ export async function recipesMatching(ctx: Ctx, regex?: string, limit?: number, 
   function read(byBrand: boolean) {
     const columns = byBrand ? "id, name, brand_id, note, created_at, base_recipe_id, brand:brands!inner(name, alias)" : RECIPE_COLUMNS;
     function query() {
-      const select = limit ? columns : `${columns}, latest:recipe_versions(id, version)`;
+      const select = limit ? columns : `${columns}, latest:recipe_versions(id, version, batch_bbl)`;
       const all = ctx.db.from("recipes").select(select, { count: limit ? undefined : "exact" }).eq("brewery_id", ctx.breweryId);
       const q = bases ? all.is("base_recipe_id", null) : all;
       if (!regex) return q;
@@ -298,10 +298,10 @@ export async function recipesMatching(ctx: Ctx, regex?: string, limit?: number, 
   return [...new Map([...byName, ...byBrand].map((r) => [r.id, r])).values()];
 }
 
-// Each recipe carries its latest version (id and number): schedule_batch names
+// Each recipe carries its latest version (id, number and batch size): schedule_batch names
 // a *version*, so the batch picker needs it without a get_recipe per recipe.
 defineQuery({
-  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base",
+  name: "list_recipes", description: "Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at), its latest version and that version's batch_bbl (null without a batch size); optionally only those whose name or brand's name or alias contains q, or only those that start from no base",
   input: z.object({
     q: z.string().trim().max(100).optional().describe("Only recipes whose name, or whose brand's name or alias, contains this text"),
     sort: z.enum(["name", "newest"]).optional().describe("newest: most recently added first; default name, which is the title"),
@@ -311,7 +311,7 @@ defineQuery({
     const found = await recipesMatching(ctx, i.q ? escapeRegex(i.q) : undefined, undefined, i.bases);
     // The title orders the list, or breaks ties in newest. It is worked out here, so the sort is too.
     return found.map(({ latest, ...recipe }) => ({
-      ...titled(recipe), latest_version_id: latest[0]?.id ?? null, latest_version: latest[0]?.version ?? null,
+      ...titled(recipe), latest_version_id: latest[0]?.id ?? null, latest_version: latest[0]?.version ?? null, batch_bbl: latest[0]?.batch_bbl ?? null,
     })).sort((a, b) => (i.sort === "newest" ? b.created_at.localeCompare(a.created_at) : 0) || a.title.localeCompare(b.title));
   },
 });

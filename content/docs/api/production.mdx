@@ -24,7 +24,8 @@ ranges:
 | `process.batchBbl` | Above 0 and at most 9,999,999.999 barrels |
 
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
-`version.batch_bbl`, or `null`; it is never copied from the previous version. Ingredient amounts stay
+`version.batch_bbl`, or `null`; it is never copied from the previous version. `list_recipes` returns the
+latest version's size as `batch_bbl`, or `null` when it has no size or saved version. Ingredient amounts stay
 per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
 `process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
 
@@ -463,7 +464,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, brewer
 
-Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at) and its latest version; optionally only those whose name or brand's name or alias contains q, or only those that start from no base
+Recipes with their title (the brand's name and alias when the recipe brews one, else its own name) and description (its own name when it adds to a brand title, else null), alphabetical by title unless sorted newest first, with the brand each one brews, the recipe it starts from (base_recipe_id), when it was added (created_at), its latest version and that version's batch_bbl (null without a batch size); optionally only those whose name or brand's name or alias contains q, or only those that start from no base
 
 | Field | Type | Required |
 | --- | --- | --- |

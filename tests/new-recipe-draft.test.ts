@@ -53,7 +53,7 @@ function render(props: Props = page) {
   harness.effects = [];
   const drawn = RecipeEditor(props);
   const view = find(drawn, RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
-  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
+  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as (Parameters<typeof NewRecipeFieldsView>[0] & { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void }) | undefined;
   harness.effects.forEach(effect => effect());
   const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
   const numbers = (view.slots!.sheet!("numbers", null) as Node).props as { onChange: (key: string, value: string) => void; onOpenChange: (open: boolean) => void };
@@ -113,6 +113,17 @@ it("does not multiply existing totals while the first size is being typed", () =
   render().numbers.onOpenChange(false);
   render().numbers.onChange("batchBbl", "30");
   expect(render().model.preBoil).toBe("34");
+});
+
+it("edits one optional batch size from the new recipe fields and Recipe numbers", () => {
+  visit().fields!.onBatchBblChange!("30");
+  expect(render().fields!.batchBbl).toBe("30");
+  expect(render().model.batchBbl).toBe("30");
+  render().numbers.onChange("batchBbl", "15");
+  expect(render().fields!.batchBbl).toBe("15");
+  render().fields!.onBatchBblChange!("");
+  expect(render().fields!.batchBbl).toBe("");
+  expect(render().controls.blockedReason).not.toContain("batch size");
 });
 
 it("restores the fields and the sheet of a new recipe, and says so", () => {
