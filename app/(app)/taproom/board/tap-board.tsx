@@ -115,7 +115,7 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
       }
       setState(current => {
         const latest = snapshot ? replaceTapBoardSnapshot(current, snapshot) : current;
-        // The sheet's Already swapped row then says who closed this keg and when.
+        // The sheet then says who closed this keg and when, beside its way back to the board.
         const closed = status === 409 && latest.snapshot.history.some(row => row.id === submitted.interval?.id);
         return failTapBoardAttempt(latest, writeFailure?.kind === "definitive" ? status : null, closed ? "Your change was not saved." : message, retrying, code);
       });
@@ -126,5 +126,5 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
   }
 
   return <TapBoardView state={state} skus={skus} timeZone={timeZone} navigation={navigation} pollError={pollError}
-    onOpen={open} onClose={() => setState(current => ({ ...current, sheet: null }))} onEdit={edit} onSubmit={submit} onReload={refresh} />;
+    onOpen={open} onClose={() => setState(current => ({ ...current, sheet: null }))} onEdit={edit} onSubmit={submit} />;
 }
