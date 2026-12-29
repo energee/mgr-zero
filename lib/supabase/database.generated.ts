@@ -6718,7 +6718,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_clear"?: (string)[],"p_expires_on": string,"p_kind": string,"p_license_no": string,"p_note": string,"p_request_id": string,"p_state": string }; Returns: Json
                            },
 "upsert_customer":
-{ Args: { "p_alias"?: string,"p_brewery": string,"p_clear_release_share"?: boolean,"p_country"?: string,"p_id": string,"p_license_no": string,"p_name": string,"p_payment_terms": string,"p_release_delay_days"?: number,"p_release_share_pct"?: number,"p_request_id": string,"p_sale_channel": string,"p_state": string,"p_tax_treatment": Database["public"]['Enums']["tax_treatment"],"p_type": Database["public"]['Enums']["customer_type"] }; Returns: Json
+{ Args: { "p_alias"?: string,"p_brewery": string,"p_clear_release_share"?: boolean,"p_country"?: string,"p_expected"?: Json,"p_id": string,"p_license_no": string,"p_name": string,"p_payment_terms": string,"p_release_delay_days"?: number,"p_release_share_pct"?: number,"p_request_id": string,"p_sale_channel": string,"p_state": string,"p_tax_treatment": Database["public"]['Enums']["tax_treatment"],"p_type": Database["public"]['Enums']["customer_type"] }; Returns: Json
                            },
 "upsert_format":
 { Args: { "p_basis": Database["public"]['Enums']["format_basis"],"p_bbl_per_unit": number,"p_brewery": string,"p_clear_pallet_fit"?: boolean,"p_height_in"?: number,"p_id": string,"p_keg_size": Database["public"]['Enums']["keg_size"],"p_name": string,"p_ounces"?: number,"p_package_type": Database["public"]['Enums']["package_type"],"p_packaging_lb"?: number,"p_pallet_fit"?: number,"p_pallet_fit_mixed"?: number,"p_price_group"?: string,"p_request_id": string,"p_units_per_case": number }; Returns: Json

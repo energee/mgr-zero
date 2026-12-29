@@ -2,12 +2,13 @@
 // cells (channel × price group × format). Single-row writes call one explicit
 // security-definer RPC; pass `id` to update, omit to create.
 import { z } from "zod";
-import { cents, CommandError, completeRows, countryCode, defineCommand, defineQuery, PAGE_SIZE, stateCode, unwrap } from "./registry";
+import { cents, CommandError, completeRows, countryCode, defineCommand, defineQuery, expectedColumns, PAGE_SIZE, stateCode, unwrap } from "./registry";
 import { CUSTOMER_TYPES, PAYMENT_TERMS } from "@/lib/mgr/enums";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { shipToLabelTaken, US_ZIP } from "@/lib/mgr/ship-to-view";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
+import { CUSTOMER_COLUMNS } from "@/lib/mgr/saved-columns";
 import { qboUnmappedFilter, unmappedInput } from "./qbo";
 
 const roles = ["admin", "sales"] as const;
@@ -51,6 +52,7 @@ defineCommand({
     taxTreatment: z.enum(TAX_TREATMENTS).optional(),
     releaseDelayDays: z.number().int().min(0).max(60).optional().describe("Days after a portal release opens before this customer sees it (0 to 60; 0 is right away); omit to keep it"),
     releaseSharePct: z.number().positive().max(100).multipleOf(0.01).nullable().optional().describe("Ceiling: the percent of a batch pool this customer may order until ceilings lift; null removes it, omit to keep it"),
+    expected: expectedColumns(CUSTOMER_COLUMNS).optional().describe("For an edit, the customer's saved columns as get_customer last returned them; the save is refused if one has changed since; omit to save without the check"),
   }).refine(hasStateIffUs, stateByCountry),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_customer", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_type: i.type, p_state: i.state ?? null,
@@ -58,6 +60,7 @@ defineCommand({
     p_payment_terms: i.paymentTerms ?? null, p_tax_treatment: i.taxTreatment ?? null, p_request_id: execution.requestId,
     p_alias: i.alias ?? null, p_country: i.country, p_release_delay_days: i.releaseDelayDays ?? null,
     ...(i.releaseSharePct === null ? { p_clear_release_share: true } : i.releaseSharePct !== undefined ? { p_release_share_pct: i.releaseSharePct } : {}),
+    p_expected: i.expected,
   })),
 });
 

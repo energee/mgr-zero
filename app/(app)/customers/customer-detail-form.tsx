@@ -10,8 +10,12 @@ import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { upsertCustomerInput } from "./customer-form";
 
-export function CustomerDetailForm({ customerId, ...props }: ComponentProps<typeof CustomerView> & { customerId: string }) {
+export function CustomerDetailForm({ customerId, expected, ...props }: ComponentProps<typeof CustomerView> & {
+  customerId: string;
+  /** The customer's saved columns as this page read them; the save is refused if one has changed since. */
+  expected: Record<string, string | number | null>;
+}) {
   const { busy, error, run } = useCommandAction();
   const similar = useSimilarNames("customer", { id: customerId, name: props.model.name });
-  return <CustomerView {...props} busy={busy} error={error} onNameBlur={similar.check} nameNote={similar.note} onSave={values => { void run("upsert_customer", upsertCustomerInput(values, customerId), () => toast.success("Customer saved"), { target: customerId }); }} />;
+  return <CustomerView {...props} busy={busy} error={error} onNameBlur={similar.check} nameNote={similar.note} onSave={values => { void run("upsert_customer", { ...upsertCustomerInput(values, customerId), expected }, () => toast.success("Customer saved"), { target: customerId }); }} />;
 }

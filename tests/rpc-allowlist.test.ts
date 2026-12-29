@@ -297,7 +297,7 @@ const AUTHENTICATED_RPCS = [
   "update_recipe(uuid,uuid,text,text,uuid)",
   "upsert_brand_approval(uuid,uuid,uuid,approval_kind,text,date,date,text,uuid,text[],text,text)",
   "upsert_brewery_state_license(uuid,text,text,text,date,text,uuid,text[])",
-  "upsert_customer(uuid,uuid,text,customer_type,text,uuid,text,text,tax_treatment,uuid,text,text,integer,numeric,boolean)",
+  "upsert_customer(uuid,uuid,text,customer_type,text,uuid,text,text,tax_treatment,uuid,text,text,integer,numeric,boolean,jsonb)",
   "upsert_format(uuid,uuid,text,format_basis,package_type,keg_size,integer,numeric,uuid,uuid,numeric,integer,boolean,integer,numeric,numeric)",
   "upsert_material(uuid,uuid,text,material_category,uom,uom,numeric,boolean,uuid,numeric,boolean,numeric,numeric,uuid,text,numeric)",
   "upsert_material_contract(uuid,uuid,uuid,uuid,numeric,integer,date,date,text,uuid)",

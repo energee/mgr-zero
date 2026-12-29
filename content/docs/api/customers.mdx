@@ -7,6 +7,11 @@ description: "Customer accounts, ship-to addresses and portal invitations."
 required sale channel decides the customer's prices. A US customer or ship-to
 needs a two-letter `state`; one in another `country` takes none.
 
+For an edit, send `expected`: `name`, `alias`, `type`, `country`, `state`,
+`sale_channel_id`, `license_no`, `payment_terms`, `tax_treatment`, `release_delay_days` and
+`release_share_pct` as `get_customer` last returned them. If one has changed since, the save
+returns `409 conflict` and changes nothing. Without `expected` the save is not checked.
+
 `paymentTerms` sets each new invoice's `due_on` to `issued_on` plus 0
 (`due_on_receipt`), 15 (`net15`) or 30 (`net30`) days. Explicit due dates are
 preserved, and a credit memo gets no inferred due date. Changing terms does not
@@ -267,6 +272,7 @@ Create or update a customer account: its sale channel decides its prices and whe
 | `taxTreatment` | taxable or export or vessel_supplies or research or transfer_in_bond | no |
 | `releaseDelayDays` | integer | no |
 | `releaseSharePct` | number or null | no |
+| `expected` | record of string or number or null | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
