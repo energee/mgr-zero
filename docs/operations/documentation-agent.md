@@ -15,8 +15,8 @@ new figures.
   remove the markers.
 - If the issue is closed or unpinned, the next run reopens and pins it. It never
   evicts another pin.
-- It refreshes after guide, API and Dreaming runs, after scheduled watchdog
-  checks and watchdog failures, and daily at 14:37 UTC. To rebuild now, use
+- It refreshes after the watchdog processes guide, API and Dreaming runs,
+  after scheduled watchdog checks and watchdog failures, and daily at 14:37 UTC. To rebuild now, use
   **Actions → Documentation health → Run workflow** on the default branch. That
   does not write documentation.
 - If the timestamp stops advancing, read this workflow's latest run. Rerun it
@@ -32,7 +32,7 @@ new figures.
   unless there is already a known gap.
 - **Automation** is judged separately. It flags open workflow alerts, current
   failures, overdue audits and any full run that did not pass in the last seven
-  days. A later success does not erase an earlier failure or close an alert.
+  days. Closing an automation alert does not erase a failed audit from the report.
 - A full audit is a weekly or manual guide or API run on the default branch in
   the last 30 days. Daily triage never counts. A pass needs a successful
   workflow, maintenance job, model step and validation step. Guide audits also
@@ -71,7 +71,7 @@ issues.
   Actions create the issue or set `dashboard.bootstrapAuthor` to the
   bootstrapping member's GitHub login.
 - For another repository, edit `scripts/documentation-health.config.ts`. Match
-  the workflow names in `.github/workflows/documentation-health.yml` and the
+  the workflow names in `.github/workflows/doc-agent-watch.yml` and the
   schedules in the producer workflows.
 - Keep the ID `documentation-health` stable so the issue survives a title
   change. Another dashboard built on `scripts/issue-dashboard.ts` needs its own
@@ -163,6 +163,20 @@ code, and code with documentation. This is a sample, not full coverage.
 
 Read the Actions run summary, then the log. Neither prints model text or file
 contents.
+
+The watchdog keeps one **Doc agent failing** issue per workflow and cause,
+not per PR. Repeat failures add run links to the issue body. A recurrence
+reopens the same thread. A green run closes only the stages it actually
+checked. A skipped review or an empty daily queue does not clear a failed
+review. API and Dreaming validation require a saved draft. A failed check
+of the guide without held-back passages needs another successful check
+without those passages. Pending corrections require a successful publication
+step, not just a green job.
+
+An automatic closure means the automation recovered. It does not prove that
+an earlier review ran or that a saved patch was applied. Check each linked
+run for unpublished corrections. Older PR-specific alerts and **Docs gap**
+tickets still need manual review.
 
 | Label | What it tells you |
 | --- | --- |

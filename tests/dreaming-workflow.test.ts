@@ -382,6 +382,26 @@ describe("dreaming workflow", () => {
     expect(prompt).toMatch(/two or more/i);
   });
 
+  it("summarizes repeat attempts and PRs without passing issue bodies to the dream", () => {
+    const collect = workflow.jobs.maintain.steps.find(step => step.name === "Collect open watchdog issues")!.run!;
+    const ticket = { number: 12, title: "Doc agent failing: documentation agent / pending corrections", comments: [],
+      body: "Private note\nPR #17: https://github.com/o/r/actions/runs/42/attempts/1\nPR #18: https://github.com/o/r/actions/runs/43/attempts/1" };
+    const root = mkdtempSync(join(tmpdir(), "dream-watchdog-"));
+    try {
+      const output = join(root, "output");
+      const result = spawnSync("bash", ["-e", "-c", `gh() { jq -r "\${@: -1}"; }\n${collect}`], {
+        input: JSON.stringify([ticket]), encoding: "utf8", env: { ...env, GITHUB_OUTPUT: output },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const summary = read(output);
+      expect(summary).toContain("2 failed attempts");
+      expect(summary).toContain("PR #17, PR #18");
+      expect(summary).not.toMatch(/Private note|https:/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("captures only the trusted Git window without staging its evidence", () => {
     const repo = mkdtempSync(join(tmpdir(), "dream-evidence-"));
     try {
