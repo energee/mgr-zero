@@ -1507,4 +1507,27 @@ describe("list_packaging_runs shortages and labels", () => {
       expect(runs.find(run => run.id === labelled.run.id)?.shortages).toEqual([{ name: "Lantern lid", short: 10, unit: "each" }]);
     }
   });
+
+  it("gives each run what earlier runs leave, so two runs never count the same lids", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id, "admin");
+    const beer = await seedCatalog(brewery.id, { product: "Shared lids", sku: "Shared lids case" });
+    const shelf = await seedLocation(brewery.id);
+    const lids = await seedMaterial(brewery.id, { name: "Shared lid", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: beer.formatId, lines: [{ materialId: lids, qtyPerUnit: 1 }] }, staff);
+    const plan = async (plannedOn: string) => (await runCommand("schedule_packaging_run",
+      { brandId: beer.brandId, plannedOn, outputs: [{ skuId: beer.skuId, qtyPlanned: 8 }] }, staff) as { id: string }).id;
+    const [first, second] = [await plan("2027-01-04"), await plan("2027-01-05")];
+    const short = async () => {
+      const runs = await runCommand("list_packaging_runs", {}, staff) as { id: string; shortages: { short: number }[] }[];
+      return Object.fromEntries(runs.map(run => [run.id, run.shortages.map(material => material.short)]));
+    };
+    expect(await short()).toEqual({ [first]: [8], [second]: [8] });
+    await seedMovement(brewery.id, { materialId: lids, locationId: shelf.id, binId: shelf.binId, qty: 10, createdBy: staff.userId });
+    expect(await short()).toEqual({ [first]: [], [second]: [6] });
+    await runCommand("reschedule_packaging_run", { runId: second, plannedOn: "2027-01-03" }, staff);
+    expect(await short()).toEqual({ [first]: [6], [second]: [] });
+    await runCommand("cancel_packaging_run", { runId: second }, staff);
+    expect(await short()).toEqual({ [first]: [] });
+  });
 });
