@@ -838,7 +838,9 @@ history. Calling one returns `agent_not_allowed`. Agents share the person's
 
 `run_query` returns the first complete rows that fit within 50 rows and 20,000
 characters. A shortened result sets `truncated` and omits `workflow`. For a
-plain list, `total` tells you how many rows matched. Filter to see the others.
+plain list, `total` counts the rows this request returned before shortening.
+That may be just one page. Filter the request or, if the query accepts `limit`
+and `page`, start again at page 1 with a smaller limit so no rows are skipped.
 For a history page, pass `data.nextCursor` as `cursor` without `page` to read
 on from the last row shown. A numbered page keeps its own `data.total`.
 If a single record cannot fit, `data` is null. Narrow the request and retry.

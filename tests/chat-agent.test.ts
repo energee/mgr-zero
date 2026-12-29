@@ -131,7 +131,10 @@ describe("composer agent tools", () => {
   });
 
   it("caps rows and rejects oversized nested results instead of implying completeness", () => {
-    expect(boundToolResult(Array.from({ length: 60 }, (_, id) => ({ id })))).toMatchObject({ returned: 50, truncated: true });
+    expect(boundToolResult(Array.from({ length: 60 }, (_, id) => ({ id })))).toMatchObject({
+      returned: 50, total: 60, truncated: true,
+      message: expect.stringMatching(/60 rows returned by this request.*smaller limit.*page 1/i),
+    });
     expect(boundToolResult({ content: "x".repeat(25_000) })).toMatchObject({ data: null, truncated: true, message: expect.stringMatching(/narrow/i) });
   });
 });

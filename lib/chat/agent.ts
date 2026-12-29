@@ -45,7 +45,7 @@ export function boundToolResult(data: unknown, query?: { name: string; ctx: Ctx 
           message: `Showing the first ${returned} rows. Pass nextCursor as cursor, without page, to read on.`,
         } : {
           data: kept, total: rows.length,
-          message: `Showing the first ${returned} of ${rows.length}. Filter the request to see the others.`,
+          message: `Showing the first ${returned} of ${rows.length} rows returned by this request. Filter, or use a smaller limit and restart at page 1 if supported.`,
         }),
       };
       if (JSON.stringify(result).length <= budget) return result;
