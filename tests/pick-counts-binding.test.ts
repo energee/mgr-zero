@@ -11,7 +11,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: action.push, refre
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ ...action, busy: false, error: null }) }));
 let submit: (event: { preventDefault: () => void }) => void;
-let back: (event: { target: Element; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; button?: number; preventDefault: () => void }) => void;
 let sheet: { type: unknown; props: { snapshot: { line: { id: string; qty_picked: number } }; onClose: () => void } } | undefined;
 /** PickForm's hooks run as this harness's own, so an onShort during render re-renders it with the sheet open. */
 function PickHarness({ shortLine }: { shortLine?: string }) {
@@ -20,7 +19,6 @@ function PickHarness({ shortLine }: { shortLine?: string }) {
   if (shortLine && !open) form.props.children.props.onShort(shortLine);
   sheet = open || undefined;
   submit = form.props.onSubmit;
-  back = form.props.onClickCapture;
   return element;
 }
 let pick: ComponentProps<typeof PickView>;
@@ -126,9 +124,6 @@ it("keeps a committed pick open without repeating the command when draft cleanup
   expect(action.push).not.toHaveBeenCalled();
   submit({ preventDefault() {} });
   expect(action.run).toHaveBeenCalledOnce();
-  const preventDefault = vi.fn();
-  back({ target: { closest: () => ({ getAttribute: () => snapshot.backHref }) } as unknown as Element, button: 0, preventDefault });
-  expect(preventDefault).not.toHaveBeenCalled();
   expect(remove).toHaveBeenCalledOnce();
   expect(action.setError).toHaveBeenCalledOnce();
 });
@@ -144,13 +139,6 @@ it("keeps a committed Short open without repeating the command when draft cleanu
   submit({ preventDefault() {} });
   expect(action.run).toHaveBeenCalledOnce();
   expect(action.setError).toHaveBeenCalledOnce();
-});
-
-it.each(["metaKey", "ctrlKey", "shiftKey", "altKey"])("keeps working counts on a modified back click (%s)", modifier => {
-  renderToStaticMarkup(createElement(PickHarness));
-  pick.onQuantity!("other", "6");
-  back({ target: { closest: () => ({ getAttribute: () => "/orders/order" }) } as unknown as Element, [modifier]: true, button: 0, preventDefault() {} });
-  expect(sessionStorage.getItem(key)).not.toBeNull();
 });
 
 it("applies consecutive quantity edits without losing the first observation", () => {

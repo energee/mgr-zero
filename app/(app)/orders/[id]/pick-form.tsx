@@ -5,12 +5,15 @@ import Link from "next/link";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { PickView } from "@/components/mgr/views/pick";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { draftCounts, pickCountDraftKey, readPickCounts, savePickCounts } from "@/lib/mgr/pick-counts";
 import { pickDoneHref, toPickViewProps, type PickSnapshot } from "@/lib/mgr/pick-view";
 import { ShortPickForm } from "./short-pick-form";
 
+/** Counts are kept in this tab as they are typed, however the picker leaves, until the pick is saved or they choose
+ *  Start over (#2785). Restored counts are announced, because a kept count looks like any other. */
 export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
   const router = useRouter();
   const key = pickCountDraftKey(useCommandContext(), snapshot.order.id);
@@ -18,6 +21,7 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
   const committed = useRef(false);
   const [saved, setSaved] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
   const [needsCounts, setNeedsCounts] = useState<string[]>([]);
   // The line whose Short sheet is open over Pick (#1503); its count comes from the working counts.
   const [shortId, setShortId] = useState<string | null>(null);
@@ -30,6 +34,8 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
         const values = readPickCounts(snapshot.lines, sessionStorage.getItem(key));
         working.current = { key, lines: snapshot.lines, values, restored: true };
         setQtys(values);
+        const starting = readPickCounts(snapshot.lines, null);
+        setRestored(snapshot.lines.some(line => values[line.id] !== starting[line.id]));
         setDraftError(null); setNeedsCounts([]);
       } catch { setDraftError("Working counts could not be restored. Re-enter every line before saving."); setNeedsCounts(snapshot.lines.map(line => line.id)); }
     };
@@ -52,14 +58,17 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
   function retire() {
     sessionStorage.removeItem(key);
   }
+  function startOver() {
+    try { retire(); }
+    catch { setError("Working counts could not be discarded. Try again."); return; }
+    const values = readPickCounts(snapshot.lines, null);
+    working.current = { key, lines: snapshot.lines, values, restored: true };
+    setQtys(values);
+    setRestored(false);
+    setError(null);
+  }
   const model = toPickViewProps(snapshot, qtys);
-  return <><form className="contents" onClickCapture={event => {
-    // Only an unsaved pick needs abandonment cleanup; a saved pick can leave even if storage is unavailable.
-    if (!committed.current && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0 && snapshot.backHref && (event.target as Element).closest("a")?.getAttribute("href") === snapshot.backHref) {
-      try { retire(); }
-      catch { event.preventDefault(); setError("Working counts could not be discarded. Try again."); }
-    }
-  }} onSubmit={event => {
+  return <><form className="contents" onSubmit={event => {
     event.preventDefault();
     // model.reason withholds Done picking for a blank or out-of-range count (#433, #1484).
     if (committed.current || busy || needsCounts.length || model.reason) return;
@@ -76,7 +85,7 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
       onFailure: ({ kind }) => { if (kind === "definitive") router.refresh(); },
     });
   }}>
-    <PickView model={model} quantities={qtys} onQuantity={(id, value) => {
+    <PickView model={model} notice={restored && !saved && <DraftNotice onStartOver={startOver}>Restored your counts. Check them before you save.</DraftNotice>} quantities={qtys} onQuantity={(id, value) => {
         const next = { ...working.current.values, [id]: value };
         working.current = { key, lines: snapshot.lines, values: next, restored: true };
         setQtys(next);
