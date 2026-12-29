@@ -66,7 +66,8 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
     })
     .filter(Boolean)
     .join(" · ") || "Unpriced";
-  // The Taproom sells at its own bar, so a price there alone reaches no portal buyer.
+  // A Taproom price alone does not count: wholesale buyers never see it. A customer account put on
+  // the Taproom channel would, but that is not a wholesale buyer.
   const buyerChannels = new Set(channels.filter((c) => c.system_code !== "taproom").map((c) => c.id));
   const pricedForBuyers = (formatId: string) => prices.some((p) => buyerChannels.has(p.sale_channel_id) && p.price_group_id === group && p.format_id === formatId);
   const names = new Map(formats.map((f) => [f.id, f.name]));

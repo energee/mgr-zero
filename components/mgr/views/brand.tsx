@@ -170,7 +170,7 @@ export function BrandView({
           {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price can order it, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU.", "About Sells as"))}
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}

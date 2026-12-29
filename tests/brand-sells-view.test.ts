@@ -64,7 +64,7 @@ describe("toBrandSellsModel", () => {
     expect(casePortal(false)).toBe("Not on the portal");
     // A release offers it with Orderable from stock off.
     expect(casePortal(false, { releases: [open] })).toBe("On the portal");
-    // The Taproom sells over its own bar: its price reaches no portal buyer.
+    // Wholesale buyers never see a Taproom price.
     const taproom = { id: "tap", name: "Taproom", system_code: "taproom" };
     expect(casePortal(true, { channels: [...channels, taproom], prices: [{ sale_channel_id: "tap", price_group_id: GROUP, format_id: "case", unit_price_cents: 2000 }] })).toBe("Not on the portal");
   });
