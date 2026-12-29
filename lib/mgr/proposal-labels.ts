@@ -18,7 +18,7 @@ import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labe
 
 /** `before` is the field's value now, present only when the change edits a record that has that column.
  * `removed` names a current line the change drops; that row's `before` is what the line held (see `lost`).
- * `record` is on the field naming the record whose lines a waiting change replaces: whether MGR could read it to compare. */
+ * `record` marks the field naming the saved record and says whether MGR could read it to compare the proposed change. */
 export type ProposalRow = {
   field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
 };
