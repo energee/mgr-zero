@@ -42,6 +42,7 @@ import { vendorReason } from "@/lib/mgr/vendor-view";
 
 // The live forms render without a router or a command round trip.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "staff" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({ busy: false, error: null, fieldErrors: {}, run: () => {} }),
   useCommandForm: () => ({ open: true, setOpen: () => {}, submit: () => {}, submitting: false, error: null, fieldErrors: {} }),

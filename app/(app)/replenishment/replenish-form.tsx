@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { ReplenishmentView } from "@/components/mgr/views/replenishment";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { readRecoveries, RECOVERY_CHANGED } from "@/lib/commands/recovery";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
 import type { ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
@@ -30,6 +32,32 @@ export function ReplenishForm({ model, skus, workHrefs }: {
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },
     }),
   });
+  // A discarded request may have committed. Don't offer its quantities as a new order.
+  const context = useCommandContext();
+  const { failure, setError } = form;
+  useEffect(() => {
+    if (failure?.kind !== "unknown") return;
+    function pendingId() {
+      try {
+        return readRecoveries(sessionStorage, context).find(row =>
+          row.name === "create_replenishment_order" && (row.input as { toLocationId: string }).toLocationId === model.locationId)?.requestId;
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Saved requests could not be read.");
+        return null;
+      }
+    }
+    const sent = pendingId();
+    if (!sent) return;
+    function refresh() {
+      const pending = pendingId();
+      if (pending === null || pending === sent) return;
+      setQtys({});
+      setError(null);
+    }
+    window.addEventListener(RECOVERY_CHANGED, refresh);
+    return () => window.removeEventListener(RECOVERY_CHANGED, refresh);
+  }, [context, failure, model.locationId, setError]);
+
   const parValues = Object.fromEntries(model.suggestions.map(s => [s.skuId, s.par]));
   const standingValues = Object.fromEntries(model.allocations.map(a => [a.skuId, a.qty]));
 
