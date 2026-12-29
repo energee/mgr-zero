@@ -9,14 +9,20 @@ delivered, partly refused or fully refused, and `return_route` refuses until eve
 stop has an outcome.
 
 Refused beer stays outstanding after the route has returned. How it comes back
-depends on the invoice timing:
+depends on `needs_credit` in `list_refused_returns`:
 
-- On an on-delivery invoice, `check_in_refused_return` checks it back in.
-- On an invoice issued at shipment, `return_shipment` with `refusedDeliveryId`
-  credits it.
+- When true, a live invoice issued at shipment still needs `return_shipment`
+  with `refusedDeliveryId` (Admin or Sales), even if the invoice is paid.
+- When false, `check_in_refused_return` checks it back in without a credit
+  (Admin or Warehouse). This includes on-delivery refusals and invoices
+  written off in MGR or voided or deleted in QuickBooks.
 
-Each `list_routes` stop includes its `outstanding_qty`, for both timings, and
+Each `list_routes` stop and `get_delivery_stop`'s `delivery` includes
+`needs_credit`. Route stops also include `outstanding_qty` and keep
 `invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
+Check-in rechecks credit eligibility after locking the invoice. A partial
+refusal credit and a later stock-only return both reduce the same outstanding
+quantity; already returned units cannot be checked in again.
 
 Refusal counts for non-keg beer take up to two decimal places and cannot exceed
 the shipped quantity. A check-in can split a non-keg refusal across shipped
@@ -40,7 +46,7 @@ completed request; a new `closed` request is refused.
 
 `command` · admin, warehouse
 
-Full returnable kegs coming back with beer also post Returned shells. Physically check in refused on-delivery beer at its shipped source lot; damaged quantities also post loss, without a credit
+Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss
 
 | Field | Type | Required |
 | --- | --- | --- |

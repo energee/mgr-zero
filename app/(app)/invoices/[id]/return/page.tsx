@@ -29,12 +29,13 @@ const getReturnPageData = cache(async function getReturnPageData(id: string, ref
     orNotFound(runPageQuery("get_invoice_return_sources", { invoiceId: id }, ctx)) as Promise<ReturnSource[]>,
   ]);
   const { invoice, lines } = snapshot as { invoice: Invoice; lines: Line[] };
-  // The invoice page offers Return only where it may credit; an address typed by hand goes back the same way.
-  if (!invoiceIsCreditable(invoice)) redirect(`/invoices/${invoice.id}`);
   if (refusedDeliveryId) {
-    const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: refusedDeliveryId }, ctx)) as { invoice: { id: string } | null };
+    const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: refusedDeliveryId }, ctx)) as { invoice: { id: string } | null; delivery: { needs_credit: boolean } };
     if (stop.invoice?.id !== invoice.id) notFound();
+    if (!stop.delivery.needs_credit) redirect(`/work/deliveries/${refusedDeliveryId}/return`);
   }
+  // Ordinary returns still require a creditable invoice.
+  if (!invoiceIsCreditable(invoice)) redirect(`/invoices/${invoice.id}`);
   return { ctx, invoice, lines, sources };
 });
 
