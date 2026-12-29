@@ -22,7 +22,7 @@ export type PackagingRunSnapshot = {
   qty_planned: number;
   /** The plan, one entry per package unit, counted at each format's volume. */
   planned?: PackagedOutput[];
-  /** Materials an unfinished run's plan needs beyond stock on hand and on order. */
+  /** Materials an unfinished run's plan is short of, after earlier planned runs take theirs from stock on hand and on order. */
   shortages?: { name: string; short: number; unit: string }[];
   /** What a closed run actually packaged, one entry per package unit. */
   outputs?: PackagedOutput[];
