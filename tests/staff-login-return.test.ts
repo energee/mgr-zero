@@ -103,6 +103,12 @@ describe("a failed emailed link", () => {
     }
   });
 
+  it("replaces the old error once a new link is sent", async () => {
+    const page = (query: Record<string, string>) => LoginPage({ searchParams: Promise.resolve(query) });
+    // LoginForm keeps its first error for as long as React keeps the form, so a new outcome needs a new form.
+    expect((await page({ sent: "1", next: "/orders" })).key).not.toBe((await page({ error: "link", next: "/orders" })).key);
+  });
+
   it("says on the sign-in page what happened, with a new link one step away (#2766)", async () => {
     const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ error: "link", next: "/orders" }) }));
     expect(html).toContain("This sign-in link was used, has timed out, or was opened in a different browser.");

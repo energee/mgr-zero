@@ -27,5 +27,6 @@ export default async function LoginPage({
   const auth = getRequestAuthContext()
   const { error, sent, next } = await searchParams
   if (await auth.getIdentity()) redirect(await signInDestination(auth, next))
-  return <LoginForm error={error ? ERRORS[error] ?? "Sign-in failed." : undefined} sent={Boolean(sent)} next={next} />
+  // The key gives each outcome a fresh form: LoginForm would otherwise keep showing its first error.
+  return <LoginForm key={`${error}:${sent}`} error={error ? ERRORS[error] ?? "Sign-in failed." : undefined} sent={Boolean(sent)} next={next} />
 }
