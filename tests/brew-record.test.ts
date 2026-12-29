@@ -84,7 +84,7 @@ describe("authoritative brew dates", () => {
     }
     await ins("report_filings", { brewery_id: filed.brewery.id, jurisdiction: "TTB", period_start: "2025-12-01", period_end: "2025-12-31", figures: {}, filed_at: "2026-01-01T12:00:00Z", filed_by: filed.brewer.userId });
     const before = sql(`select to_jsonb(a)-'at' from volume_adjustments a where id in ('${ids.join("','")}') order by id`, true);
-    const migration = readFileSync(new URL("../supabase/migrations/20261229104109_authoritative_brew_dates.sql", import.meta.url), "utf8");
+    const migration = readFileSync(new URL("../supabase/migrations/20261229210010_authoritative_brew_dates.sql", import.meta.url), "utf8");
     const repaired = sql(`begin;
       create temporary table original_adjustments as select * from volume_adjustments where id in ('${ids.join("','")}');
       ${migration}
