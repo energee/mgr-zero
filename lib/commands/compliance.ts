@@ -170,7 +170,7 @@ defineQuery({
 });
 
 export type ReportLine = { class: "keg" | "can" | "bottle"; begin: number; in: number; out: number; end: number };
-export type StateTransaction = { state: string; kind: string; eventDate: string; sourceId: string; originalSourceId: string | null; volumeBbl: number; salesCents: number; sourceStatus: string };
+export type StateTransaction = { state: string; kind: string; eventDate: string; document?: string | null; customer?: string | null; sourceId: string; originalSourceId: string | null; volumeBbl: number; salesCents: number; sourceStatus: string };
 /** Per-state sums of the facts; computed by destinationStateTotals, not returned by the report. */
 export type StateTotal = { state: string; volumeBbl: number; outwardBbl: number; returnedBbl: number; adjustmentBbl: number; invoicedCents: number; creditedCents: number; salesCents: number };
 /** Direct sums for lines of the TTB form. A snapshot filed before they were added has none. */

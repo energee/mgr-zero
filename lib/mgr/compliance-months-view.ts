@@ -58,7 +58,7 @@ export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string, today: str
 export function periodRow(key: string, filing: Filing | undefined, today: string, timeZone: string, active: boolean): ComplianceNavView {
   const title = periodLabel(key);
   if (!filing) {
-    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends`, tone: "w" };
+    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends` };
     return { key, title, detail: `Not filed · ${active ? "Ready to review" : "No activity"}`, tone: "w" };
   }
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";
