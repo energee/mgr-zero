@@ -79,6 +79,10 @@ pool, size and location whose bins net below zero as `{ pool, keg_size, location
 Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count
 that changes while the query pages returns a conflict instead of partial totals; reload.
 
+`list_keg_events` returns one page as `{ rows, total, nextCursor, customerIds }`. Ask for the next page with `page`;
+`nextCursor` is always null, because these rows are in order of `at`, not of when they were saved. `customerIds`
+lists every customer with a keg event, whichever pool or customer you ask for.
+
 ### Kicking kegs
 
 `kick_keg` closes an open keg interval, opened with `tap_keg`, at `closeFill` `0`, `0.25` or `0.5`. `swap_keg`
@@ -330,12 +334,14 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-Keg event history, newest first, optionally for one pool or one customer
+One page of keg event history, newest first by when each event happened, optionally for one pool or one customer; with the total, and the ID of every customer who has any keg event
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `poolId` | uuid | no |
 | `customerId` | uuid | no |
+| `page` | integer | no |
+| `limit` | integer | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

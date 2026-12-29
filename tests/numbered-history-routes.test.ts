@@ -20,6 +20,7 @@ function query(name: string, input: Record<string, unknown>) {
     case "portal_orders":
     case "portal_invoices":
       return { rows: [], nextCursor: null, total: 200 };
+    case "list_keg_events": return { rows: [], nextCursor: null, total: 200, customerIds: [] };
     case "get_customer": return { customer: { name: "Buyer" } };
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "get_gravity_unit": return { effective: "sg" };
@@ -33,6 +34,8 @@ function query(name: string, input: Record<string, unknown>) {
     case "list_locations":
     case "list_bins":
     case "list_repack_parents":
+    case "list_keg_pools":
+    case "list_customers":
       return [];
     default: throw new Error(name);
   }
@@ -42,6 +45,7 @@ import OrdersPage from "@/app/(app)/orders/page";
 import { OrdersClient } from "@/app/(app)/orders/orders-client";
 import InvoicesPage from "@/app/(app)/invoices/page";
 import BatchesPage from "@/app/(app)/batches/page";
+import KegHistoryPage from "@/app/(app)/kegs/history/page";
 import PackagingPage from "@/app/(app)/packaging/page";
 import PortalOrdersPage from "@/app/(portal)/portal/orders/page";
 import PortalInvoicesPage from "@/app/(portal)/portal/invoices/page";
@@ -64,6 +68,14 @@ it("keeps invoice customer and unpaid filters in numbered navigation", async () 
   expect(view.props.pagination).toMatchObject({ currentPage: 3, limit: 25 });
   const resized = new URL(view.props.pagination.sizeHrefs["100"], "https://mgr.test");
   expect(Object.fromEntries(resized.searchParams)).toEqual({ page: "1", limit: "100", status: "unpaid", customerId });
+});
+
+it("reads one page of keg history, once, and keeps the pool and customer while paging (#2803)", async () => {
+  const pool = "00000000-0000-4000-8000-000000000001", customer = "00000000-0000-4000-8000-000000000002";
+  const view = await KegHistoryPage({ searchParams: Promise.resolve({ page: "3", limit: "25", pool, customer }) });
+  expect(state.calls.filter(([name]) => name === "list_keg_events")).toEqual([["list_keg_events", { poolId: pool, customerId: customer, page: 3, limit: 25 }]]);
+  const next = new URL(view.props.pagination.nextHref, "https://mgr.test");
+  expect(Object.fromEntries(next.searchParams)).toEqual({ pool, customer, limit: "25", page: "4" });
 });
 
 it.each([

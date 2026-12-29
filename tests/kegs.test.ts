@@ -4,6 +4,7 @@
 // balance and need a customer, acquired/retired never carry one.
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
+import type { NumberedHistoryPage } from "@/lib/commands/history";
 import { runCommand } from "@/lib/commands/registry";
 import { kegEventPlace, type KegPlace } from "@/lib/mgr/keg-history-view";
 import "@/lib/commands/all";
@@ -25,6 +26,8 @@ beforeAll(async () => {
 });
 
 const event = (i: Record<string, unknown>) => runCommand("record_keg_event", i, ctx);
+const kegHistory = (i: Record<string, unknown>) => runCommand("list_keg_events", i, ctx) as Promise<
+  NumberedHistoryPage<KegPlace & { qty: number }> & { customerIds: string[] }>;
 
 describe("keg pools and location-grain events", () => {
   it("two locations of the same pool×size are independent balances", async () => {
@@ -112,10 +115,10 @@ describe("customer keg balance", () => {
     expect(fleet.rows.find((r) => r.pool_id === pool.id)?.qty).toBe(7);
     expect(fleet.customers).toEqual([{ customer_id: customerId, name: "Ridgeline", kegs_out: 3 }]);
 
-    const history = (await runCommand("list_keg_events", { poolId: pool.id }, ctx)) as { reason: string; qty: number }[];
-    expect(history.map((e) => e.reason)).toEqual(["returned", "shipped", "acquired"]);
-    const both = (await runCommand("list_keg_events", { poolId: pool.id, customerId }, ctx)) as { reason: string }[];
-    expect(both.map((e) => e.reason)).toEqual(["returned", "shipped"]);
+    const history = await kegHistory({ poolId: pool.id });
+    expect(history.rows.map((e) => e.reason)).toEqual(["returned", "shipped", "acquired"]);
+    const both = await kegHistory({ poolId: pool.id, customerId });
+    expect(both.rows.map((e) => e.reason)).toEqual(["returned", "shipped"]);
 
     // Everything back: the customer drops off the balance and the fleet's customer list.
     await event({ poolId: pool.id, kegSize: "half_bbl", qty: 3, reason: "returned", customerId, locationId: storage.id, binId: storage.binId });
@@ -123,6 +126,22 @@ describe("customer keg balance", () => {
     expect(after).toMatchObject({ rows: [], kegs_out: 0 });
     const fleetAfter = (await runCommand("get_keg_fleet", {}, ctx)) as { customers: unknown[] };
     expect(fleetAfter.customers).toEqual([]);
+    // The history still offers them: they have events, at a zero balance (#2803).
+    expect((await kegHistory({ limit: 1 })).customerIds).toContain(customerId);
+  });
+
+  it("#2803 reads the history one page at a time, in order of when each event happened", async () => {
+    const pool = (await runCommand("create_keg_pool", { name: "Paged", kind: "owned" }, ctx)) as { id: string };
+    const row = { brewery_id: b.id, pool_id: pool.id, keg_size: "half_bbl", location_id: storage.id, bin_id: storage.binId, reason: "acquired", created_by: ctx.userId } as const;
+    // Saved last, but it happened first.
+    await admin.from("keg_events").insert([4, 3, 2, 1, 5].map((day) => ({ ...row, qty: day, at: `2026-03-0${6 - day}T12:00:00Z` }))).throwOnError();
+
+    const page = async (number: number) => {
+      const { rows, total, nextCursor } = await kegHistory({ poolId: pool.id, page: number, limit: 2 });
+      expect([total, nextCursor]).toEqual([5, null]);
+      return rows.map((e) => e.qty);
+    };
+    expect([await page(1), await page(2), await page(3), await page(4)]).toEqual([[1, 2], [3, 4], [5], []]);
   });
 
   it("#2751 history names the location and bin of each event, so the two halves of a bin move differ", async () => {
@@ -131,9 +150,9 @@ describe("customer keg balance", () => {
     await event({ poolId: pool.id, kegSize: "half_bbl", qty: 5, reason: "acquired", locationId: storage.id, binId: storage.binId });
     await runCommand("move_stock_bin", { kegPoolId: pool.id, kegSize: "half_bbl", qty: 2, fromBinId: storage.binId, toBinId: walkIn!.id }, ctx);
 
-    const history = (await runCommand("list_keg_events", { poolId: pool.id }, ctx)) as KegPlace[];
+    const history = await kegHistory({ poolId: pool.id });
     const { data: from } = await admin.from("bins").select("name").eq("id", storage.binId).single().throwOnError();
-    expect(Object.fromEntries(history.map((e) => [e.reason, kegEventPlace(e)]))).toEqual({
+    expect(Object.fromEntries(history.rows.map((e) => [e.reason, kegEventPlace(e)]))).toEqual({
       acquired: `Storage / ${from!.name}`, transferred_out: `Storage / ${from!.name}`, transferred_in: "Storage / Rack 9",
     });
   });

@@ -16,6 +16,7 @@ import { kegDepositRows } from "../lib/keg-deposits";
 import { kegCounts, toKegBalanceViewProps } from "../lib/mgr/keg-balance-view";
 import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
+import { numberedHistoryPage } from "../lib/mgr/history-page";
 import { kegEventPlace, kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
 import { formatDate } from "../lib/date-format";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
@@ -317,6 +318,9 @@ describe("Keg event history", () => {
     expect(kegEventPlace({ ...at, reason: "returned", customer_id: CUSTOMER })).toBe("Warehouse / Cold");
     expect(kegEventPlace({ ...at, reason: "lost", customer_id: null })).toBe("Warehouse / Cold");
     expect(kegEventPlace({ ...at, reason: "lost", customer_id: CUSTOMER })).toBeUndefined();
+    // A long place must not push the document number out of sight on a phone.
+    const html = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ rows: [{ key: "e", title: "Returned", detail: "Warehouse / Cold · CM-0003" }] }) }));
+    expect(html).toContain("line-clamp-none");
   });
 
   it("#1030 asks to widen the filter only when a filter is set", () => {
@@ -325,6 +329,20 @@ describe("Keg event history", () => {
     expect(toKegHistoryViewProps({ pool: "sixth" }).empty).toEqual(widen);
     expect(toKegHistoryViewProps({ customer: "ridgeline" }).empty).toEqual(widen);
     expect(toKegHistoryViewProps({ rows: [{ key: "e", title: "Found", detail: "" }] }).empty).toBeUndefined();
+  });
+
+  it("#2803 offers the other pages, and a page past the end does not claim the ledger is empty", () => {
+    const result = { rows: [], nextCursor: null, total: 120 };
+    const filters = { pool: POOL, customer: undefined };
+    const middle = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ rows: [{ key: "e", title: "Found", detail: "" }] }),
+      pagination: numberedHistoryPage(result, "/kegs/history", 2, 50, filters).pagination }));
+    expect(middle).toContain(`href="/kegs/history?pool=${POOL}&amp;page=3"`);
+    const past = htmlOf(createElement(KegHistoryView, { model: toKegHistoryViewProps({ backHref: "/kegs" }),
+      pagination: numberedHistoryPage(result, "/kegs/history", 9, 50, filters).pagination }));
+    expect(past).toContain("No keg events on this page");
+    expect(past).not.toContain("No keg events yet");
+    // A new pick starts over at the first page.
+    expect(kegHistoryScope({ pool: POOL, page: "3" }).customerOptions(customers)[1].href).toBe(`/kegs/history?pool=${POOL}&customer=${CUSTOMER}`);
   });
 
   it("#1517 an empty history opens Record keg event on Keg fleet", () => {
