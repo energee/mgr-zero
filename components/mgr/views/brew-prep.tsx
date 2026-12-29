@@ -97,7 +97,7 @@ export function SourcePick({ row, choices, onChange, disabled = false }: {
  *  a source, tapping the reason scrolls to the first one and focuses its amount field, as Weekly count's does (#1508). */
 export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, brand, submitting = false, tabHrefs }: {
   model: BrewPrepViewModel;
-  /** The batch's brand pick (BatchBrandPick), under the planned line and outside the pull form. */
+  /** The batch's brand pick and recipe, under the planned line and outside the pull form. */
   brand?: ReactNode;
   onChange?: (patch: Partial<BrewPrepViewModel>) => void;
   onPrint?: () => void;

@@ -2,7 +2,7 @@
 // (docs/plans/recipe-base.md): the link and its rules, a final recipe's
 // cellar-only versions, the recipe a split picks, and set_batch_recipe.
 import { beforeAll, describe, expect, it } from "vitest";
-import { makeBrewery, makeStaffCtx, seedCatalog, seedMaterial, sql } from "./helpers";
+import { makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMaterial, sql } from "./helpers";
 import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -136,7 +136,7 @@ describe("the recipe of a split batch", () => {
     expect((await split(source.occupancyId, brandId, chosen.id)).recipe_version_id).toBe(chosen.id);
   });
 
-  it("set_batch_recipe changes it on a batch that started from a transfer, and on no other batch", async () => {
+  it("set_batch_recipe changes it on a batch that started from a transfer, and not on a brewed, completed or cancelled one", async () => {
     const source = await brewBase();
     const brandId = await brand();
     const started = await split(source.occupancyId, brandId, baseVersionId);
@@ -145,10 +145,37 @@ describe("the recipe of a split batch", () => {
     await runCommand("set_batch_recipe", { batchId: started.id, recipeVersionId: version.id }, ctx);
     expect(batchRecipe(started.id)).toBe(version.id);
 
-    const refused = "only a batch that started from a transfer can change its recipe";
-    await expect(runCommand("set_batch_recipe", { batchId: source.batchId, recipeVersionId: baseVersionId }, ctx)).rejects.toThrow(refused);
+    const set = (batchId: string) => runCommand("set_batch_recipe", { batchId, recipeVersionId: baseVersionId }, ctx);
+    await expect(set(source.batchId)).rejects.toThrow("a brewed batch keeps the recipe it was brewed from");
+    await runCommand("complete_batch", { batchId: started.id, confirmInTankBbl: 6 }, ctx);
+    await expect(set(started.id)).rejects.toThrow("a completed or cancelled batch cannot change its recipe");
+    const cancelled = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 6 }, ctx) as { id: string };
+    await runCommand("cancel_batch", { batchId: cancelled.id }, ctx);
+    await expect(set(cancelled.id)).rejects.toThrow("a completed or cancelled batch cannot change its recipe");
+  });
+
+  it("set_batch_recipe gives a planned batch its recipe, and drops Prep pulls only when the recipe changes (#2729)", async () => {
     const planned = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 6 }, ctx) as { id: string };
-    await expect(runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: baseVersionId }, ctx)).rejects.toThrow(refused);
+    const day = async () => await runCommand("get_brew_day_plan", { batchId: planned.id }, ctx) as { plan: { ingredients: { id: string; material_id: string }[] }; pulls: unknown[] };
+    expect((await day()).plan.ingredients).toEqual([]);
+    await runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: baseVersionId }, ctx);
+    const { plan } = await day();
+    expect(plan.ingredients).toMatchObject([{ material_id: malt }]);
+
+    const location = await seedLocation(breweryId);
+    await runCommand("save_batch_pulls", { batchId: planned.id, vesselId: null, lines: [
+      { recipeIngredientId: plan.ingredients[0].id, materialId: malt, locationId: location.id, binId: location.binId, lotId: null, qty: 360 },
+    ] }, ctx);
+    await runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: baseVersionId }, ctx);
+    expect((await day()).pulls).toHaveLength(1);
+
+    const other = await recipe({ name: unique("Other beer") });
+    await runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: (await brewDayVersion(other.id)).id }, ctx);
+    expect((await day()).pulls).toEqual([]);
+
+    const final = await recipe({ name: unique("Final"), baseRecipeId: baseId });
+    await expect(runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: (await finalVersion(final.id)).id }, ctx))
+      .rejects.toThrow("a recipe that starts from a base is not brewed; split it from a batch of its base");
   });
 
   it("set_batch_recipe refuses a batch brewed before brew records existed: its tank opened with a knockout", async () => {
@@ -156,6 +183,6 @@ describe("the recipe of a split batch", () => {
     sql(`set session_replication_role = replica; delete from brew_records where batch_id='${legacy.batchId}'`);
     expect(sql(`select count(*) from brew_records where batch_id='${legacy.batchId}'`, true)[0]).toBe("0");
     await expect(runCommand("set_batch_recipe", { batchId: legacy.batchId, recipeVersionId: baseVersionId }, ctx))
-      .rejects.toThrow("only a batch that started from a transfer can change its recipe");
+      .rejects.toThrow("a brewed batch keeps the recipe it was brewed from");
   });
 });

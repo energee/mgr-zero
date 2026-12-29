@@ -107,3 +107,20 @@ it("rejects a missing reschedule date before claiming the request", async () => 
   const moved = await ctx.db.rpc("reschedule_batch", { p_brewery: ctx.breweryId, p_batch: batch.id, p_planned_on: "2026-10-05", p_request_id: requestId });
   expect(moved.error).toBeNull();
 });
+
+it("changes a plan's barrels with its date, and not while the batch has a release (#2729)", async () => {
+  const batch = await scheduleBatch();
+  const replay = execution();
+  const input = { batchId: batch.id, plannedOn: "2026-10-03", plannedBbl: 16 };
+  const moved = await runCommand("reschedule_batch", input, ctx, replay);
+  expect(moved).toMatchObject({ planned_on: "2026-10-03", planned_bbl: 16 });
+  expect(await runCommand("reschedule_batch", input, ctx, replay)).toEqual(moved);
+  await expect(runCommand("reschedule_batch", { ...input, plannedBbl: 6 }, ctx, replay)).rejects.toThrow(/different payload/);
+  // The date alone keeps the barrels.
+  expect(await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: day }, ctx)).toMatchObject({ planned_on: day, planned_bbl: 16 });
+
+  await runCommand("release_sku", { batchId: batch.id, shipsFrom: "2026-11-01", lines: [{ skuId: catalog.skuId, qty: 10 }] }, owner);
+  await expect(runCommand("reschedule_batch", { ...input, plannedBbl: 6 }, ctx)).rejects.toThrow("this batch has a release; withdraw it before changing the planned barrels");
+  // Its unchanged barrels do not stop a new date.
+  expect(await runCommand("reschedule_batch", input, ctx)).toMatchObject({ planned_on: "2026-10-03" });
+});

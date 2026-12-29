@@ -832,12 +832,12 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reschedule_batch", description: "Reschedule an unstarted batch plan; retains history and refuses recorded physical work",
-  compensation: "Reverse with reschedule_batch and the previous date.",
-  input: z.object({ batchId: z.string().uuid(), plannedOn: isoDate }),
+  name: "reschedule_batch", description: "Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn",
+  compensation: "Reverse with reschedule_batch and the previous date and barrels.",
+  input: z.object({ batchId: z.string().uuid(), plannedOn: isoDate, plannedBbl: bbl.optional().describe("The batch's new planned barrels; leave it out to keep them") }),
   roles: ["admin", "brewer"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("reschedule_batch", {
-    p_brewery: ctx.breweryId, p_batch: i.batchId, p_planned_on: i.plannedOn, p_request_id: execution.requestId,
+    p_brewery: ctx.breweryId, p_batch: i.batchId, p_planned_on: i.plannedOn, p_planned_bbl: i.plannedBbl, p_request_id: execution.requestId,
   })),
 });
 
@@ -853,9 +853,10 @@ defineCommand({
   })),
 });
 
-// The recipe of a batch that started from a transfer (a split). A brewed batch keeps the recipe its brew record froze.
+// The recipe of a planned batch, or of one that started from a transfer (a split). A brewed batch keeps the recipe its
+// brew record froze.
 defineCommand({
-  name: "set_batch_recipe", description: "Set the recipe version of a batch that started from a transfer and has no brew record, such as a split given the base recipe. Refused for a brewed, planned, completed or cancelled batch",
+  name: "set_batch_recipe", description: "Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch",
   compensation: "Reverse with set_batch_recipe and the previous recipe version; a batch that had none cannot be cleared.",
   input: z.object({ batchId: z.string().uuid(), recipeVersionId: z.string().uuid() }),
   roles: ["admin", "brewer"],

@@ -6370,7 +6370,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_components": Json,"p_format": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_batch":
-{ Args: { "p_batch": string,"p_brewery": string,"p_planned_on": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_batch": string,"p_brewery": string,"p_planned_bbl"?: number,"p_planned_on": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_packaging_run":
 { Args: { "p_brewery": string,"p_planned_on": string,"p_request_id": string,"p_run": string }; Returns: Json

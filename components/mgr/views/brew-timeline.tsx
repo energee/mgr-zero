@@ -41,7 +41,7 @@ const ACTION = "max-md:h-11 max-md:flex-1";
 
 /** planActions (reschedule / cancel) is folded at the foot (ChangePlanFold), outside the record form, so its own fields
  *  never submit Record brew day. tabHrefs are the live page's tab links (see BrewTabs). brand is the batch's brand pick
- *  (BatchBrandPick), under the planned line and outside the record form. */
+ *  and recipe, under the planned line and outside the record form. */
 export function BrewTimelineView({ model, busy = false, disabled = false, error, onChange, onRecord, planActions, brand, tabHrefs }: {
   model: BrewTimelineViewModel; busy?: boolean; disabled?: boolean; error?: string | null; planActions?: ReactNode; brand?: ReactNode; tabHrefs?: Record<string, string>;
   onChange?: (patch: Partial<BrewTimelineViewModel>) => void;
