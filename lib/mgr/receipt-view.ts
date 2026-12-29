@@ -6,6 +6,7 @@ import type { RecoveryAttempt } from "@/lib/commands/recovery";
 import { receiptCorrectionIssue } from "./supply-workflow";
 import { dollarsInput, money, priceText } from "./money";
 import { poLineCents } from "./new-po-view";
+import { plural } from "./plural";
 
 export type ReceiptBillViewModel = {
   receiptId: string;
@@ -109,10 +110,10 @@ export function toPostedReceiptViewProps(po: PostedReceiptSnapshot, receiptId: s
     return poLineCents({ qty: line.qty_counted, cost: dollarsInput(line.purchase_unit_cost_cents) });
   });
   const missing = amounts.filter(amount => amount === undefined).length;
-  const missingNote = `${missing} ${missing === 1 ? "line has" : "lines have"} no unit cost`;
+  const missingNote = `${plural(missing, "line has", "lines have")} no unit cost`;
   let total = money(amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0));
   if (missing === amounts.length) total = `Not known: ${missingNote}`;
-  else if (missing) total += ` · excludes ${missing} ${missing === 1 ? "line" : "lines"} with no unit cost`;
+  else if (missing) total += ` · excludes ${plural(missing, "line")} with no unit cost`;
   return {
     title: `${poNo(po.po_no)} · receipt ${formatDate(receipt.received_on)}`, backTo: poNo(po.po_no), backHref,
     status: po.status.replaceAll("_", " "), stillOwed: owed.join(" · ") || "Nothing owed",

@@ -187,6 +187,14 @@ describe("Purchase orders", () => {
     expect(receiveReason(model)).toContain("a lot code for Cascade");
   });
 
+  it("does not add empty flex-gap rows to an ordinary multi-line receipt preview", () => {
+    const lines = Array.from({ length: 20 }, (_, index) => ({
+      key: String(index), title: `Material ${index}`, detail: "", qty: "1", ordered: 1, received: 0, due: 1, unit: "lb",
+    }));
+    const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, lines } }));
+    const preview = html.split('aria-label="Receipt preview"')[1].split("</aside>")[0];
+    expect(preview).not.toContain("<div></div>");
+  });
   it("keeps the PO lot visible when the package has a different code", () => {
     const model = { ...receivePoSent, lines: [{ key: "hops", title: "Cascade", detail: "", qty: "15", ordered: 60, received: 0, due: 60, unit: "lb", expectedLot: "PO-A", lot: "BOX-B" }] };
     const html = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model }));

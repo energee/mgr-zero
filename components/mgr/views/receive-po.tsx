@@ -119,9 +119,11 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           if (correcting || line.due === undefined) return null;
           const count = String(line.qty);
           const balance = receiptLineBalance(line.due, count);
+          const missingLot = line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim();
+          if (!balance?.excess && !missingLot) return null;
           return <div key={line.key}>
             {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit} · ${line.title}`)}
-            {line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
+            {missingLot && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
           </div>;
         })}
         {E.tape(model.tape ?? [])}

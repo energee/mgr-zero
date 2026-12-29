@@ -9,10 +9,10 @@ import { ReceiptView } from "@/components/mgr/views/receipt";
 import { CommandForm, CommandFormFooter } from "@/components/mgr/command-form";
 import type { NewPoControls } from "@/components/mgr/views/new-po";
 import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
-import type { RecoveryAttempt } from "@/lib/commands/recovery";
+import { beginRecovery, discardRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
-  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null,
+  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
 }));
@@ -31,7 +31,7 @@ vi.mock("react", async original => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: harness.error, run: harness.run, pending: harness.pending }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
 
@@ -41,7 +41,7 @@ const props = {
     { id: "untracked", name: "Cans", purchase_uom: "each", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false },
     { id: "tracked", name: "Malt", purchase_uom: "sack", purchase_uom_factor: 50, lot_tracked: true, default_vendor_id: "vendor", purchase_unit_cost_cents: null, label: false },
   ],
-  contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null, contract_no: "MALT-1", qty_available: 2, purchase_uom: "sack" }],
+  contracts: [{ id: "contract", vendor_id: "vendor", material_id: "tracked", unit_cost_cents: 2850, starts_on: null, ends_on: null, contract_no: "MALT-1", qty_available: 2 }],
   draft: { id: "draft", title: "Edit PO-0001", vendorId: "vendor", expectedOn: "2027-01-02", lines: [{ materialId: "tracked", qty: "1.5", cost: "28.50", lot: "MALT-1" }] },
 };
 function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
@@ -52,7 +52,7 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
   return { form, view, controls };
 }
 beforeEach(() => {
-  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null;
+  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null; harness.succeeded = null;
   harness.context = { actorId: "actor", breweryId: "brewery" };
   const storage = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -66,6 +66,194 @@ beforeEach(() => {
 
 describe("live purchase draft recovery", () => {
   const remount = () => { harness.states = []; };
+  it.each(["retry", "discard"])("retires a kept PO after an unanswered create is resolved by %s", async resolution => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    let attempt: RecoveryAttempt;
+    harness.run.mockImplementation(async (name, payload) => {
+      attempt = beginRecovery(sessionStorage, harness.context, "/purchase-orders/new", name, payload).attempt;
+      return false;
+    });
+    remount();
+    await draftForm(input).controls.saveAndSend();
+    expect(renderToStaticMarkup(draftForm(input).view)).toContain("may be saved already");
+    remount();
+    const pending = draftForm(input);
+    expect(pending.view.props.locked).toBe(true);
+    expect(renderToStaticMarkup(pending.view)).toContain("may be saved already");
+    pending.controls.quantity(0, "9");
+    expect(draftForm(input).view.props.model.lines[0].qty).toBe("3");
+    if (resolution === "retry") finishRecovery(sessionStorage, attempt!);
+    else discardRecovery(sessionStorage, harness.context, attempt!.requestId);
+    remount();
+    const resolved = draftForm(input);
+    expect(resolved.view.props.model.vendor).toBe("");
+    expect(sessionStorage.getItem("mgr:new-po:actor:brewery")).toBeNull();
+    expect(renderToStaticMarkup(resolved.view)).not.toContain("Restored the purchase order");
+  });
+  it("keeps Start over available after editing restored entries and does not restore an empty form", () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.quantity(0, "3");
+    remount();
+    draftForm(input).controls.quantity(0, "4");
+    expect(renderToStaticMarkup(draftForm(input).view)).toContain("Start over");
+    draftForm(input).controls.quantity(0, "");
+    remount();
+    expect(renderToStaticMarkup(draftForm(input).view)).not.toContain("Restored the purchase order");
+    draftForm(input).controls.add();
+    draftForm(input).controls.remove(1);
+    remount();
+    expect(renderToStaticMarkup(draftForm(input).view)).not.toContain("Restored the purchase order");
+  });
+  it("freezes a known saved PO after Mark sent fails and cannot keep edits as another new PO", async () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    remount();
+    harness.run.mockImplementation(async (name, _payload, success) => {
+      if (name === "send_purchase_order") return false;
+      success?.({ id: "saved-id" });
+      return true;
+    });
+    await draftForm(input).controls.saveAndSend();
+    const saved = draftForm(input);
+    expect(saved.view.props.locked).toBe(true);
+    expect(saved.view.props.model.lines[0].qty).toBe("3");
+    saved.controls.quantity(0, "8");
+    expect(draftForm(input).view.props.model.lines[0].qty).toBe("3");
+    remount();
+    expect(draftForm(input).view.props.model.vendor).toBe("");
+  });
+  it.each(["create_purchase_order", "update_purchase_order"])("keeps the form off after %s succeeds before navigation (#2673)", succeeded => {
+    harness.succeeded = succeeded;
+    const { form, view } = draftForm();
+    expect(view.props.submitting).toBe(true);
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+  it("allows a refused New PO to be edited and saved again (#2673)", async () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    harness.run.mockResolvedValue(false);
+    await draftForm(input).controls.saveAndSend();
+    draftForm(input).controls.quantity(0, "4");
+    await draftForm(input).controls.saveAndSend();
+    expect(harness.run.mock.calls.map(call => call[1].lines[0].qtyOrdered)).toEqual([3, 4]);
+  });
+  it("refuses another New PO save after success while navigation has not replaced the form (#2673)", () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "137");
+    harness.run.mockImplementation(async (_name, _payload, success) => { success?.({ id: "saved-id" }); return true; });
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    const waitingForNavigation = draftForm(input);
+    expect(waitingForNavigation.view.props.locked).toBe(true);
+    expect(waitingForNavigation.view.props.reason).toContain("The draft is saved");
+    waitingForNavigation.form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).toHaveBeenCalledTimes(1);
+  });
+  it("preserves a saved spot line without adding the vendor's single active contract", () => {
+    const input = { ...props, draft: { ...props.draft, lines: [{ ...props.draft.lines[0], contractId: null, cost: "" }] } };
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({
+      materialId: "tracked", qtyOrdered: 1.5, unitCostCents: undefined, contractId: undefined,
+    });
+  });
+  it("preserves a saved contract when several are active or its original contract has ended", () => {
+    const input = { ...props, contracts: [
+      { ...props.contracts[0], ends_on: "2026-12-01" },
+      { ...props.contracts[0], id: "current-a" },
+      { ...props.contracts[0], id: "current-b" },
+    ], draft: { ...props.draft, lines: [{ ...props.draft.lines[0], contractId: "contract" }] } };
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({ qtyOrdered: 1.5, unitCostCents: 2850, contractId: "contract" });
+  });
+  it("does not reset saved spot identity or date when its vendor or material is picked again", () => {
+    const input = { ...props, draft: { ...props.draft, lines: [{ ...props.draft.lines[0], contractId: null, cost: "" }] } };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1]).toMatchObject({
+      expectedOn: props.draft.expectedOn, lines: [{ unitCostCents: undefined, contractId: undefined }],
+    });
+  });
+  it("matches another vendor even when its contract price is the same as the saved price", () => {
+    const input = { ...props, vendors: [...props.vendors, { ...props.vendors[0], id: "next" }],
+      contracts: [...props.contracts, { ...props.contracts[0], id: "next-contract", vendor_id: "next" }],
+      draft: { ...props.draft, lines: [{ ...props.draft.lines[0], contractId: "contract" }] } };
+    draftForm(input).controls.vendor("next");
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({ unitCostCents: 2850, contractId: "next-contract" });
+  });
+  it("matches a different material to its own active contract", () => {
+    const input = { ...props, contracts: [...props.contracts, { ...props.contracts[0], id: "cans-contract", material_id: "untracked", unit_cost_cents: 1900 }],
+      draft: { ...props.draft, lines: [{ ...props.draft.lines[0], contractId: "contract" }] } };
+    draftForm(input).controls.material(0, "untracked");
+    draftForm(input).form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][1].lines[0]).toMatchObject({ materialId: "untracked", unitCostCents: 1900, contractId: "cans-contract" });
+  });
+  it("keeps restored fields on screen while the saved PO is being marked sent", async () => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    remount();
+    const sending = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<void>();
+    harness.run.mockImplementation(async (name, _payload, success) => {
+      if (name === "send_purchase_order") {
+        started.resolve();
+        return sending.promise;
+      }
+      success?.({ id: "saved-id" });
+      return true;
+    });
+    const save = draftForm(input).controls.saveAndSend();
+    await started.promise;
+    const inProgress = draftForm(input).view;
+    expect(inProgress.props.model.vendor).toBe("vendor");
+    expect(inProgress.props.model.lines[0].qty).toBe("3");
+    expect(inProgress.props.locked).toBe(true);
+    sending.resolve(false);
+    await save;
+  });
+  it.each([false, true])("revalidates automatic prices when the kept vendor disappears, preserving a typed override (%s)", typed => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    draftForm(input).controls.quantity(0, "3");
+    if (typed) draftForm(input).controls.cost(0, "19.41");
+    remount();
+    const next = { ...input, vendors: [{ ...props.vendors[0], id: "next" }], contracts: [{ ...props.contracts[0], vendor_id: "next", unit_cost_cents: 3000 }] };
+    expect(draftForm(next).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "");
+    draftForm(next).controls.vendor("next");
+    expect(draftForm(next).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "30.00");
+  });
+  it.each([null, 3100])("refreshes a restored auto price after a contract ends or changes (%s)", price => {
+    const input = { ...props, draft: undefined };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    remount();
+    const next = { ...input, contracts: price === null ? [] : [{ ...props.contracts[0], unit_cost_cents: price }] };
+    expect(draftForm(next).view.props.model.lines[0].cost).toBe(price === null ? "" : "31.00");
+  });
+  it("shows zero available on an overdrawn contract and warns only for this PO's typed quantity", () => {
+    const input = { ...props, draft: undefined, contracts: [{ ...props.contracts[0], qty_available: -5 }] };
+    draftForm(input).controls.vendor("vendor");
+    draftForm(input).controls.material(0, "tracked");
+    let line = draftForm(input).view.props.model.lines[0];
+    expect(line.contractNote).toBe("0 sack left on contract MALT-1.");
+    expect(line.contractWarning).toBeUndefined();
+    draftForm(input).controls.quantity(0, "2");
+    line = draftForm(input).view.props.model.lines[0];
+    expect(line.contractWarning).toContain("2 sack more than contract MALT-1 covers");
+  });
   it("restores all New PO fields in this tab and offers Start over", () => {
     const input = { ...props, draft: undefined };
     draftForm(input).controls.vendor("vendor");
@@ -260,12 +448,12 @@ describe("live purchase draft recovery", () => {
     expect(harness.run).toHaveBeenCalledTimes(2);
     expect(harness.push).not.toHaveBeenCalled();
   });
-  it("keeps a saved inactive vendor and derives a picked vendor's expected date from the brewery day", () => {
+  it("keeps a saved inactive vendor and its expected date when reselected", () => {
     const first = draftForm();
     expect(first.view.props.model.vendor).toBe("vendor");
     expect(first.view.props.model.materials.map((material: { id: string }) => material.id)).toEqual(["tracked", "untracked"]);
     first.controls.vendor?.("vendor");
-    expect(draftForm().view.props.model.expected).toBe("2027-01-04");
+    expect(draftForm().view.props.model.expected).toBe("2027-01-02");
   });
   it.each([0, 2])("does not guess a contract when %i contracts are active", count => {
     const input = { ...props, contracts: Array.from({ length: count }, (_, index) => ({ ...props.contracts[0], id: `contract-${index}` })) };
@@ -364,6 +552,31 @@ function receiptForm(input: Parameters<typeof ReceiveForm>[0] = receiptProps) {
   return { form, closure, view, controls };
 }
 describe("live receiving commands", () => {
+  it.each(["receive_purchase_order", "correct_purchase_receipt"])("holds a successful %s while the receipt page opens (#2673)", succeeded => {
+    harness.succeeded = succeeded;
+    const { form, view } = receiptForm();
+    expect(view.props.submitting).toBe(true);
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).not.toHaveBeenCalled();
+  });
+  it("still allows receiving after marking the PO sent (#2673)", () => {
+    harness.succeeded = "send_purchase_order";
+    const { form, view } = receiptForm();
+    expect(view.props.submitting).toBe(false);
+    form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run.mock.calls[0][0]).toBe("receive_purchase_order");
+  });
+  it("keeps a refused receipt editable for another save (#2673)", () => {
+    harness.run.mockReturnValue(false);
+    receiptForm().form.props.onSubmit({ preventDefault() {} });
+    harness.error = "Check the lot";
+    receiptForm().controls.lot("line", "CORRECT-LOT");
+    const retry = receiptForm();
+    expect(retry.view.props.submitting).toBe(false);
+    retry.form.props.onSubmit({ preventDefault() {} });
+    expect(harness.run).toHaveBeenCalledTimes(2);
+    expect(harness.run.mock.calls[1][1].lines[0].lotCode).toBe("CORRECT-LOT");
+  });
   it("previews the actual purchase-unit price, falling back to the ordered price when blank", () => {
     receiptForm().controls.cost("line", "15.25");
     expect(receiptForm().view.props.model.tape[0][1]).toContain("$15.25/sack");

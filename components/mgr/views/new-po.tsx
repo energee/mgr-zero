@@ -19,9 +19,9 @@ export type NewPoControls = {
   saveAndSend: () => void;
 };
 
-export function NewPoView({ model, controls, messages, submitting = false, reason }: {
+export function NewPoView({ model, controls, messages, submitting = false, locked = false, reason }: {
   model: NewPoViewModel; controls: NewPoControls; messages?: ReactNode;
-  submitting?: boolean; reason?: string | null;
+  submitting?: boolean; locked?: boolean; reason?: string | null;
 }) {
   const id = useId();
   const touched = useTouchedLines(false);
@@ -35,7 +35,7 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
   }))];
   return <>
     {E.back("Purchase orders", model.title ?? "New PO", undefined, "/purchase-orders")}
-    <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
+    <fieldset disabled={submitting || locked} className="flex min-w-0 flex-col gap-6">
       <FieldGroup className="grid gap-4 md:grid-cols-[2fr_1fr]">
         {E.pick("Vendor", model.vendor, vendorOptions, {
           onChange: controls.vendor, required: true, id: `${id}-vendor`,

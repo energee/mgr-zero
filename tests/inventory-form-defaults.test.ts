@@ -51,7 +51,7 @@ describe("New PO material order", () => {
 });
 
 describe("New PO contract prefill", () => {
-  const contract = { id: "c1", vendor_id: "malt", material_id: "m2", unit_cost_cents: 1250, starts_on: "2026-01-01", ends_on: "2026-12-31", contract_no: "MALT-1", qty_available: 10, purchase_uom: "sack" };
+  const contract = { id: "c1", vendor_id: "malt", material_id: "m2", unit_cost_cents: 1250, starts_on: "2026-01-01", ends_on: "2026-12-31", contract_no: "MALT-1", qty_available: 10 };
 
   it("is the one contract in force for the vendor and material", () => {
     expect(onlyActiveContract([contract, { ...contract, id: "c2", material_id: "m4" }], "malt", "m2", "2026-10-28")).toBe(contract);

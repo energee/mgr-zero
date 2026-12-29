@@ -18,7 +18,7 @@ import "@/lib/commands/all";
 
 type Po = {
   id: string; po_no: number; vendor_id: string; status: string; expected_on: string | null;
-  lines: { material_id: string; qty_ordered: number; unit_cost_cents: number | null; expected_lot_code: string | null }[];
+  lines: { material_id: string; qty_ordered: number; unit_cost_cents: number | null; expected_lot_code: string | null; contract_id: string | null }[];
 };
 type Vendor = { id: string; name: string; active: boolean; lead_time_days: number | null; contracts: PoContract[] };
 
@@ -54,6 +54,6 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
     contracts={vendors.flatMap(vendor => vendor.contracts)} materials={materials} today={breweryDate(brewery.timeZone)} labelPrices={labelPrices}
     draft={{
       id: po.id, title, vendorId: po.vendor_id, expectedOn: po.expected_on ?? "",
-      lines: po.lines.map(line => ({ materialId: line.material_id, qty: String(line.qty_ordered), cost: dollarsInput(line.unit_cost_cents), lot: line.expected_lot_code ?? "" })),
+      lines: po.lines.map(line => ({ materialId: line.material_id, qty: String(line.qty_ordered), cost: dollarsInput(line.unit_cost_cents), lot: line.expected_lot_code ?? "", contractId: line.contract_id })),
     }} />;
 }

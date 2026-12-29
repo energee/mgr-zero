@@ -57,7 +57,9 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const [binId, setBinId] = useState(start.binId);
   const [receivedOn, setReceivedOn] = useState(today);
   const [via, setVia] = useState("mailto");
-  const { busy, error, run } = useCommandAction();
+  const { busy, succeeded, error, run } = useCommandAction();
+  // Mark sent stays on this page; only a posted receipt waits for navigation.
+  const saving = busy || succeeded === "receive_purchase_order" || succeeded === "correct_purchase_receipt";
   const counted = open.filter(line => isCount(counts[line.id] ?? ""));
   const view: ReceivePoViewModel = {
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
@@ -87,7 +89,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   };
   return <><form className="flex flex-col gap-3" onSubmit={event => {
     event.preventDefault();
-    if (busy) return;
+    if (saving) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
     const countedLines = counted.map(line => ({ poLineId: line.id, qtyCounted: Number(counts[line.id]), unitCostCents: toCents(costs[line.id] ?? "", PRICE_DECIMALS), lotCode: lots[line.id]?.trim() || undefined, bestBy: bestBy[line.id] || undefined, cropYear: !correcting && line.material?.lot_tracked && cropYear(line.id).trim() ? Number(cropYear(line.id)) : undefined }));
@@ -107,11 +109,11 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       location: value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); },
       bin: setBinId, receivedOn: setReceivedOn, sentVia: setVia, reason: setReason,
       closureReason: setClosureReason,
-    }} submitting={busy} messages={<CommandFormMessage error={error} />} />
+    }} submitting={saving} messages={<CommandFormMessage error={error} />} />
   </form>
   {model.closure && <form id={CLOSURE_FORM_ID} onSubmit={event => {
     event.preventDefault();
-    if (busy || !model.closure || !closureReason.trim()) return;
+    if (saving || !model.closure || !closureReason.trim()) return;
     void run(model.closure === "cancel" ? "cancel_purchase_order" : "close_purchase_order_short", { poId, reason: closureReason });
   }} />}
   </>;
