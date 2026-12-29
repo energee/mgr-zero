@@ -21,9 +21,13 @@ vi.mock("next/headers", () => ({
   cookies: async () => cookieStore,
   headers: async () => new Headers({ origin: "https://attacker.invalid" }),
 }));
-vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next/navigation", () => ({
+  redirect,
+  // Next's own rethrow knows only its real redirect errors; this one knows the fake above.
+  unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith("redirect:")) throw error; },
+}));
 
-import { emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import { acceptAccountInvitation, acceptInvite, emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
 vi.stubEnv("APP_URL", "https://mgr.example");
@@ -304,5 +308,35 @@ describe("remembered brewery and customer choice (#2696)", () => {
     form.set(field, "second");
     await expect(action(form)).rejects.toThrow(new Error(`redirect:${destination}`));
     expect(cookieStore.set).toHaveBeenLastCalledWith(cookie, "second", { path: "/", sameSite: "lax", maxAge: 400 * 24 * 60 * 60 });
+  });
+});
+
+describe("a form that fails on the server (#2765)", () => {
+  it("marks the failure and keeps the original error for the log", async () => {
+    const cause = new Error("Auth is down");
+    auth.signInWithOtp.mockRejectedValueOnce(cause);
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    await expect(emailLogin(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+  });
+
+  it("marks a failed Accept invitation, by password or on Invitations", async () => {
+    const cause = new Error("Auth is down");
+    auth.getUser.mockRejectedValueOnce(cause);
+    const password = new FormData();
+    for (const [name, value] of Object.entries({ audience: "staff", name: "Maria", password: "new-password" })) password.set(name, value);
+    await expect(acceptInvite(password)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+
+    pendingInvitations.mockRejectedValueOnce(cause);
+    await expect(acceptAccountInvitation(new FormData())).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+  });
+
+  it("refuses an account the buyer has just lost with a marked failure, keeping their choice", async () => {
+    cookieStore.set.mockClear();
+    memberships.customer = [{ customerId: "first" }];
+    const form = new FormData();
+    form.set("customerId", "second");
+    await expect(switchCustomer(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause: { code: "permission_denied" } });
+    expect(cookieStore.set).not.toHaveBeenCalled();
   });
 });

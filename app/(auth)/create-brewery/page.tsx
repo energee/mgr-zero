@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { buildRouteContext } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
 import { getRequestIdentity } from "@/lib/auth/request-context";
+import { formAction } from "@/lib/auth/action-failure";
 import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { getServerEnv } from "@/lib/env/server";
 import "@/lib/commands/all";
@@ -14,6 +15,10 @@ export const metadata = { title: "Create brewery" };
 
 async function provision(_previous: CreateBreweryState, form: FormData): Promise<CreateBreweryState> {
   "use server";
+  return provisionBrewery(form);
+}
+
+const provisionBrewery = formAction(async (form: FormData): Promise<CreateBreweryState> => {
   if (getServerEnv().dedicated) notFound();
   const name = form.get("name");
   const timezone = form.get("timezone");
@@ -38,7 +43,7 @@ async function provision(_previous: CreateBreweryState, form: FormData): Promise
   }
   (await cookies()).set("brewery", breweryId, { ...SELECTION_COOKIE, httpOnly: true, secure: process.env.NODE_ENV === "production" });
   redirect("/");
-}
+});
 
 export default async function CreateBreweryPage() {
   const identity = await getRequestIdentity();
