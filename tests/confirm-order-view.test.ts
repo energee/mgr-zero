@@ -48,12 +48,22 @@ describe("Confirmation details and consequences", () => {
     expect(model.summary?.total?.value).toBe("$307.50");
   });
 
+  it.each([0, -5, NaN])("withholds amounts for an invalid quantity (%s)", qty => {
+    const model = toConfirmOrderViewProps({ ...snapshot, lines: snapshot.lines.map(l => ({ ...l, qty_ordered: qty })) });
+    expect(model.summary?.total).toBeUndefined();
+    expect(model.summary?.note).toBe("Enter valid quantities to see the order amount.");
+    expect(model.lines.every(l => !l.detail.includes(" amount"))).toBe(true);
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
+    expect(markup).not.toContain("$0.00");
+    expect(markup).not.toContain("$NaN");
+  });
+
   it("announces the buyers only before wholesale confirmation", () => {
     expect(toConfirmOrderViewProps({ ...snapshot, buyerCount: 1 }).emailNotice).toBe("Confirming emails 1 buyer.");
     expect(toConfirmOrderViewProps({ ...snapshot, buyerCount: 3 }).emailNotice).toBe("Confirming emails 3 buyers.");
     expect(toConfirmOrderViewProps(snapshot).emailNotice).toBeUndefined();
     const model = toConfirmOrderViewProps({ ...snapshot, buyerCount: 3, order: { ...snapshot.order, status: "confirmed" }, sourceOnHand: [] });
-    expect(model.state).toBe("Confirmed · ships Dec 5, 2026");
+    expect(model.facts.find(f => f.label === "State")?.value).toBe("Confirmed · ships Dec 5, 2026");
     expect(model.emailNotice).toBeUndefined();
     expect(model.shortageNote).toBeNull();
     expect(model.lines.find(l => l.key === "line-release")?.warning).toBe("Short at Warehouse");

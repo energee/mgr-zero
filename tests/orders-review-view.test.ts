@@ -57,7 +57,7 @@ describe("Confirm order view loop", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     expect(model.title).toBe("ORD-0231");
     expect(model.where).toBe("Ridgeline Tap Room");
-    expect(model.state).toBe("Submitted · ships Sep 10, 2026");
+    expect(model.facts.find(f => f.label === "State")?.value).toBe("Submitted · ships Sep 10, 2026");
     expect(model.fulfillmentSource).toBe("Warehouse");
     expect(model.lines[1]?.tone).toBe("w");
     expect(model.shortageNote).toMatch(/Pils · 16 oz case/);

@@ -4,8 +4,8 @@ import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
 import { docNo, orderParty } from "./doc-no";
 import { bbl, type ReleaseRow } from "./release-view";
 import { money } from "./money";
-import { orderLineCents, orderSummary, type OrderSnapshot, type OrderViewModel } from "./order-view";
-import { shipToLine } from "./ship-to-view";
+import { orderLineCents, orderShipTo, orderSummary, type OrderSnapshot, type OrderViewModel } from "./order-view";
+import { orderQtyError } from "@/lib/order-form-rules";
 import { plural } from "./plural";
 
 export type ConfirmOrderLineView = {
@@ -18,7 +18,7 @@ export type ConfirmOrderLineView = {
   name: string;
   /** qty_ordered; Confirm order edits it in place. */
   qty: number;
-  /** Stock at the source and brewery ATP for this line. */
+  /** Source stock, brewery-wide ATP, unit price and current line amount. */
   detail: string;
   tone?: "" | "w" | "ok";
   /** Over stock, in words beside the line: "Short at {source}" when the source
@@ -41,7 +41,6 @@ export type ConfirmOrderViewModel = {
   summary?: OrderViewModel["summary"];
   emailNotice?: string;
   inventoryHref?: string;
-  state: string;
   fulfillmentSource?: string;
   lines: ConfirmOrderLineView[];
   /** One message naming every short line, or null when all are covered. */
@@ -109,20 +108,26 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
   const submitted = order.status === "submitted";
   const wholesale = order.kind === "wholesale";
   const state = `${submitted ? "Submitted" : "Confirmed"}${ships}`;
-  const shipTo = order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
-  // Quantities can be edited before saving; deposits follow the same line
-  // quantity so the review never combines new items with old keg charges.
-  const quantities = new Map(lines.map(l => [l.id, l.qty_ordered]));
-  const currentDeposits = deposits.map(d => {
-    const qty = quantities.get(d.order_line_id)!;
-    return { ...d, qty_ordered: qty, amount_cents: orderLineCents(qty, d.unit_price_cents) };
-  });
+  const shipTo = orderShipTo(order);
+  const quantitiesValid = lines.every(l => !orderQtyError(String(l.qty_ordered)));
+  let summary: OrderViewModel["summary"] | undefined;
+  if (wholesale) {
+    summary = { rows: [], note: "Enter valid quantities to see the order amount." };
+    if (quantitiesValid) {
+      // Deposits follow edited quantities along with items and one-way fees.
+      const quantities = new Map(lines.map(l => [l.id, l.qty_ordered]));
+      const currentDeposits = deposits.map(d => {
+        const qty = quantities.get(d.order_line_id)!;
+        return { ...d, qty_ordered: qty, amount_cents: orderLineCents(qty, d.unit_price_cents) };
+      });
+      summary = orderSummary(order, lines, currentDeposits, []);
+    }
+  }
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
     orderHref: `/orders/${order.id}`,
     where: orderParty(order),
-    state,
     facts: [
       { label: "State", value: state },
       { label: "Fulfillment source", value: sourceName },
@@ -130,7 +135,7 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
       ...(wholesale && order.po_number ? [{ label: "Customer PO", value: order.po_number }] : []),
       ...(order.note ? [{ label: "Note", value: order.note, wide: true }] : []),
     ],
-    summary: wholesale ? orderSummary(order, lines, currentDeposits, []) : undefined,
+    summary,
     emailNotice: submitted && wholesale && buyerCount > 0 ? `Confirming emails ${plural(buyerCount, "buyer")}.` : undefined,
     inventoryHref: submitted && judged.some(j => j.short) ? "/inventory" : undefined,
     fulfillmentSource: sourceName,
@@ -144,7 +149,8 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
           sourceQty === undefined ? "" : `${sourceQty} at ${sourceName}`,
           qtyAtp === undefined ? "" : `${qtyAtp} available, all locations`,
           oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "",
-          ...(wholesale ? [`${money(l.unit_price_cents)} each`, `${money(orderLineCents(l.qty_ordered, l.unit_price_cents))} amount`] : []),
+          ...(wholesale ? [`${money(l.unit_price_cents)} each`] : []),
+          ...(wholesale && quantitiesValid ? [`${money(orderLineCents(l.qty_ordered, l.unit_price_cents))} amount`] : []),
           ...flags,
         ].filter(Boolean).join(" · "),
         tone: short || oversold || flags.length ? "w" : "",

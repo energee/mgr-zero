@@ -1,7 +1,7 @@
 // app/(app)/orders/[id]/confirm/page.tsx — Confirm order (screen record):
-// two taps from Today. Loads the order, ATP and locations and hands them to
-// ConfirmOrderForm (confirm-buttons.tsx): the lines with editable quantities
-// and ATP, the oversell note, then Save lines, Confirm order or Cancel order. ponytail:
+// two taps from Today. Loads the order, stock, locations, releases and buyer
+// count for the confirmation email notice, then hands them to ConfirmOrderForm:
+// editable quantities, delivery facts, prices and stock warnings before confirming.
 // the registry warning (a brand not registered for the ship-to state) waits
 // on Program 9's registry check on confirm, ruled out of scope there.
 // Lines ordering from a portal release are flagged Slipped or Over release

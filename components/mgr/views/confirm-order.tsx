@@ -43,7 +43,7 @@ export function ConfirmOrderView({
 }) {
   return (
     <>
-      {E.back("Orders", <Link href={model.orderHref} className="underline">{model.title}</Link>, undefined, model.backHref)}
+      {E.back("Orders", <Link href={model.orderHref} target="_blank" rel="noopener" aria-label={`${model.title} (opens in a new tab)`} className="underline">{model.title}</Link>, undefined, model.backHref)}
       {E.ttl(model.where)}
       <FactsGrid facts={fulfillmentOptions ? model.facts.filter(f => f.label !== "Fulfillment source") : model.facts} />
       {fulfillmentOptions ? E.pick("Fulfillment source", model.fulfillmentSource ?? "", fulfillmentOptions) : null}
@@ -60,7 +60,7 @@ export function ConfirmOrderView({
           </div>
         </Fragment>
       ))}
-      {model.shortageNote ? E.note(<>{model.shortageNote}{model.inventoryHref ? <> <Link href={model.inventoryHref} className="underline">Finished goods</Link></> : null}</>) : null}
+      {model.shortageNote ? E.note(<>{model.shortageNote}{model.inventoryHref ? <> <Link href={model.inventoryHref} target="_blank" rel="noopener" aria-label="Finished goods (opens in a new tab)" className="underline">Finished goods</Link></> : null}</>) : null}
       {complianceNote ? E.note(complianceNote) : null}
       {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { onChange: onReason, required: true }) : null}
       {E.sp()}
