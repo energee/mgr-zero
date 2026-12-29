@@ -117,6 +117,7 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owed
   const [preview, setPreview] = useState<QboInvoiceTax | null>(null);
   const [code, setCode] = useState("");
   const router = useRouter();
+  const startOver = useCommandAction();
   const writeOff = useCommandForm("write_off_invoice", { build: () => ({ invoiceId, reason }), reset: () => setReason("") });
   const input = (action: QboRemoteCreateAction) => ({
     invoiceId, newAttemptReason: action === "corrected_push" ? "corrected" : action === "repush" ? "remote_deleted" : undefined,
@@ -145,5 +146,6 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owed
   return <InvoiceAccountingActionsView invoiceLabel={invoiceLabel} kind={kind} actions={actions} mappingHref={`/invoices/${invoiceId}/mapping`}
     push={{ pending: pendingPush, onPending, busy: commandAction.busy, error: commandAction.error ?? lookup.error, onConfirm: action => void push(action),
       tax: pendingPush === "retry" ? undefined : { preview, loading: lookup.busy, code, onChange: setCode } }}
+    startOver={{ busy: startOver.busy, error: startOver.error, onConfirm: () => startOver.run("start_over_invoice_push", { invoiceId }, undefined, { target: invoiceId }) }}
     writeOff={{ owedCents, open: writeOff.open, onOpenChange: writeOff.setOpen, reason, onReasonChange: setReason, busy: writeOff.submitting, error: writeOff.error, onSubmit: writeOff.submit }} />;
 }

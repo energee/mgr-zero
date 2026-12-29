@@ -183,6 +183,15 @@ defineCommand({
 });
 
 defineCommand({
+  name: "start_over_invoice_push", description: "Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Refused for a push QuickBooks may have received",
+  compensation: "Cannot be undone; send the document with push_invoice_to_qbo and newAttemptReason corrected.",
+  input: z.object({ invoiceId: z.string().uuid() }), roles: ["admin"], requiresConfirmation: true,
+  handler: (ctx, input, execution) => unwrap(ctx.db.rpc("start_over_invoice_push", {
+    p_brewery: ctx.breweryId, p_invoice: input.invoiceId, p_request_id: execution.requestId,
+  })),
+});
+
+defineCommand({
   name: "sync_qbo_payments", description: "Read one frozen batch of current QuickBooks invoices and credit memos, including invoice cash evidence and confirmed document deletions, then apply it all-or-none; the exact requestId replays the recorded result",
   compensation: "Cannot be undone; it copies QuickBooks, so fix the record there and sync again.",
   input: z.object({}), roles: ["admin", "sales"],

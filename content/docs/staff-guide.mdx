@@ -1027,8 +1027,9 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Not pushed to QuickBooks** | Accounting | The invoice is waiting for its first push. |
 | **Not synced to QuickBooks** | Accounting | The invoice is waiting for its first push, and QuickBooks is not connected. The invoice page says **QuickBooks connection required**. |
 | **push result unknown** | Accounting | The last push may or may not have reached QuickBooks. Reconnect first if QuickBooks is disconnected, then retry as described below. |
+| **nothing was sent** | Accounting | You came back to an earlier QuickBooks company, and MGR could not match the copy it sent there before. This push sent nothing. Every role sees this. An Admin can start over, as described below. |
 
-Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, or has payments recorded in MGR.
+Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, has payments recorded in MGR, or has a waiting push that sent nothing.
 
 **When a push result is unknown.** On retry, MGR first looks for the document by number in its original QuickBooks company. If one document matches the saved customer, dates, item descriptions, items, quantities, prices, amounts, and payment options, MGR links it and the push is complete. If no document has that number, MGR sends its saved copy, unless the copy it sent there before now has another number. A lookup that fails, times out or returns an invalid response leaves the push pending. Retry it later rather than creating another invoice or credit memo.
 
@@ -1038,7 +1039,7 @@ A conflicting document also leaves the push pending. MGR never links it or sends
 - "QuickBooks already has invoice 1042 for a different customer or date, or more than once."
 - "QuickBooks already has invoice 1042, now numbered 9001." Someone changed the number of the copy MGR sent there before.
 
-To finish the push, change the QuickBooks document to match MGR, or delete it in QuickBooks, then retry. Voiding the document does not clear the conflict, except for an invoice whose only differences were amounts, quantities, or prices.
+To finish the push, change the QuickBooks document to match MGR, or delete it in QuickBooks, then retry. If the message adds that nothing was sent, an Admin can start over instead. Voiding the document does not clear the conflict, except for an invoice whose only differences were amounts, quantities, or prices.
 
 If QuickBooks voided a nonzero invoice before MGR recovered the push, MGR links it as voided, and retry or a later sync does not make it live again. Admin can then use **Write off**. An invoice originally issued for $0.00 is not treated as voided merely because its balance is zero.
 
@@ -1048,7 +1049,13 @@ If QuickBooks rejects the invoice, MGR rechecks its balance against current cred
 
 **After you return to an earlier QuickBooks company.** Each invoice and credit memo you had sent there reads **Not pushed to QuickBooks** again. Push it as usual. MGR first looks for the copy already in that company and links to it instead of sending another, and the next sync reads its payments again. If that copy was deleted, MGR sends the document once. If it was edited, MGR sends nothing and names the conflict, as above.
 
-**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and they are final: **Retry exact push** sends the same request, and MGR cannot change or cancel it. If a choice was wrong, MGR sends nothing and names the conflict. You can then change the copy in QuickBooks to match what MGR saved, or delete the copy, and retry. If the copy is right as it is, for example because the customer already paid it, leave the push pending. The copy stays as it is.
+**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and **Retry exact push** sends the same request again. If a choice was wrong, MGR sends nothing, names the conflict, and shows **nothing was sent** on the invoice. Then do one of these:
+
+- If the copy in QuickBooks is wrong, change it to match what MGR saved, or delete it, and retry.
+- If a choice in MGR was wrong, an Admin selects **Start over**. This closes the waiting push and sends nothing. Correct the customer, items or online payment options, then select **Push corrected invoice** and choose the sales tax again. MGR looks for the copy again before it sends anything.
+- If the copy is right but no choice in MGR can match it, for example because its amounts were changed there, leave the push waiting. The copy stays as it is.
+
+**Start over** is for Admins only, cannot be undone, and shows only while MGR knows that it sent nothing. When a push may have reached QuickBooks, the invoice says **push result unknown** and offers only **Retry exact push**.
 
 An invoice or credit memo sent before MGR used one **Beer Sales** item for all beer also conflicts when its copy in QuickBooks lists beer under other items.
 
@@ -1117,6 +1124,7 @@ The invoice offers only the accounting actions its current state allows:
 
 - **Push to QuickBooks** creates the first document.
 - **Retry exact push** resends the saved request without rebuilding it.
+- **Start over** (Admin) closes a waiting push that sent nothing, so you can choose the customer, items, sales tax and payment options again with **Push corrected invoice**.
 - **Push corrected invoice** starts a corrected attempt after a rejection. The invoice shows the code QuickBooks gave, such as **QuickBooks rejected the invoice (code 6140)**. Intuit lists **6140** as a document number already in use and **6210** as a closed accounting period. Fix those two in QuickBooks, because a corrected push sends the same number and date. A rejection can also come from a mapping.
 - **Re-push deleted invoice** creates it again, only after sync confirmed deletion.
 
@@ -1137,7 +1145,7 @@ A return keeps the shipment lot and its original recorded volume, even if the fo
 
 A rejected push can leave no blank mappings but still need a correction. The page keeps the saved customer available to **Change** and warns that QuickBooks can reject a saved mapping. Verify that customer and ask an Admin to review the saved Beer Sales, deposit or fee item. Admin also sees **Review saved item mappings**.
 
-**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
+**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. **The waiting push keeps the mapping it started with** means that push sent nothing: retry it, or have an Admin start over. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
 
 ### Record a payment in MGR [#record-payment]
 

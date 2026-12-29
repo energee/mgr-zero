@@ -2,7 +2,7 @@ import type { StaffRole } from "@/lib/commands/registry";
 import { money } from "./money";
 import { hasAnyRole } from "./roles";
 
-export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "write_off";
+export type QboInvoiceAction = "push" | "retry" | "fix_mapping" | "corrected_push" | "repush" | "start_over" | "write_off";
 export type QboRemoteCreateAction = Extract<QboInvoiceAction, "push" | "retry" | "corrected_push" | "repush">;
 
 /** The durable push outcome, shared by create, recovery and replay. */
@@ -60,6 +60,8 @@ export function qboInvoicePresentation(input: {
   creditedSalePaid?: boolean;
   creditedSaleClosed?: boolean;
   hasPendingPush?: boolean;
+  /** MGR knows the pending push sent QuickBooks nothing. */
+  pushNeverSent?: boolean;
   syncError?: string | null;
   remoteState?: "live" | "voided" | "deleted";
   balanceCents?: number | null;
@@ -77,7 +79,15 @@ export function qboInvoicePresentation(input: {
   if (input.syncStatus === "not_synced") return { detail: "not in QuickBooks (before the books opened)", actions: [] };
   // Only unvoided payments count, so voiding them all brings the push back.
   if (input.localPaidCents > 0) return { detail: "Payments recorded in MGR · not sent to QuickBooks", actions: [] };
-  if (!hasAnyRole(input.roles, ["admin", "sales"])) {
+  const canPush = hasAnyRole(input.roles, ["admin", "sales"]);
+  // Every invoice reader sees why this push is stuck. start_over_invoice_push takes it from an Admin only.
+  if (input.pushNeverSent) {
+    const why = "nothing was sent · MGR could not match the copy it sent to QuickBooks before";
+    if (canPush && !input.connected) return { detail: `${why} · reconnect QuickBooks to continue`, actions: [] };
+    if (hasAnyRole(input.roles, ["admin"])) return { detail: why, actions: ["retry", "start_over"] };
+    return { detail: `${why} · an Admin can start over`, actions: canPush ? ["retry"] : [] };
+  }
+  if (!canPush) {
     return { detail: input.syncStatus === "pushed" ? "QuickBooks status available to Sales" : "not pushed", actions: [] };
   }
   // Settle an attempt with an unknown result first: any other action would build a second request.

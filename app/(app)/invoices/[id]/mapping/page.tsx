@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: navTitle("/invoices") };
 }
 
-type Snapshot = { invoice: Parameters<typeof invoiceTitle>[0] & { id: string; qbo_sync_status: string; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null }; lines: { kind: string }[]; hasPendingPush: boolean };
+type Snapshot = { invoice: Parameters<typeof invoiceTitle>[0] & { id: string; qbo_sync_status: string; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null }; lines: { kind: string }[]; hasPendingPush: boolean; pushNeverSent: boolean };
 export default async function InvoiceMappingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, snapshot: data } = await getMappingPageData(id);
@@ -53,6 +53,7 @@ export default async function InvoiceMappingPage({ params }: { params: Promise<{
   }
   let empty = "No missing mappings for this document.";
   if (snapshot.hasPendingPush) empty = "MGR does not know whether the last push reached QuickBooks. Go back and retry it first.";
+  if (snapshot.pushNeverSent) empty = "The waiting push keeps the mapping it started with. Go back to retry it, or have an Admin start over.";
   if (!health.connected) empty = "Connect QuickBooks to review mappings for this document.";
   return <>
     <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(snapshot.invoice)} backHref={`/invoices/${id}`} context="invoice" connected={health.connected} company={qboCompanyName(health)} sections={[{ empty, rows }]} />

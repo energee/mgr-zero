@@ -85,6 +85,10 @@ it("preserves unknown push outcomes and exact-request recovery while disconnecte
   expect(disconnected.balance.cents).toBeNull();
   expect(disconnected.payment).not.toBe("Paid");
   expect(toInvoiceListRow(pending, ["warehouse"], false, "UTC").accounting).not.toMatch(/retry|request/i);
+  // A push that sent nothing says so to every role.
+  for (const role of ["warehouse", "sales", "admin"] as const) {
+    expect(toInvoiceListRow({ ...pending, qbo_push_never_sent: true }, [role], role !== "warehouse", "UTC").accounting).toMatch(/^nothing was sent · /);
+  }
 });
 
 it("offers an existing verified QuickBooks link to the union of Admin and Sales roles", () => {

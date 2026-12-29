@@ -53,6 +53,13 @@ describe("QuickBooks control boundaries", () => {
     expect(harness.refresh).not.toHaveBeenCalled();
   });
 
+  it("starts over the invoice's own waiting push", async () => {
+    harness.run.mockResolvedValue(true);
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry", "start_over"], owedCents: null });
+    await expect(controls.props.startOver.onConfirm()).resolves.toBe(true);
+    expect(harness.run).toHaveBeenCalledExactlyOnceWith("start_over_invoice_push", { invoiceId: "invoice" }, undefined, { target: "invoice" });
+  });
+
   it("tells Write off what is still owed", () => {
     const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "INV-0005", kind: "invoice", actions: ["write_off"], owedCents: 38900 });
     expect(controls.props.writeOff.owedCents).toBe(38900);
