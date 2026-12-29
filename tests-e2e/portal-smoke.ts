@@ -146,6 +146,95 @@ function runFlow(session: string, engine: Engine, customerEmail: string) {
   assert(review.text.includes("$72.00"), `Review missing the seeded two-unit subtotal: ${review.text}`);
   assert(review.text.includes("1 Main St"), `Review missing the seeded delivery address: ${review.text}`);
 
+  const field = '[role="dialog"] input[aria-label="IPA · 24-can case quantity"]';
+  const click = (name: string) => ab(session, ["find", "role", "button", "click", "--name", name, "--exact"]);
+  const press = (key: string) => ab(session, ["press", key]);
+  const selectQuantity = () => {
+    ab(session, ["click", field]);
+    press("Home");
+    press("Shift+End");
+  };
+  const expectQuantity = (qty: string) => {
+    const input = ab(session, ["get", "value", field]);
+    assert(input && typeof input === "object" && "value" in input);
+    assert.equal(input.value, qty);
+  };
+  const openReview = () => {
+    ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+    click("Review order");
+    ab(session, ["wait", field]);
+  };
+  const expectBlocked = () => {
+    const place = ab(session, ["eval", `Array.from(document.querySelectorAll('[role="dialog"] button'))
+      .find(button => button.textContent.startsWith("Place order"))?.disabled`]) as { result: boolean };
+    assert.equal(place.result, true, "A pending quantity must block the old quote");
+  };
+
+  click("Back to edit");
+  ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+  for (const [width, height] of [["390", "844"], ["430", "932"], ["1440", "900"]]) {
+    ab(session, ["set", "viewport", width, height]);
+    ab(session, ["find", "label", quantityLabel, "fill", "2", "--exact"]);
+    press("Tab");
+    openReview();
+    expectQuantity("2");
+    selectQuantity();
+    press("1");
+    expectQuantity("1");
+    expectBlocked();
+    press("2");
+    expectQuantity("12");
+    press("Tab");
+    expectBlocked();
+    click("Apply quantity");
+    openReview();
+    expectQuantity("12");
+    const total = ab(session, ["get", "text", '[aria-label="Order total"]']) as { text: string };
+    assert.match(total.text, /Before tax\s*\$432\.00/);
+
+    ab(session, ["wait", "--fn", `document.querySelector('[role="dialog"]').getAnimations().length === 0`]);
+    for (const [verb, expected] of [["Increase", "14"], ["Decrease", "10"]]) {
+      const button = `[role="dialog"] button[aria-label="${verb} IPA · 24-can case quantity"]`;
+      const before = ab(session, ["get", "box", button]) as { x: number; y: number };
+      ab(session, ["dblclick", button]);
+      expectQuantity(expected);
+      const after = ab(session, ["get", "box", button]) as { x: number; y: number };
+      assert(after.x === before.x && after.y === before.y, `${verb} moved during repeated taps at ${width}px`);
+      click("Cancel change");
+      expectQuantity("12");
+    }
+    selectQuantity();
+    press("Backspace");
+    expectQuantity("");
+    expectBlocked();
+    const description = `document.getElementById(document.querySelector('${field}').getAttribute('aria-describedby'))?.textContent`;
+    const empty = ab(session, ["eval", description]) as { result: string };
+    assert.equal(empty.result, "Enter a quantity or use zero to remove.");
+    press("1");
+    press(".");
+    press("5");
+    const fractional = ab(session, ["eval", description]) as { result: string };
+    assert.equal(fractional.result, "Enter a whole number of zero or more.");
+    press("Enter");
+    expectBlocked();
+    click("Cancel change");
+    expectQuantity("12");
+    selectQuantity();
+    press("Backspace");
+    if (width !== "1440") {
+      press("0");
+      press("Enter");
+      ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
+      assertReviewEnabled(session, false);
+    } else {
+      press("2");
+      press("4");
+      press("Enter");
+      openReview();
+      expectQuantity("24");
+    }
+  }
+
   // Match the accessible action's stable prefix, not its variable amount or
   // optional "before tax" suffix. The role excludes unrelated page copy.
   ab(session, ["find", "role", "button", "click", "--name", "Place order ·"]);
