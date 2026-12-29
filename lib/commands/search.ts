@@ -3,7 +3,7 @@ import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // record kinds staff may read (SEARCH_KINDS). A document number (ORD-0231,
 // INV-1042, PO-0142, B-0012, RUN-0007, TRF-0003, L-240831-HZ) matches exactly
 // and sorts first; a bare number ("0199") matches every numbered kind; names
-// match on prefix, then at the beginning of another word in names and aliases.
+// match on prefix, then when every typed word starts some word of the name or alias.
 // A kind with no detail page links to its list page.
 // Reads go through the RLS-bound ctx.db, so RLS decides the rows either way
 // and `kinds` only narrows. A kind whose page the caller's role cannot open is
@@ -14,7 +14,7 @@ import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { canRun, defineQuery, unwrap, type Ctx } from "./registry";
 import { formatDate } from "@/lib/date-format";
-import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
+import { escapeRegex, everyWordRegex, quotedRegex } from "@/lib/escape-regex";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { RECORD_LABELS as L, type Row } from "@/lib/mgr/record-labels";
 import { SEARCH_QUERY_MAX_LENGTH } from "@/lib/mgr/search-view";
@@ -72,7 +72,7 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
   // Document identifiers keep their existing exact/prefix rules.
   if (wordMatch && PREFIX_ONLY_KINDS[kind]) return [];
   const b = ctx.breweryId;
-  const prefix = `${wordMatch ? "\\m" : "^"}${escapeRegex(q)}`;
+  const prefix = wordMatch ? everyWordRegex(q) : `^${escapeRegex(q)}`;
   const doc = DOC.find(([re, k]) => k === kind && re.test(q));
   // The prefixes accept unbounded digits; a value past int4 would make Postgres
   // raise rather than simply not match, so it is no match here.
@@ -182,7 +182,7 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
 
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then names and permitted aliases in which every typed word starts a word, in any order; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
   roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {
