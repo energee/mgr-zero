@@ -496,7 +496,7 @@ describe("batch completion reconciliation", () => {
 
   it("refuses the run close that tips the batch's packaged total past its baseline (#499)", async () => {
     const source = await brew(10);
-    // Both closes fit draw/tank tolerance; the batch guard still rejects any negative residual.
+    // Both closes fit draw/tank tolerance; the batch guard still rejects this overage beyond format rounding.
     await packageBeer(source, 5, 5);
     await expect(packageBeer(source, 5.0004, 5)).rejects.toThrow(/packaged .* bbl across this batch's runs.*batch had/i);
     // The refused close rolled back: its run is still open and booked no finished goods.
