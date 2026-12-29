@@ -2,7 +2,7 @@
 // The actions (ReviewOrderFooter) are drawn by the surface's pinned footer, so
 // Place order stays in view however long the review is.
 "use client";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { OrderQuantity } from "./new-order";
@@ -30,6 +30,7 @@ export function ReviewOrderView({ model, quantityEdit, onEditQuantity, onQuantit
   quantityEdit?: QuantityEdit | null; onEditQuantity?: (edit: QuantityEdit | null) => void;
   onChangeDetails?: () => void; messages?: ReactNode; locked?: boolean;
 }) {
+  const quantityId = useId();
   return (
     <>
       <fieldset disabled={locked} className="contents">{model.lines.map(line => {
@@ -40,13 +41,14 @@ export function ReviewOrderView({ model, quantityEdit, onEditQuantity, onQuantit
           if (edit && !error) onQuantity?.(line.key, edit.value);
         }}>
           {E.row(<BrandedName name={line.name} alias={line.alias} />, line.price,
-            <OrderQuantity label={line.qtyLabel} value={edit?.value ?? line.qty} step="1" error={error ?? undefined}
+            <OrderQuantity id={`${quantityId}-${line.key}`} label={line.qtyLabel} value={edit?.value ?? line.qty} step="1" error={error ?? undefined}
               readOnly={Boolean(quantityEdit && !edit)}
               onChange={onEditQuantity && (value => onEditQuantity({ id: line.key, value }))} />)}
-          {edit && <div className="flex justify-end gap-2 pb-2">
-            <Button type="button" variant="ghost" onClick={() => onEditQuantity?.(null)}>Cancel change</Button>
-            <Button type="submit" disabled={Boolean(error)}>Apply quantity</Button>
-          </div>}
+          {/* Keep the stepper under the same fingertip when the first tap reveals the actions. */}
+          <div className="flex justify-end gap-2 pb-2 aria-hidden:invisible" aria-hidden={!edit}>
+            <Button type="button" variant="ghost" disabled={!edit} onClick={() => onEditQuantity?.(null)}>Cancel change</Button>
+            <Button type="submit" disabled={!edit || Boolean(error)}>Apply quantity</Button>
+          </div>
         </form>;
       })}</fieldset>
       <section aria-label="Delivery" className="flex min-w-0 flex-col gap-2 border-t py-3">

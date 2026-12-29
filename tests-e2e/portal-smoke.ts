@@ -172,7 +172,7 @@ function runFlow(session: string, engine: Engine, customerEmail: string) {
 
   click("Back to edit");
   ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
-  for (const [width, height] of [["390", "844"], ["1440", "900"]]) {
+  for (const [width, height] of [["390", "844"], ["430", "932"], ["1440", "900"]]) {
     ab(session, ["set", "viewport", width, height]);
     ab(session, ["find", "label", quantityLabel, "fill", "2", "--exact"]);
     press("Tab");
@@ -192,25 +192,36 @@ function runFlow(session: string, engine: Engine, customerEmail: string) {
     const total = ab(session, ["get", "text", '[aria-label="Order total"]']) as { text: string };
     assert.match(total.text, /Before tax\s*\$432\.00/);
 
-    click("Decrease IPA · 24-can case quantity");
-    expectQuantity("11");
-    click("Increase IPA · 24-can case quantity");
-    expectQuantity("12");
+    ab(session, ["wait", "--fn", `document.querySelector('[role="dialog"]').getAnimations().length === 0`]);
+    for (const [verb, expected] of [["Increase", "14"], ["Decrease", "10"]]) {
+      const button = `[role="dialog"] button[aria-label="${verb} IPA · 24-can case quantity"]`;
+      const before = ab(session, ["get", "box", button]) as { x: number; y: number };
+      ab(session, ["dblclick", button]);
+      expectQuantity(expected);
+      const after = ab(session, ["get", "box", button]) as { x: number; y: number };
+      assert(after.x === before.x && after.y === before.y, `${verb} moved during repeated taps at ${width}px`);
+      click("Cancel change");
+      expectQuantity("12");
+    }
     selectQuantity();
     press("Backspace");
     expectQuantity("");
     expectBlocked();
+    const description = `document.getElementById(document.querySelector('${field}').getAttribute('aria-describedby'))?.textContent`;
+    const empty = ab(session, ["eval", description]) as { result: string };
+    assert.equal(empty.result, "Enter a quantity or use zero to remove.");
     press("1");
     press(".");
     press("5");
-    ab(session, ["wait", "--text", "Enter a whole number of zero or more."]);
+    const fractional = ab(session, ["eval", description]) as { result: string };
+    assert.equal(fractional.result, "Enter a whole number of zero or more.");
     press("Enter");
     expectBlocked();
     click("Cancel change");
     expectQuantity("12");
     selectQuantity();
     press("Backspace");
-    if (width === "390") {
+    if (width !== "1440") {
       press("0");
       press("Enter");
       ab(session, ["wait", '[role="dialog"]', "--state", "detached"]);
