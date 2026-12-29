@@ -31,7 +31,7 @@ export const WORK_LABELS: Record<string, string> = Object.fromEntries(
   Object.entries(WORK_HREFS).map(([chip, href]) => [chip, chipLabel(chip, href)]),
 );
 
-export const WORK_FILTER_LABELS = { ...WORK_LABELS, all: "All tasks" };
+export const WORK_FILTER_LABELS: Record<string, string> = { ...WORK_LABELS, all: "All tasks" };
 
 /** An empty filter describes only the queue, not the full document lists. */
 export function workEmpty(chip: string): EmptyState {

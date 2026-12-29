@@ -1,6 +1,6 @@
 // Batch reads remain at their existing authorized command boundary. Vessels are set up from Cellar.
 // ?recipe=<recipe id> (the Recipe page's Schedule batch, #1581) opens New batch
-// on that recipe as last saved.
+// on that recipe as last saved. ?new=1 opens a blank New batch form.
 // Admin also gets Release for ordering on each batch a portal release
 // can draw on (list_release_batches, marked Released from list_releases, open
 // only), with the same form Planning uses (../catalog/release-form.tsx).
@@ -25,7 +25,7 @@ export const metadata = { title: navTitle("/batches") };
 type Brand = { id: string; name: string };
 type Recipe = { id: string; title: string; description: string | null; brand_id: string | null; latest_version_id: string | null };
 
-export default async function BatchesPage({ searchParams }: { searchParams: Promise<{ recipe?: string; completedPage?: string | string[]; cancelledPage?: string | string[]; completedLimit?: string | string[]; cancelledLimit?: string | string[] }> }) {
+export default async function BatchesPage({ searchParams }: { searchParams: Promise<{ new?: string; recipe?: string; completedPage?: string | string[]; cancelledPage?: string | string[]; completedLimit?: string | string[]; cancelledLimit?: string | string[] }> }) {
   const [params, brewery] = await Promise.all([searchParams, getActiveBrewery()]);
   const { recipe: linkedRecipe } = params;
   const completedPageNumber = pageNumber(params.completedPage);
@@ -55,7 +55,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
     batchReleaseForms(releaseBatches, releases, settings && releaseDefaultsOf(settings))))}
     releaseAction={(release) => <ReleaseForm title={`Release for ordering · ${release.title}`} forms={[release]} />}
     completedPagination={completedPage.pagination} cancelledPagination={cancelledPage.pagination} cancelledOpen={params.cancelledPage !== undefined || params.cancelledLimit !== undefined}
-    createAction={<NewBatchForm recipeVersionId={linkedVersionId} brands={brands} recipeVersions={recipeVersions} today={today} brandsHref={canRun(ctx, "upsert_brand") ? "/catalog" : null} />}
+    createAction={<NewBatchForm openFromLink={params.new === "1"} recipeVersionId={linkedVersionId} brands={brands} recipeVersions={recipeVersions} today={today} brandsHref={canRun(ctx, "upsert_brand") ? "/catalog" : null} />}
     workHrefs={workHrefsFor(brewery.roles)}
   />;
 }

@@ -5,8 +5,8 @@
 // The date starts on the brewery's today, and picking a recipe fills in its
 // brand while none is chosen (#1508). `recipeVersionId` (the Recipe page's
 // Schedule batch link, #1581) opens the sheet on mount with that version and
-// its brand chosen; closing or saving drops the link from the URL, so New batch
-// opens blank again and a reload does not reopen it.
+// its brand chosen. Today's ?new=1 link opens a blank form. Closing or saving
+// either drops the link from the URL, so a reload does not reopen the form.
 "use client";
 
 import { nameWithAlias } from "@/lib/mgr/labels";
@@ -21,7 +21,7 @@ import { brandAfterRecipePick, scheduleBatchReason } from "@/lib/mgr/schedule-ba
 type Brand = { id: string; name: string; alias?: string | null };
 type RecipeVersion = { id: string; label: string; brandId?: string | null };
 
-export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipeVersionId: linkedVersionId = "" }: { brands: Brand[]; recipeVersions: RecipeVersion[]; today?: string; brandsHref: string | null; recipeVersionId?: string }) {
+export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipeVersionId: linkedVersionId = "", openFromLink = false }: { brands: Brand[]; recipeVersions: RecipeVersion[]; today?: string; brandsHref: string | null; recipeVersionId?: string; openFromLink?: boolean }) {
   const router = useRouter();
   const linkedBrandId = brandAfterRecipePick("", recipeVersions.find(version => version.id === linkedVersionId)?.brandId);
   const [intendedBrandId, setIntendedBrandId] = useState(linkedBrandId);
@@ -29,9 +29,9 @@ export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipe
   const [plannedOn, setPlannedOn] = useState(today ?? "");
   const [plannedBbl, setPlannedBbl] = useState("");
   const [note, setNote] = useState("");
-  const dropLink = () => { if (linkedVersionId) router.replace("/batches", { scroll: false }); };
+  const dropLink = () => { if (linkedVersionId || openFromLink) router.replace("/batches", { scroll: false }); };
   const form = useCommandForm("schedule_batch", {
-    defaultOpen: Boolean(linkedVersionId),
+    defaultOpen: Boolean(linkedVersionId) || openFromLink,
     build: () => ({
       intendedBrandId: intendedBrandId || undefined, recipeVersionId: recipeVersionId || undefined,
       plannedOn, plannedBbl: Number(plannedBbl), note: note || undefined,
