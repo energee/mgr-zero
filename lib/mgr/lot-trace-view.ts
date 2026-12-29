@@ -7,6 +7,7 @@ import { batNo, docNo, runNo } from "./doc-no";
 import type { StaffRole } from "@/lib/commands/registry";
 import { countsOn, movementSourceHref, movementTypeLabel } from "./inventory-detail-view";
 import { canOpen } from "./nav";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type LotTraceRowView = { key: string; title: string; detail?: string; trailing?: string };
 export type LotTraceTapeView = { key: string; label: string; when?: string };
@@ -17,6 +18,7 @@ export type LotTraceRecipientView = {
   orderHref?: string;
   customer?: { id: string; name: string; href?: string };
   shipTo?: string;
+  received: string[];
   /** `label` is the carrier and tracking; `number` is INV-0002 (only invoices, never credit memos, carry a shipment). */
   shipments: { id: string; label: string; invoices: { id: string; number: string; href?: string }[] }[];
 };
@@ -84,13 +86,43 @@ export function toPendingBrewTurnRows(turns: PendingBrewTurn[]): LotTraceRowView
   }));
 }
 
+export type RecipientMovement = Pick<LotTraceSnapshot["movements"][number], "id" | "type" | "qty" | "ref" | "source_movement_id" | "occurred_on" | "sku"> & { lot_code?: string };
+
+/** Group shipped stock by recipient, SKU, lot and ship day; returns retain their source shipment's day. */
+function receivedByOrder(movements: RecipientMovement[]): Map<string, string[]> {
+  const returned = new Map<string, number>();
+  for (const movement of movements) {
+    if (movement.type === "return_in" && movement.source_movement_id) {
+      returned.set(movement.source_movement_id, (returned.get(movement.source_movement_id) ?? 0) + toTicks(movement.qty));
+    }
+  }
+  type ReceivedLine = { sku: string; day: string; lot?: string; shipped: number; returned: number };
+  const orders = new Map<string, Map<string, ReceivedLine>>();
+  for (const movement of movements) {
+    if (movement.type !== "sale_removal" || !movement.ref) continue;
+    const lines = orders.get(movement.ref) ?? new Map<string, ReceivedLine>();
+    const key = JSON.stringify([movement.sku, movement.occurred_on, movement.lot_code]);
+    const line = lines.get(key) ?? { sku: movement.sku, day: movement.occurred_on, lot: movement.lot_code, shipped: 0, returned: 0 };
+    line.shipped -= toTicks(movement.qty);
+    line.returned += returned.get(movement.id) ?? 0;
+    lines.set(key, line);
+    orders.set(movement.ref, lines);
+  }
+  return new Map([...orders].map(([id, lines]) => [id, [...lines.values()].map(line => [
+    `${fromTicks(line.shipped - line.returned)} × ${line.sku}`, formatDate(line.day), line.lot,
+    line.returned ? `${fromTicks(line.returned)} returned` : null,
+  ].filter(Boolean).join(" · "))]));
+}
+
 /** Both recall directions display the same authorized orders, addresses, shipments and invoices. */
-export function toRecipientViews(recipients: LotTraceSnapshot["recipients"], backHref?: string): LotTraceRecipientView[] {
+export function toRecipientViews(recipients: LotTraceSnapshot["recipients"], backHref?: string, movements: RecipientMovement[] = []): LotTraceRecipientView[] {
+  const received = receivedByOrder(movements);
   return recipients.map(recipient => ({
     id: recipient.id, orderNo: docNo("ORD", recipient.order_no, "Order"), orderHref: backHref ? `/orders/${recipient.id}` : undefined,
     customer: recipient.customers ? { ...recipient.customers, href: backHref ? `/customers/${recipient.customers.id}` : undefined } : undefined,
     shipTo: recipient.ship_tos ? shipToLine(recipient.ship_tos) : undefined,
-    shipments: recipient.shipments.map(shipment => ({ id: shipment.id, label: [shipment.carrier, shipment.tracking].filter(Boolean).join(" · ") || "No carrier or tracking", invoices: shipment.invoices.map(invoice => ({ id: invoice.id, number: docNo("INV", invoice.invoice_no, "Invoice"), href: backHref ? `/invoices/${invoice.id}` : undefined })) })),
+    received: received.get(recipient.id) ?? [],
+    shipments: recipient.shipments.map(shipment => ({ id: shipment.id, label: [shipment.carrier, shipment.tracking].filter(Boolean).join(" · "), invoices: shipment.invoices.map(invoice => ({ id: invoice.id, number: docNo("INV", invoice.invoice_no, "Invoice"), href: backHref ? `/invoices/${invoice.id}` : undefined })) })),
   }));
 }
 
@@ -123,7 +155,7 @@ export function toLotTraceViewProps(s: LotTraceSnapshot, timeZone: string, backH
     })),
     balances: s.balances.map((balance) => ({ key: `${balance.sku_id}:${balance.bin_id}`, title: ownedSku(s.lot.brand, balance.sku), detail: `${balance.location} · ${balance.bin}`, trailing: `${balance.qty} units · ${bblFixed(balance.bbl)}` })),
     recipientsEmpty: s.recipients.length ? undefined : "No recorded shipments of this lot",
-    recipients: toRecipientViews(s.recipients, backHref),
+    recipients: toRecipientViews(s.recipients, backHref, s.movements),
     movements: s.movements.map((movement) => ({
       id: movement.id,
       title: `${movement.qty > 0 ? "+" : ""}${movement.qty} · ${movementTypeLabel(movement)} · ${ownedSku(s.lot.brand, movement.sku)}`,

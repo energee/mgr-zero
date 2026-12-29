@@ -120,7 +120,7 @@ describe("search_entities", () => {
     const lot = await ins("lots", { brewery_id: b.id, packaging_run_id: run.id, brand_id: brand.id, code: "STAR*LOT", packaged_on: "2026-09-01" });
     const material = await ins("materials", { brewery_id: b.id, name: "Star hops", category: "hop", base_uom: "lb", purchase_uom: "lb" });
     const materialLot = await ins("material_lots", { brewery_id: b.id, material_id: material.id, lot_code: "STAR*HOP", received_on: "2026-09-01" });
-    expect(await search("*", adminCtx, ["lot", "material_lot"])).toEqual([]);
+    expect((await search("*", adminCtx, ["lot", "material_lot"])).map(h => h.id)).toEqual([materialLot.id]);
     expect((await search("star*l", adminCtx, ["lot", "material_lot"])).map((h) => h.id)).toEqual([lot.id]);
     expect((await search("star*h", adminCtx, ["lot", "material_lot"])).map((h) => h.id)).toEqual([materialLot.id]);
   });

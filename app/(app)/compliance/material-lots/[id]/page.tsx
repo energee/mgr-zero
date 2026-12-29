@@ -24,5 +24,5 @@ const getMaterialLotTracePageData = cache(async function getMaterialLotTracePage
 export default async function MaterialLotTracePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, trace } = await getMaterialLotTracePageData(id);
-  return <MaterialLotTraceView model={toMaterialLotTraceViewProps(trace, brewery.timeZone, "/compliance")} />;
+  return <MaterialLotTraceView model={toMaterialLotTraceViewProps(trace, brewery.timeZone, "/compliance", brewery.roles)} />;
 }

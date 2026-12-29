@@ -43,7 +43,7 @@ export default async function InventoryDetailPage({ params, searchParams }: Prop
   const page = numberedHistoryPage(movements, href, currentPage, limit, { movement });
   const canOpenCounts = canRun(ctx, "get_taproom_count_snapshot");
   const canMove = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
-  return <InventoryDetailView model={toInventoryDetailViewProps({ sku, onHand, atp, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone })}
+  return <InventoryDetailView roles={brewery.roles} model={toInventoryDetailViewProps({ sku, onHand, atp, movements: page.rows, backHref: "/inventory", timeZone: brewery.timeZone })}
     // Finished goods' Record movement, opened on this SKU (#1507).
     headerAction={canMove && sku.active ? E.btn("Record movement", "p", `/inventory?recordMovement=1&skuId=${id}`) : null}
     // A correction pair links each entry to the pair (?movement= selects both).

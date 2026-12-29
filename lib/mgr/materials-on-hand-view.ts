@@ -7,6 +7,11 @@ import type { EmptyState } from "./empty-state";
 import { MATERIAL_CATEGORIES, type PackName } from "./enums";
 import { sentenceCase } from "./labels";
 import { unitWord } from "./pack-qty";
+import { formatDate } from "@/lib/date-format";
+import type { StaffRole } from "@/lib/commands/registry";
+import { canOpen } from "./nav";
+
+export type MaterialStockLot = { material_id: string; lot_id: string; lot_code: string; received_on: string | null; qty: number };
 
 /** One material as the page reads it: its definition and its summed on hand. */
 export type MaterialsOnHandMaterial = {
@@ -31,8 +36,9 @@ export type MaterialsOnHandRowView = {
   /** What On hand sorts by: the unit word, then the figure to four fixed decimals ("lb 1262.5000"),
    *  so the table's natural-text sort groups each unit and orders its figures. */
   onHandSort: string;
-  /** "Yes" for a lot-tracked material, else null (an empty cell). */
+  /** Lot count when stock remains, "Yes" when tracked without stock, else an empty cell. */
   lots: string | null;
+  lotDetails?: { id: string; code: string; detail: string; href?: string }[];
   status: "Active" | "Inactive";
 };
 
@@ -48,25 +54,38 @@ export type MaterialsOnHandSnapshot = {
   /** Undefined keeps inventory navigation inert; null means the caller cannot open Purchase orders. */
   purchaseOrdersHref?: string | null;
   rows?: MaterialsOnHandMaterial[];
+  lots?: MaterialStockLot[];
+  roles?: readonly StaffRole[];
   /** A search or type is on, so an empty list means no match, not no materials. */
   filtered?: boolean;
 };
 
-function toRow(m: MaterialsOnHandMaterial): MaterialsOnHandRowView {
+function toRow(m: MaterialsOnHandMaterial, lots: MaterialStockLot[], roles: readonly StaffRole[], live: boolean): MaterialsOnHandRowView {
   const unit = unitWord(m.unit, m.packName);
+  let lotLabel: string | null = null;
+  if (m.lotTracked) lotLabel = lots.length ? `${lots.length} ${lots.length === 1 ? "lot" : "lots"}` : "Yes";
   return {
     key: m.key,
     name: m.name,
     type: sentenceCase(m.category),
     onHand: `${m.onHand.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${unit}`,
     onHandSort: `${unit} ${m.onHand.toFixed(4)}`,
-    lots: m.lotTracked ? "Yes" : null,
+    lots: lotLabel,
+    ...(lots.length ? { lotDetails: lots.map(lot => {
+      const href = `/compliance/material-lots/${lot.lot_id}`;
+      return {
+        id: lot.lot_id, code: lot.lot_code,
+        detail: [`${lot.qty.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${unit} left`, lot.received_on ? `received ${formatDate(lot.received_on)}` : "Received date not recorded"].join(" · "),
+        href: live && canOpen(roles, href) ? href : undefined,
+      };
+    }) } : {}),
     status: m.active ? "Active" : "Inactive",
   };
 }
 
 export function toMaterialsOnHandViewProps(s: MaterialsOnHandSnapshot): MaterialsOnHandViewModel {
-  const rows = (s.rows ?? []).map(toRow);
+  const lotsByMaterial = Map.groupBy(s.lots ?? [], lot => lot.material_id);
+  const rows = (s.rows ?? []).map(material => toRow(material, lotsByMaterial.get(material.key) ?? [], s.roles ?? [], Boolean(s.backHref)));
   const empty = rows.length > 0 ? undefined : { title: s.filtered ? "No materials match" : "No materials yet" };
   const purchaseOrdersHref = s.purchaseOrdersHref === undefined ? "#" : s.purchaseOrdersHref;
   return { backHref: s.backHref, purchaseOrdersHref: s.filtered || rows.length ? undefined : purchaseOrdersHref, rows, empty };

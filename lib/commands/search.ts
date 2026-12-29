@@ -99,7 +99,12 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.customer.label(r), `customer · ${stateOrCountry(r as { country: string; state: string | null })}`, `/customers/${r.id}`));
     }
     case "material_lot": {
-      const rows = await unwrap(ctx.db.from(L.material_lot.table).select(L.material_lot.select).eq("brewery_id", b).regexIMatch("lot_code", prefix).limit(LIMIT)) as Row[];
+      const pattern = escapeRegex(q);
+      const [byCode, byMaterial] = await Promise.all([
+        unwrap(ctx.db.from(L.material_lot.table).select(L.material_lot.select).eq("brewery_id", b).regexIMatch("lot_code", pattern).order("received_on", { ascending: false, nullsFirst: false }).order("id").limit(LIMIT)),
+        unwrap(ctx.db.from(L.material_lot.table).select("id, lot_code, materials!inner(name)").eq("brewery_id", b).regexIMatch("materials.name", pattern).order("received_on", { ascending: false, nullsFirst: false }).order("id").limit(LIMIT)),
+      ]) as [Row[], Row[]];
+      const rows = [...new Map([...byCode, ...byMaterial].map(row => [row.id, row])).values()].slice(0, LIMIT);
       return rows.map(row => hit(row.id as string, L.material_lot.label(row), `${(row.materials as { name: string } | null)?.name ?? "Material"} · ingredient lot`, `/compliance/material-lots/${row.id}`, (row.lot_code as string).toLowerCase() === q.toLowerCase()));
     }
     case "lot": {
