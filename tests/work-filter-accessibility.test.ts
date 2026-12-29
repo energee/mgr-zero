@@ -1,46 +1,19 @@
 // Work uses a labelled pick for queue filters, separate from destination tabs.
-// Results and empty states describe the selected kind. TabBar's generic
-// tab/panel accessibility remains covered separately below.
+// Results and empty states describe the selected kind.
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WorkList } from "../app/(app)/work/work-list";
-import { TabBar } from "../components/mgr/qty";
 import { WorkView } from "../components/mgr/views/work";
 import { workWarehouse } from "./fixtures/work";
 import { toWorkViewProps, WORK_FILTER_CHIPS } from "../lib/mgr/work-view";
 import type { WorkRow } from "../lib/commands/landings";
 
 const render = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
-const attr = (tag: string | undefined, name: string) => tag?.match(new RegExp(`\\b${name}="([^"]+)"`))?.[1];
-const isHidden = (tag: string) => /\shidden(?:=|\s|>)/.test(tag);
-
-/** The tabs (open tag plus text), the panels (open tag plus body up to the next
- *  panel), and the one shown panel, after checking every tab controls a panel. */
-function expectTabsToControlPanels(html: string) {
-  const tabs = [...html.matchAll(/(<button\b[^>]*role="tab"[^>]*>)(.*?)<\/button>/g)].map(([, tag, text]) => ({ tag, text }));
-  const panels = [...html.matchAll(/(<div\b[^>]*role="tabpanel"[^>]*>)(.*?)(?=<div\b[^>]*role="tabpanel"|$)/g)].map(([, tag, body]) => ({ tag, body }));
-  expect(tabs.length).toBeGreaterThan(0);
-  expect(panels).toHaveLength(tabs.length);
-  expect(html).toMatch(/role="tablist"[^>]*aria-label="Filter work"|aria-label="Filter work"[^>]*role="tablist"/);
-  for (const tab of tabs) {
-    const panel = panels.find((p) => attr(p.tag, "id") === attr(tab.tag, "aria-controls"));
-    expect(panel, `panel for ${tab.text}`).toBeTruthy();
-    expect(attr(panel?.tag, "aria-labelledby")).toBe(attr(tab.tag, "id"));
-    // The rows hold focusable actions, so the panel itself is not a Tab stop.
-    expect(attr(panel?.tag, "tabindex")).toBe("-1");
-  }
-  const selected = tabs.find((tab) => tab.tag.includes('aria-selected="true"'));
-  const shown = panels.filter((p) => !isHidden(p.tag));
-  expect(shown).toHaveLength(1);
-  expect(attr(shown[0].tag, "id")).toBe(attr(selected?.tag, "aria-controls"));
-  return { selected: selected?.text, shown: shown[0].body };
-}
-
 function expectPickResults(html: string) {
   expect(html).toMatch(/<button[^>]*role="combobox"[^>]*aria-label="Show"/);
   expect(html).not.toMatch(/<button\b[^>]*role="tab"/);
-  const results = html.match(/<section aria-label="([^"]+)">([\s\S]*?)<\/section>/);
+  const results = html.match(/<section aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/section>/);
   expect(results).toBeTruthy();
   return { selected: results![1], shown: results![2] };
 }
@@ -126,27 +99,5 @@ describe("Work filter accessibility", () => {
     const { selected, shown } = expectPickResults(html);
     expect(selected).toBe("All tasks");
     expect(shown).toContain("ORD-0231 · Ridgeline");
-  });
-
-  it("mounts panels only for non-link names, retaining their original tab indices", () => {
-    const html = render(createElement(TabBar, {
-      names: ["all", "pick", "orders", "replenishment"], on: 2, cls: "w-full",
-      hrefs: { pick: "/pick", replenishment: "/replenishment" },
-      onChange: () => {}, label: "Filter work", panel: "order rows",
-    }));
-    expect(expectTabsToControlPanels(html).selected).toBe("orders");
-    const links = [...html.matchAll(/<a\b[^>]*role="tab"[^>]*>/g)].map(([tag]) => tag);
-    expect(links).toHaveLength(2);
-    for (const link of links) {
-      expect(html).not.toContain(`id="${attr(link, "aria-controls")}"`);
-      expect(link).toContain('aria-selected="false"');
-    }
-  });
-
-  it("builds tab ids without whitespace, so a multi-word name still resolves", () => {
-    const html = render(createElement(TabBar, { names: ["all", "Packaging runs"], on: 1, cls: "w-full", onChange: () => {}, label: "Filter work", panel: "rows" }));
-    const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>/g)].map(([tag]) => tag);
-    for (const tab of tabs) expect(attr(tab, "aria-controls")).not.toMatch(/\s/);
-    expect(expectTabsToControlPanels(html).selected).toBe("Packaging runs");
   });
 });

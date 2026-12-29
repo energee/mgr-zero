@@ -37,7 +37,7 @@ export function WorkView({
       {E.ttl("Queue", undefined, E.help("Only what needs attention, not every record.", "About Queue"))}
       <div data-work-filter className="flex flex-1 flex-col gap-3">
         {E.pick("Show", selected, model.workChips.map(value => ({ value, label: WORK_FILTER_LABELS[value] })), { onChange: changeChip, id: "work-filter" })}
-        <section aria-label={WORK_FILTER_LABELS[selected]}>{list}</section>
+        <section aria-label={WORK_FILTER_LABELS[selected]} className="flex flex-1 flex-col">{list}</section>
       </div>
     </>
   );

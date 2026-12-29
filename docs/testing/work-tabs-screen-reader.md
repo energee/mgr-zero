@@ -40,7 +40,7 @@ Record keyboard focus and the words you hear separately.
    when needed. Check that the results belong to the selected filter and that
    rows from other filters are absent.
 4. **Empty result.** Use the same reading navigation even when Tab skipped
-   the panel. Confirm you can read the message, for example **No tasks for
+   the results. Confirm you can read the message, for example **No tasks for
    batches in your queue**. Record the actual wording, not just whether a
    control received focus.
 
