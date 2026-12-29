@@ -1,6 +1,6 @@
 import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import "../lib/commands/all";
 import { canRun, getCommandDefinition, type Ctx, type StaffRole } from "../lib/commands/registry";
 import { hasAnyRole, onlyRoles } from "../lib/mgr/roles";
@@ -29,6 +29,7 @@ const pageState = vi.hoisted(() => ({
   calls: [] as string[],
   quickBooks: { connected: false, state: "disconnected", realmLabel: null as string | null },
   unsent: 0,
+  taprooms: [{ id: "tap", name: "Taproom" }],
   failing: [] as string[],
   taps: [] as { sku_id: string; sku_name: string }[],
   priorCount: null as { id: string; counted_on: string } | null,
@@ -55,7 +56,7 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => {
       case "list_tap_history": case "list_skus": return [];
       case "list_bins": return [{ id: "dry", name: "Dry", for_taproom: false }, { id: "bin", name: "Cold", for_taproom: true }];
       case "get_taproom_variance": return { as_of: "2026-10-16T12:00:00Z", reason: null, rows: [], periods: [] };
-      case "list_locations": return [{ id: "tap", name: "Taproom", uses: ["taproom"] }];
+      case "list_locations": return pageState.taprooms.map(taproom => ({ ...taproom, uses: ["taproom"] }));
       case "get_notification_preferences": return { preferences: [], quietStart: null, quietEnd: null, timezone: "America/New_York", link: null, installationActive: false, breweryQuietHours: null };
       case "get_taproom_count_snapshot": return { revision: "revision", counted_on: "2026-10-16", prior_count: pageState.priorCount };
       case "get_taproom_print_labels": return [{ bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797" }];
@@ -107,6 +108,24 @@ describe("live page exclusion decisions", () => {
     pageState.roles = ["taproom", "brewer"]; pageState.calls = [];
     await TodayPage({ searchParams: Promise.resolve({}) });
     expect(pageState.calls).toEqual(["get_today", "list_agent_proposals"]);
+  });
+
+  it("draws Today's three rows for each taproom, each opening its own (#2788)", async () => {
+    const one = pageState.taprooms;
+    onTestFinished(() => { pageState.taprooms = one; });
+    const rows = async () => (await TodayPage({ searchParams: Promise.resolve({}) })).props.children[0].props.model.rows as { detail: string; href: string }[];
+    const hrefs = (id: string) => [`/taproom/board?location=${id}`, `/taproom?location=${id}`, `/taproom/variance?location=${id}&weeks=4`];
+    expect((await rows()).map(row => row.href)).toEqual(hrefs("tap"));
+
+    pageState.taprooms = [{ id: "demo", name: "Demo Taproom" }, { id: "river", name: "Riverside Garden Bar" }];
+    pageState.calls = [];
+    const both = await rows();
+    expect(both.map(row => row.href)).toEqual([...hrefs("demo"), ...hrefs("river")]);
+    expect(both.map(row => row.detail.split(" · ")[0])).toEqual([...Array(3).fill("Demo Taproom"), ...Array(3).fill("Riverside Garden Bar")]);
+    expect(pageState.calls.filter(name => name === "list_agent_proposals")).toHaveLength(1);
+
+    pageState.taprooms = [];
+    expect(renderToStaticMarkup(await TodayPage({ searchParams: Promise.resolve({}) }))).toContain("No taproom location is available");
   });
 
   const todayHtml = async (roles: StaffRole[]) => {

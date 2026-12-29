@@ -56,8 +56,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   });
   if (onlyRoles(brewery.roles, ["taproom"])) {
     const locations = (await runCommand("list_locations", { use: "taproom" }, ctx)) as { id: string; name: string }[];
-    const location = locations[0];
-    if (!location) {
+    if (locations.length === 0) {
       return (
         <TodayView
           model={toTodayViewProps({ empty: { title: "No taproom location is available" }, emptyVerb: "Taproom stock", rows: [] })}
@@ -65,15 +64,20 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         />
       );
     }
-    const [open, counts, report, proposals] = await Promise.all([
-      runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
-      runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<{ counted_on: string; created_at: string }[]>,
-      runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
+    const [taprooms, proposals] = await Promise.all([
+      Promise.all(locations.map(async (location) => {
+        const [open, counts, report] = await Promise.all([
+          runCommand("list_open_taps", { locationId: location.id }, ctx) as Promise<TapInterval[]>,
+          runCommand("list_taproom_counts", { locationId: location.id }, ctx) as Promise<{ counted_on: string; created_at: string }[]>,
+          runCommand("get_taproom_variance", { locationId: location.id, weeks: 4 }, ctx) as Promise<{ as_of: string; reason: string | null; rows: { variance_bbl: number | null }[]; periods: { coverage_complete: boolean; reason: string | null }[] }>,
+        ]);
+        return taproomTodayRows(location, open, counts, report, brewery.timeZone);
+      })),
       runCommand("list_agent_proposals", {}, ctx) as Promise<{ status: string }[]>,
     ]);
     return (
       <>
-        <TodayView model={toTodayViewProps({ taproom: taproomTodayRows(location, open, counts, report, brewery.timeZone) })} linkRows {...proposalNotice(proposals)} />
+        <TodayView model={toTodayViewProps({ taproom: taprooms.flat() })} linkRows {...proposalNotice(proposals)} />
         <RefreshOnReturn />
       </>
     );
