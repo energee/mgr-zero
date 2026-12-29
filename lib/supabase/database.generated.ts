@@ -6709,7 +6709,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_request_id": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_user": string }; Returns: Json
                            },
 "upsert_brand":
-{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_hops": string,"p_id": string,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
+{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_expected"?: Json,"p_hops": string,"p_id": string,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
                            },
 "upsert_brand_approval":
 { Args: { "p_approved_on": string,"p_brand": string,"p_brewery": string,"p_clear"?: (string)[],"p_expires_on": string,"p_id": string,"p_image_url"?: string,"p_kind": Database["public"]['Enums']["approval_kind"],"p_note": string,"p_request_id": string,"p_serial_number"?: string,"p_ttb_id": string }; Returns: Json

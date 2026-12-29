@@ -291,7 +291,7 @@ const AUTHENTICATED_RPCS = [
   "reattribute_loss(uuid,uuid,numeric,cellar_removal_class,text,uuid)",
   "resolve_invoice_question(uuid,uuid,uuid)",
   "update_packaging_run(uuid,uuid,uuid,jsonb,timestamp with time zone,uuid)",
-  "upsert_brand(uuid,uuid,text,text,numeric,text,text,uuid,text,uuid,text)",
+  "upsert_brand(uuid,uuid,text,text,numeric,text,text,uuid,text,uuid,text,jsonb)",
   "set_recipe_base(uuid,uuid,uuid,uuid)",
   "set_recipe_brand(uuid,uuid,uuid,uuid)",
   "update_recipe(uuid,uuid,text,text,uuid)",

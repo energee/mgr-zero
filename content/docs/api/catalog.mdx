@@ -9,6 +9,11 @@ taster) never holds stock: it is a ratio back to the keg it pours from, belongs 
 a price group rather than a brand, and never becomes a SKU. A SKU is one brand ×
 one packaged format.
 
+`upsert_brand` replaces every field of a brand, so an omitted optional field is cleared. For
+an edit, send `expected`: `name`, `alias`, `style_id`, `abv`, `description`, `category`,
+`price_group_id` and `hops` as `list_brands` last returned them. If one has changed since, the
+save returns `409 conflict` and changes nothing. Without `expected` the save is not checked.
+
 A keg SKU may name a keg pool (`kegPoolId`, from `list_keg_pools`), whose per-keg
 deposit wholesale orders charge. The pool must be in service and the format a keg
 with a keg size, or the request fails. The pool's kind sets the SKU's container
@@ -500,6 +505,7 @@ Create or edit a brand: name, style (added to the brewery's styles when new), AB
 | `priceGroupId` | uuid | no |
 | `hops` | string | no |
 | `alias` | string | no |
+| `expected` | record of string or number or null | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

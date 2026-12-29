@@ -1,12 +1,13 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
-import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
+import { cents, completeRows, defineCommand, defineQuery, expectedColumns, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
+import { BRAND_COLUMNS } from "@/lib/mgr/saved-columns";
 import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
 import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
@@ -51,12 +52,13 @@ defineCommand({
     id: z.string().uuid().optional().describe("The brand to edit; omit to create one"), name: z.string().trim().min(1).describe("The brand's name"), style: z.string().optional(), abv: z.number().min(BRAND_ABV.min, BRAND_ABV.message).max(BRAND_ABV.max, BRAND_ABV.message).optional(),
     description: z.string().optional(), category: z.string().optional().describe("The brand's catalog category"), priceGroupId: z.string().uuid().optional(), hops: z.string().optional(),
     alias: z.string().trim().min(1).optional(),
+    expected: expectedColumns(BRAND_COLUMNS).optional().describe("For an edit, the brand's saved columns as list_brands last returned them; the save is refused if one has changed since; omit to save without the check"),
   }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_brand", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_style: i.style ?? null, p_abv: i.abv ?? null,
     p_description: i.description ?? null, p_category: i.category ?? null, p_price_group: i.priceGroupId ?? null, p_hops: i.hops ?? null,
-    p_alias: i.alias ?? null, p_request_id: execution.requestId,
+    p_alias: i.alias ?? null, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 
