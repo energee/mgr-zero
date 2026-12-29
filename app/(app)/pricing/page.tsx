@@ -22,6 +22,8 @@ import { PriceCellForm } from "./price-cell-form";
 import { GroupForm } from "./group-form";
 import type { PriceGroupBarcode, PriceGroupRow, PriceGroupsSnapshot } from "@/lib/mgr/price-groups-view";
 import { navTitle } from "@/lib/mgr/nav";
+import { canRun } from "@/lib/commands/registry";
+import { BrandPriceGroupAssignment } from "@/app/(app)/catalog/brand-price-group-assignment";
 
 export const metadata = { title: navTitle("/pricing") };
 
@@ -29,10 +31,13 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
   const { channel: channelId, from } = (await searchParams) ?? {};
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [channels, groups, formats, cells, barcodes] = (await Promise.all([
+  const canManagePrices = canRun(ctx, "upsert_price_group");
+  const canManagePours = canManagePrices && canRun(ctx, "upsert_format");
+  const [channels, groups, formats, cells, barcodes, brands] = (await Promise.all([
     runCommand("list_sale_channels", {}, ctx), runCommand("list_price_groups", {}, ctx), runCommand("list_formats", {}, ctx), runCommand("list_channel_prices", {}, ctx),
     runCommand("list_price_group_barcodes", {}, ctx),
-  ])) as [PriceGroupsSnapshot["channels"], PriceGroupRow[], PriceGroupsSnapshot["formats"], PriceGroupsSnapshot["cells"], PriceGroupBarcode[]];
+    canManagePrices ? runCommand("list_brands", {}, ctx) : Promise.resolve([]),
+  ])) as [PriceGroupsSnapshot["channels"], PriceGroupRow[], PriceGroupsSnapshot["formats"], PriceGroupsSnapshot["cells"], PriceGroupBarcode[], { id: string; name: string; price_group_id: string | null }[]];
   const snapshot = { channels, groups, formats, cells, barcodes };
   const model = toPriceGroupsViewProps({ ...snapshot, channelId, channelHref: (id) => `/pricing?channel=${id}${from === "catalog" ? "&from=catalog" : ""}` });
   // One editor model per group, not per group per channel.
@@ -41,11 +46,16 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
     <PriceGroupsView
       model={model}
       back={pricingBack(from)}
-      createAction={<GroupForm model={toPriceGroupViewProps(snapshot)} />}
-      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} />}
+      createAction={canManagePrices ? <div className="flex flex-wrap gap-2">
+        <BrandPriceGroupAssignment brands={brands} groups={groups} />
+        <GroupForm model={toPriceGroupViewProps(snapshot)} canManagePours={canManagePours} />
+      </div> : null}
+      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} readOnly={!canManagePrices} canManagePours={canManagePours} />}
       // PriceGroupsView asks for a cell only where the row has a format.
-      renderCell={(channel, row, col, value) => <PriceCellForm key={`${channel.id}:${row.id}:${row.formatIds[col]}`} saleChannelId={channel.id} priceGroupId={row.id} formatId={row.formatIds[col]!} value={value} groupName={row.name} formatName={model.formats[col]!} channelName={channel.name} />}
-      renderAddPour={(row, pour) => <PourForm priceGroupId={row.id} groupName={row.name} name={pour} trigger={addPourTrigger(pour, row.name)} />}
+      renderCell={(channel, row, col, value) => canManagePrices
+        ? <PriceCellForm key={`${channel.id}:${row.id}:${row.formatIds[col]}`} saleChannelId={channel.id} priceGroupId={row.id} formatId={row.formatIds[col]!} value={value} groupName={row.name} formatName={model.formats[col]!} channelName={channel.name} />
+        : <span className="tabular-nums">{value === null ? "—" : `$${value}`}</span>}
+      renderAddPour={(row, pour) => canManagePours ? <PourForm priceGroupId={row.id} groupName={row.name} name={pour} trigger={addPourTrigger(pour, row.name)} /> : "—"}
     />
   );
 }

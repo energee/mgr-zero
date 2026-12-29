@@ -186,26 +186,26 @@ defineQuery({
   },
 });
 
-/** Resolve polymorphic movement references only to documents visible to this caller. */
+/** Resolve polymorphic movement references only to documents visible to this caller, each with the customer it is for, if any. */
 export async function movementReferences(ctx: Ctx, references: (string | null)[]) {
   const refs = [...new Set(references.filter((ref): ref is string => ref !== null))];
-  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count" }>();
+  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count"; customer?: string }>();
   if (!refs.length) return labels;
   const [orders, runs, transfers, invoices, deliveries, counts] = await Promise.all([
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("packaging_runs").select("id, run_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("stock_transfers").select("id, transfer_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no, customers(name)))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("taproom_counts").select("id, counted_on").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
   ]);
-  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order" });
+  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order", customer: row.customers?.name });
   for (const row of runs) labels.set(row.id, { ref_label: runNo(row.run_no), ref_kind: "run" });
   for (const row of transfers) labels.set(row.id, { ref_label: trfNo(row.transfer_no), ref_kind: "transfer" });
-  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice" });
+  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice", customer: row.customers?.name });
   for (const row of deliveries) {
     const order = row.shipments?.orders;
-    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery" });
+    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery", customer: order.customers?.name });
   }
   for (const row of counts) labels.set(row.id, { ref_label: `Count ${formatDate(row.counted_on)}`, ref_kind: "count" });
   return labels;

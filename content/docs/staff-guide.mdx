@@ -69,7 +69,7 @@ An Admin sees **Set up** followed by the brewery's name instead of Today until t
 1. **Add locations**: use the inline location form. **Done** once a location exists.
 2. [**Import CSV**](#import): bring in customers, catalog records and opening balances. This row never says **Done**.
 3. **Add a brand**: select **Add** to open [Catalog](#catalog). **Done** once a brand exists.
-4. **Invite the team**: use the inline invitation form. **Done** once another staff member has joined, not when you send an invitation; the form then disappears.
+4. **Invite the team**: use the inline invitation form. It stays available while all invitations are pending. The step shows **Done** and the form disappears when someone with a new account first signs in or someone with an existing account accepts.
 5. **Opening inventory**: set up the stock's location and SKU, then select **Record opening count** to open [Inventory](#inventory). **Done** once any inventory movement exists; it does not certify that every opening balance was counted.
 
 Importing, inviting the team and recording opening stock do not delay Today. Finish them later from Settings and Inventory.
@@ -117,8 +117,9 @@ A member can hold more than one staff role and gets everything each role allows:
 | Role | What you can do |
 | --- | --- |
 | **Admin** | Every staff screen and action, except [Ask MGR](#ask-mgr) and [**Switch user**](#sign-in), which no brewery role grants. |
-| **Sales** | Catalog; customers and pricing; create, submit, confirm, adjust, and cancel orders, plus credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
-| **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; view replenishment suggestions (only Admin and Sales can change them); schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
+| **Sales** | Catalog; edit existing customers and view prices; create, submit, confirm, adjust, and cancel orders, including orders you entered and orders buyers submitted through the portal; credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
+| **Pricing manager** | Manage price groups, group barcodes, brand assignments, channel prices and Square price overrides. Create customers and change their sale channels. This role alone cannot manage orders. An Admin must assign it explicitly; Sales does not include it. |
+| **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; replenishment suggestions and creating the replenishment order, but not setting pars or standing allocations; schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
 | **Taproom** | Today links the tap board, weekly count, and four-week variance with their last observed facts. Beer shows stock at this brewery’s taproom locations and opens the same tools. **Me** holds your Chat and gravity unit settings: you can link or unlink your Slack account, mute personal reminder reasons, and select an existing verified personal delivery destination. Warehouse stock, lot history, Work, More, Search, business records, shared channels, brewery quiet-hour changes, and direct inventory writes are unavailable. |
 | **Brewer** | Today; linking your Slack account from App Home; Recipes; Batches, vessels, the Prep pull list, and recording brew day; Cellar transfers and fermentation readings; packaging runs (schedule, pick a tank, start, and close), but not **Repack**; vendors, materials, contracts and material counts, and reading Planning, but not drafting its orders. See [Navigate MGR](#navigation). |
 
@@ -259,7 +260,7 @@ The brewery name in the header is the brewery whose records you are looking at. 
 
 - **Beer** opens **Finished goods**, **Weekly count**, **Tap board**, **Variance by brand**, **Cellar**, **Materials on hand**, and **Keg fleet**. Warehouse also sees [**Locations**](#locations), which Admin opens from **Settings**. Most rows carry a count: taproom SKUs below par, kegs on tap, occupied tanks, and kegs out at customers. Finished-goods shortages appear only on **Finished goods**, which opens Inventory. **Materials on hand** is where each material is edited and counted. For material shortages from planned work, open **More → Planning**.
 - **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, and a sent or partially received purchase order past its expected day are marked **Overdue**. Admin and Brewer see planned brews and open packaging runs on **Today** and **Work** from their planned day. They are **Overdue** only from the next day in the brewery's time zone. The full lists are **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Select **New order** (Admin and Sales) to start an order.
-- **More** lists your setup and office pages: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Menu** (Admin and Warehouse), **Customers**, **Price groups**, **Compliance**, **Recipes**, **Vendors**, **Planning**, and **Settings**. [**Settings**](#settings) is Admin's one home for setup and connections, such as **Import**, **Sale channels**, **Locations**, **Team**, **Accounting** (QuickBooks), and **Point of sale** (Square). **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
+- **More** lists your setup and office pages: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Menu** (Admin, Warehouse and Pricing manager), **Customers**, **Price groups**, **Compliance**, **Recipes**, **Vendors**, **Planning**, and **Settings**. [**Settings**](#settings) is Admin's one home for setup and connections, such as **Import**, **Sale channels**, **Locations**, **Team**, **Accounting** (QuickBooks), and **Point of sale** (Square). **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
 
 <Callout type="warn">
 **Brewer navigation:** Brewer sees Today, Beer (Cellar, Materials on hand), Work (Batches, Packaging), and More (Recipes, Vendors, Planning). Brewer cannot open Weekly count, Tap board, or Variance by brand. Repack, on the Packaging page, and each vendor's **Create purchase order** button on Planning are Admin and Warehouse only.
@@ -450,7 +451,7 @@ If no eligible packaged formats exist, select **Manage formats**, create a packa
 
 **Package contents.** A format that is inside another format, such as a Four Pack inside a Case, has no switch of its own. While its parent is on, it shows as a read-only line, such as **Four Pack · 6 per Case**, with its prices. If the beer already has a SKU in that smaller format, that format keeps its switch.
 
-**Pours.** The price group's pours are listed under the packaged formats, read-only and marked **Pour**, each with its serving size and prices. Every brand on the price group shares them. **Edit pours** opens [Price groups](#pricing), where you add and edit pours and set prices. A brand with no saved price group instead asks you to choose a group and save the brand.
+**Pours.** The price group's pours are listed under the packaged formats, read-only and marked **Pour**, each with its serving size and prices. Every brand on the price group shares them. **Edit pours**, or **View pours** for Sales without pricing access, opens [Price groups](#pricing). Sales alone can read pours and prices there. Adding, editing or removing pours requires Admin or both Sales and Pricing manager; Admin or Pricing manager can set prices. A brand with no saved price group asks someone with pricing access to assign one.
 
 **One-way kegs** (disposable shells you buy and never get back) are a keg format of their own, not a keg pool. Create a format for the shell's size, add the shell as a packaging material on it (category Packaging, counted in each, with its supplier as default vendor), and choose **None** for the keg pool on each SKU. The brand's row then says **No keg pool, no deposit**, which is right for a one-way keg. Each keg packaged then draws one shell from stock, Planning orders shells from that supplier ahead of packaging runs, and no deposit is charged. Keep returnable kegs on their own format so they never draw a shell.
 
@@ -679,7 +680,7 @@ Inventory movements, picks and transfers need current server state, so MGR repor
 
 ## Customers and ship-tos [#customers]
 
-*Admin and Sales can create and edit customers and ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
+*Admin and Pricing manager can create customers and assign their sale channels. Admin and Sales can edit other customer details and manage ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
 
 The list shows **Customer** (the name, with its alias), **Type**, **Region** (the home state, or the country outside the US), **Channel**, and **Terms**. Select a customer's name to open the whole customer page in a sheet over the list; close it with **Close**, Escape or your browser's Back button. The address names the open customer, so refreshing the page or sharing the link opens the same customer over the same list.
 
@@ -753,7 +754,9 @@ Open **Settings** from **More**, then **Accounting**, and select **Review** on *
 
 ## Price groups [#pricing]
 
-*Admin and Sales manage prices. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+*Admin and Pricing manager manage prices. Sales can read the grid, but cannot change prices, groups or assignments. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+
+In **Price groups**, select **Assign brand**, choose the brand and its group or **No price group**, then **Save assignment**. Sales alone can create an unpriced brand and edit its other details without changing the group. To assign a group directly in **Catalog** or add a pour to a group, you need Admin or both Sales and Pricing manager.
 
 Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid. **Price groups** opens on **Wholesale** if you have it, otherwise on the first tab. A link to a particular channel opens that tab instead. With groups but no formats, choose **Add a format** below the grid to open **Formats** in Catalog. You can still open a group by its name.
 
@@ -763,7 +766,7 @@ A format that no group prices on the selected channel is hidden; turn on **Show 
 
 1. Open **Price groups** and select **New price group**, or select a group's name to edit it. Enter a **Group name** and a **Position**: the group's row in the grid, a whole number from 1 to 2,147,483,647 where the lowest is the top row, pre-filled after the last row. **Cost ceiling ($/bbl) · optional** shows the previous group's ceiling below it for reference. Then select **Save price group**. Name and position must each be unique within the brewery. If either is already used, the message names the duplicate: **Another price group already uses that name.** or **Another price group already uses position 2.**
 2. On that group, **Add pour** and enter **Serving size · oz** (for example 14). It takes a decimal number above 0 and under 1000, kept to four decimal places, without exponent notation such as 1e1; a size that rounds to 0 or to 1000 is refused. Expand **Rename · optional** to call it something other than the default *14 oz pour*, then **Save pour**. The grid adds a column headed **Pour ·** and the name, for example **Pour · Half**.
-   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** linking here.
+   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** or **View pours** linking here. Adding, editing or removing pours requires Admin or both Sales and Pricing manager.
    - To price the same pour on every group, give it the same name on each, with each group's own serving size. A group without that pour shows **+ add** in the column, which opens **Add pour** with the name filled in.
    - **Edit pour** changes the serving size or name later. The size is fixed once a POS mapping, menu, or sale uses it, but a rename still saves.
    - **Remove** asks you to confirm, then deletes the pour. It is refused while the pour's price cells are filled, or while a Square mapping, menu line or recorded sale uses it; clear the cells and mappings first.
@@ -788,7 +791,7 @@ On a wide screen the list is a table with **Order**, **Customer**, **Requested s
 
 Selecting an order number opens the order in a sheet over the list, so the list keeps its place and filters. Close it with **Close**, Escape or your browser's Back button. A link to an order that is not in your brewery leaves the sheet closed. The order's own steps, such as **Confirm**, **Edit draft**, **Put back** and **Ship**, still open the full order page.
 
-*Admin and Sales create and manage orders. Admin and Warehouse record picks and shipments. Admin, Sales, and Warehouse can view the order list and detail.*
+*Admin and Sales create and manage orders. Warehouse creates only a taproom’s order from [Replenishment](#replenishment). Admin and Warehouse record picks and shipments. Admin, Sales, and Warehouse can view the order list and detail.*
 
 `draft` → `submitted` → `confirmed` → `picked` → `shipped`
 
@@ -810,9 +813,11 @@ Order-line quantities must be above zero and no greater than 9,999,999,999.99; e
 
    Changing customers keeps entered quantities and SKU selections. A SKU the new customer cannot buy stays visible with an **unavailable** warning: choose an available SKU or remove that line before saving. The server checks eligibility again when saving, and names any SKU that is not active and priced for this customer.
 
+   Enter whole units unless an Admin [allows fractional quantities](#fractional-quantities). Then cases and other non-keg packages accept up to two decimal places. Kegs always require whole numbers. Changing the SKU rechecks the quantity you entered. Correct the marked quantity before you can save or submit.
+
 6. Optionally choose **Requested ship date** from the calendar, open the optional details to enter **Customer PO** (a wholesale order only), and add a **Note**, which the order page shows. A date before today, in the brewery's time zone, shows a warning; the order still saves with it. Turn on **Pickup** for a wholesale order the customer collects at the brewery. A pickup order is never put on a delivery route. It still names a ship-to, which stays its destination for tax reporting. The order page shows **Delivery** as **Pickup**.
 
-7. Select **Save and submit** to save the order and go straight to **Review and confirm**, or **Save draft** to keep it as a draft. Saving assigns the order number. Both buttons stay disabled until the required fields are chosen: for wholesale, a customer, a ship-to, a source location, and at least one line with an available SKU and a quantity above zero; for a transfer, a destination instead of the customer and ship-to. The first pricing read must finish, and every selected SKU must be available. Wholly blank spare rows are ignored. Every row you start must have both a SKU and a finite quantity greater than zero. A SKU appears only once, so combine duplicate quantities into one line. Otherwise, once you leave the line's quantity, the missing or repeated SKU or the bad quantity is marked, with numbered feedback under the line saying what to fix, and saving stays disabled. The line beside them names what is still needed, such as *Still needed: a ship-to.* No entered product is silently omitted. **Save draft** opens the draft order, where you can submit it later. If the order saves but cannot be submitted, New order says why and offers **Open the order**. If no answer comes back while **Save and submit** is still saving, New order says the order may be saved as a draft but was not submitted. Wholesale line prices are captured from the cell where the customer's sale channel meets each beer's price group. Later price changes do not rewrite those lines.
+7. Select **Save and submit** to save the order and go straight to **Review and confirm**, or **Save draft** to keep it as a draft. Saving assigns the order number. Both buttons stay disabled until the required fields are chosen: for wholesale, a customer, a ship-to, a source location, and at least one line with an available SKU and a quantity above zero; for a transfer, a destination instead of the customer and ship-to. The first pricing read must finish, and every selected SKU must be available. Wholly blank spare rows are ignored. Every row you start must have both a SKU and a positive quantity that meets the package rules in step 5. A SKU appears only once, so combine duplicate quantities into one line. Otherwise, once you leave the line's quantity, the missing or repeated SKU or the bad quantity is marked, with numbered feedback under the line saying what to fix, and saving stays disabled. The line beside them names what is still needed, such as *Still needed: a ship-to.* No entered product is silently omitted. **Save draft** opens the draft order, where you can submit it later. If the order saves but cannot be submitted, New order says why and offers **Open the order**. If no answer comes back while **Save and submit** is still saving, New order says the order may be saved as a draft but was not submitted. Wholesale line prices are captured from the cell where the customer's sale channel meets each beer's price group. Later price changes do not rewrite those lines.
 
 **If you leave before saving.** The order you typed is kept in this browser tab until you save it, through a reload, a look at another page, or an expired sign-in. When you come back, New order says **Restored the order you had not saved.** Select **Start over** for a blank order. A customer, ship-to or location that is no longer offered comes back blank, and a SKU that is no longer available is marked. Opening New order from another customer's page starts a new order instead, which replaces the kept one once you change it.
 
@@ -850,7 +855,9 @@ Admin and Sales can check **Confirmation email** under **Order details**; Wareho
 - A blocked email says whether there was no linked portal buyer, the provider rejected it, or the retry window expired. While the order is confirmed or picked, a rejected or expired email also shows a warning at the top of the order. Read the reason, then tell the buyer yourself that the order is confirmed. If the provider rejected it, check the buyer's address under the customer's **Portal users**.
 - For **Retry pending** or **Blocked**, ask the person who manages your email setup to investigate; do not resend an uncertain email as a new message.
 
-A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. It moves the beer immediately and cannot be undone. If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. Directly above the button, the page warns **Moves the beer now. This cannot be undone.** If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+
+Choosing a **Destination bin** fills every other source whose destination is still empty. It never replaces a bin already shown. You can change any source's destination on its own. **Add source** starts with the first destination already shown on the page, or the taproom's only bin when none has been chosen. A beer with a transfer quantity of zero does not supply this default. All destination bins stay visible beside their sources. Check them before completing the transfer.
 
 ### Order actions [#order-actions]
 
@@ -928,7 +935,7 @@ A credit memo or checked-in refusal removes the returned beer from both cost and
 
 Shipping asks for each line's actual **source bin and lot**. When exactly one recorded bin and lot holds a line's whole picked quantity, the page starts with that source filled in; a transfer with only one destination bin also starts with that bin chosen. Check it, and change it if the beer came from somewhere else. Otherwise select **Add source** for every bin/lot used. Each new source quantity starts at what the line still needs: the edited shipped quantity minus its other sources. Choose the actual bin and lot, then adjust the source quantity if needed. The sources must sum to the shipped quantity, with each bin and lot chosen only once; zero lines have no sources. **Ship order** stays disabled until each source has a bin and lot and a positive quantity. The reason beside the button names what to complete, or shows both the current source total and the shipped quantity to match. A line with no recorded stock in any bin at the ship-from location says so, instead of asking for a source it cannot offer. Untracked legacy stock is labeled explicitly. A selected source must have enough stock when the shipment commits. An internal transfer also requires its destination bin before **Complete transfer** becomes available and preserves the same lot on both legs. Shipping keeps one invoice line per order line even when several sources supplied it. On-delivery shipping moves the beer once; delivery confirmation creates only the invoice.
 
-On **Ship order** and **Complete transfer**, only the button at the end of the page ships the order or completes the transfer. Pressing Enter in a box does nothing.
+On **Ship order** and **Complete transfer**, only the button at the end of the page ships the order or completes the transfer. Pressing Enter in a box does nothing. The same is true of **Record movement**, **Receive purchase order**, **Correct receipt**, **Cancel purchase order**, **Close short**, **Return shipment**, **Confirm repack**, **Record addition**, **Record transfer**, **Record count** in **Materials**, **Record brew day**, **Add brew turn**, **Correct turn**, **Reconcile ingredients**, **Tap keg** and **Swap keg**: only the button records it.
 
 MGR keeps what you enter on **Ship order** and **Complete transfer** in this browser tab until the order ships. After a reload, or signing in again when your session ends, it comes back: quantities, bins, lots, short reasons, **Shipped on**, **Carrier**, **Tracking** and invoice timing. The page then says **Restored what you had entered. Check it before you ship.** **Start over** clears it. If the order's lines, its pick, the stock of its beer, or the bins it can go to changed in the meantime, nothing comes back. The page starts over and says why, because the bins and lots you chose may no longer be right.
 
@@ -1225,11 +1232,9 @@ Admin and Warehouse can select **Add bin**, or **Edit** on a bin, to enter a **B
 
 **Remove**, in its own **Remove bin** section below **Save bin**, asks you to confirm first. A location's last bin, its [taproom bin](#taproom-bin), a bin that has ever recorded stock, and a bin a POS menu uses cannot be removed; rename them instead. Taps are not bins: manage them on the [Tap board](#tap-intervals).
 
-**Switch a menu to another bin.** Menu has no control to change a saved bin. Admin or Warehouse can use the [configure_pos_menu API](/docs/api/team#configure_pos_menu) with the same Square location, a new bin at the mapped MGR location and the current sales channel. This keeps the public address, price overrides and website publication choices.
+**Switch a menu to another bin.** Admin or Warehouse can open [Menu](#menu), choose the mapped Square location and a new **MGR bin**, then select **Save menu settings**. This keeps the public address, price overrides and website publication choices. Warehouse alone keeps the saved **Sales channel**; changing it requires Admin or both Warehouse and Pricing manager.
 
-Without API access, rename the bin if that solves the problem. Otherwise, an Admin can [retire and replace the Square mapping](#pos). This deletes the menu, including its price overrides, website publication choices and public address, so check the website instructions there first. After mapping the location again, open [Menu](#menu), choose the new **MGR bin** and the **Sales channel**, and select **Configure menu**. Restore the overrides and publication choices you need.
-
-After either switch, open [Menu](#menu), check prices and availability against the new bin's stock, and select **Publish changes**. Changing the bin in MGR alone does not update Square. You can now remove the old bin if it has never held stock and the location has another bin.
+Check prices and availability against the new bin's stock, then select **Publish changes**. Changing the bin in MGR alone does not update Square. You can now remove the old bin if it has never held stock and the location has another bin.
 
 ## Stock transfers [#transfers]
 
@@ -1429,6 +1434,24 @@ Saved snapshots retain their own export. Older snapshots saved without these
 transactions say so. State tax calculations and filing forms remain external.
 When there are no state transactions, the page says **No transactions in this period. Nothing to export.** and disables **Export state transactions**. It does not download an empty CSV.
 
+**Export report transactions** (Admin), next to the state export, downloads one CSV of every transaction in the period with the report line it belongs to. Use it to check a figure before you file.
+
+| Column | What it holds |
+| --- | --- |
+| **counts_on** | The day the transaction counts on, which can be earlier than the day it was entered. |
+| **report_line** | The figure it belongs to, by its name on the page, such as **Packaged**, **Taxpaid removals** or **Losses**. A move between locations, a taproom transfer or a repack reads **Not on the report**: it changes no figure. |
+| **class** and **in_or_out** | Its cell in the package-class table. A removal straight from a tank reads **Cellar**: it is part of its removal line, but not of that table. |
+| **movement**, **beer**, **package** | What happened, and to which beer. |
+| **quantity** and **barrels** | Beer going out is positive, as on the report. A reversal is negative. A row that reads **Not on the report** is negative where beer leaves and positive where it arrives. |
+| **state** | The US state recorded on a sale, sample or festival removal. |
+| **document** and **customer** | The order, credit memo, packaging run, transfer, taproom count or batch it came from, and who it was for. An entry made by hand, a kicked keg and a repack have neither. |
+
+- **To check a figure**, add up **barrels** for its **report_line**. For an **In** or **Out** cell, add up one **class** and **in_or_out**.
+- **Rounding.** The page prints two decimals, and the file keeps eight. Rows at the end named **Rounding on the report** make up each difference, so every sum is the figure on the page. **Class table** on such a row means it belongs to an **In** or **Out** cell.
+- **Taxpaid to a state** is the **Sale removal** rows on **Taxpaid removals** with that **state**, rounded to two decimals.
+- **Not in the file:** **Begin** (the **End** of the period before), **Beer in process**, **Beer produced**, **Sales** and **Credits**. **End** is **Begin** plus **In** less **Out**.
+- **A filed period.** The rows are read when you select the button, not stored with the snapshot, and they add up to the filed figures. If the records, or the way MGR rounds, changed after you filed, a row named **Differs from the filed report** gives the amount for each figure. A period that starts before a corrected **Books opened on** date cannot be exported.
+
 The first brew day and every additional turn must be dated after the last filed period. For example, once October is filed, MGR refuses any new turn dated October 31 or earlier, even in an unfiled September. A refusal uses no ingredients and leaves the tank and filing unchanged. If you missed a brew, keep its true date and ask your compliance owner about a correction.
 
 If MGR saved the turn before filing but you missed the confirmation, retrying the same request unchanged returns the original result. It does not record a second turn or use more stock.
@@ -1516,7 +1539,13 @@ Each pool row shows the kegs each bin holds per size, so 36 in the taproom and 4
 
 Admin and Warehouse open **Customer keg balance** from Keg fleet or from the customer's **Customer activity** section.
 
-**Customer keg balance** lists, for one customer, the kegs out per pool and size and the deposit held for them: deposits invoiced less deposits refunded on credit memos (zero when no deposit was ever invoiced). An invoice or credit memo that is **Written off**, or voided or deleted in QuickBooks, no longer counts, and neither does a refund of a deposit whose invoice no longer counts. Kegs out is shipped minus returned minus lost. Refunding a deposit can check in empty kegs in the same step. A refund without check-in and a separate physical return can still disagree. Once a deposit on a row has been refunded, the row is flagged when the kegs on deposit differ from the kegs out plus the kegs lost at that customer, and reads, for example, **4 out · 3 on deposit**. A lost keg keeps its deposit, so it is not a mismatch. Shipping charges the deposit and posts its **Shipped** event. A row with no refund is never flagged as a deposit mismatch. A deposit still held with no keg out is listed too. Record the missing keg event in Keg fleet, or refund the deposit with **Return** on the invoice that charged it, and the flag clears. It shows **No kegs currently out** once everything is back.
+**Customer keg balance** lists, for one customer, the kegs out per pool and size and the deposit held for them: deposits invoiced less deposits refunded on credit memos (zero when no deposit was ever invoiced). An invoice or credit memo that is **Written off**, or voided or deleted in QuickBooks, no longer counts, and neither does a refund of a deposit whose invoice no longer counts. Kegs out is shipped minus returned minus lost.
+
+When the kegs out and the kegs on deposit are the same number, a row shows only the kegs out, such as **4 out**. When they differ, it shows both, such as **3 out · 4 on deposit**. That does not mean a refund is due. A keg taken back with **Record return** stays on deposit until its deposit is refunded, and a lost keg keeps its deposit. Kegs with no deposit, or not invoiced yet, show **0 on deposit**.
+
+To refund a deposit, Admin or Sales selects **Return** on the invoice that charged it. That can check in the empty kegs in the same step.
+
+A refund without check-in and a separate physical return can still disagree. Once a deposit on a row has been refunded, the row is flagged when the kegs on deposit differ from the kegs out plus the kegs lost at that customer. A flagged row always shows both counts. A lost keg is not a mismatch. Shipping charges the deposit and posts its **Shipped** event. A row with no refund is never flagged as a deposit mismatch. A deposit still held with no keg out is listed too. Record the missing keg event in Keg fleet, or refund the deposit with **Return** on the invoice that charged it, and the flag clears. It shows **No kegs currently out** once everything is back.
 
 You can still review a customer’s balance for a pool that is out of service, but you cannot record a return against it. Open **Keg fleet**, select **Edit** on the pool, turn on **In service** and save.
 
@@ -1541,7 +1570,7 @@ Select a customer or mismatch row to open that customer's keg balance. With no k
 
 ## Taproom replenishment [#replenishment]
 
-*Admin, Sales, and Warehouse can open Replenishment. Admin and Sales can set pars, reserve or release standing stock, and create replenishment orders. Warehouse can choose a taproom and review suggestions, standing reservations and shortfalls, but **From** and **Transfer qty** are read-only. Warehouse does not see the buttons for the other actions; ask Admin or Sales.*
+*Admin, Sales, and Warehouse can open Replenishment, change the quantities and create the replenishment order. Only Admin and Sales can set pars and reserve or release standing stock; Warehouse does not see those buttons. Warehouse can open and pick the order it created, but only Admin or Sales can cancel it.*
 
 **Replenishment** (Work) has three sections: **Taproom replenishment**, **Standing allocations**, and **Shortfalls across all locations**. **Location** selects the taproom for the first two. It does not change the shortfall figures. The back link returns to **Work**, even when you arrived from a Finished goods shortfall.
 
@@ -2443,7 +2472,7 @@ Only locations whose **Uses** include **Warehouse** are offered. If there are no
 
 | Setting | Orders, picks, short picks and shipments |
 | --- | --- |
-| Off | Whole units only. Saving a fraction is refused with a message that names the SKU. |
+| Off | Whole units only. **New order** marks a fraction under its quantity and keeps both save buttons disabled. |
 | On | Cases and other packages take up to two decimal places, such as **2.5**. |
 
 Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved: you can still save a draft, and adjust, pick and ship a confirmed order, at the fraction it has. **Reorder refused beer** always creates its draft with exactly what was refused, even part of a case.
@@ -2706,20 +2735,18 @@ Navigation hides what your role cannot open. A bookmarked address to such a page
 
 ## Menu [#menu]
 
-**Menu** (More; Admin and Warehouse) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. To set it up:
+**Menu** (More) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. Admin or Pricing manager can set and clear price overrides. Admin or Warehouse manages availability and publication. Configuring a menu with a sale channel requires Admin or both Warehouse and Pricing manager.
 
 1. Pick the mapped Square location.
-2. If it isn't configured yet, choose its **MGR bin** and **Sales channel**, then select **Configure menu**. **Publish changes** appears after that configuration is saved, and is unavailable while the menu has no pour or package rows.
+2. If it isn't configured yet, Admin or someone with both Warehouse and Pricing manager chooses its **MGR bin** and **Sales channel**, then selects **Configure menu**. To change a configured menu, choose a new bin or channel and select **Save menu settings**. Warehouse alone can change the bin but not the saved channel. **Publish changes** appears after configuration is saved, and is unavailable while the menu has no pour or package rows.
 3. Check each pour row. **Pours from** lists the kegs in that bin. **Availability** shows **In the selected bin** or **Off register · no selected-bin stock**. Off-register beers are collapsed under **N need attention** below the current items; open it to see each one and why.
-4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. To remove a saved override, select **Reset to format price**, which empties the field, then **Save and publish**.
+4. To price one pour differently at this location, open the item and type a **Price override**. To remove an override, select **Reset to format price**. Pricing manager selects **Save override**, then asks Admin or Warehouse to publish to Square. Admin or someone with both roles can **Save and publish** in one step. If the save fails, nothing is published.
 5. On the same item, turn on **Publish on website** to show that row on the public taproom feed. See Website publication below.
-6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
+6. Select **Publish changes** to send the whole location menu to Square.
 
-Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Admin or Warehouse can update either in place through the [configure_pos_menu API](/docs/api/team#configure_pos_menu). Use the same Square location, a bin at the mapped MGR location and the sales channel you want. This keeps the public address, price overrides and website publication choices.
+**Save menu settings** keeps the menu's public address, price overrides and website publication choices. There is no need to retire the Square mapping to change the bin or sales channel.
 
-Without API access, an Admin has to retire the mapping, map the location again and select **Configure menu** with the correct bin and sales channel. That deletes the menu, its settings and its public address immediately, so read the [Square location instructions](#pos) first.
-
-After either correction, check prices and stock, then select **Publish changes**. The register keeps the previous prices and availability until you publish.
+After changing settings, check prices and stock, then select **Publish changes**. The register keeps the previous prices and availability until you publish.
 
 **Packages** lists the smaller packages that active case SKUs sell as: a case of six four-packs is listed as its four-pack. Each row shows the package’s price on the menu’s sales channel and how many the menu’s bin holds. **Publish changes** sends the packages that have a price and stock. The rest are collapsed under a count, such as **3 without a price or stock**. Set a missing price in [Price groups](#pricing); a package has no price override or website setting here.
 
@@ -2759,7 +2786,7 @@ The public menu shows only published rows in stock. Customers see the location, 
 
 ### Publish and recover a Square menu
 
-Admin and Warehouse can choose **Publish changes** for the selected location's whole menu or **Save and publish** on a pour for that beer and all its serving sizes. Wait for the whole menu to finish before publishing one of its beers separately. Check the result and the attempt number before trying again.
+Admin or Warehouse can choose **Publish changes** for the selected location's whole menu. **Save and publish** on a pour requires Admin or both Warehouse and Pricing manager; it publishes that beer and all its serving sizes. Wait for the whole menu to finish before publishing one of its beers separately. Check the result and the attempt number before trying again.
 
 | What you see | What to do |
 | --- | --- |
@@ -2835,7 +2862,7 @@ Team, tap history and QuickBooks sync status show the account email beside any e
 
 **Personal reminders.** Every staff member can open **Me → Chat** to choose reminders, before linking Slack and after unlinking. An Admin then selects **My notification preferences**. Each reason has its own switch, which saves immediately: **Order submitted**, **Pick due**, **Restock due**, **Next delivery stop**, **Fermentation reading overdue** and **Invoice question**. Slack's **Preferences** dialog and the title of each reminder use the same names. For each reason, you can select one of your existing verified, active personal destinations; leaving the default keeps the existing delivery behavior.
 
-**Personal quiet hours.** Every staff member sees the brewery quiet hours, or **Off** when none are set. Admin, Sales, Warehouse, and Brewer can also set their own and snooze eligible reminders; Taproom cannot.
+**Personal quiet hours.** Every staff member sees the brewery quiet hours, or **Off** when none are set. Admin, Sales, Warehouse, and Brewer can also set their own and snooze eligible reminders. Pricing manager and Taproom cannot unless they also hold one of those roles.
 
 1. Enter both a start and an end. The end must differ from the start; an overnight window such as 22:00–06:00 is valid.
 2. Choose **My timezone**: type part of a name, then select the matching zone. It uses the same names as Brewery details.
@@ -2931,6 +2958,7 @@ These are the exact CSV column keys (optional fields follow the semicolon). The 
 - `state` is two uppercase letters. `country` is a two-letter country code such as JP; leave it blank for a US row. A row outside the US has no state; as a ship-to, it needs only its customer and label.
 - Prices are nonnegative whole cents. A channel price updates the existing price cell.
 - Opening quantity is a positive count of SKU units with at most two decimal places, and the bin must belong to the location.
+- `abv` is a percent from 0 to 99.99, typed without the % sign, such as `6.5`. Leave it blank when it is not known.
 - Product imports use packaged formats only. An existing product is reused without changing its metadata. Duplicate customer or SKU creation is blocked.
 
 Reference cells accept an existing record's name or UUID in the same ID column, including `formatId`. Names must match exactly, ignoring capitals and spaces at either end. Missing or ambiguous names block the row; use the UUID when several records share a name. A bin name is looked up within the row's location, and a channel-price pour format within the row's price group. Create missing reference records first: an import does not infer or create them. Rows import in parallel, except that rows with the same customer name, the same product, or the same price cell are applied in file order. For the same customer name or product, the earlier row wins. For the same price cell, the last row sets that cell's price. A Products / SKUs file with any UPC is applied entirely in file order, and so is a Channel prices file when a reference column mixes names and UUIDs.

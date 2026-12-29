@@ -26,7 +26,7 @@ function form(catalog = skus) {
     kind, customerId: customer, shipToId: "dock", fromLocationId: "source", toLocationId: "", requestedShipDate: "",
     poNumber: "", pickup: false, lines: [{ skuId: "sku", qty: "3" }], note: "",
   } }, setDraft]).mockReturnValueOnce([null, vi.fn()]);
-  const rendered = OrderForm({ timeZone: "America/Los_Angeles", customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog });
+  const rendered = OrderForm({ timeZone: "America/Los_Angeles", fractional: false, customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog });
   expect(state.useState).toHaveBeenCalledTimes(2);
   return rendered;
 }

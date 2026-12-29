@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options })?.order ?? null;
 const open = (linkedCustomerId?: string) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
-  createElement(OrderForm, { customers, locations, skus: [{ id: "keg", label: "Pils · Keg" }], timeZone: "UTC", linkedCustomerId })));
+  createElement(OrderForm, { customers, locations, fractional: false, skus: [{ id: "keg", label: "Pils · Keg", whole: "kegs" }], timeZone: "UTC", linkedCustomerId })));
 
 it("gives back every field, private to this person and brewery", () => {
   expect(orderDraftKey(actor)).toBe(key);
