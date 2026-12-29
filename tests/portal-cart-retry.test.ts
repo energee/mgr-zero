@@ -36,7 +36,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, type PortalFields } from "@/lib/portal-cart";
+import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -187,7 +187,7 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Everything from ORD-0005 is already in your cart.", expect.anything());
   });
 
-  it("uses the old order's ship-to unless the cart already holds beer", () => {
+  it("uses the old order's ship-to only when all the beer in the cart comes from it", () => {
     const annex = "00000000-0000-4000-8000-000000000011";
     const twoDocks = [{ ...shipTos[0], is_default: true }, { id: annex, label: "Annex", country: "US" }];
     const toAnnex = { ...reorder, shipTos: twoDocks, reorder: { ...reorder.reorder, shipToId: annex } };
@@ -196,10 +196,17 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "1" } }, items);
     reload(toAnnex);
     expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: shipTo, poNumber: "PO-7" });
-    // Nothing left in the cart: only the old order ships, so its ship-to is the right one.
+    // The buyer had taken everything out, so all the beer in the cart now comes from the old order.
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "0" } }, items);
     reload(toAnnex);
     expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: annex, poNumber: "PO-7" });
+    // Nothing was added: every line is refused, or has left the catalog. Beer added next is not from that order.
+    for (const nothing of [{ lines: [{ skuId: stockId, qty: 2.5 }] }, { lines: [], removed: ["Old lager"] }]) {
+      local.removeItem(workingCartKey(scope));
+      reload({ ...toAnnex, reorder: { ...toAnnex.reorder, ...nothing } }).shop.props.controls!.quantity!(laterId, "1");
+      render(toAnnex);
+      expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())).toMatchObject({ qty: { [laterId]: "1" }, fields: { shipToId: shipTo } });
+    }
   });
 
   it("names what can no longer be ordered, also once the address has changed", () => {
@@ -232,6 +239,28 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     expect(transport.toast).not.toHaveBeenCalled();
     // The address has changed; the message stays.
     expect(notice(cart)).toBeTruthy();
+  });
+
+  it("scrolls to the beer it left out: on a phone the messages follow the catalog, below the screen", () => {
+    const wrappers = (input: ComponentProps<typeof Cart>) => {
+      const found: ReactNode[] = [];
+      find(reload(input).tree, p => { if (typeof p.ref === "function") found.push(p.children as ReactNode); return false; });
+      return found;
+    };
+    const says = (node: ReactNode, text: string) => Boolean(find(node, p => typeof p.children === "string" && p.children.startsWith(text)));
+    const gone = { removed: ["Old lager"] };
+    const skipped = { lines: [{ skuId: stockId, qty: 2.5 }] };
+    const after = (part: object) => wrappers({ ...reorder, reorder: { ...reorder.reorder, ...part } });
+    expect(says(after({ ...gone, lines: [] })[0], "None of these can be ordered now: Old lager.")).toBe(true);
+    // Some of it was added: the toast does not mention the rest.
+    expect(says(after(gone)[0], "Removed unavailable or unpriced items: Old lager.")).toBe(true);
+    // Both messages share one wrapper, so scrolling to one does not push the other off the screen.
+    const both = after({ ...gone, ...skipped });
+    expect(both).toHaveLength(1);
+    expect(says(both[0], "Removed unavailable or unpriced items: Old lager.")).toBe(true);
+    expect(says(both[0], "Not added from ORD-0005: Pils.")).toBe(true);
+    // A draft that opens without a package it had is not a reorder: the page stays at its top.
+    expect(wrappers({ ...props, initial: { ...props.initial!, removed: ["Old lager"] } })).toEqual([]);
   });
 
   it("waits while an earlier request is unconfirmed", () => {

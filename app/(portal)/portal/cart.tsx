@@ -45,9 +45,10 @@ type CartProps = {
 const subscribe = () => () => {};
 const tabCart = () => sessionStorage;
 const browserCart = () => localStorage;
-/** Ref for the cart's error message. On a phone the messages follow the catalog, so a
- *  refused Review would appear below the screen with nothing visibly changed: scroll it
- *  into view when it appears. scroll-mb-24 on the element keeps it clear of the sticky order bar.
+/** Ref for a message the buyer must not miss: the cart's error, and beer a reorder left out.
+ *  On a phone the messages follow the catalog, so it would appear below the screen with nothing
+ *  visibly changed: scroll it into view when it appears. scroll-mb-24 on the element keeps it
+ *  clear of the sticky order bar.
  *  Defined once here so React calls it only when the message mounts, not on every render. */
 const intoView = (node: HTMLDivElement | null) => { node?.scrollIntoView({ block: "nearest" }); };
 
@@ -100,8 +101,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     if (reorder && !recovery.attempt) {
       const cart = addReorder({ qty, offers }, reorder.lines);
       const skipped = items.filter(i => cart.skipped.includes(i.skuId)).map(i => i.name);
-      // A cart that already holds beer keeps its own ship-to.
-      const shipToId = (cartLines(qty)?.length === 0 && reorder.shipToId) || fields.shipToId;
+      // The old order's ship-to, but only when all the beer in the cart comes from that order.
+      const shipToId = (cart.added > 0 && cartLines(qty)?.length === 0 && reorder.shipToId) || fields.shipToId;
       return { prefilled: cart.added > 0, fields: { ...fields, shipToId }, qty: cart.qty, offers: cart.offers, removed: either(removed, reorder.removed), reordered: { notice: reorderNotice(reorder, cart), orderNo: reorder.orderNo, skipped } };
     }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
@@ -345,9 +346,12 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       }}
       messages={<>
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
-        {/* A cart that kept nothing has no remaining quantities to review. */}
-        {opening.removed.length ? E.info(cartLines(opening.qty)?.length === 0 ? `None of these can be ordered now: ${opening.removed.join(", ")}.` : `Removed unavailable or unpriced items: ${opening.removed.join(", ")}. Review the remaining quantities.`, "alert") : null}
-        {opening.reordered?.skipped.length ? <div ref={intoView} className="scroll-mb-24">{E.info(`Not added from ${opening.reordered.orderNo}: ${opening.reordered.skipped.join(", ")}. Here you can order whole quantities up to ${MAX_LINE_QTY}. For anything else, contact the brewery.`, "alert")}</div> : null}
+        {/* After a reorder this may be the only sign that beer was left out, so it is scrolled to. */}
+        {opening.removed.length || opening.reordered?.skipped.length ? <div ref={opening.reordered && intoView} className="flex scroll-mb-24 flex-col gap-3">
+          {/* A cart that kept nothing has no remaining quantities to review. */}
+          {opening.removed.length ? E.info(cartLines(opening.qty)?.length === 0 ? `None of these can be ordered now: ${opening.removed.join(", ")}.` : `Removed unavailable or unpriced items: ${opening.removed.join(", ")}. Review the remaining quantities.`, "alert") : null}
+          {opening.reordered?.skipped.length ? E.info(`Not added from ${opening.reordered.orderNo}: ${opening.reordered.skipped.join(", ")}. Here you can order whole quantities up to ${MAX_LINE_QTY}. For anything else, contact the brewery.`, "alert") : null}
+        </div> : null}
         {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
         {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
