@@ -305,9 +305,10 @@ export const anyPulled = (model: BrewTimelineViewModel) => model.ingredients.som
 export const timelineStages = (model: BrewTimelineViewModel) =>
   TIMELINE_STAGES.map(stage => ({ ...stage, ingredients: model.ingredients.filter(row => row.stage === stage.stage) }));
 
-/** A folded stage's progress, "1 of 2 confirmed"; undefined for a stage with no ingredients. */
+/** A folded stage's progress, "1 of 2 confirmed", with "· short" when a line in it is below plan, since the fold hides
+ *  the amber line; undefined for a stage with no ingredients. */
 export const stageProgress = (rows: BrewIngredient[]) =>
-  rows.length ? `${rows.filter(row => row.confirmed).length} of ${rows.length} confirmed` : undefined;
+  rows.length ? `${rows.filter(row => row.confirmed).length} of ${rows.length} confirmed${rows.some(row => isShort(row, rows)) ? " · short" : ""}` : undefined;
 
 /** The timeline's Confirm all: every ingredient in every stage confirmed at the amount and source it shows (pass the whole
  *  ingredient list, not one stage's); timelineTone still flags any that can't record. */
@@ -325,12 +326,11 @@ export const knockoutReady = (model: BrewTimelineViewModel) => knockoutNeeds(mod
 const stockDraws = (rows: BrewIngredient[]) =>
   rows.flatMap(row => row.source && pulledQty(row) > 0 ? [{ source: materialSourceKey(row.source), qty: pulledQty(row) }] : []);
 
-/** A timeline row's tone: confirmed is green only with a source within stock, else amber; unconfirmed is amber when short,
- *  unsourced or over stock, else plain. */
+/** A timeline row's tone: amber when short, unsourced or over stock, confirmed or not (a saved Prep pull is confirmed, and
+ *  falls short when the planned barrels go up); else green once confirmed, plain before. Short never blocks recording. */
 export function timelineTone(row: BrewIngredient, sources?: BrewMaterialSource[], rows = [row]): "ok" | "w" | "" {
-  const fits = pullReady(row) && !overStock(row, rows, sources);
-  if (row.confirmed) return fits ? "ok" : "w";
-  return isShort(row, rows) || !fits ? "w" : "";
+  if (isShort(row, rows) || !pullReady(row) || overStock(row, rows, sources)) return "w";
+  return row.confirmed ? "ok" : "";
 }
 
 /** Pending ingredients bypass only ingredient checks; every mode still needs valid knockout facts and process readings. */

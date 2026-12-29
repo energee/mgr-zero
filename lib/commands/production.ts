@@ -889,7 +889,7 @@ defineCommand({
 // The recipe of a planned batch, or of one that started from a transfer (a split). A brewed batch keeps the recipe its
 // brew record froze.
 defineCommand({
-  name: "set_batch_recipe", description: "Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch",
+  name: "set_batch_recipe", description: "Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch takes the latest version of that recipe, even when an older one is named. It cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch",
   compensation: "Reverse with set_batch_recipe and the previous recipe version; a batch that had none cannot be cleared.",
   input: z.object({ batchId: z.string().uuid(), recipeVersionId: z.string().uuid() }),
   roles: ["admin", "brewer"],

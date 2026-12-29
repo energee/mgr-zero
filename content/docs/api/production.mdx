@@ -42,8 +42,9 @@ the mash, boil or whirlpool stage is refused. A base cannot start from a base, a
 start from cannot take one. `list_recipes` with `bases: true` returns the recipes that can be a base.
 
 `set_batch_recipe` takes a planned batch, or one that started from a transfer. It is refused for a
-brewed, completed or cancelled batch. A planned batch cannot take a recipe that starts from a base. When
-a planned batch's recipe changes, its saved Prep pulls are deleted.
+brewed, completed or cancelled batch. A planned batch cannot take a recipe that starts from a base. It
+gets the latest version of the recipe, even when `recipeVersionId` names an older one; the result's
+`recipe_version_id` is the version it got. When its recipe changes, its saved Prep pulls are deleted.
 
 `reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
 batch has a release that is not withdrawn. New barrels clear the batch's `wholesale_bbl`, so the next
@@ -755,7 +756,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch
+Set the recipe version of a planned batch, or of a batch that started from a transfer, such as a split given the base recipe. A planned batch takes the latest version of that recipe, even when an older one is named. It cannot take a recipe that starts from a base, and a changed recipe drops its saved Prep pulls. Refused for a brewed, completed or cancelled batch
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -178,6 +178,14 @@ describe("the recipe of a split batch", () => {
       .rejects.toThrow("a recipe that starts from a base is not brewed; split it from a batch of its base");
   });
 
+  it("set_batch_recipe gives a planned batch the recipe's latest version when the caller names an older one (#2729)", async () => {
+    const planned = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 6 }, ctx) as { id: string };
+    const picked = await recipe({ name: unique("Picked") });
+    const older = await brewDayVersion(picked.id), latest = await brewDayVersion(picked.id);
+    await runCommand("set_batch_recipe", { batchId: planned.id, recipeVersionId: older.id }, ctx);
+    expect(batchRecipe(planned.id)).toBe(latest.id);
+  });
+
   it("set_batch_recipe refuses a batch brewed before brew records existed: its tank opened with a knockout", async () => {
     const legacy = await brewBase();
     sql(`set session_replication_role = replica; delete from brew_records where batch_id='${legacy.batchId}'`);

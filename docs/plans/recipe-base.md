@@ -25,7 +25,7 @@ recipe can be a base. "Is a base" is read from being pointed at, not stored.
 | `schedule_batch` with a final recipe's version | Refused: a final beer is not brewed, it is split |
 | `split_batch` with no recipe version | Uses the latest version of the one recipe that brews the new batch's brand. With no such recipe, or several, the batch gets none |
 | `split_batch` into a brand whose recipe is not a final recipe | Allowed |
-| `set_batch_recipe` on a planned batch | Allowed, except for a recipe that starts from a base; a changed recipe drops the batch's saved Prep pulls (#2729) |
+| `set_batch_recipe` on a planned batch | Allowed, except for a recipe that starts from a base. The batch gets the recipe's latest version, even when an older one is named; a changed recipe drops the batch's saved Prep pulls (#2729) |
 | `set_batch_recipe` on a brewed batch, or one with a brew record | Refused: its frozen plan is the record |
 | `set_batch_recipe` on a completed or cancelled batch | Refused |
 

@@ -1,13 +1,15 @@
 -- A planned batch can be given a recipe, or another one, and its planned barrels
 -- can change (#2729).
 --   * set_batch_recipe also takes an unbrewed batch. A changed recipe drops that
---     batch's Prep pulls. Otherwise as in 20261215052200_recipe_base.sql.
+--     batch's Prep pulls. An unbrewed batch takes the latest version of the recipe
+--     named, as create_recipe_version keeps scheduled batches on it. Otherwise as in
+--     20261215052200_recipe_base.sql.
 --   * reschedule_batch takes optional planned barrels, and new ones clear the
 --     batch's wholesale pool. Otherwise as in
 --     20260928220000_unstarted_plans_efficiency.sql.
 create or replace function public.set_batch_recipe(p_brewery uuid, p_batch uuid, p_recipe_version uuid, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_replay jsonb; v_row public.batches;
+declare v_replay jsonb; v_row public.batches; v_version uuid := p_recipe_version;
 begin
   perform private.assert_staff(p_brewery, array['admin','brewer']::public.staff_role[]);
   v_replay := private.claim_command_request(p_brewery, 'set_batch_recipe', p_request_id,
@@ -34,12 +36,16 @@ begin
       where rv.id = p_recipe_version and r.base_recipe_id is not null) then
       raise exception 'a recipe that starts from a base is not brewed; split it from a batch of its base';
     end if;
+    -- A page opened before the recipe's last save still names the version it loaded.
+    select latest.id into v_version from public.recipe_versions named
+      join public.recipe_versions latest on latest.brewery_id = named.brewery_id and latest.recipe_id = named.recipe_id
+      where named.id = p_recipe_version order by latest.version desc limit 1;
     -- Prep's pulls name the lines of the recipe they were saved for.
-    if v_row.recipe_version_id is distinct from p_recipe_version then
+    if v_row.recipe_version_id is distinct from v_version then
       delete from public.brew_pulls where brewery_id = p_brewery and batch_id = p_batch;
     end if;
   end if;
-  update public.batches set recipe_version_id = p_recipe_version where id = p_batch returning * into v_row;
+  update public.batches set recipe_version_id = v_version where id = p_batch returning * into v_row;
   return private.complete_command_request(p_request_id, to_jsonb(v_row));
 end $$;
 

@@ -124,17 +124,22 @@ describe("timeline", () => {
     expect(timelineReason(twice)).not.toBeNull();
     expect(timelineReason({ ...sourced, sources: [onHand("ns", "freezer", "f1", "ns-1")] })).not.toBeNull();
   });
-  it("turns a confirmed row green only when it has a source within stock", () => {
+  it("turns a confirmed row green only when it reaches plan with a source within stock", () => {
     expect(timelineTone({ ...hops, confirmed: true }, timeline.sources)).toBe("ok");
     expect(timelineTone({ ...chit, confirmed: true }, timeline.sources)).toBe("w");
     expect(timelineTone({ ...hops, confirmed: true }, [])).toBe("w");
-    expect(timelineTone({ ...chit, packs: "0", loose: "", confirmed: true }, timeline.sources)).toBe("ok");
+    expect(timelineTone({ ...hops, packs: "0", loose: "", confirmed: true }, timeline.sources)).toBe("w");
     expect(timelineTone(hops, timeline.sources)).toBe("");
     expect(timelineTone({ ...hops, packs: "0" }, timeline.sources)).toBe("w");
   });
   it("counts a stage's confirmed ingredients, and says nothing for a stage without any", () => {
     expect(stageProgress([{ ...chit, confirmed: true }, oats])).toBe("1 of 2 confirmed");
     expect(stageProgress([])).toBeUndefined();
+  });
+  it("says a stage is short in its heading, the only part a phone shows once every pull is confirmed (#2729)", () => {
+    expect(stageProgress([{ ...oats, packs: "3", confirmed: true }])).toBe("1 of 1 confirmed · short");
+    const second = { ...oats, key: "oats-2", lineId: "oats", packs: "1", confirmed: true };
+    expect(stageProgress([{ ...oats, packs: "3", confirmed: true }, second])).toBe("2 of 2 confirmed");
   });
   it("shows the pulled amount of a closed line whenever it differs from plan, over as well as short", () => {
     const lineText = (row: BrewIngredient) => renderToStaticMarkup(createElement(BrewTimelineView, { model: { ...sourced, ingredients: [row] } })).replace(/<[^>]*>/g, "");
@@ -297,6 +302,13 @@ describe("brewIngredients", () => {
     expect(chit.confirmed).toBe(true);
     expect(ns.confirmed).toBeFalsy();
     expect(brewIngredients(plan, [], sources, 22).some(row => row.confirmed)).toBe(false);
+  });
+  it("shows a saved pull amber on Brew day once the planned barrels outgrow it, and still records it (#2729)", () => {
+    const saved = [{ ...pull, qty: 220 }];
+    const tone = (plannedBbl: number) => timelineTone(brewIngredients(plan, saved, sources, plannedBbl)[0], sources);
+    expect(tone(22)).toBe("ok");
+    expect(tone(33)).toBe("w");
+    expect(timelineReason({ ...sourced, sources, ingredients: brewIngredients(plan, saved, sources, 33).slice(0, 1) })).toBeNull();
   });
   it("once Prep is saved, starts a line it left off (pulled to zero with no source) at zero", () => {
     const [, ns] = brewIngredients(plan, [pull], sources, 22);

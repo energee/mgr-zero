@@ -5,7 +5,8 @@
 // and its process readings; Edit also picks a source when stock is given.
 // Knockout includes the tank's optional first gravity reading.
 // On a phone the stages fold so one is open at a time, each heading
-// saying how many of its ingredients are confirmed; from md up all show. Confirm
+// saying how many of its ingredients are confirmed and whether any is short of
+// plan; from md up all show. Confirm
 // all confirms every row at once; Record brew day stays in reach at the foot of
 // a phone (BrewFooter), and Change plan is folded below. What happens after
 // knockout (CellarPlan) follows the stages, for reading only. The live batch page
@@ -13,8 +14,8 @@
 // cancelled batches (history, corrections, brew turns). Planned water additions
 // are rows like any ingredient (waterAdditionRows); only one whose unit cannot
 // become its material's base unit is listed under Mash as a reminder, recorded
-// with Correct turn after the brew. A row is green only once confirmed with a
-// source within stock (timelineTone).
+// with Correct turn after the brew. A row is green only once confirmed at plan
+// or above with a source within stock (timelineTone).
 "use client";
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
