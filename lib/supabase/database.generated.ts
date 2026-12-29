@@ -6430,7 +6430,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_name": string,"p_previous_name": string,"p_request_id": string }; Returns: Json
                            },
 "save_route":
-{ Args: { "p_brewery": string,"p_delivery_date": string,"p_driver": string,"p_id": string,"p_name": string,"p_note": string,"p_request_id": string,"p_stops": Json,"p_vehicle": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_delivery_date": string,"p_driver": string,"p_expected"?: Json,"p_id": string,"p_name": string,"p_note": string,"p_request_id": string,"p_stops": Json,"p_vehicle": string }; Returns: Json
                            },
 "save_slack_grant":
 { Args: { "p_access": string,"p_brewery": string,"p_lease": string,"p_refresh": string,"p_seconds": number }; Returns: undefined

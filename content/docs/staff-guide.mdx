@@ -1331,10 +1331,10 @@ Select anywhere on a row to open the route. The row also names its next action:
 1. Select **New route**. With nothing shipped and off a route, it shows only **No stops ready for a route** and **Open orders**, which lists the picked orders waiting to ship. A delivery order becomes a stop once it ships.
 2. Check **Delivery date**, which starts on today in the brewery's time zone. Choose the **Driver**, any Warehouse or Admin member, shown by email and roles; it starts as **Not assigned**. Enter the **Vehicle** and an optional **Route name**.
 3. Under **Stops**, tick the documents this route delivers. The list includes this route's stops and unrouted shipped delivery orders and picked transfers. Each takes the next number after the highest selected stop. You can change it to any whole number from 1 up. Repeated numbers are refused: change the duplicate and save again.
-4. Select **Save route plan**. Until there is a delivery date and at least one stop, it is unavailable and says which is missing. Saving a new route opens it. Saving a route that is already open stays on the page and shows **Route plan saved**.
+4. Select **Save route plan**. Until there is a delivery date and at least one stop, it is unavailable and says which is missing. Saving a new route opens it. Saving a route that is already open stays on the page and shows **Route plan saved**. If someone else changed the route's stops, driver or date after you opened it, your save is refused and their plan stays: reload the page, then make your change again.
 5. Select **Depart route**. It uses the saved plan, so with unsaved changes it stays unavailable and says **Save the route plan before departing.** Departure marks every transfer stop *in transit* and locks the plan.
 
-- A document can sit on only one open route. To move a stop, untick it here and tick it on the other route.
+- A document can sit on only one open route. Saving it on a second one is refused, naming the document and the route it is on. To move a stop, untick it here and tick it on the other route.
 - Saving a pickup order's shipment is refused with "a pickup order is not delivered on a route."
 - Saving refuses a driver who is not a current Warehouse or Admin member. A saved driver who left the team shows **driver not on the team**; one who lost the role shows **can no longer drive** in the picker.
 - Delivered stops and their numbers stay locked.

@@ -73,7 +73,7 @@ const AUTHENTICATED_RPCS = [
   "complete_invite_membership(uuid)",
   "record_invite_failure(uuid)",
   "record_keg_event(uuid,uuid,keg_size,integer,keg_event_reason,uuid,uuid,uuid,text,uuid)",
-  "save_route(uuid,uuid,text,date,uuid,text,text,jsonb,uuid)",
+  "save_route(uuid,uuid,text,date,uuid,text,text,jsonb,uuid,jsonb)",
   "depart_route(uuid,uuid)",
   "return_route(uuid,uuid)",
   "leave_delivery_for_later(uuid,uuid,uuid)",

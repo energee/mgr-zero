@@ -19,18 +19,24 @@ const READ = ["admin", "warehouse", "sales"] as const;
 const stop = z.object({ shipmentId: z.string().uuid().optional(), stockTransferId: z.string().uuid().optional(), stopNo: z.number().int().positive() });
 
 defineCommand({
-  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change",
+  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes",
   compensation: "Reverse an edit with save_route and the previous values before departure; a route cannot be deleted.",
   roles: [...ROLES],
   input: z.object({
     id: z.string().uuid().optional().describe("The route to edit; omit to create one"), name: z.string().optional().describe("The route's name"), deliveryDate: isoDate,
     driverUserId: z.string().uuid().optional(), vehicle: z.string().optional(), note: z.string().optional(), stops: z.array(stop),
+    // Optional in the schema only so a completed request from before this check still replays.
+    expected: z.object({
+      deliveryDate: isoDate, driverUserId: z.string().uuid().nullable(),
+      stops: z.record(z.string().uuid(), z.number().int()).describe("Every stop's shipment or stock transfer ID to its stop number"),
+    }).optional().describe("The saved plan as list_routes last returned it, required with id; the save is refused if the plan has changed since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("save_route", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name ?? null, p_delivery_date: i.deliveryDate, p_driver: i.driverUserId ?? null,
     p_vehicle: i.vehicle ?? null, p_note: i.note ?? null,
     p_stops: i.stops.map((s) => ({ shipment_id: s.shipmentId ?? null, stock_transfer_id: s.stockTransferId ?? null, stop_no: s.stopNo })),
     p_request_id: execution.requestId,
+    p_expected: i.expected && { delivery_date: i.expected.deliveryDate, driver: i.expected.driverUserId, stops: i.expected.stops },
   })),
 });
 

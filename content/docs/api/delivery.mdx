@@ -8,6 +8,13 @@ It is saved, departed and returned. `confirm_delivery` closes each stop as
 delivered, partly refused or fully refused, and `return_route` refuses until every
 stop has an outcome.
 
+`save_route` replaces the whole plan. With an `id` it needs `expected`: the
+`deliveryDate`, `driverUserId` and `stops` that `list_routes` last returned, where
+`stops` maps each stop's shipment or stock transfer ID to its stop number. A plan that
+has changed since, or a missing `expected`, returns `409 conflict` and changes nothing.
+Read the route again before a new request. The route's name, vehicle and note are not
+compared. A completed request from before `expected` existed still replays without it.
+
 Refused beer stays outstanding after the route has returned. How it comes back
 depends on the invoice timing:
 
@@ -227,7 +234,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change
+Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -238,6 +245,7 @@ Create or edit a delivery route and replace its stops (shipments or stock transf
 | `driverUserId` | uuid | no |
 | `vehicle` | string | no |
 | `note` | string | no |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
