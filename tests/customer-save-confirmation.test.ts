@@ -13,7 +13,7 @@ vi.mock("react", async importOriginal => ({
   useState: (initial: unknown) => {
     const i = seen.at++;
     if (!(i in seen.cells)) seen.cells[i] = initial;
-    return [seen.cells[i], (next: unknown) => { seen.cells[i] = next; }];
+    return [seen.cells[i], (next: unknown) => { seen.cells[i] = typeof next === "function" ? next(seen.cells[i]) : next; }];
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: seen.toast } }));
@@ -30,10 +30,10 @@ const opened = { name: "Ridgeline", alias: null, type: "retailer", country: "US"
 /** Draws the form with the values the page last read. */
 function draw(expected = opened) {
   seen.at = 0;
-  return CustomerDetailForm({ customerId: "c1", model: { name: "Ridgeline" }, expected } as never) as ReactElement<{ onSave: (values: object) => void }>;
+  return CustomerDetailForm({ customerId: "c1", model: { name: "Ridgeline" }, expected } as never) as ReactElement<{ onSave: (values: object) => void; onSaveSaleChannel: (saleChannelId: string) => void }>;
 }
 const save = (values: object, expected = opened) => draw(expected).props.onSave(values);
-beforeEach(() => { seen.cells = []; seen.ran = []; seen.toast.mockReset(); });
+beforeEach(() => { seen.cells = []; seen.ran = []; seen.row = {}; seen.toast.mockReset(); });
 
 it("toasts Customer saved once upsert_customer succeeds", () => {
   expect(seen.toast).not.toHaveBeenCalled();
@@ -55,4 +55,14 @@ it("keeps comparing with the values it was filled from when the page refreshes o
   draw();
   save({ licenseNumber: "LQ-7" }, { ...opened, payment_terms: "net15" });
   expect(seen.input).toMatchObject({ expected: opened });
+});
+
+it("saves a Pricing Manager channel change with no account fields, and moves only the channel it compares with", () => {
+  draw().props.onSaveSaleChannel("channel-2");
+  expect(seen.ran).toEqual(["set_customer_sale_channel"]);
+  expect(seen.input).toEqual({ customerId: "c1", saleChannelId: "channel-2" });
+  expect(seen.toast).toHaveBeenCalledWith("Sale channel saved");
+  // The answer is the whole row, with whatever someone else changed since; that is not on this form yet.
+  save({ name: "Ridgeline" });
+  expect(seen.input).toMatchObject({ expected: { ...opened, sale_channel_id: "channel-2" } });
 });

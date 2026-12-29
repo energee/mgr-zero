@@ -30,9 +30,9 @@ const saved = { name: "Hazy", alias: null, style_id: "s1", abv: 6.2, description
 const brand = { ...saved, id: "b1", styles: { name: "IPA" }, skus: [], pours: [] };
 const page = { styles: [], categories: ["Core"], priceGroups: [], compliance: undefined, cost: undefined, pools: [], canSell: true, canManageFormats: true, canPrice: true, today: "2026-12-29" } as Partial<Props>;
 
-function draw(now: object | null = brand) {
+function draw(now: object | null = brand, canAssignPriceGroup = true) {
   h.at = 0;
-  const form = BrandPage({ ...page, brand: now } as Props) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<Parameters<typeof BrandView>[0]> }>;
+  const form = BrandPage({ ...page, canAssignPriceGroup, brand: now } as Props) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<Parameters<typeof BrandView>[0]> }>;
   const view = form.props.children.props;
   return {
     description: view.controls!.description as (value: string) => void,
@@ -58,6 +58,11 @@ it("compares a second save with what the first one saved, and follows its own ca
   draw().categories.onSave("Year round", "Core");
   answered(h.run.mock.calls.at(-1)!, {});
   expect(draw().save()[1]).toMatchObject({ category: "Year round", expected: { ...saved, description: "Juicy", category: "Year round" } });
+});
+
+it("sends no price group for a role that cannot assign one, and still compares it", () => {
+  const input = draw(brand, false).save()[1];
+  expect(input).toMatchObject({ priceGroupId: undefined, expected: saved });
 });
 
 it("a new beer has nothing to compare with", () => {

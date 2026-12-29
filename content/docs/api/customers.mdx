@@ -93,9 +93,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## find_similar_names [#find_similar_names]
 
-`query` · admin, sales, warehouse, brewer
+`query` · admin, sales, warehouse, brewer, pricing_manager
 
-Up to three existing customer, vendor, material or brand names close to a typed name (spelling, case, punctuation, accents; a customer's or brand's alias counts), closest first, so a form can warn before a near-duplicate is created; only for the roles that may create that kind
+Up to three existing customer, vendor, material or brand names close to a typed name (spelling, case, punctuation, accents; a customer's or brand's alias counts), closest first; only for roles that may create or edit that kind
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -112,9 +112,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_customer [#get_customer]
 
-`query` · admin, sales, warehouse
+`query` · admin, sales, warehouse, pricing_manager
 
-One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it
+One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it; omitted when the caller cannot check history
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -181,7 +181,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_customers [#list_customers]
 
-`query` · admin, sales, warehouse
+`query` · admin, sales, warehouse, pricing_manager
 
 Customers alphabetical with sale channel name; optionally only those whose name or alias contains q; unmapped keeps only those with no QuickBooks id in the connected company
 
@@ -254,9 +254,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## upsert_customer [#upsert_customer]
 
-`command` · admin, sales
+`command` · admin, sales, pricing_manager
 
-Create or update a customer account: its sale channel decides its prices and where its removals post; tax treatment may override the channel default
+Create a customer (Admin/Pricing Manager), or edit account details (Admin/Sales). Changing its sale channel requires Admin/Pricing Manager; Sales must preserve it.
 
 | Field | Type | Required |
 | --- | --- | --- |

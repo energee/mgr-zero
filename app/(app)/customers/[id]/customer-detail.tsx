@@ -44,7 +44,8 @@ export async function CustomerDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getCustomerPageData(id);
   const isAdmin = brewery.roles.includes("admin");
   const canWrite = isAdmin || brewery.roles.includes("sales");
-  const { customer, shipTos, inUse } = snapshot as { customer: Customer; shipTos: ShipTo[]; inUse: boolean };
+  const canPrice = isAdmin || brewery.roles.includes("pricing_manager");
+  const { customer, shipTos, inUse } = snapshot as { customer: Customer; shipTos: ShipTo[]; inUse?: boolean };
   // Open balance is Admin and Sales only, like the Invoices register's money (#1585).
   const [channels, portalUsers, invitations, unpaid] = (await Promise.all([
     runCommand("list_sale_channels", {}, ctx),
@@ -52,10 +53,10 @@ export async function CustomerDetail({ id }: { id: string }) {
     canWrite ? runCommand("list_customer_invitations", { customerId: id }, ctx) : [],
     canWrite ? unpaidInvoices(id, ctx) : null,
   ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], InvoiceListRecord[] | null];
-  return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite}
+  return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite} canPrice={canPrice}
     model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid ? unpaidBalance(unpaid) : undefined, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
-    deleteAction={isAdmin && !inUse ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
+    deleteAction={isAdmin && inUse === false ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
     detail={{
       shipTos: shipTos.map(s => ({
         key: s.id,
@@ -73,8 +74,8 @@ export async function CustomerDetail({ id }: { id: string }) {
         ? <InvitedBuyerActions key={i.userId} customerId={customer.id} userId={i.userId} email={i.email} canResend={isAdmin} />
         : <InvitationActions key={i.inviteId} inviteId={i.inviteId!} email={i.email} canResend={isAdmin} />])),
       kegHref: canOpen(brewery.roles, "/kegs") ? `/kegs/customers/${customer.id}` : undefined,
-      ordersHref: `/orders?customerId=${customer.id}`,
-      invoicesHref: invoicesHref(customer.id, "unpaid"),
+      ordersHref: canOpen(brewery.roles, "/orders") ? `/orders?customerId=${customer.id}` : undefined,
+      invoicesHref: canWrite ? invoicesHref(customer.id, "unpaid") : undefined,
       // canWrite is create_order's roles (admin, sales).
       newOrderHref: canWrite ? `/orders/new?customerId=${customer.id}` : undefined,
     }}

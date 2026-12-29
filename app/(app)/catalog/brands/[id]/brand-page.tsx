@@ -41,9 +41,9 @@ export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { style_id: string
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
-export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
+export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, canAssignPriceGroup, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
   brand: BrandRow | null; styles: string[]; categories: string[]; priceGroups: BrandSnapshot["priceGroups"]; compliance: BrandSnapshot["compliance"]; cost: BrandSnapshot["cost"];
-  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean;
+  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean; canAssignPriceGroup: boolean;
   /** get_brand_label; absent draws no Labels row. */
   label?: BrandSnapshot["label"];
   /** The member may run track_brand_labels (not whether the beer can be tracked: that is label.canTrackLabels). */
@@ -113,7 +113,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   const controls = {
     name: set("name"), alias: set("alias"), style: set("style"), abv: set("abv"), category: set("category"), description: set("description"), hops: set("hops"),
-    priceGroup: (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id),
+    priceGroup: canAssignPriceGroup ? (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id) : undefined,
   };
   const similar = useSimilarNames("brand", brand ?? undefined);
   async function submit(e: React.FormEvent) {
@@ -122,7 +122,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     if (busy || !ready) return;
     await run("upsert_brand", {
       id: brand?.id, name: f.name, alias: f.alias.trim() || undefined, style: f.style || undefined, abv: f.abv ? Number(f.abv) : undefined,
-      description: f.description || undefined, category: f.category || undefined, priceGroupId: f.priceGroupId || undefined, hops: f.hops || undefined,
+      description: f.description || undefined, category: f.category || undefined, priceGroupId: canAssignPriceGroup ? f.priceGroupId || null : undefined, hops: f.hops || undefined,
       expected: filledFrom,
     }, (row) => {
       toast.success("Brand saved");
@@ -136,6 +136,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       <BrandView
         model={model}
         controls={controls}
+        canAssignPriceGroup={canAssignPriceGroup}
         validationAttempted={validationAttempted}
         nameError={fieldErrors.name}
         nameBlur={() => similar.check(f.name)}

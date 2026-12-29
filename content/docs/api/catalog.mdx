@@ -9,10 +9,11 @@ taster) never holds stock: it is a ratio back to the keg it pours from, belongs 
 a price group rather than a brand, and never becomes a SKU. A SKU is one brand ×
 one packaged format.
 
-`upsert_brand` replaces every field of a brand, so an omitted optional field is cleared. For
-an edit, send `expected`: `name`, `alias`, `style_id`, `abv`, `description`, `category`,
-`price_group_id` and `hops` as `list_brands` last returned them. If one has changed since, the
-save returns `409 conflict` and changes nothing. Without `expected` the save is not checked.
+`upsert_brand` replaces every field of a brand except the price group, so any other omitted
+optional field is cleared. For an edit, send `expected`: `name`, `alias`, `style_id`, `abv`,
+`description`, `category`, `price_group_id` and `hops` as `list_brands` last returned them. If
+one has changed since, the save returns `409 conflict` and changes nothing. Without `expected`
+the save is not checked.
 
 A keg SKU may name a keg pool (`kegPoolId`, from `list_keg_pools`), whose per-keg
 deposit wholesale orders charge. The pool must be in service and the format a keg
@@ -48,7 +49,7 @@ staff order paths refuse `release_id`.
 
 ## clear_channel_price [#clear_channel_price]
 
-`command` · admin, sales
+`command` · admin, pricing_manager
 
 Empty one cell of the price grid; SKUs on that group and format become unpriced on that channel
 
@@ -105,7 +106,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## delete_price_group [#delete_price_group]
 
-`command` · admin, sales
+`command` · admin, pricing_manager
 
 Remove a price group no brand sits on, no pour belongs to and no cell prices
 
@@ -156,7 +157,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_brands [#list_brands]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Brands with their style, price group, SKUs, the pours that group owns and their recorded COLA approvals (colas: TTB ID and approval date; formulas are left out), alphabetical unless sorted by ABV (high to low, unset last) or newest; optionally only those whose name or alias contains q, in one category, or with no category
 
@@ -176,7 +177,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_catalog_categories [#list_catalog_categories]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 List this brewery's catalog categories by name, to choose or filter a brand's category
 
@@ -191,7 +192,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_channel_prices [#list_channel_prices]
 
-`query` · admin, sales
+`query` · admin, sales, pricing_manager
 
 The price grid: one cell per sale channel × price group × format (integer cents); saleChannelId narrows it to one channel
 
@@ -208,7 +209,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_price_group_barcodes [#list_price_group_barcodes]
 
-`query` · admin, sales
+`query` · admin, sales, pricing_manager
 
 Every price group × packaged format UPC; brandId keeps that brand's group's: each SKU on the group scans as its format's code unless it has its own
 
@@ -225,7 +226,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_price_groups [#list_price_groups]
 
-`query` · admin, sales, warehouse
+`query` · admin, sales, warehouse, pricing_manager
 
 Rows of the price grid in position order
 
@@ -292,7 +293,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_sale_channels [#list_sale_channels]
 
-`query` · admin, sales, warehouse
+`query` · admin, sales, warehouse, pricing_manager
 
 Sale channels with their tax treatment, one-way keg fee in cents and pallets (whether their orders ship on pallets), alphabetical; in_use says a record references the channel, and system_code 'taproom' marks the system Taproom channel
 
@@ -307,7 +308,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_skus [#list_skus]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's
 
@@ -364,9 +365,27 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "save_catalog_category", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "name": "string" } }'
 ```
 
+## set_brand_price_group [#set_brand_price_group]
+
+`command` · admin, pricing_manager
+
+Assign a brand to a price group, or clear its assignment without editing other catalog fields
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `brandId` | uuid | yes |
+| `priceGroupId` | uuid or null | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_brand_price_group", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "brandId": "00000000-0000-0000-0000-000000000000", "priceGroupId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## set_channel_price [#set_channel_price]
 
-`command` · admin, sales
+`command` · admin, pricing_manager
 
 Fill one cell of the price grid: every SKU on that group and format sells at it on that channel
 
@@ -382,6 +401,24 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_channel_price", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "saleChannelId": "00000000-0000-0000-0000-000000000000", "priceGroupId": "00000000-0000-0000-0000-000000000000", "formatId": "00000000-0000-0000-0000-000000000000", "unitPriceCents": 1 } }'
+```
+
+## set_customer_sale_channel [#set_customer_sale_channel]
+
+`command` · admin, pricing_manager
+
+Reassign a customer's sale channel without changing account details; the channel decides its prices and default tax treatment
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `customerId` | uuid | yes |
+| `saleChannelId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "set_customer_sale_channel", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "customerId": "00000000-0000-0000-0000-000000000000", "saleChannelId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## set_pallet_rules [#set_pallet_rules]
@@ -406,7 +443,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## set_price_group_barcode [#set_price_group_barcode]
 
-`command` · admin, sales
+`command` · admin, pricing_manager
 
 Set or clear a price group's UPC for one packaged format: every SKU on the group scans as it unless the SKU has its own UPC; null or blank clears it
 
@@ -492,7 +529,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name such as a series number, shown muted under the brand name on order screens and in the portal); every field is replaced, so omit the alias to clear it
+Create or edit a brand: name, style (added to the brewery's styles when new), ABV, and optional description, category, price group, hops, and an alias (an informal name shown under the brand name on order screens and in the portal). Omit priceGroupId to keep its assignment, null to clear; only Admin or Pricing Manager may change it. Other fields are replaced, so omit the alias to clear it
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -502,7 +539,7 @@ Create or edit a brand: name, style (added to the brewery's styles when new), AB
 | `abv` | number | no |
 | `description` | string | no |
 | `category` | string | no |
-| `priceGroupId` | uuid | no |
+| `priceGroupId` | uuid or null | no |
 | `hops` | string | no |
 | `alias` | string | no |
 | `expected` | record of string or number or null | no |
@@ -516,7 +553,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## upsert_price_group [#upsert_price_group]
 
-`command` · admin, sales
+`command` · admin, pricing_manager
 
 Create or rename a price group (a row of the price grid), set its position and optional cost ceiling
 
