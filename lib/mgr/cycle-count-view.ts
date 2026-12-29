@@ -123,7 +123,8 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
 
 /** Confirm the recorded lines, naming the bin on a Count sheet. A matching count
  *  changes no stock, so this also confirms counts with no variance. */
-export function countRecordedMessage(materials: number, binName?: string): string {
+export function countRecordedMessage(materials: number, binName?: string, locationName?: string): string {
   const message = materials === 1 ? "Count recorded" : `Count recorded for ${materials} materials`;
-  return binName === undefined ? message : `${message} in ${binName}`;
+  if (binName === undefined) return message;
+  return `${message} in ${binName}${locationName === undefined ? "" : ` at ${locationName}`}`;
 }

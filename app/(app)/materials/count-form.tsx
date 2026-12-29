@@ -62,7 +62,9 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     catch (cause) { setActionError(cause instanceof Error ? cause.message : "The saved count request could not be cleared."); }
   }, [pending, failure, busy, setActionError]);
   const locked = phase === "previewing" || action.busy || action.blocked;
-  const listed = sheet ? materialsHeldAt(materials, onHand, locationId, binId) : materials;
+  const held = sheet ? new Set(materialsHeldAt(materials, onHand, locationId, binId)) : null;
+  // A refresh can bring stock to zero; a typed count must still be shown and sent.
+  const listed = held ? materials.filter(material => held.has(material) || (counts[material.id] ?? "") !== "") : materials;
   const lines = countLines(listed, counts, inPacks);
   // The effect below keys on this value, not on the array rebuilt each render.
   const linesKey = JSON.stringify(lines);
@@ -114,7 +116,9 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
       setTyped(remaining); setPackUnits(remainingPacks);
       if (nextBin) setPlace({ locationId: nextBin.location_id, binId: nextBin.id });
       else setOpen(false);
-      toast.success(countRecordedMessage(sent, sheet ? bins.find(bin => bin.id === recordedBinId)?.name : undefined));
+      const recordedBin = sheet ? bins.find(bin => bin.id === recordedBinId) : undefined;
+      const recordedLocation = locations.length > 1 ? locations.find(location => location.id === recordedBin?.location_id)?.name : undefined;
+      toast.success(countRecordedMessage(sent, recordedBin?.name, recordedLocation));
       clearPreview(); router.refresh();
     };
     if (action.pending) {

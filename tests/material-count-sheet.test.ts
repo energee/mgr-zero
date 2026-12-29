@@ -91,5 +91,6 @@ describe("countRecordedMessage", () => {
     expect(countRecordedMessage(3)).toBe("Count recorded for 3 materials");
     expect(countRecordedMessage(1, "Walk-in")).toBe("Count recorded in Walk-in");
     expect(countRecordedMessage(3, "Dry")).toBe("Count recorded for 3 materials in Dry");
+    expect(countRecordedMessage(1, "Dry", "Overflow")).toBe("Count recorded in Dry at Overflow");
   });
 });

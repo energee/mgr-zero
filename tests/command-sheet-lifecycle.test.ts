@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CycleCountViewModel } from "@/lib/mgr/cycle-count-view";
+import { toast } from "sonner";
 
 // Run the real form callbacks with hook state kept between draws; no DOM, server or database is needed.
 const h = vi.hoisted(() => ({ cells: [] as unknown[], at: 0 }));
@@ -45,6 +46,7 @@ const action = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/lib/commands/client", () => ({
   command: vi.fn(async (_brewery, _name, input) => ({ revision: "revision", lines: input.lines.map((line: { materialId: string; qty: number }) => ({
     material_id: line.materialId, qty_expected: line.qty, qty_counted: line.qty, adjustments: [],
@@ -168,7 +170,7 @@ describe("Count sheet starting bin", () => {
   const hopsOnly = { materials: [hops], onHand: [hopStock] };
   type CountView = {
     model: CycleCountViewModel; previewReason: string | null; frozen: boolean;
-    onBin: (id: string) => void; onQuantity: (id: string, value: string) => void;
+    onBin: (id: string) => void; onLocation: (id: string) => void; onQuantity: (id: string, value: string) => void;
     onUnit: (id: string, unit: number) => void; onPreview: () => void;
   };
   type Drawn = { props: { open: boolean; onOpenChange: (open: boolean) => void; footer: ReactElement; children: { props: { onSubmit: (e: typeof event) => Promise<void>; children: { props: CountView } } } } };
@@ -263,6 +265,43 @@ describe("Count sheet starting bin", () => {
     expect(line().qty).toBe("48");
     view(shared).onBin("dry");
     expect(line().qty).toBe("296");
+  });
+
+  it("still shows and records a typed material whose stock becomes zero after refreshing", async () => {
+    sheet(shared).onOpenChange(true);
+    view(shared).onQuantity("malt", "296");
+    view(shared).onBin("freezer");
+    view(shared).onQuantity("malt", "48");
+    await record();
+    const depleted = { ...shared, onHand: shared.onHand.filter(row => row.material_id !== "malt" || row.bin_id !== "dry") };
+    expect(view(depleted).model.lines.find(line => line.key === "malt")).toMatchObject({ qty: "296" });
+    view(depleted).onPreview();
+    await Promise.resolve();
+    const sent = sheet(depleted).children.props.onSubmit(event);
+    action.answer();
+    await sent;
+    expect(action.lastInput).toMatchObject({ binId: "dry", lines: [{ materialId: "malt", qty: 296 }] });
+    expect(sheet(depleted).open).toBe(false);
+  });
+
+  it("names the saved location when the sheet moves to a same-named bin elsewhere", async () => {
+    const twoPlaces = {
+      locations: [...places.locations, { id: "overflow", name: "Overflow" }],
+      bins: [...places.bins, { id: "overflow-dry", location_id: "overflow", name: "Dry" }],
+    };
+    const list = { ...shared, onHand: [...shared.onHand, { ...maltStock, location_id: "overflow", bin_id: "overflow-dry", qty: 50 }] };
+    const form = () => draw<Drawn>(() => CountForm({ sheet: true, ...twoPlaces, ...list })).props;
+    form().onOpenChange(true);
+    form().children.props.children.props.onQuantity("malt", "296");
+    form().children.props.children.props.onLocation("overflow");
+    form().children.props.children.props.onQuantity("malt", "48");
+    form().children.props.children.props.onPreview();
+    await Promise.resolve();
+    const sent = form().children.props.onSubmit(event);
+    action.answer();
+    await sent;
+    expect(toast.success).toHaveBeenLastCalledWith("Count recorded in Dry at Overflow");
+    expect(form().children.props.children.props.model).toMatchObject({ locationId: "warehouse", binId: "dry", lines: [expect.objectContaining({ key: "malt", qty: "296" }), expect.anything()] });
   });
 
   it("ignores blank drafts when deciding whether to close after recording", async () => {
