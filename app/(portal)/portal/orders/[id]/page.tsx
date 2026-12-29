@@ -5,8 +5,6 @@
 // Staff edits after confirmation show as plain adjusted copy. Lines group under
 // the brand heading Shop draws, with its label and reference sheet (portal_brands).
 // A draft can also be discarded, behind a confirm sheet (portal_discard_draft).
-import { DeleteCommandButton } from "@/app/(app)/delete-command-button";
-import { DiscardDraftControl } from "@/components/mgr/views/discard-draft";
 import { PortalOrderView } from "@/components/mgr/views/portal-order";
 import { getPortalContext } from "@/lib/portal";
 import { runCommand } from "@/lib/commands/registry";
@@ -16,6 +14,7 @@ import { toPortalOrderViewProps, type PortalOrderSnapshot } from "@/lib/mgr/port
 import "@/lib/commands/all";
 import { cache } from "react";
 import { PortalBrandHeading } from "../../brand-heading";
+import { DiscardDraft } from "./discard-draft";
 import type { PortalBrand } from "@/lib/mgr/brand-reference-view";
 
 const getOrderData = cache(async function getOrderData(id: string) {
@@ -45,7 +44,7 @@ export default async function PortalOrderDetailPage({ params }: { params: Promis
       linkRows
       reorderHref={`/portal?reorder=${snapshot.order.id}`}
       continueHref={isDraft ? `/portal?draft=${id}` : undefined}
-      discard={isDraft ? <DeleteCommandButton control={DiscardDraftControl} command="portal_discard_draft" input={{ orderId: id }} name={model.title} redirect={`/portal/orders/${id}`} /> : undefined}
+      discard={isDraft ? <DiscardDraft orderId={id} name={model.title} scope={scope} /> : undefined}
     />
   );
 }

@@ -99,6 +99,14 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
   try { storage.setItem(portalAttemptKey(attempt.scope), JSON.stringify(attemptSchema.parse(attempt))); }
   catch { throw new Error("Could not save order recovery. Enable session storage and retry; no new request was sent."); }
 }
+/** Drops this tab's unanswered request for one order, once that order is known to be cancelled: a retry could only be
+ *  refused, and the cart stays locked until the request goes. A request for another order, or for none, stays. */
+export function forgetPortalAttempt(storage: CartStorage, scope: PortalScope, orderId: string) {
+  try {
+    const attempt = restorePortalAttempt(storage().getItem(portalAttemptKey(scope)), scope);
+    if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) storage().removeItem(portalAttemptKey(scope));
+  } catch { /* Blocked or unreadable: the cart reports that itself when it opens. */ }
+}
 /** Browser-persistent working cart (#710). The unsaved new Shop cart is kept in
  *  localStorage under one buyer, customer account and brewery, for seven days
  *  after the last edit. It holds raw edits only: never a request, quote or

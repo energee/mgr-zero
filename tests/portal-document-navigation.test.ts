@@ -10,7 +10,7 @@ vi.mock("@/lib/portal", () => {
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ roles: ["customer"] }) }));
 vi.mock("@/lib/commands/all", () => ({}));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: "", run() {} }) }));
-vi.mock("@/lib/commands/registry", () => ({ runCommand: async (name: string, input: { orderId?: string }) => {
+vi.mock("@/lib/commands/registry", async original => ({ ...await original<typeof import("@/lib/commands/registry")>(), runCommand: async (name: string, input: { orderId?: string }) => {
   if (name === "portal_brands") return [];
   if (name === "portal_order") return { order: { id: input.orderId, order_no: 42, status: input.orderId, po_number: null, requested_ship_date: null, note: null, ship_tos: null }, lines: [], events: [], shipment: null };
   if (name === "portal_invoice") return { invoice: { id: "invoice", invoice_no: 42, kind: state.kind, issued_on: "2026-09-08", due_on: "2026-10-08", paid_at: state.paid ? "2026-09-09T12:00:00Z" : null, qbo_balance_cents: state.kind === "invoice" && !state.paid ? 500 : 0, total_cents: state.kind === "credit_memo" ? -500 : 500 }, lines: [], brewery: { name: "Brewery", customer_phone: null } };

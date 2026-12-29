@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ComponentProps, ReactElement } from "react";
+const discard = vi.hoisted(() => ({ succeeds: true, replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => discard }));
+// The transport only: a refused command returns false and never reports success.
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: async (_name: string, _input: unknown, done: () => void) => { if (discard.succeeds) done(); return discard.succeeds; } }) }));
+import { DeleteCommandButton } from "@/app/(app)/delete-command-button";
+import { DiscardDraft } from "@/app/(portal)/portal/orders/[id]/discard-draft";
 import { cartLines, reconcilePortalOrder, restorePortalAttempt, storePortalAttempt, portalAttemptKey } from "@/lib/portal-cart";
 const id = "11111111-1111-4111-8111-111111111111";
 const scope = { actorId: id, customerId: id, breweryId: id };
@@ -112,4 +119,33 @@ it("disables fresh actions without an explicit fulfillment source", () => {
   expect(cartActionsDisabled({ hasSource: false, busy: false, shipToId: id, lineCount: 1 })).toBe(true);
   expect(cartActionsDisabled({ hasSource: true, busy: false, shipToId: id, lineCount: 1 })).toBe(false);
   expect(cartActionsDisabled({ hasSource: true, busy: true, shipToId: id, lineCount: 1 })).toBe(true);
+});
+
+describe("discarding a draft and the unanswered request for it (#2533)", () => {
+  const other = "22222222-2222-4222-8222-222222222222";
+  const identity = { expectedIdentity: { actorId: id, customerId: id } };
+  const save = (orderId: string) => ({ ...attempt, purpose: "draft", command: "portal_update_draft_order", input: { ...attempt.input, orderId } });
+  const place = (orderId?: string) => ({ ...attempt, command: "portal_submit_quote", input: { quoteId: id, ...identity, ...(orderId ? { orderId } : {}) } });
+  /** What is left in the tab after the buyer confirms Discard draft on order `id`. */
+  async function left(stored: string, succeeds = true) {
+    const values = new Map([[portalAttemptKey(scope), stored]]);
+    vi.stubGlobal("sessionStorage", { getItem: (key: string) => values.get(key) ?? null, removeItem: (key: string) => values.delete(key) });
+    discard.succeeds = succeeds;
+    const button = DiscardDraft({ orderId: id, name: "ORD-0005", scope }) as ReactElement<ComponentProps<typeof DeleteCommandButton>>;
+    const control = DeleteCommandButton(button.props) as ReactElement<{ onDelete: () => Promise<boolean> }>;
+    expect(await control.props.onDelete()).toBe(succeeds);
+    vi.unstubAllGlobals();
+    return values.get(portalAttemptKey(scope));
+  }
+
+  it("drops a save or submit of that draft, so the cart is not locked on an order that is cancelled", async () => {
+    for (const mine of [save(id), place(id)]) expect(await left(JSON.stringify(mine))).toBeUndefined();
+  });
+
+  it("keeps every other request, and this one when the discard is refused", async () => {
+    for (const kept of [save(other), place(other), place(), attempt]) expect(await left(JSON.stringify(kept))).toBe(JSON.stringify(kept));
+    expect(await left(JSON.stringify(place(id)), false)).toBe(JSON.stringify(place(id)));
+    // The cart reports a request it cannot read; dropping it here would hide that.
+    expect(await left("broken")).toBe("broken");
+  });
 });
