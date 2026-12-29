@@ -76,6 +76,8 @@ Required fields precede the semicolon:
   missing references before importing. Replacing a name with its UUID is changed input, not a retry.
 - Product imports accept packaged formats only. They reuse an existing brand without changing its metadata. Duplicate
   customers and SKUs are blocked.
+- Leave `abv` blank or supply a decimal percent from 0 to 99.99 without a `%` sign. The range is checked before
+  rounding, so `99.991` blocks the row but `5.555` stores as `5.56` for a new brand.
 - Channel-price rows set the existing grid cell, in file order when a reference column mixes UUIDs and names. The last
   row wins when several target the same cell. Prices are nonnegative integer cents, at most 2147483647.
 - Opening quantities are positive SKU units, in a bin belonging to the location.
