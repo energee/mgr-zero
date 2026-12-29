@@ -238,8 +238,24 @@ describe("Monthly compliance view", () => {
     expect(page).toMatch(/<MonthlyComplianceView\b/);
     expect(page).toMatch(/<LossReviewForm\b/);
     expect(page).toMatch(/<FileButton\b/);
+    // The transactions download is an Admin's (#2527); Sales opens the same page without it.
+    expect(page).toMatch(/isAdmin && <TransactionsButton\b/);
     expect(page).not.toMatch(/\bE\./);
   });
+});
+
+it("puts the transactions download beside the state export, once, and not on a corrected report's figures (#2527)", () => {
+  const draw = (snapshot: typeof monthlyComplianceAugust, transactionsExport?: ReactNode) =>
+    htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot), transactionsExport }));
+  const button = createElement("button", null, "Export report transactions");
+  expect(draw(monthlyComplianceAugust)).not.toContain("Export report transactions");
+  const live = draw(monthlyComplianceAugust, button);
+  expect(live.indexOf("Export report transactions")).toBeGreaterThan(live.indexOf("Export state transactions"));
+  expect(live.indexOf("Export report transactions")).toBeLessThan(live.indexOf("3 · Record the filing"));
+  expect(draw(monthlyComplianceAmended, button).match(/Export report transactions/g)).toHaveLength(1);
+  // An older snapshot has no state transactions of its own, but its report still has rows behind it.
+  const legacy = { ...monthlyComplianceAugust, report: { ...monthlyComplianceAugust.report, figures: { ...monthlyComplianceAugust.report.figures, stateTransactions: undefined } } };
+  expect(draw(legacy, button)).toContain("Export report transactions");
 });
 
 it("exports the same retained facts and never invents an export for an older filing", () => {
