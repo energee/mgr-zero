@@ -537,13 +537,15 @@ function runLot(ctx: Ctx, runId: string) {
   return unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: runId }));
 }
 
-/** Whether correct_packaging_run_outputs could ever take a closed run. It refuses late packaging, a tank still awaiting
- *  its counts, and a completed batch. Its other refusals (stock used, a filed report) are left for it to explain. */
-async function countsCorrectable(ctx: Ctx, run: RunRow, tankPending: boolean) {
-  if (!run.closed_at || !run.occupancy_id || tankPending) return false;
+/** Whether a closed run's counts and materials could ever be corrected. A completed batch refuses both.
+ *  correct_packaging_run_outputs also refuses late packaging and a tank still awaiting its counts.
+ *  Their other refusals (stock used, a filed report) are left for them to explain. */
+async function correctable(ctx: Ctx, run: RunRow, tankPending: boolean) {
+  if (!run.closed_at || !run.occupancy_id) return { counts: false, materials: false };
   const row = await unwrap(ctx.db.from("packaging_runs").select("late_physical_draw_bbl, tank:vessel_occupancies(batch:batches(closed_at))")
     .eq("brewery_id", ctx.breweryId).eq("id", run.id).single()) as unknown as { late_physical_draw_bbl: number | null; tank: { batch: { closed_at: string | null } } };
-  return row.late_physical_draw_bbl === null && row.tank.batch.closed_at === null;
+  const materials = row.tank.batch.closed_at === null;
+  return { counts: materials && !tankPending && row.late_physical_draw_bbl === null, materials };
 }
 
 /** The bin a run's finished goods went to, or null when it never made stock. A correction must keep it. */
@@ -656,7 +658,7 @@ defineQuery({
 
 defineQuery({
   name: "get_packaging_run",
-  description: "One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none",
+  description: "One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run, and materials_correctable when correct_packaging_material_record would; finished_bin is the bin its stock went to, null when it made none",
   input: z.object({ runId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const run = (await unwrap(ctx.db.from("packaging_runs").select(RUN_COLUMNS)
@@ -673,8 +675,8 @@ defineQuery({
     ]);
     const skus = (await unwrap(ctx.db.from("skus").select("id, name, formats(package_type), format_volume:format_volumes(bbl_per_unit)")
       .eq("brewery_id", ctx.breweryId).in("id", [...new Set(rows.map((o) => o.sku_id as string))]))) ?? [];
-    const [counts_correctable, finished_bin] = await Promise.all([
-      countsCorrectable(ctx, run, run.occupancy_id ? vessels.get(run.occupancy_id)!.pending : false),
+    const [correction, finished_bin] = await Promise.all([
+      correctable(ctx, run, run.occupancy_id ? vessels.get(run.occupancy_id)!.pending : false),
       lot ? finishedBin(ctx, (lot as { id: string }).id) : null,
     ]);
     const skuNames = new Map(skus.map((s) => [s.id as string, s.name as string]));
@@ -687,7 +689,7 @@ defineQuery({
     const kegSkus = new Set(skus.filter((s) => (s.formats as { package_type: string } | null)?.package_type === "keg").map((s) => s.id as string));
 
     return {
-      lot, counts_correctable, finished_bin,
+      lot, counts_correctable: correction.counts, materials_correctable: correction.materials, finished_bin,
       run: {
         ...run,
         brand_name: brands.get(run.brand_id) ?? null,
