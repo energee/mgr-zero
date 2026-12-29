@@ -42,7 +42,7 @@ describe("compliance period status (#1310)", () => {
     expect(html).toContain("Does not balance");
     const filed = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }));
     expect(filed).toContain("Filed Sep 2, 2026");
-    expect(filed).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }))).not.toHaveProperty("generated figures");
     expect(filed).not.toContain("Save filed snapshot");
   });
 
@@ -188,7 +188,7 @@ describe("Monthly compliance view", () => {
     expect(html).toContain("Review original filed figures");
     expect(html).toContain("Snapshot saved");
     expect(html).not.toContain("Save filed snapshot");
-    expect(html).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model }))).not.toHaveProperty("generated figures");
   });
 
   it.each([

@@ -64,7 +64,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
         <ComplianceFigures model={amendment.figures} inProcessDetail="Shows what was in tanks at correction, not at the end of the period." />
       </div>)}
     </section> : null}
-    {E.row(<>1 · Review cellar losses {E.help("Losses recorded when a batch completed or a transfer came up short. Reattribute part of one to samples, the taproom, or destruction; the original stays in history.", "About cellar losses")}</>)}
+    <div className="[&_[data-slot=item-title]]:line-clamp-none">{E.row(<>1 · Review cellar losses {E.help("Losses recorded when a batch completed or a transfer came up short. Reattribute part of one to samples, the taproom, or destruction; the original stays in history.", "About cellar losses")}</>)}</div>
     {model.losses.length === 0 ? E.info("No cellar losses were recorded in this period.") : model.losses.map((loss) => <section key={loss.key} className="rounded-xl border p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{loss.title}</p><p className="text-sm text-muted-foreground">{loss.detail}</p></div>{lossAction ? lossAction(loss.source) : E.btn("Reattribute loss", loss.reason ? "g disabled" : "g")}</div>
       {loss.reason ? E.info(loss.reason) : null}
@@ -73,7 +73,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
     {model.losses.length ? E.info(model.filing
       ? "This period is filed, so its figures stay as filed. A reattribution saved now counts on the day you save it."
       : "A reattribution counts on the day of the loss, so the figures below change. If a report is already filed for a period ending on or after that day, it counts on the day you save it.") : null}
-    {E.row(<>{model.filing ? "2 · Review original filed figures" : "2 · Review generated figures"}{!model.filing && E.help("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.", "About generated figures")}</>, "", E.status(figuresStatus, model.balances ? "" : "w"))}
+    <div className="[&_[data-slot=item-title]]:line-clamp-none">{E.row(<>{model.filing ? "2 · Review original filed figures" : "2 · Review generated figures"} {!model.filing && E.help("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.", "About generated figures")}</>, "", E.status(figuresStatus, model.balances ? "" : "w"))}</div>
     <ComplianceFigures model={model} warnings={model.warnings} inProcessDetail={model.filing ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />
     {E.row("3 · Record the filing", "", model.filing && E.status(model.filing.state === "needs_amendment" ? "Needs amendment" : "Done", model.filing.state === "needs_amendment" ? "w" : "ok"))}
     {E.info(model.filing
