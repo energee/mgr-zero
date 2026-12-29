@@ -134,15 +134,17 @@ export function MovementForm({
   const binRows = (selectedStock?.rows ?? []).filter(item => item.kind === "sku" && item.stock_id === skuId && item.bin_id === binId);
   const availableLots = binRows.filter((item): item is BinMoveStock & { lot_id: string } => item.lot_id !== null);
   const lotId = startingLotId(lotChoice, binRows);
-  const onHandQty = selectedStock?.rows && skuId && binId
-    ? Number(binRows.find(item => (item.lot_id ?? "") === lotId)?.qty ?? 0)
-    : undefined;
   const lotChoices = availableLots.map(lot => ({ id: lot.lot_id, code: lot.lot_code, label: `${lot.lot_code} · ${lot.qty} available` }));
   if (initialLot?.id === lotId && !lotChoices.some(lot => lot.id === initialLot.id)) {
     lotChoices.push({ id: initialLot.id, code: initialLot.code, label: initialLot.code });
   }
+  const selectedLot = lotChoices.find(lot => lot.id === lotId);
+  const lotLabel = lotId ? selectedLot?.code : "No lot (untracked)";
+  const onHandQty = selectedStock?.rows && skuId && binId && lotLabel
+    ? Number(binRows.find(item => (item.lot_id ?? "") === lotId)?.qty ?? 0)
+    : undefined;
   const reason = movementReason({ type, skuId, locationId, binId, saleChannelId, qty, destState, countedOn })
-    ?? (lotId && !lotChoices.some(lot => lot.id === lotId && lot.code) ? "Still needed: a readable lot. Choose an available lot or No lot (untracked)." : null);
+    ?? (!lotLabel ? "Still needed: a readable lot. Choose an available lot or No lot (untracked)." : null);
   const fields = reason ? null : movementFields(type, qty, direction, destState, saleChannelId);
   const balancePreview = onHandQty !== undefined && fields
     ? ` · ${onHandQty} now, ${Math.round((onHandQty + fields.qty) * 100) / 100} after`
@@ -164,11 +166,11 @@ export function MovementForm({
     channel: selectedChannel?.name ?? "", channelOptions: requiresChannel(type) ? channels.map(item => item.name) : [],
     destState, destStateOptions: requiresDestState(type) ? US_STATE_CODES : [],
     qty, errors: movementFieldErrors(type, qty, destState),
-    onHand: onHandQty !== undefined ? `${onHandQty} on hand in ${selectedBin?.name} · ${lotId ? lotChoices.find(lot => lot.id === lotId)?.code : "No lot (untracked)"}` : undefined,
+    onHand: onHandQty !== undefined ? `${onHandQty} on hand in ${selectedBin?.name} · ${lotLabel}` : undefined,
     preview: fields ? `Preview: ${fields.qty > 0 ? "+" : ""}${fields.qty} SKU units${unitVolume != null ? ` · ${bblFixed(fields.qty * unitVolume)}` : ""} · ${sentenceCase(type)}${fields.destState ? ` · ${fields.destState}` : ""}${balancePreview}. Volume is calculated when recorded.` : undefined,
     direction: type === "adjustment" ? direction === "add" ? "Add stock" : "Remove stock" : undefined,
     directionOptions: type === "adjustment" ? ["Add stock", "Remove stock"] : undefined,
-    lot: lotId ? lotChoices.find(lot => lot.id === lotId)?.label ?? "—" : "No lot (untracked)",
+    lot: lotId ? selectedLot?.label ?? "—" : "No lot (untracked)",
     lotId, lotOptions,
     note,
     countedOn: type === "adjustment" ? { day: pickedDay ?? today, today } : undefined,

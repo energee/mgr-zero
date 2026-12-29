@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
 import { RecordMovementView } from "@/components/mgr/views/record-movement";
 
-const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[], toasts: [] as [string, string | undefined][], onSuccess: undefined as ((data: unknown) => void) | undefined, build: undefined as (() => unknown) | undefined }));
+const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[], toasts: [] as [string, string | undefined][], onSuccess: undefined as ((data: unknown) => void) | undefined, build: undefined as (() => unknown) | undefined, reset: undefined as (() => void) | undefined }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useEffect: (effect: () => void) => { state.effects.push(effect); },
@@ -22,9 +22,10 @@ vi.mock("react", async original => ({
 vi.mock("next/navigation", () => ({ usePathname: () => "/inventory", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams("recordMovement=1") }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery" }));
 vi.mock("sonner", () => ({ toast: { success: (title: string, options?: { description?: string }) => { state.toasts.push([title, options?.description]); } } }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, options: { onSuccess: (data: unknown) => void; build: () => unknown }) => {
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: string, options: { onSuccess: (data: unknown) => void; build: () => unknown; reset: () => void }) => {
   state.onSuccess = options.onSuccess;
   state.build = options.build;
+  state.reset = options.reset;
   return { open: true, setOpen: () => {}, submit: () => {}, busy: false, error: null };
 } }));
 const command = vi.hoisted(() => vi.fn());
@@ -144,6 +145,26 @@ it("shows only loaded stock for the chosen SKU, bin and lot and previews its res
   expect(view().model.preview).toBeUndefined();
 });
 
+it("does not invent a zero balance for an unreadable handoff lot", async () => {
+  state.values = [];
+  const props: FormProps = {
+    ...place,
+    initial: { skuId: "sku", locationId: "location", binId: "bin", lotId: "53e1d7c9-e862-4de1-908c-5f1134c729ab", qty: 1, type: "loss" },
+    initialLot: null,
+    skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }],
+  };
+  const view = () => { state.cursor = 0; return viewOf(MovementForm(props) as ViewElement).props; };
+  view();
+  command.mockResolvedValueOnce([]);
+  state.effects[0]();
+  await vi.waitFor(() => expect(state.values[STOCK]).toMatchObject({ rows: [] }));
+  expect(view().model.onHand).toBeUndefined();
+  expect(view().model.preview).toBeUndefined();
+  expect(view().model.lot).toBe("—");
+  expect(renderToStaticMarkup(createElement("div", null, view().footer))).toContain("a readable lot");
+  expect(renderToStaticMarkup(createElement(RecordMovementView, view()))).not.toContain("undefined");
+});
+
 it("shows a failed stock read rather than a zero balance", async () => {
   state.values = [];
   const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty: 1, type: "loss" }, skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }] };
@@ -154,6 +175,9 @@ it("shows a failed stock read rather than a zero balance", async () => {
   await vi.waitFor(() => expect(renderToStaticMarkup(createElement("div", null, view().messages))).toContain("Stock read unavailable"));
   expect(view().model.onHand).toBeUndefined();
   expect(view().model.preview).not.toContain("now");
+  state.reset!();
+  expect(renderToStaticMarkup(createElement("div", null, view().messages))).not.toContain("Stock read unavailable");
+  expect(view().model.onHand).toBeUndefined();
 });
 
 it.each(["sample", "festival_removal"] as const)("offers a blank state picker for %s and preserves a proposed state", type => {
@@ -170,13 +194,16 @@ it.each(["sample", "festival_removal"] as const)("offers a blank state picker fo
   expect(model.destState).toBe("OH");
 });
 
-it("uses two-decimal barrels in the movement preview and saved notice", () => {
+it.each([
+  { label: "Pils sixtel", qty: -2, bblPerUnit: 0.16666667, frozenBbl: "-0.33333334", displayed: "-0.33 bbl" },
+  { label: "Pils single can", qty: -1, bblPerUnit: 16 / 3968, frozenBbl: "-0.00403226", displayed: "-0.00 bbl" },
+])("keeps two-decimal barrels in the $label preview and saved notice", ({ label, qty, bblPerUnit, frozenBbl, displayed }) => {
   state.values = [];
-  const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty: -2, type: "loss" }, skus: [{ id: "sku", label: "Pils sixtel", bblPerUnit: 0.16666667 }] };
+  const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty, type: "loss" }, skus: [{ id: "sku", label, bblPerUnit }] };
   state.cursor = 0;
-  expect(viewOf(MovementForm(props) as ViewElement).props.model.preview).toContain("-0.33 bbl");
-  state.onSuccess!({ sku_id: "sku", location_id: "location", bin_id: "bin", qty: -2, bbl: "-0.33333334", type: "loss", dest_state: null, lot_id: null });
-  expect(state.toasts[0][1]).toContain("-0.33 bbl");
+  expect(viewOf(MovementForm(props) as ViewElement).props.model.preview).toContain(displayed);
+  state.onSuccess!({ sku_id: "sku", location_id: "location", bin_id: "bin", qty, bbl: frozenBbl, type: "loss", dest_state: null, lot_id: null });
+  expect(state.toasts[0][1]).toContain(displayed);
 });
 
 it("sends only a day someone picked, and only for an adjustment", () => {

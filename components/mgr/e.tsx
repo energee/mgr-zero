@@ -349,7 +349,7 @@ export const E = {
       {arr.map(([a, b], i) => (
         <li key={i} className="flex justify-between gap-2 [overflow-wrap:anywhere]">
           <span className="text-foreground">{a}</span>
-          <span className="shrink-0 whitespace-nowrap">{b ?? ""}</span>
+          <span>{b ?? ""}</span>
         </li>
       ))}
     </ol>

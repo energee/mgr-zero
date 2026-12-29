@@ -265,6 +265,13 @@ describe("Record movement view", () => {
     expect(html).not.toMatch(/→/);
   });
 
+  it("keeps the movement-type help control outside its visible desktop label", () => {
+    const markup = htmlOf(createElement(RecordMovementView, { model: recordMovementFestival }));
+    expect(markup).toMatch(/<label[^>]*>Movement type<\/label>/);
+    expect(markup).not.toMatch(/<label[^>]*>Movement type\s*<button/);
+    expect(markup).toContain('aria-label="About Movement type"');
+  });
+
   it("a drawn quantity and destination state error mark their own field, each linked to its message (#1113)", () => {
     const model = { ...recordMovementFestival, destState: "P", qty: "-3", errors: { qty: "QTY WRONG", destState: "STATE WRONG" } };
     const html = htmlOf(createElement(RecordMovementView, { model }));
@@ -317,6 +324,10 @@ describe("Reverse movement view", () => {
 
   it("rounds an exact reversal for display without switching to gallons", () => {
     expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -2, bbl: "-0.19354838" }).exactReversal).toBe("+2 unit · 0.19 bbl");
+  });
+
+  it("keeps the requested two-decimal barrel display for a single-can reversal", () => {
+    expect(toReverseMovementViewProps({ ...reverseMovementAdjustment, qty: -1, bbl: -16 / 3968 }).exactReversal).toBe("+1 unit · 0.00 bbl");
   });
 
   it("renders Confirm reversal and the correction note", () => {
