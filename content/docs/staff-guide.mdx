@@ -808,9 +808,11 @@ Order-line quantities must be above zero and no greater than 9,999,999,999.99; e
 
    Changing customers keeps entered quantities and SKU selections. A SKU the new customer cannot buy stays visible with an **unavailable** warning: choose an available SKU or remove that line before saving. The server checks eligibility again when saving, and names any SKU that is not active and priced for this customer.
 
+   Enter whole units unless an Admin [allows fractional quantities](#fractional-quantities). Then cases and other non-keg packages accept up to two decimal places. Kegs always require whole numbers. Changing the SKU rechecks the quantity you entered. Correct the marked quantity before you can save or submit.
+
 6. Optionally choose **Requested ship date** from the calendar, open the optional details to enter **Customer PO** (a wholesale order only), and add a **Note**, which the order page shows. A date before today, in the brewery's time zone, shows a warning; the order still saves with it. Turn on **Pickup** for a wholesale order the customer collects at the brewery. A pickup order is never put on a delivery route. It still names a ship-to, which stays its destination for tax reporting. The order page shows **Delivery** as **Pickup**.
 
-7. Select **Save and submit** to save the order and go straight to **Review and confirm**, or **Save draft** to keep it as a draft. Saving assigns the order number. Both buttons stay disabled until the required fields are chosen: for wholesale, a customer, a ship-to, a source location, and at least one line with an available SKU and a quantity above zero; for a transfer, a destination instead of the customer and ship-to. The first pricing read must finish, and every selected SKU must be available. Wholly blank spare rows are ignored. Every row you start must have both a SKU and a finite quantity greater than zero. A SKU appears only once, so combine duplicate quantities into one line. Otherwise, once you leave the line's quantity, the missing or repeated SKU or the bad quantity is marked, with numbered feedback under the line saying what to fix, and saving stays disabled. The line beside them names what is still needed, such as *Still needed: a ship-to.* No entered product is silently omitted. **Save draft** opens the draft order, where you can submit it later. If the order saves but cannot be submitted, New order says why and offers **Open the order**. If no answer comes back while **Save and submit** is still saving, New order says the order may be saved as a draft but was not submitted. Wholesale line prices are captured from the cell where the customer's sale channel meets each beer's price group. Later price changes do not rewrite those lines.
+7. Select **Save and submit** to save the order and go straight to **Review and confirm**, or **Save draft** to keep it as a draft. Saving assigns the order number. Both buttons stay disabled until the required fields are chosen: for wholesale, a customer, a ship-to, a source location, and at least one line with an available SKU and a quantity above zero; for a transfer, a destination instead of the customer and ship-to. The first pricing read must finish, and every selected SKU must be available. Wholly blank spare rows are ignored. Every row you start must have both a SKU and a positive quantity that meets the package rules in step 5. A SKU appears only once, so combine duplicate quantities into one line. Otherwise, once you leave the line's quantity, the missing or repeated SKU or the bad quantity is marked, with numbered feedback under the line saying what to fix, and saving stays disabled. The line beside them names what is still needed, such as *Still needed: a ship-to.* No entered product is silently omitted. **Save draft** opens the draft order, where you can submit it later. If the order saves but cannot be submitted, New order says why and offers **Open the order**. If no answer comes back while **Save and submit** is still saving, New order says the order may be saved as a draft but was not submitted. Wholesale line prices are captured from the cell where the customer's sale channel meets each beer's price group. Later price changes do not rewrite those lines.
 
 **If you leave before saving.** The order you typed is kept in this browser tab until you save it, through a reload, a look at another page, or an expired sign-in. When you come back, New order says **Restored the order you had not saved.** Select **Start over** for a blank order. A customer, ship-to or location that is no longer offered comes back blank, and a SKU that is no longer available is marked. Opening New order from another customer's page starts a new order instead, which replaces the kept one once you change it.
 
@@ -848,7 +850,9 @@ Admin and Sales can check **Confirmation email** under **Order details**; Wareho
 - A blocked email says whether there was no linked portal buyer, the provider rejected it, or the retry window expired. While the order is confirmed or picked, a rejected or expired email also shows a warning at the top of the order. Read the reason, then tell the buyer yourself that the order is confirmed. If the provider rejected it, check the buyer's address under the customer's **Portal users**.
 - For **Retry pending** or **Blocked**, ask the person who manages your email setup to investigate; do not resend an uncertain email as a new message.
 
-A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. It moves the beer immediately and cannot be undone. If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. Directly above the button, the page warns **Moves the beer now. This cannot be undone.** If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+
+Choosing a **Destination bin** fills every other source whose destination is still empty. It never replaces a bin already shown. You can change any source's destination on its own. **Add source** starts with the first destination already shown on the page, or the taproom's only bin when none has been chosen. A beer with a transfer quantity of zero does not supply this default. All destination bins stay visible beside their sources. Check them before completing the transfer.
 
 ### Order actions [#order-actions]
 
@@ -1426,6 +1430,24 @@ because they have no US destination.
 Saved snapshots retain their own export. Older snapshots saved without these
 transactions say so. State tax calculations and filing forms remain external.
 When there are no state transactions, the page says **No transactions in this period. Nothing to export.** and disables **Export state transactions**. It does not download an empty CSV.
+
+**Export report transactions** (Admin), next to the state export, downloads one CSV of every transaction in the period with the report line it belongs to. Use it to check a figure before you file.
+
+| Column | What it holds |
+| --- | --- |
+| **counts_on** | The day the transaction counts on, which can be earlier than the day it was entered. |
+| **report_line** | The figure it belongs to, by its name on the page, such as **Packaged**, **Taxpaid removals** or **Losses**. A move between locations, a taproom transfer or a repack reads **Not on the report**: it changes no figure. |
+| **class** and **in_or_out** | Its cell in the package-class table. A removal straight from a tank reads **Cellar**: it is part of its removal line, but not of that table. |
+| **movement**, **beer**, **package** | What happened, and to which beer. |
+| **quantity** and **barrels** | Beer going out is positive, as on the report. A reversal is negative. A row that reads **Not on the report** is negative where beer leaves and positive where it arrives. |
+| **state** | The US state recorded on a sale, sample or festival removal. |
+| **document** and **customer** | The order, credit memo, packaging run, transfer, taproom count or batch it came from, and who it was for. An entry made by hand, a kicked keg and a repack have neither. |
+
+- **To check a figure**, add up **barrels** for its **report_line**. For an **In** or **Out** cell, add up one **class** and **in_or_out**.
+- **Rounding.** The page prints two decimals, and the file keeps eight. Rows at the end named **Rounding on the report** make up each difference, so every sum is the figure on the page. **Class table** on such a row means it belongs to an **In** or **Out** cell.
+- **Taxpaid to a state** is the **Sale removal** rows on **Taxpaid removals** with that **state**, rounded to two decimals.
+- **Not in the file:** **Begin** (the **End** of the period before), **Beer in process**, **Beer produced**, **Sales** and **Credits**. **End** is **Begin** plus **In** less **Out**.
+- **A filed period.** The rows are read when you select the button, not stored with the snapshot, and they add up to the filed figures. If the records, or the way MGR rounds, changed after you filed, a row named **Differs from the filed report** gives the amount for each figure. A period that starts before a corrected **Books opened on** date cannot be exported.
 
 The first brew day and every additional turn must be dated after the last filed period. For example, once October is filed, MGR refuses any new turn dated October 31 or earlier, even in an unfiled September. A refusal uses no ingredients and leaves the tank and filing unchanged. If you missed a brew, keep its true date and ask your compliance owner about a correction.
 
@@ -2451,7 +2473,7 @@ Only locations whose **Uses** include **Warehouse** are offered. If there are no
 
 | Setting | Orders, picks, short picks and shipments |
 | --- | --- |
-| Off | Whole units only. Saving a fraction is refused with a message that names the SKU. |
+| Off | Whole units only. **New order** marks a fraction under its quantity and keeps both save buttons disabled. |
 | On | Cases and other packages take up to two decimal places, such as **2.5**. |
 
 Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved: you can still save a draft, and adjust, pick and ship a confirmed order, at the fraction it has. **Reorder refused beer** always creates its draft with exactly what was refused, even part of a case.
