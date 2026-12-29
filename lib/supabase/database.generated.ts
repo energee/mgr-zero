@@ -1333,9 +1333,9 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"has_qbo_credit_push": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
+                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"credited_sale_block": string | null,"has_qbo_credit_push": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
                   }
-                  ComputedFields: "has_qbo_credit_push" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
+                  ComputedFields: "credited_sale_block" | "has_qbo_credit_push" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
                   Insert: {
                     "brewery_id": string,"created_at"?: string,"customer_id": string,"due_on"?: string | null,"id"?: string,"invoice_no"?: number | null,"issued_on": string,"kind"?: Database["public"]['Enums']["invoice_kind"],"paid_at"?: string | null,"qbo_accountant_drift"?: boolean,"qbo_balance_cents"?: number | null,"qbo_cash_collected_cents"?: number,"qbo_idempotency_key"?: string,"qbo_invoice_id"?: string | null,"qbo_remote_state"?: Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at"?: string | null,"qbo_sync_error"?: string | null,"qbo_sync_generation"?: number,"qbo_sync_status"?: Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token"?: string | null,"qbo_tax_cents"?: number | null,"qbo_total_cents"?: number | null,"refused_delivery_id"?: string | null,"shipment_id"?: string | null,"written_off_at"?: string | null,"written_off_by"?: string | null,"written_off_reason"?: string | null
                   }
@@ -5630,6 +5630,9 @@ isOneToOne: false
                            },
 "create_stock_transfer":
 { Args: { "p_brewery": string,"p_from": string,"p_lines": Json,"p_note": string,"p_request_id": string,"p_requested": string,"p_to": string }; Returns: Json
+                           },
+"credited_sale_block":
+{ Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.credited_sale_block with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
                            },
 "current_masquerade":
 { Args: Record<PropertyKey, never>; Returns: {
