@@ -755,7 +755,7 @@ async function packagingTanks(ctx: Ctx) {
   const plannedIds = new Set(planned.map(run => run.occupancy_id));
   return {
     occupancies, planned,
-    ready: occupancies.filter(row => briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
+    ready: occupancies.filter(row => row.bbl > 0 && briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
   };
 }
 

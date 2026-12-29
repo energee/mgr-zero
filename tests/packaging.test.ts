@@ -693,6 +693,29 @@ describe("closing the run", () => {
     expect(after.planned).not.toContainEqual({ occupancy_id: day.occupancy.id });
   });
 
+  it("keeps a tank ready to package while beer is left in it, and drops it once a run empties it", async () => {
+    const catalog = await seedCatalog(b.id, { product: "Emptied", sku: "Emptied case", format: "Emptied case", bblPerUnit: 0.1 });
+    const brite = await runCommand("upsert_vessel", { name: "BT-EMPTIED", kind: "brite", capacityBbl: 60 }, owner) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-11-10", plannedBbl: 8, intendedBrandId: catalog.brandId }, ctx) as { id: string };
+    const { occupancy } = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: brite.id, initialBbl: 8, brewedOn: "2026-11-10" }, ctx) as { occupancy: { id: string } };
+    const packageBbl = async (bbl: number) => {
+      const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: fixtureDate, occupancyId: occupancy.id, outputs: [{ skuId: catalog.skuId, qtyPlanned: bbl * 10 }] }, ctx) as { id: string };
+      await runCommand("update_packaging_run", { runId: run.id, startedAt: `${fixtureDate}T14:00:00Z` }, ctx);
+      await closeWithConfirmedMaterials({ runId: run.id, bblDrawn: bbl, outputs: [{ skuId: catalog.skuId, qtyActual: bbl * 10 }], lotCode: `EMPTIED-${bbl}`, packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId }, ctx);
+    };
+    type Tank = { occupancy_id: string; bbl: number };
+    const listed = async () => {
+      const tanks = await runCommand("get_packaging_tanks", {}, ctx) as { occupancies: Tank[]; ready: Tank[] };
+      const bblIn = (rows: Tank[]) => rows.find(tank => tank.occupancy_id === occupancy.id)?.bbl;
+      return { ready: bblIn(tanks.ready), occupied: bblIn(tanks.occupancies) };
+    };
+    await packageBbl(7);
+    expect(await listed()).toEqual({ ready: 1, occupied: 1 });
+    // The empty tank stays in the full list, where the closed run finds it to offer Complete batch.
+    await packageBbl(1);
+    expect(await listed()).toEqual({ ready: undefined, occupied: 0 });
+  });
+
   it("gives a closed run in history the day it was packaged, not the day it was planned", async () => {
     const catalog = await seedCatalog(b.id, { product: "Late close", sku: "Late close case", format: "Late close case", bblPerUnit: 0.1 });
     const plannedOn = shiftDays(fixtureDate, -3);
