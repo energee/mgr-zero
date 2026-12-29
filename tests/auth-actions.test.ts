@@ -272,6 +272,18 @@ describe("reset submission outcome (#1398)", () => {
     });
   });
 
+  // Auth limits sending only for an email that has an account, so a different answer would reveal it.
+  it.each([false, true])("answers a send limit like any other request and logs it without the email (#2864, portal=%s)", async (portal) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    auth.resetPasswordForEmail.mockResolvedValue({ error: { code: "over_email_send_rate_limit", status: 429 } });
+    const form = new FormData();
+    form.set("email", "buyer@example.com");
+    if (portal) form.set("portal", "1");
+    await expect(sendReset({}, form)).resolves.toEqual({ email: "buyer@example.com", sent: true });
+    expect(log.mock.calls).toEqual([["reset_email_rate_limited"]]);
+    log.mockRestore();
+  });
+
   it("replaces a previous success with a safe failure when Auth refuses the request", async () => {
     auth.resetPasswordForEmail.mockResolvedValue({ error: { message: "Private provider detail" } });
     const form = new FormData();

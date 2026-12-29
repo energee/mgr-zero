@@ -91,7 +91,10 @@ export async function sendReset(_previous: ResetState, form: FormData): Promise<
   const origin = new URL(readAppUrl()).origin;
   const next = form.get("portal") ? "/password?portal=1" : "/password";
   const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next })}` });
-  if (error) return { email, error: "The reset link could not be requested. Try again." };
+  // Auth limits sending only for an email that has an account, so saying so would reveal it.
+  // The limit can also be the whole project's, which only an operator can fix: log it, never the email.
+  if (error?.code === "over_email_send_rate_limit") console.error("reset_email_rate_limited");
+  else if (error) return { email, error: "The reset link could not be requested. Try again." };
   return { email, sent: true };
 }
 
