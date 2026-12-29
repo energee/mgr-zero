@@ -106,7 +106,7 @@ defineCommand({
 
 defineCommand({
   name: "portal_create_order", description: "Portal: create a draft order for the caller's account",
-  compensation: "A buyer cannot delete a draft; brewery staff reverse it with cancel_order.",
+  compensation: "Reverse with portal_discard_draft while the order is still a draft.",
   roles: "customer",
   input: z.object({ shipToId: z.string().uuid(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedIdentity, lines }),
   handler: (ctx, i, execution) => {
@@ -150,6 +150,16 @@ defineCommand({
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("submit_order", { p_order: i.orderId, p_request_id: execution.requestId, p_expected_brewery: ctx.breweryId, p_expected_customer: requireCustomer(ctx) }));
   },
+});
+
+defineCommand({
+  name: "portal_discard_draft", description: "Portal: discard one of the account's saved drafts; it stays in the order history as cancelled",
+  compensation: "Cannot be undone; start again with portal_create_order.",
+  roles: "customer",
+  input: z.object({ orderId: z.string().uuid() }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("portal_discard_draft", {
+    p_brewery: ctx.breweryId, p_customer: requireCustomer(ctx), p_order: i.orderId, p_request_id: execution.requestId,
+  })),
 });
 
 defineQuery({

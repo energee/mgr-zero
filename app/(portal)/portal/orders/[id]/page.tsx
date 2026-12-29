@@ -4,6 +4,9 @@
 // Drafts continue in the scoped cart; shipped orders reorder at current prices.
 // Staff edits after confirmation show as plain adjusted copy. Lines group under
 // the brand heading Shop draws, with its label and reference sheet (portal_brands).
+// A draft can also be discarded, behind a confirm sheet (portal_discard_draft).
+import { DeleteCommandButton } from "@/app/(app)/delete-command-button";
+import { DiscardDraftControl } from "@/components/mgr/views/discard-draft";
 import { PortalOrderView } from "@/components/mgr/views/portal-order";
 import { getPortalContext } from "@/lib/portal";
 import { runCommand } from "@/lib/commands/registry";
@@ -33,13 +36,16 @@ export default async function PortalOrderDetailPage({ params }: { params: Promis
   const { customer, ctx } = await getPortalContext();
   const brands = await runCommand("portal_brands", {}, ctx) as PortalBrand[];
   const scope = { actorId: ctx.userId, customerId: customer.customerId, breweryId: customer.breweryId };
+  const model = toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone });
+  const isDraft = snapshot.order.status === "draft";
   return (
     <PortalOrderView
-      model={toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone })}
+      model={model}
       brandHeading={line => <PortalBrandHeading name={line.group!} alias={line.alias} brand={brands.find(b => b.brandId === line.brandId)} scope={scope} />}
       linkRows
       reorderHref={`/portal?reorder=${snapshot.order.id}`}
-      continueHref={snapshot.order.status === "draft" ? `/portal?draft=${snapshot.order.id}` : undefined}
+      continueHref={isDraft ? `/portal?draft=${id}` : undefined}
+      discard={isDraft ? <DeleteCommandButton control={DiscardDraftControl} command="portal_discard_draft" input={{ orderId: id }} name={model.title} redirect={`/portal/orders/${id}`} /> : undefined}
     />
   );
 }
