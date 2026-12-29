@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PrintButton } from "../app/(app)/pick/print-button";
+import { MasqueradeBanner } from "../components/mgr/masquerade-controls";
 import { CommandRecoveryView } from "../components/mgr/views/command-recovery";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
 import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
@@ -517,6 +518,11 @@ describe("printed invoice (#2531)", () => {
     expect(edited).toMatch(/<div class="[^"]*print:hidden"><dt[^>]*>Frozen MGR line subtotal</);
     expect(edited).toMatch(/>Edited in QuickBooks\. The original lines do not change\.<span class="print:hidden"> Review the difference in QuickBooks\.<\/span>/);
     expect(edited).toMatch(/<div class="flex justify-between gap-4"><dt[^>]*>Items</);
+  });
+
+  it("leaves the Switch user banner off every printed page", () => {
+    const banner = htmlOf(createElement(MasqueradeBanner, { email: "sales@example.test", scope: "Demo Brewing", expiresAt: "2026-12-29T12:00:00Z" }));
+    expect(banner).toMatch(/^<div><div class="[^"]*print:hidden"/);
   });
 
   it("leaves a saved request's panel off every printed page", () => {
