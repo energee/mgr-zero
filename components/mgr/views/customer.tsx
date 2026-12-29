@@ -116,6 +116,13 @@ export function CustomerView({
       <header className="min-w-0 [overflow-wrap:anywhere]">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
+      <section aria-label="Customer activity" className="flex flex-col gap-3">
+        {E.group("Customer activity")}
+        {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
+        {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
+        {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
+        {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
+      </section>
       <div className="grid items-start gap-6 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <section aria-label="Account details" className="flex flex-col gap-3">
@@ -169,13 +176,6 @@ export function CustomerView({
               {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), help: RELEASE_DELAY_HELP, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
               {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), help: RELEASE_SHARE_HELP, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
             </div>
-          </section>
-          <section aria-label="Customer activity" className="flex flex-col gap-3">
-            {E.group("Customer activity")}
-            {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
-            {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
-            {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
-            {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
           </section>
         </div>
       </div>

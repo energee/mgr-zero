@@ -1,7 +1,7 @@
 // components/mgr/views/orders-list.tsx — the Work → Orders register: the shared WorkKindTabs, a labeled Status
 // pick (ScopePick, so the URL holds it), the customer scope line, and a
-// RecordTable whose order number is the one link to the order (no Customer
-// column while the scope line names the customer). Live passes
+// RecordTable whose order number is the one link to the order (Beer replaces
+// Customer while the scope line names the customer). Live passes
 // OrderForm as createAction and the adapter's hrefs.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
@@ -25,32 +25,28 @@ const statusCell = (row: OrdersListRowView) => (
   </span>
 );
 
-const CUSTOMER_COLUMN = 1;
-
-/** scoped: the customer scope line already names the customer, so the Customer column is left out (#1506). */
+/** The scoped register replaces the already-named customer with what they ordered. */
 function Register({ rows, scoped }: { rows: OrdersListRowView[]; scoped: boolean }) {
   // The action column needs no visible header: its button names the verb.
-  const headers = ["Order", "Customer", "Requested ship date", "Status", <span key="action" className="sr-only">Next action</span>];
-  /** Every column list (headers, align, cells, sort) drops the Customer column when scoped. */
-  const shown = <T,>(cells: T[]) => (scoped ? cells.filter((_, i) => i !== CUSTOMER_COLUMN) : cells);
+  const headers = ["Order", scoped ? "Beer" : "Customer", "Requested ship date", "Status", <span key="action" className="sr-only">Next action</span>];
   return (
     <RecordTable
-      headers={shown(headers)}
-      align={shown(["l", "l", "l", "l", "l"])}
+      headers={headers}
+      align={["l", "l", "l", "l", "l"]}
       rows={rows.map((row) => ({
         key: row.key,
         href: row.href,
         // A live row (one with an order page) opens in the order sheet; its key is the order id.
         sheet: row.href ? { param: ORDER_SHEET_PARAM, id: row.key } : undefined,
-        cells: shown([
+        cells: [
           row.orderNo,
-          <span key="customer" className="font-medium">{row.customer}</span>,
+          <span key="party" className="font-medium">{scoped ? row.beer : row.customer}</span>,
           row.shipDate ?? muted("Not scheduled"),
           statusCell(row),
           row.action && <Fragment key="action">{E.act(row.action.verb, row.action.tone, row.action.href)}</Fragment>,
-        ]),
+        ],
         // Status sorts in lifecycle order (draft first); no ship date sorts last.
-        sort: shown([row.orderNo, row.customer, row.shipDate, ORDER_STATUSES.indexOf(row.status)]),
+        sort: [row.orderNo, scoped ? row.beer ?? null : row.customer, row.shipDate, ORDER_STATUSES.indexOf(row.status)],
       }))}
     />
   );

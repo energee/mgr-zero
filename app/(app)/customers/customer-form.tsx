@@ -75,12 +75,13 @@ export function CustomerForm({ channels }: { channels: { id: string; name: strin
       setPaymentTerms("net30");
       setTaxTreatment("");
     },
-    // A searched list leaves out a new customer whose name misses the search, and ship-tos are added on the
-    // customer itself, so the message opens it over the list as a row link does. The search is read at the
-    // click, so one changed while the message is up is kept.
-    onSuccess: data => toast.success("Customer created", {
-      action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, (data as { id: string }).id), { scroll: false }) },
-    }),
+    // Open the saved record to continue setup, preserving the list's current search.
+    onSuccess: data => {
+      // The registry returns the saved customer; the shared form callback erases its type.
+      const customer = data as { id: string };
+      toast.success("Customer created");
+      router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, customer.id), { scroll: false });
+    },
   });
 
   const stateReason = customerStateReason({ country, state });

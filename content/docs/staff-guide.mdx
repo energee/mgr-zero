@@ -697,7 +697,7 @@ The list shows **Customer** (the name, with its alias), **Type**, **Region** (th
 
 Saving customer detail keeps the page open and confirms **Customer saved**. Staff without edit permission see the same fields disabled.
 
-The customer form has no ship-to fields. Add ship-to addresses on the customer's page after you create the customer. **Create customer** shows **Customer created** with **Open customer**, which opens the new customer; a searched list does not show a new customer whose name misses the search. See **Create or edit a ship-to** below.
+The customer form has no ship-to fields. **Create customer** shows **Customer created** and opens the new customer's record over the list so you can add ship-to addresses and invite portal users. Closing the record returns to the same search, even when the new customer's name does not match it. See **Create or edit a ship-to** below.
 
 When you leave the customer's name, on **New customer** or after changing it on the customer's page, a line under the field says **Similar:** and lists up to three existing customers with a close name or alias, each opening that customer. It never blocks saving.
 
@@ -707,7 +707,7 @@ The new-customer form and customer detail show **Tax treatment**. Choose **Inher
 
 **Release share (%)** under **Trading terms** is the customer's limit on [pre-orders](#releases): the most of each batch's wholesale barrels they can order until limits lift. Enter a percent above 0 up to 100, with at most two decimals. Leave it blank for no typed limit. A typed share always wins over a calculated one. A new customer starts with none; set it on its page after you create it.
 
-On desktop, **Account details**, **Ship-tos**, and **Portal users** sit together, with **Trading terms** and **Customer activity** alongside them. Long customer names wrap in the page heading without shortening the saved name. **New ship-to** belongs to the Ship-tos section; **Delete customer** is separated below the account sections. The same sections stack on smaller screens.
+**Customer activity** sits directly below the customer's name, before the edit fields, with **Orders**, **New order** and **Open balance** where your role allows them. Orders filtered to one customer show a **Beer** column with the largest line's quantity, beer and format, plus a count of other lines; the main Orders list still shows Customer instead. On desktop, **Account details**, **Ship-tos**, and **Portal users** sit together, with **Trading terms** alongside them. Long customer names wrap in the page heading without shortening the saved name. **New ship-to** belongs to the Ship-tos section; **Delete customer** is separated below the account sections. The same sections stack on smaller screens.
 
 Admin and Sales also see **Open balance** under **Customer activity**: the customer's unpaid invoices added up, with how many there are, such as **$1,928.00 · 2 unpaid invoices**. Each invoice counts the balance the Invoices register shows for it: the QuickBooks balance, or the total less unvoided payments and live linked credit memos for an invoice QuickBooks never received. If any of those balances is unknown, Open balance reads **Unknown**, never $0.00. A customer that owes nothing reads **No unpaid invoices**. Select it to open **Invoices** filtered to this customer and **Unpaid**.
 
@@ -723,8 +723,8 @@ Select the customer name, then **New ship-to** or **Edit**.
 
 - **Country**: a new ship-to starts in the customer's country, and an edited one keeps its own.
 - **Label** is required, and each of a customer's ship-tos needs its own. A label another ship-to already uses (ignoring case and spaces) is marked "A ship-to labeled … already exists for this customer."
-- **State** is required for a US address, chosen from the list of US states. Outside the US there is no **State**.
-- **Address**, **City**, and **Postal code** are optional until you know them. A US postal code must be a 5-digit ZIP code or ZIP+4, such as 97201-1234. **Address 2 · optional** holds a suite or second address line.
+- **State** is required for a US address, chosen from the list of US states. A new ship-to starts with the customer's state; you can change it. Editing keeps the ship-to's own state. Outside the US there is no **State**.
+- **Address**, **City**, and **Postal code** are optional until you know them. A US ship-to with no street says **Street address not recorded** on the customer's record. A US postal code must be a 5-digit ZIP code or ZIP+4, such as 97201-1234. **Address 2 · optional** holds a suite or second address line.
 - **Default ship-to** selects this address for new staff and portal orders and replaces the previous default. With no default, new orders start with the first address.
 
 **Save ship-to** stays disabled until the form is complete, and the line beside it names what is still needed, such as *Still needed: a state.* Existing orders keep their chosen destination. Ship-to state is the destination used when a wholesale shipment leaves inventory.
