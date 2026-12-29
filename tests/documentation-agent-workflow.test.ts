@@ -1,5 +1,5 @@
 // Exercises the documentation workflow's real publication shell across an intervening dev update.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // yaml is installed through fumadocs, as in dreaming-workflow.test.ts; no new dependency.
 import { parse } from "yaml";
 import { backlog } from "../scripts/documentation-backlog";
+import { selectReplay } from "../scripts/guide-replay";
 import { installMdxValidation } from "./doc-validation-fixture";
 
 const load = (source: string) => parse(source) as Workflow;
@@ -2055,6 +2056,45 @@ describe("documentation validation repairs", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it.each(["correction only", "mixed evidence"])("keeps a private replay when the final passage fails: %s", mode => {
+    const root = mkdtempSync(join(tmpdir(), "guide-replay-"));
+    try {
+      const gpg = (...args: string[]) => execFileSync("gpg", ["--no-options", "--batch", "--homedir", root, ...args],
+        { encoding: "utf8", stdio: "pipe" });
+      gpg("--pinentry-mode", "loopback", "--passphrase", "", "--quick-generate-key", "Test <test@example.invalid>", "rsa2048", "cert,encrypt", "0");
+      const recipient = gpg("--armor", "--export", "test@example.invalid");
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "content/docs"), { recursive: true });
+      installMdxValidation(repo, "guides");
+      git(repo, "init", "-b", "dev");
+      git(repo, "add", ".");
+      git(repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "baseline");
+      writeFileSync(join(repo, guides[1]), "- Wrong heading\n- Second label\n- Confirmed label\n");
+      git(repo, "add", guides[1]);
+      const prepare = spawnSync("bun", ["scripts/guide-accuracy.ts", "prepare", "HEAD", "2"], {
+        cwd: repo, encoding: "utf8", env: { ...env, RUNNER_TEMP: root, GITHUB_OUTPUT: join(root, "output") },
+      });
+      expect(prepare.status, prepare.stderr).toBe(0);
+      const mixed = mode === "mixed evidence";
+      const first = reviewGuide(repo, 2, mixed ? "Private correction" : "", { incompleteId: mixed ? 2 : 1, correctionId: 1 });
+      expect(first.status, first.stderr).toBe(0);
+      const last = reviewGuide(repo, 2, mixed ? "" : "Private correction", { retry: true, recipient, incompleteId: mixed ? 2 : undefined });
+      expect(last.status).toBe(1);
+      expect(existsSync(join(repo, "customer-guide.patch"))).toBe(false);
+      const report = last.stdout + last.stderr + readFileSync(join(root, "summary"), "utf8");
+      expect(report).toContain("Guide changes still needing correction: 1");
+      expect(report).not.toMatch(/Private correction|Wrong heading|Second label|settings\.tsx/);
+      const record = gpg("--decrypt", join(root, "guide-replay-3.gpg"));
+      expect(selectReplay(record, 1).claim).toMatchObject({
+        diff: ["+- Wrong heading"], sources: ["components/mgr/views/settings.tsx"],
+      });
+      if (mixed) expect(selectReplay(record, 2).claim.missing).toContain("incomplete review");
+      expect(record).not.toMatch(/Private correction|Confirmed label/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("requires a real guide edit and fresh evidence for previously unresolved passages after a mixed review", () => {
     const root = mkdtempSync(join(tmpdir(), "mixed-review-"));

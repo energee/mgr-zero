@@ -22,7 +22,7 @@ Staff hold one or more roles and get everything those roles allow together.
 | --- | --- |
 | Admin | Every staff action, including team and settings. |
 | Sales | Catalog, customers, prices, orders, invoices, credits and compliance. |
-| Warehouse | Stock movements, picking, shipping, transfers, routes, keg fleet, purchase orders and packaging. |
+| Warehouse | Stock movements, picking, shipping, transfers, taproom replenishment, routes, keg fleet, purchase orders and packaging. |
 | Brewer | Recipes, batches, the cellar, packaging, vendors and materials. |
 | Taproom | The tap board, weekly count and variance at taproom locations. |
 
@@ -101,7 +101,9 @@ MGR stores every beer volume in US beer barrels of 31 gallons, because barrels d
 
 ### Allocation and available to promise [#allocation-and-atp]
 
-An allocation reserves a quantity of a SKU, for a confirmed order or as a standing hold for a taproom. It moves nothing, so on hand does not change. Available to promise (ATP) is on hand, minus open allocations, minus your own kegs on tap, across the whole brewery. It is not tied to a location, bin or lot.
+An allocation reserves a quantity of a SKU, for a confirmed order or as a standing hold for a taproom. It moves nothing, so on hand does not change. Available to promise (ATP) is the brewery's total on hand, minus open allocations and the stock held by your own kegs on tap. Each taproom can only hold back as many kegs of that SKU as it has in stock.
+
+For example, you have five unreserved kegs at the warehouse and none recorded at a separate taproom. Tapping one at the taproom leaves all five available. Record the keg there while it's still on tap and you have six on hand, but still only five available.
 
 **Common mistake:** treating ATP as a hard limit. ATP can go negative, and confirming an order warns but does not refuse. The real limit arrives at shipping, when the chosen bin and lot must hold the beer.
 

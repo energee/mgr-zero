@@ -16,7 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
+import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, openWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
@@ -30,7 +30,7 @@ export type ShipToOption = { id: string; label: string; country: string; is_defa
 type CartProps = {
   items: CatalogItem[];
   /** portal_brands: the buyer's brands, for each heading's label and reference sheet. */
-  brands?: ShopSnapshot["brands"]; /** portal_schedule: planned batches, for the Pre-order page. */ planned?: ShopSnapshot["planned"]; /** "pre-order" draws the Pre-order page; absent draws Order. The cart is the same on both. */ section?: "pre-order";
+  brands?: ShopSnapshot["brands"]; /** Unreleased brand-weeks for this buyer. */ planned?: ShopSnapshot["planned"]; /** "pre-order" draws the Pre-order page; absent draws Order. The cart is the same on both. */ section?: "pre-order";
   /** portal_release_share and portal_suggested_order: the buyer's limit and usual quantities, for the Pre-order page. */
   share?: ShopSnapshot["share"]; suggested?: ShopSnapshot["suggested"]; /** get_portal_account palletRules, for the pallet line and Fill the pallet. */ palletRules?: ShopSnapshot["palletRules"];
   /** The digest's "Review and submit" link: open with the suggested quantities filled in. */
@@ -54,14 +54,16 @@ const intoView = (node: HTMLDivElement | null) => { node?.scrollIntoView({ block
 
 export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
-  return hydrated ? <ReadyCart {...props} /> : E.info("Loading order recovery…");
+  // Loading another tab's cart remounts this one. A digest link or a reorder fills the first mount only, or it would be added again.
+  const [revision, setRevision] = useState(0);
+  return hydrated ? <ReadyCart key={revision} {...props} autoSuggest={revision === 0 && props.autoSuggest} reorder={revision === 0 ? props.reorder : undefined} reload={() => setRevision(n => n + 1)} /> : E.info("Loading order recovery…");
 }
 /** The names in either list, each once. */
 const either = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
 /** One order of a split cart, quoted for Review. */
 type QuotedOrder = { shipsFrom: string; requestedShipDate: string | null; lines: { skuId: string; qty: number; releaseId?: string }[]; quote: PortalQuote };
 
-function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false }: CartProps) {
+function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false, reload }: CartProps & { reload: () => void }) {
   const router = useRouter();
   const [recovery] = useState(() => {
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
@@ -74,13 +76,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const [draftScope] = useState(() => initial && { ...scope, draft: { id: initial.draftId, version: initial.version } });
   const keepWorking = !initial && !recovery.attempt;
   // Finish a split draft in this tab before reopening the browser's independent new cart.
-  const [{ working, cartStorage }] = useState(() => {
-    if (recovery.attempt) return { working: null, cartStorage: tabCart };
+  const [{ working, shared }] = useState(() => {
+    if (recovery.attempt) return { working: null, shared: null };
     const now = Date.now();
-    if (draftScope) return { working: restoreWorkingCart(browserCart, draftScope, items, shipTos, now), cartStorage: tabCart };
+    if (draftScope) return { working: restoreWorkingCart(browserCart, draftScope, items, shipTos, now), shared: null };
     const remainder = restoreWorkingCart(tabCart, scope, items, shipTos, now);
-    if (remainder) return { working: remainder, cartStorage: tabCart };
-    return { working: restoreWorkingCart(browserCart, scope, items, shipTos, now), cartStorage: browserCart };
+    if (remainder) return { working: remainder, shared: null };
+    const shared = openWorkingCart(browserCart, scope, items, shipTos, now);
+    return { working: shared.working, shared };
   });
   const initialFields = recovery.attempt?.fields ?? initial?.fields;
   /** The buyer's usual quantities for one ship date (absent: the soonest with any), for packages the cart does not hold yet, each on the release it was suggested for. */
@@ -112,6 +115,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   });
   const [fields, setFields] = useState(opening.fields);
   const [qty, setQty] = useState<Record<string, string>>(opening.qty);
+  const [quantityEdit, setQuantityEdit] = useState<{ id: string; value: string } | null>(null);
   // The offer each line orders from: a release id, or "" for packaged stock.
   const [offers, setOffers] = useState<Record<string, string>>(opening.offers);
   // A draft and a kept cart both drop a release that has closed; the buyer is told which lines changed.
@@ -120,6 +124,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
   const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
+  const [review, setReview] = useState(false);
+  // One quote per order the cart becomes (shipGroups), in ship order.
+  const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
+  const [conflict, setConflict] = useState(false);
+  function showConflict() {
+    setReview(false); setQuotes(null); setConflict(true);
+  }
   // Digest prefills and reorders are working-cart changes too: keep them before navigation,
   // without requiring a quantity edit or sending any order request.
   const untouched = useRef(opening.prefilled ? null : { fields, qty, offers, shipWith });
@@ -127,13 +138,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
     const edited = !untouched.current || fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
     untouched.current = { fields, qty, offers, shipWith };
-    if (attempt || !edited) return;
+    if (attempt || conflict || !edited) return;
     const cart = { fields, qty, offers, shipWith };
-    if (keepWorking) saveWorkingCart(cartStorage, scope, cart, items);
+    if (shared) void shared.change(() => shared.save(cart, items), showConflict);
+    else if (keepWorking) saveWorkingCart(tabCart, scope, cart, items);
     // Placing the draft clears draftId (run): what is left of it is then a new cart, not that draft's edits.
     // A page opened on a pending request shows that request's lines, which may not be this draft's.
     else if (draftScope && draftId && !recovery.attempt) saveWorkingCart(browserCart, draftScope, cart, items);
-  }, [keepWorking, recovery, attempt, scope, fields, qty, offers, shipWith, items, cartStorage, draftScope, draftId]);
+  }, [keepWorking, recovery, attempt, conflict, scope, fields, qty, offers, shipWith, items, shared, draftScope, draftId]);
   // The reorder is in the kept cart now. Leaving its address stops a reload or Back from adding it again.
   useEffect(() => {
     if (!opening.reordered) return;
@@ -143,12 +155,28 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const ready = !recovery.error;
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const [review, setReview] = useState(false);
   // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
   const [detailsOpen, setDetailsOpen] = useState(false);
-  // One quote per order the cart becomes (shipGroups), in ship order.
-  const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
+  useEffect(() => {
+    if (!shared || attempt || busy || conflict || typeof window === "undefined") return;
+    const refresh = () => {
+      if (shared.current()) return;
+      if (shared.unsaved) showConflict();
+      else reload();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === shared.key) refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", refresh);
+    // A cached Shop can resume after another route wrote in this same tab.
+    refresh();
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [shared, attempt, busy, conflict, reload]);
   // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
   const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
   const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
@@ -160,7 +188,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   });
   // A release line moves the requested date to its ships-from date at the earliest.
   const requestedShipDate = sentRequestedDate(effectiveRequestedDate(fields.requestedShipDate ?? "", catalog), today);
-  const locked = !ready || busy || attempt !== null;
+  const locked = !ready || busy || attempt !== null || conflict;
   const dateError = requestedDateError(fields.requestedShipDate, today);
   const disabled = cartActionsDisabled({ hasSource: fulfillmentSource !== null, busy: locked, shipToId: fields.shipToId, lineCount: lines?.length ?? 0, pastDate: dateError !== undefined });
   // Shown only when missing input is the whole reason; a missing source, a
@@ -190,11 +218,11 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
    *  response or a reload never drops them and never keeps lines that may
    *  already be ordered. A new cart saves to this browser; a draft's
    *  remainder saves to this tab, so the browser's separate new cart is never
-   *  overwritten (`cartStorage`). */
+   *  overwritten. */
   async function run(purpose: "draft" | "submit") {
     if (inFlight.current || !ready) return;
     if (!attempt && disabled) return;
-    if (!attempt && purpose === "submit" && !quotes) return;
+    if (!attempt && purpose === "submit" && (!quotes || quantityEdit)) return;
     inFlight.current = true;
     setBusy(true); setError(null);
     let active = attempt;
@@ -226,17 +254,27 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         const fromDraft = Boolean(order && draftId && index === 0);
         const keepRest = Object.keys(rest).length > 0;
         const savesDraft = "orderId" in active.input && active.input.orderId === draftScope?.draft.id;
-        id = await executePortalAttempt(active, sessionStorage, command, next => {
+        const request = active;
+        const start = () => ({ response: executePortalAttempt(request, sessionStorage, command, next => {
           active = next; setAttempt(next);
           if ("orderId" in next.input) setDraftId(next.input.orderId ?? null);
           // A retry already has its remainder staged, even after a reload
           // where the exact request only knows about the order in flight.
           if (attempt) return;
           if (keepRest) {
-            saveWorkingCart(cartStorage, scope, { fields, qty: rest, offers, shipWith }, items);
+            const cart = { fields, qty: rest, offers, shipWith };
+            if (shared) shared.save(cart, items);
+            else saveWorkingCart(tabCart, scope, cart, items);
             stagedRest = true;
-          } else if (ownsCart || placed) clearWorkingCart(cartStorage, scope);
-        });
+          } else if (shared) shared.clear();
+          else if (ownsCart || placed) clearWorkingCart(tabCart, scope);
+        }) });
+        const started = shared && !attempt ? await shared.change(start, showConflict) : start();
+        if (!started) {
+          if (placed) { setQty(left); setError(`${plural(placed, "order")} placed; the rest of the cart was not.`); }
+          return;
+        }
+        id = await started.response;
         setAttempt(null); active = null; placed += 1;
         // The brewery has these edits now, saved or ordered.
         if (draftScope && savesDraft) clearWorkingCart(browserCart, draftScope);
@@ -253,6 +291,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         // The next page shows the order; the toast says what just happened to it.
         // It stays twice the default four seconds, so it is still up once that page has loaded.
         toast.success(cartDoneMessage(attempt?.purpose ?? purpose, placed), { duration: 8000 });
+        if (shared) reload();
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
       }
     } catch (err) {
@@ -263,10 +302,12 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         // After an order of a split cart was placed, what is left is a new cart even when it began as a draft.
         try {
           sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
-          if (ownsCart || placed) saveWorkingCart(cartStorage, scope, { fields, qty: left, offers, shipWith }, items);
+          const cart = { fields, qty: left, offers, shipWith };
+          if (shared) await shared.change(() => shared.save(cart, items), showConflict);
+          else if (ownsCart || placed) saveWorkingCart(tabCart, scope, cart, items);
           // A refused first submit leaves the saved draft intact, including its
           // later groups. Do not also expose those groups as a new cart.
-          else if (stagedRest) clearWorkingCart(cartStorage, scope);
+          else if (stagedRest) clearWorkingCart(tabCart, scope);
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
       }
@@ -281,12 +322,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   }
   async function openReview() {
     if (disabled || !lines) return;
+    if (shared && !shared.current()) return showConflict();
     setBusy(true); setError(null);
     try {
       // One quote per order, each priced for its own lines and date.
       const next = await Promise.all(orders.map(async order => ({
         ...order, quote: await command(scope.breweryId, "portal_quote_order", { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines }, crypto.randomUUID(), scope) as PortalQuote,
       })));
+      if (shared && !shared.current()) return showConflict();
       setQuotes(next); setReview(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Order review is unavailable.");
@@ -294,6 +337,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   }
   const feedback = <>
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
+    {conflict && <div ref={intoView} className="scroll-mb-24">
+      {E.info("Your cart changed in another tab. Copy any edits you want to keep before loading the latest cart.", "alert")}
+      {(fields.poNumber || fields.note) && <div className="max-h-32 overflow-y-auto whitespace-pre-wrap wrap-anywhere select-text">
+        {fields.poNumber && E.fld("PO number", fields.poNumber)}
+        {fields.note && E.fld("Note", fields.note)}
+      </div>}
+      <Button type="button" onClick={reload}>Load latest cart</Button>
+    </div>}
     {attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
     {attempt && <Button type="button" disabled={busy} onClick={() => run(attempt.purpose)}>Retry order request</Button>}
@@ -307,7 +358,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   });
   shopModel.subtotal = unavailable.length ? "Unavailable for the pending request" : money(subtotal);
   shopModel.requestedDateError = dateError;
-  const backToEdit = () => { setReview(false); setQuotes(null); };
+  const backToEdit = () => { setReview(false); setQuotes(null); setQuantityEdit(null); };
   // Each quoted order as Review draws it, under the title and with the pallet fit of the order it becomes.
   const reviews = quotes?.map(order => {
     const shipment = shopModel.summary.shipments.find(s => s.key === (order.shipsFrom || "now"));
@@ -360,13 +411,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
         {feedback}
       </>} />
-    <CommandForm open={review && reviews !== null} onOpenChange={open => { setReview(open); if (!open) setQuotes(null); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
+    <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
       footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
-        disabled={disabled} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
+        disabled={disabled || quantityEdit !== null} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
       {reviews?.map(({ order, title, model }, index) => <Fragment key={order.shipsFrom}>
         {reviews.length > 1 ? E.group(title) : null}
-        <ReviewOrderView model={model} locked={locked}
+        <ReviewOrderView model={model} locked={locked} quantityEdit={quantityEdit} onEditQuantity={setQuantityEdit}
           onQuantity={(id, value) => { setQty(prev => ({ ...prev, [id]: value })); backToEdit(); }}
           onChangeDetails={() => { backToEdit(); setDetailsOpen(true); }} messages={index === reviews.length - 1 ? feedback : undefined} />
       </Fragment>)}

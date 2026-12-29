@@ -5,6 +5,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { Button } from "@/components/ui/button";
 import { CellarLossMenu } from "./cellar-loss-menu";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CellarTransferView, CellarTransferFooter } from "@/components/mgr/views/cellar-transfer";
 import { onlyOccupancy, transferReason, transferSubmission, type CellarTransferViewModel, type TransferFields, type TransferOccupancy, type TransferVessel } from "@/lib/mgr/cellar-transfer-view";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -29,7 +30,7 @@ export function CellarTransferForm({ occupancies, vessels, plannedBatches, brand
   });
   const sources = occupancies.filter(o => o.bbl > 0 && (!fromId || o.occupancy_id === fromId));
   const transfer = <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar transfer" trigger={<Button type="button" variant="outline" disabled={disabled} className="flex-1">Transfer</Button>} footer={E.pin(<CellarTransferFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
-    <form id={formId} onSubmit={event => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={event => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
       <CellarTransferView model={model} onChange={patch => setFields(current => ({ ...current, ...patch }))} submitting={form.submitting} footer={null} messages={<CommandFormMessage error={form.error} />} />
     </form>
   </CommandForm>;
