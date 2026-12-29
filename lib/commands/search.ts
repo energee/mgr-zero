@@ -107,13 +107,14 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.lot.label(r), `${(r.brands as { name: string } | null)?.name ?? "lot"} · packaged ${formatDate(r.packaged_on as string)}`, `/compliance/lots/${r.id}`, (r.code as string).toLowerCase() === q.toLowerCase()));
     }
     case "order": {
-      if (doc && n === null) return [];
-      const orders = ctx.db.from(L.order.table).select(`${L.order.select}, po_number`).eq("brewery_id", b);
-      const rows = await unwrap(n === null
-        ? orders.regexIMatch("po_number", prefix).order("order_no", { ascending: false }).limit(LIMIT)
-        : orders.eq("order_no", n)) as Row[];
-      return rows.map(r => hit(r.id as string, L.order.label(r),
-        sentenceCase(r.status as string) + (r.po_number ? ` · PO ${r.po_number}` : ""), `/orders/${r.id}`, n !== null));
+      // A numeric customer PO is text even when it also names an MGR order.
+      const orders = () => ctx.db.from(L.order.table).select(`${L.order.select}, po_number`).eq("brewery_id", b);
+      const [exact, byPo] = await Promise.all([
+        n === null ? [] : unwrap(orders().eq("order_no", n)),
+        unwrap(orders().regexIMatch("po_number", prefix).order("order_no", { ascending: false }).limit(LIMIT)),
+      ]) as [Row[], Row[]];
+      return withExact(exact, byPo).map(r => hit(r.id as string, L.order.label(r),
+        sentenceCase(r.status as string) + (r.po_number ? ` · PO ${r.po_number}` : ""), `/orders/${r.id}`, r.order_no === n));
     }
     case "invoice": {
       if (n === null) return [];
@@ -126,18 +127,19 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.po.label(r), sentenceCase(r.status as string), `/purchase-orders/${r.id}`, true));
     }
     case "batch": {
-      if (doc && (n === null || wordMatch)) return [];
-      const batches = ctx.db.from(L.batch.table).select(`${L.batch.select}, recipe_versions(recipes!inner(name))`).eq("brewery_id", b);
+      type Batch = Row & { recipe_versions: { recipes: { name: string } } | null };
+      const batches = () => ctx.db.from(L.batch.table).select(`${L.batch.select}, recipe_versions(recipes!inner(name))`).eq("brewery_id", b);
       const pattern = quotedRegex(prefix);
-      // Filter the two embeds, then require a matching brand or, only on a brandless batch, a matching recipe.
-      const rows = await unwrap(n === null ? batches
-        .or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" })
-        .regexIMatch("recipe_versions.recipes.name", prefix)
-        .or("brands.not.is.null,and(intended_brand_id.is.null,recipe_versions.not.is.null)")
-        .order("batch_no", { ascending: false }).limit(LIMIT)
-        : batches.eq("batch_no", n)) as (Row & { recipe_versions: { recipes: { name: string } } | null })[];
-      return rows.map(r => hit(r.id as string, L.batch.label(r.brands ? r : { ...r, brands: r.recipe_versions?.recipes }),
-        `planned ${formatDate(r.planned_on as string)}`, `/batches/${r.id}`, n !== null));
+      const [exact, byBeer] = await Promise.all([
+        n === null || wordMatch ? [] : unwrap(batches().eq("batch_no", n)),
+        // Only a batch without an intended brand may match its recipe instead.
+        unwrap(batches().or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" })
+          .regexIMatch("recipe_versions.recipes.name", prefix)
+          .or("brands.not.is.null,and(intended_brand_id.is.null,recipe_versions.not.is.null)")
+          .order("batch_no", { ascending: false }).limit(LIMIT)),
+      ]) as [Batch[], Batch[]];
+      return withExact(exact, byBeer).map(r => hit(r.id as string, L.batch.label(r.brands ? r : { ...r, brands: r.recipe_versions?.recipes }),
+        `planned ${formatDate(r.planned_on as string)}`, `/batches/${r.id}`, r.batch_no === n));
     }
     case "packaging_run": {
       if (n === null) return [];
@@ -193,9 +195,17 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
   }
 }
 
-// Give batches one sort key so the stable sort keeps the query's newest-first order.
-const sortLabel = (hit: SearchHit) => hit.kind === "batch" ? "B-" : hit.label;
-const rankHits = (a: SearchHit, b: SearchHit) => Number(b.exact) - Number(a.exact) || sortLabel(a).localeCompare(sortLabel(b));
+// The exact read is separate so a full page of text matches cannot hide it.
+function withExact<T extends Row>(exact: T[], matches: T[]) {
+  return exact.length ? [exact[0], ...matches.filter(r => r.id !== exact[0].id)] : matches;
+}
+
+function rankHits(a: SearchHit, b: SearchHit) {
+  if (a.exact !== b.exact) return a.exact ? -1 : 1;
+  // A beer can have years of batches. Keep them newest first, after other matching records.
+  if (a.kind === "batch" || b.kind === "batch") return Number(a.kind === "batch") - Number(b.kind === "batch");
+  return a.label.localeCompare(b.label);
+}
 
 defineQuery({
   name: "search_entities",

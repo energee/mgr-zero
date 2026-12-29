@@ -397,8 +397,8 @@ describe("Search view", () => {
   });
 
   it("distinguishes first use from an empty completed search", () => {
-    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, or a document number.");
-    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, or a document number.");
+    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, a customer PO or a document number.");
+    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, a customer PO or a document number.");
   });
 });
 

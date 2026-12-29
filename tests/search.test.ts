@@ -161,13 +161,28 @@ describe("search_entities", () => {
     expect((await search("ORD-0001", adminCtx, ["order"]))[0]).toMatchObject({ exact: true, detail: "Draft · PO PO-1A" });
     expect(await search("po-1", await makeStaffCtx(b.id, "brewer"), ["order"])).toEqual([]);
   });
+  it("lists the exact order before a numeric PO and matches POs beyond the order number range", async () => {
+    const { data, error } = await adminCtx.db.from("orders").select("ship_to_id,from_location_id").eq("id", orderId).single();
+    if (error) throw error;
+    const { order_id } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId: data.ship_to_id, fromLocationId: data.from_location_id,
+      poNumber: "12345678901", lines: [{ skuId, qty: 1 }],
+    }, adminCtx) as { order_id: string };
+    expect((await search("1", salesCtx, ["order"])).map(h => [h.id, h.exact])).toEqual([[orderId, true], [order_id, false]]);
+    expect(await search("12345678901", salesCtx, ["order"])).toEqual([expect.objectContaining({ id: order_id, exact: false })]);
+  });
   it("lists the newest 25 matching batches by brand or alias, with no hits for Sales", async () => {
-    const brand = await ins("brands", { brewery_id: b.id, name: "Harbor Pale", alias: "Local Beacon" });
+    const brand = await ins("brands", { brewery_id: b.id, name: "Harbor Pale", alias: "1842 Beacon" });
+    const format = await ins("formats", { brewery_id: b.id, name: "Harbor keg", basis: "packaged", package_type: "keg", keg_size: "half_bbl", bbl_per_unit: 0.5 });
+    const sku = await ins("skus", { brewery_id: b.id, brand_id: brand.id, format_id: format.id, name: "Harbor Pale keg" });
     const brewer = await makeStaffCtx(b.id, "brewer");
     const batches = await Promise.all(Array.from({ length: 26 }, () =>
       ins<{ id: string; batch_no: number }>("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-11-01", planned_bbl: 10, created_by: brewer.userId })));
     const ids = batches.sort((a, b) => b.batch_no - a.batch_no).slice(0, 25).map(batch => batch.id);
-    for (const q of ["harbor", "Beacon", "pale"]) expect((await search(q, brewer, ["batch"])).map(h => h.id)).toEqual(ids);
+    for (const q of ["harbor", "Beacon", "1842", "pale"]) expect((await search(q, brewer, ["batch"])).map(h => h.id)).toEqual(ids);
+    const mixed = await search("Harbor Pale");
+    expect(mixed).toContainEqual(expect.objectContaining({ id: sku.id, kind: "sku" }));
+    expect(mixed.filter(h => h.kind === "batch").map(h => h.id)).toEqual(ids.slice(0, 24));
     expect(await search("Harbor", salesCtx, ["batch"])).toEqual([]);
   });
   it("matches a recipe name only when the batch has no intended brand", async () => {
