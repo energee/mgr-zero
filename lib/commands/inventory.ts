@@ -256,7 +256,7 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel, each with its unit_price_cents there; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
@@ -281,12 +281,13 @@ defineQuery({
     const sorted = rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const channel = i.saleChannelId;
     if (!channel) return sorted;
-    // sku_prices is the same resolution create_order prices a line with.
-    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id", { count: "exact" })
+    // sku_prices is the same resolution create_order prices a line with. Row security on channel_prices, which it
+    // reads, admits only Admin and Sales, so any other role gets an empty list and no price (tests/pricing.test.ts).
+    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id, unit_price_cents", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("sale_channel_id", channel).eq("active", true)
       .order("sku_id").range(start, start + PAGE_SIZE - 1));
-    const ids = new Set(priced.map(p => p.sku_id));
-    return sorted.filter(sku => ids.has(sku.id));
+    const prices = new Map(priced.map(p => [p.sku_id, p.unit_price_cents]));
+    return sorted.filter(sku => prices.has(sku.id)).map(sku => ({ ...sku, unit_price_cents: prices.get(sku.id) }));
   },
 });
 

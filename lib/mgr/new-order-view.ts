@@ -1,8 +1,13 @@
-// lib/mgr/new-order-view.ts — view-model for the New order sheet.
+// lib/mgr/new-order-view.ts — view-model for the New order sheet, with the
+// price, availability and items estimate a seller reads out before saving.
 import { isPastDay } from "@/lib/date-format";
+import { isCompleteLine } from "@/lib/order-form-rules";
+import { formatSigned } from "./confirm-order-view";
+import { money } from "./money";
+import { orderLineCents } from "./order-view";
 
 export type OrderOption = string | { id: string; label: string };
-export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
+export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; /** orderLineDetail, muted under the SKU. */ detail?: string; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
 
 export type NewOrderViewModel = {
   customers: OrderOption[];
@@ -20,6 +25,8 @@ export type NewOrderViewModel = {
   /** Collected at the brewery, so never put on a route. */
   pickup?: boolean;
   lines: NewOrderLineView[];
+  /** itemsEstimate, beside the save buttons. */
+  itemsEstimate?: string;
   skus?: { id: string; label: string }[];
   kind?: "wholesale" | "taproom_transfer";
   destination?: string;
@@ -28,6 +35,28 @@ export type NewOrderViewModel = {
   customersHref?: string;
   catalogHref?: string;
 };
+
+/** "$48.00 each · 4 available across all locations". The price is left out when the order has none (a transfer).
+ *  `atp` is get_atp, the available count Confirm order shows: a SKU without a row has 0, and the count is left out until it loads. */
+export function orderLineDetail(skuId: string, unitPriceCents?: number, atp?: { sku_id: string; qty: number }[]): string {
+  return [
+    unitPriceCents === undefined ? "" : `${money(unitPriceCents)} each`,
+    atp ? `${formatSigned(Number(atp.find(row => row.sku_id === skuId)?.qty ?? 0))} available across all locations` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+/** The finished lines added up at their unit prices, as the saved draft's Items estimate adds them. Undefined with no
+ *  finished line, or when one has no price: a sum that leaves out a beer would be quoted as the whole order. */
+export function itemsEstimate(lines: { skuId: string; qty: string; unitPriceCents?: number }[]): string | undefined {
+  const finished = lines.filter(isCompleteLine);
+  if (!finished.length) return undefined;
+  let cents = 0;
+  for (const line of finished) {
+    if (line.unitPriceCents === undefined) return undefined;
+    cents += orderLineCents(Number(line.qty), line.unitPriceCents);
+  }
+  return money(cents);
+}
 
 /** A past Requested ship date still saves; the sheet says so rather than saving it silently (#1489). */
 export function pastShipDateWarning(date: string, today?: string): string | undefined {
