@@ -227,6 +227,18 @@ describe("New transfer sheet (inventory-L166, L191, L192)", () => {
     expect(draft("cold")[0].stockNote).toBe("73 on hand in Cold");
   });
 
+  it("puts Remove below each transfer line's picker, quantity and stock note", () => {
+    const lines = model.lines.map((line, i) => ({ ...line, stockNote: `${i + 1} on hand in Cold` }));
+    const markup = html(createElement(NewTransferView, { model: { ...model, lines } }));
+    const rows = markup.split('data-slot="item"').slice(1);
+    expect(rows).toHaveLength(2);
+    rows.forEach((row, i) => {
+      expect(row).toContain(`Line ${i + 1} SKU`);
+      expect(row).toContain(`aria-label="Line ${i + 1} qty"`);
+      expect(row).toMatch(new RegExp(`${i + 1} on hand in Cold.*?>Remove</button>`));
+    });
+  });
+
   it("labels each line's quantity Qty and keeps its line in the accessible name", () => {
     const markup = html(createElement(NewTransferView, { model }));
     expect(markup).toMatch(/<label[^>]*>Qty<\/label>/);
