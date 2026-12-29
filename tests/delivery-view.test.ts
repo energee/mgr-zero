@@ -19,7 +19,7 @@ import { RoutesView } from "../components/mgr/views/routes";
 import {
   confirmDeliveryStop1, driverRouteA, returnRouteA, routeAPlan, routesDriver,
 } from "./fixtures/delivery";
-import { routePlanEdited, toggleRouteStop, type RoutePlan } from "../lib/mgr/route-view";
+import { moveRouteStop, routePlanEdited, toggleRouteStop, type RoutePlan } from "../lib/mgr/route-view";
 import { workHrefsFor } from "../components/mgr/work-tabs";
 import { routeNext, toRoutesViewProps } from "../lib/mgr/routes-view";
 import { driverLabel, driverOptions } from "../app/(app)/routes/labels";
@@ -84,7 +84,6 @@ describe("Routes", () => {
   it("capitalizes the stop and document states (#1486)", () => {
     // A picked transfer has not shipped, so a waiting document never says it has. An On delivery order adds that it is not invoiced.
     expect(src("app/(app)/routes/page.tsx")).toContain('"No route yet"');
-    expect(src("app/(app)/routes/route-form.tsx")).toContain('"On this route" : "No route yet"');
     expect(htmlOf(createElement(DriverRouteView, { model: returnRouteA }))).toMatch(/>Done</);
   });
 
@@ -157,11 +156,25 @@ describe("Routes", () => {
 });
 
 describe("Route", () => {
-  it("keeps stop selection immutable and numbers new stops after the highest selected one", () => {
-    const selected = { a: 2, b: 5 };
-    expect(toggleRouteStop(selected, "c", true)).toEqual({ a: 2, b: 5, c: 6 });
-    expect(toggleRouteStop(selected, "a", false)).toEqual({ b: 5 });
-    expect(selected).toEqual({ a: 2, b: 5 });
+  it("appends, moves and removes stops in driving order without leaving gaps or collisions", () => {
+    const selected = { b: 5, a: 2 };
+    const added = toggleRouteStop(selected, "c", true);
+    expect(added).toEqual({ a: 1, b: 2, c: 3 });
+    const moved = moveRouteStop(added, 2, -1);
+    expect(moved).toEqual({ a: 1, c: 2, b: 3 });
+    expect(toggleRouteStop(moved, "a", false)).toEqual({ c: 1, b: 2 });
+    expect(moveRouteStop(moved, 0, 1)).toEqual({ c: 1, a: 2, b: 3 });
+    expect(selected).toEqual({ b: 5, a: 2 });
+  });
+  it("lists the chosen stops first with named arrows and the load still visible", () => {
+    const model = { ...routeAPlan, selection: { s3: 1, s2: 2 } };
+    const html = htmlOf(createElement(RouteView, { model }));
+    expect(html.indexOf("TRF-0004")).toBeLessThan(html.indexOf("ORD-0233"));
+    expect(html.indexOf("ORD-0233")).toBeLessThan(html.indexOf("ORD-0231"));
+    expect(html).toContain('aria-label="Move TRF-0004 · Storage down"');
+    expect(html).toContain('aria-label="Move ORD-0233 · Al’s Bar · Dock up"');
+    expect(html).toContain("2 cases, 1 keg");
+    expect(html).not.toContain("Stop number for");
   });
   it("knows a plan that differs from the one last saved, whatever order its stops were ticked in", () => {
     const saved = { date: "2026-10-27", driverId: "u1", vehicle: "Van 1", name: "", selection: { a: 1, b: 2 } };
@@ -183,7 +196,7 @@ describe("Route", () => {
     const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, savedDriverId: null, stops: [{ key: "s1", title: "Delivered stop", detail: "delivered", locked: true }] }, error: "Plan changed" }));
     expect(html).toContain("Plan changed");
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
-    expect(html).toMatch(/<input[^>]*type="number"[^>]*disabled/);
+    expect(html).not.toContain("Move Delivered stop");
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
     expect(html).toContain("Assign a driver and save before departing");
     const empty = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {} } }));

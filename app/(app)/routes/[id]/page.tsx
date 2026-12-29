@@ -13,12 +13,12 @@ import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { formatTime } from "@/lib/time-window";
 import { deliveryOutcomeLabel } from "@/lib/mgr/order-status";
-import { driverLabel, routeTitle, type RouteList } from "../labels";
+import { driverLabel, routeAddition, routeTitle, type RouteList } from "../labels";
 import { RouteForm } from "../route-form";
 import { ReturnRoute } from "../route-run";
 import { cache } from "react";
 import { orNotFound } from "@/lib/mgr/not-found";
-import { driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
+import { canPlanRoute, driverBlock, routeReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 
 const getRouteData = cache(async function getRouteData(id: string) {
   if (!isUuid(id)) notFound();
@@ -36,15 +36,19 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: routeTitle(route) };
 }
 
-export default async function RoutePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RoutePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ add?: string }> }) {
   const { id } = await params;
   const { brewery, ctx, list, route } = await getRouteData(id);
   if (!route.departed_at) {
     const candidates = [
-      ...route.stops.map((s) => ({ id: (s.shipment_id ?? s.stock_transfer_id)!, label: s.label, kind: s.shipment_id ? "shipment" as const : "transfer" as const })),
+      ...route.stops.map((s) => ({ id: (s.shipment_id ?? s.stock_transfer_id)!, label: s.label, detail: s.detail ?? "", kind: s.shipment_id ? "shipment" as const : "transfer" as const })),
       ...list.unassigned,
     ];
-    return <RouteForm key={route.id} route={route} candidates={candidates} drivers={list.drivers} today={list.today} actor={{ userId: ctx.userId, roles: ctx.roles }} />;
+    // Saving assigns the document. Keep the same form (including an open departure sheet)
+    // on that refresh, but reopen it when a different Add to route link is followed.
+    const requested = (await searchParams)?.add;
+    const add = canPlanRoute(ctx) ? routeAddition(list, requested) : undefined;
+    return <RouteForm key={`${route.id}:${requested ?? ""}`} route={route} add={add} candidates={candidates} drivers={list.drivers} today={list.today} actor={{ userId: ctx.userId, roles: ctx.roles }} />;
   }
   const openStops = route.stops.filter((s) => !s.delivered_at);
   const next = openStops[0];
@@ -70,7 +74,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.invoice_timing) : undefined,
             };
           }
-          return { ...stop, next: s === next, deliverHref: canDeliver ? `/work/deliveries/${s.id}` : undefined };
+          return { ...stop, detail: s.detail, next: s === next, deliverHref: canDeliver ? `/work/deliveries/${s.id}` : undefined };
         }),
       }}
       action={action}

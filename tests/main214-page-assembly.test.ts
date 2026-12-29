@@ -77,6 +77,7 @@ import LocationPage from "@/app/(app)/locations/[id]/page";
 import InventoryPage from "@/app/(app)/inventory/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
+import NewRoutePage from "@/app/(app)/routes/new/page";
 import RecipesPage from "@/app/(app)/recipes/page";
 import VendorsPage from "@/app/(app)/vendors/page";
 import MaterialsPage from "@/app/(app)/materials/page";
@@ -358,6 +359,15 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · sam@example.test");
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
+});
+it("offers only planned routes for an order still waiting for assignment", async () => {
+  const open = (add: string) => NewRoutePage({ searchParams: Promise.resolve({ add }) });
+  const html = render(await open("deferred"));
+  expect(html).toContain('href="/routes/planned?add=deferred"');
+  expect(html).toContain("North loop · Sep 11, 2026");
+  expect(html).toContain("sam@example.test");
+  expect(html).not.toMatch(/href="\/routes\/(gone|done)\?/);
+  expect(render(await open("already-routed"))).not.toContain("North loop");
 });
 it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
   const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");

@@ -18,16 +18,25 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => acti
 vi.mock("@/components/mgr/views/route", () => ({ RouteView: (props: typeof view.props) => { view.props = props; return null; } }));
 import { RouteForm } from "@/app/(app)/routes/route-form";
 
-const candidates = [{ id: "sh-1", label: "ORD-0001 · Ridgeline", kind: "shipment" as const }];
+const candidates = [{ id: "sh-1", label: "ORD-0001 · Ridgeline", detail: "2 cases", kind: "shipment" as const }];
 const render = (add?: string) => renderToStaticMarkup(createElement(RouteForm, { route: null, candidates, drivers: [], today: "2026-10-27", add }));
 
 beforeEach(() => { action.run.mockReset(); router.push.mockReset(); toast.mockReset(); });
 
-it("preselects ?add only when it is among the candidates", () => {
-  render("sh-1");
-  expect(view.props.model.selection).toEqual({ "sh-1": 1 });
-  render("not-a-candidate");
-  expect(view.props.model.selection).toEqual({});
+it("appends an unassigned order without treating it as already saved", () => {
+  const route = {
+    id: "route-9", name: "North loop", delivery_date: "2026-10-28", driver_user_id: "u1", driver_email: "driver@example.test",
+    vehicle: "Van 1", note: null, departed_at: null, returned_at: null,
+    stops: [{ id: "stop", route_id: "route-9", label: "First", shipment_id: "prior", stock_transfer_id: null, stop_no: 1, delivered_at: null, invoice_timing: null }],
+  };
+  renderToStaticMarkup(createElement(RouteForm, { route, candidates: [{ id: "prior", label: "First", kind: "shipment", detail: "1 keg" }, ...candidates],
+    drivers: [], today: "2026-10-27", add: "sh-1" }));
+  expect(view.props.model).toMatchObject({ edited: true, selection: { prior: 1, "sh-1": 2 }, confirmDepartureDate: "2026-10-28" });
+  expect(action.run).not.toHaveBeenCalled();
+  view.props.onSave();
+  expect(action.run).toHaveBeenCalledWith("save_route", expect.objectContaining({
+    id: "route-9", stops: [{ shipmentId: "prior", stopNo: 1 }, { shipmentId: "sh-1", stopNo: 2 }],
+  }), expect.any(Function));
 });
 
 it("opens the new route after its first save", () => {
