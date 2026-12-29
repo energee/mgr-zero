@@ -11,6 +11,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { E } from "@/components/mgr/e";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CellarAdditionView, CellarAdditionFooter } from "@/components/mgr/views/cellar-addition";
 import { additionPreview, additionReason, type AdditionLot, type AdditionMaterial, type AdditionStage } from "@/lib/mgr/cellar-addition-view";
 import type { TransferOccupancy } from "@/lib/mgr/cellar-transfer-view";
@@ -36,7 +37,7 @@ export function CellarAdditionForm({ occupancies, materials, lotsByMaterial, tod
     onSuccess: () => toast.success("Addition recorded"),
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar addition" trigger={E.btn("Addition", disabled ? "g disabled" : "g")} footer={E.pin(<CellarAdditionFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
-    <form id={formId} onSubmit={(event) => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={(event) => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
       <CellarAdditionView model={model} onChange={(patch) => setFields((current) => ({ ...current, ...patch }))} submitting={form.submitting} footer={null} messages={<CommandFormMessage error={form.error} />} />
     </form>
   </CommandForm>;
