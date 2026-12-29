@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addReorder, cartLines, reconcilePortalOrder, reorderFrom, restorePortalAttempt, storePortalAttempt, portalAttemptKey } from "@/lib/portal-cart";
+import { addReorder, cartLines, reconcilePortalOrder, reorderFrom, reorderNotice, restorePortalAttempt, storePortalAttempt, portalAttemptKey } from "@/lib/portal-cart";
 const id = "11111111-1111-4111-8111-111111111111";
 const scope = { actorId: id, customerId: id, breweryId: id };
 const fields = { shipToId: id, poNumber: "", note: "", requestedShipDate: null, lines: [{ skuId: id, qty: 2 }] };
@@ -25,7 +25,14 @@ describe("portal continuity", () => {
     expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5 });
     expect(addReorder(once, lines)).toEqual({ ...once, added: 0 });
     // A quantity still being corrected stays for the buyer to fix.
-    expect(addReorder({ qty: { pils: "x" }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: "x" }, added: 0 });
+    for (const typed of ["x", "1.5"]) expect(addReorder({ qty: { pils: typed }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: typed }, added: 0 });
+    // A cleared box orders none.
+    expect(addReorder({ qty: { pils: "" }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: "4" }, added: 4 });
+  });
+  it("does not say everything is in the cart when some of the order can no longer be ordered (#2515)", () => {
+    const reorder = { orderNo: "ORD-0005", lines: [{}], removed: [] as string[] };
+    expect(reorderNotice(reorder, 0)).toBe("Everything from ORD-0005 is already in your cart.");
+    expect(reorderNotice({ ...reorder, removed: ["Old lager"] }, 0)).toBe("Everything you can still order from ORD-0005 is already in your cart.");
   });
   it("gives a draft a new version when its order changes, not when something on it is renamed (#2515)", () => {
     const line = { sku_id: id, qty_ordered: 2, release_id: null, skus: { name: "Pils" } };

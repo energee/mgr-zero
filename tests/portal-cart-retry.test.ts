@@ -207,6 +207,10 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     const notice = (input: ComponentProps<typeof Cart>) => find(render(input).tree, p => p.children === "None of these can be ordered now: Old lager.");
     expect(notice(gone)).toBeTruthy();
     expect(notice(cart)).toBeTruthy();
+    // A cart whose last beer was taken out holds nothing to review either.
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "0" } }, items);
+    hooks.values = []; hooks.effects = [];
+    expect(notice(gone)).toBeTruthy();
     expect(transport.toast).not.toHaveBeenCalled();
   });
 

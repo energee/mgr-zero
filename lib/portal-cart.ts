@@ -209,10 +209,11 @@ export function reorderFrom(saved: PortalSavedOrder, items: { skuId: string }[],
 }
 /** Adds a reorder's lines to the cart (#2515). A package in both keeps the larger quantity, so adding the same
  *  order twice changes nothing. A package the buyer had taken out orders from the current offers, not from the
- *  release it was on. `added` counts units, as the cart's own total does. */
+ *  release it was on. A typed quantity the cart refuses, such as 1.5, stays for the buyer to correct.
+ *  `added` counts units, as the cart's own total does. */
 export function addReorder(cart: { qty: Record<string, string>; offers: Record<string, string> }, lines: { skuId: string; qty: number }[]) {
   const inCart = (skuId: string) => Number(cart.qty[skuId] ?? 0);
-  const raised = lines.filter(l => l.qty > inCart(l.skuId));
+  const raised = lines.filter(l => !cartQtyError(cart.qty[l.skuId] ?? "") && l.qty > inCart(l.skuId));
   const returning = new Set(raised.filter(l => inCart(l.skuId) === 0).map(l => l.skuId));
   return {
     qty: { ...cart.qty, ...Object.fromEntries(raised.map(l => [l.skuId, String(l.qty)])) },
@@ -221,9 +222,9 @@ export function addReorder(cart: { qty: Record<string, string>; offers: Record<s
   };
 }
 /** What the buyer is told once a reorder is in the cart; null when none of it can be ordered, which the cart says itself. */
-export function reorderNotice(reorder: { orderNo: string; lines: unknown[] }, added: number): string | null {
+export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, added: number): string | null {
   if (!reorder.lines.length) return null;
-  if (!added) return `Everything from ${reorder.orderNo} is already in your cart.`;
+  if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
   return `Added ${plural(added, "item")} from ${reorder.orderNo}.`;
 }
 /** Changes when what the draft orders changes, and not when a beer or address on it is renamed. */

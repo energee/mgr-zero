@@ -345,7 +345,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       messages={<>
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* A cart that kept nothing has no remaining quantities to review. */}
-        {opening.removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${opening.removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${opening.removed.join(", ")}.`, "alert") : null}
+        {opening.removed.length ? E.info(cartLines(opening.qty)?.length === 0 ? `None of these can be ordered now: ${opening.removed.join(", ")}.` : `Removed unavailable or unpriced items: ${opening.removed.join(", ")}. Review the remaining quantities.`, "alert") : null}
         {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
         {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
