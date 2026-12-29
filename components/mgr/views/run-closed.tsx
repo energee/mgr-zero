@@ -47,6 +47,18 @@ export function RunClosedView({
           </section>)}</div>
         </> : E.info("No outputs recorded.")}
       </> : null}
+      {model.countHistory?.length ? <>
+        {E.ttl("Count history")}
+        {model.countHistory.map(record => <section key={record.id} className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+          {E.fld("Corrected", formatDate(record.created_at, model.timeZone))}
+          {E.fld("Reason", record.reason)}
+          {E.fld("Barrels drawn · before → after", `${bblExact(record.previous_bbl_drawn, 3)} → ${bblExact(record.replacement_bbl_drawn, 3)}`)}
+          {record.previous_outputs.map(previous => <div key={previous.sku_id}>
+            {E.fld(`${model.outputs?.find(output => output.sku_id === previous.sku_id)?.sku_name ?? previous.sku_id} · before → after`,
+              `${previous.qty_actual.toLocaleString("en-US")} → ${(record.replacement_outputs.find(output => output.sku_id === previous.sku_id)?.qty_actual ?? 0).toLocaleString("en-US")}`)}
+          </div>)}
+        </section>)}
+      </> : null}
       {model.records ? <PackagingMaterialHistory records={model.records} timeZone={model.timeZone} /> : null}
       {model.correction ? <PackagingMaterialCorrection {...model.correction} /> : null}
       {action}
