@@ -4,7 +4,7 @@
 // the right is what saves on its own (Sells as, compliance sheets and saved
 // COLA labels, each a thumbnail that opens). Save brand is pinned under both
 // columns so it stays in view. Sells as is one switch per packaged format (on means the
-// brand sells it: an active SKU) and says whether portal buyers can order it, then the packages inside the switched-on
+// brand sells it: an active SKU) and says whether portal buyers see it, then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
 // badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU

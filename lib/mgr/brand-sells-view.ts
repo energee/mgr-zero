@@ -5,7 +5,7 @@
 // group's pours, each with its prices. sellsAsCommand turns a switch into
 // create_sku or update_sku; pours and prices are edited on /pricing.
 // list_releases({ open: true }) adds each SKU's open portal releases under its row.
-// Each row also says whether portal buyers can order it (#2517), the rule portal_catalog
+// Each row also says whether portal buyers see it (#2517), the rule portal_catalog
 // applies: a price on their sale channel, and stock ordering on or an open release.
 import { money } from "./money";
 import { releaseRowView, type ReleaseRow } from "./release-view";
@@ -21,7 +21,7 @@ export type SellsAsRow = {
   skuId?: string;
   /** "DTC $22.00 · Wholesale $18.00", or "Unpriced". */
   prices: string;
-  /** Whether a portal buyer on a priced sale channel can order it. The row shows it only while `on`. */
+  /** Whether a portal buyer on a priced sale channel sees it; a sold-out release still shows. The row shows it only while `on`. */
   portal: "On the portal" | "Not on the portal";
   /** Set on a keg SKU with no pool. The row shows it only while `on`, which a tap on the switch changes at once. */
   warning?: string;

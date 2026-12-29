@@ -439,7 +439,12 @@ Water profiles cannot currently be deleted or archived. Use **Edit** to correct 
 
 A saved brand's page has **Sells as** at the top of its right column. It lists every packaged format with a switch and its price on each sale channel for the beer's price group, such as *DTC $22.00 · Wholesale $18.00*. A row reads **Unpriced** when no channel has a price for it, and every row does when the brand has no price group. Admin and Sales can flip the switches.
 
-A switched-on row also says whether wholesale buyers see the package. **On the portal** means buyers on a [sale channel](#channels) with a price see it, even when none is in stock. They can order it unless its only offer is a [release](#releases) that is sold out. To keep a new beer off the portal until launch, switch off **Orderable from stock** in **Edit SKU** before you price it. To take a package off later, also withdraw any open release. **Not on the portal** means the package has no price for wholesale buyers, or **Orderable from stock** is off and it has no open release. A Taproom price does not count, although a customer account you put on the Taproom channel would still see the package.
+A switched-on row also says whether the package is on the buyers' portal:
+
+- **On the portal**: buyers on a [sale channel](#channels) with a price see it, even when none is in stock. Any channel except Taproom counts, so check the prices on the row: Wholesale buyers do not see a package priced only on DTC. When its only offer is a [release](#releases), a customer with a **Release delay** sees it later, and nobody can order it once the release is sold out.
+- **Not on the portal**: no channel except Taproom has a price for it, or **Orderable from stock** is off and it has no open release. A customer account you put on the Taproom channel would still see a package priced there.
+
+To keep a new beer off the portal until launch, switch off **Orderable from stock** in **Edit SKU** before you price it. To take a package off later, also withdraw any open release.
 
 1. Open the brand from **Catalog**.
 2. Under **Sells as**, turn on the switch for a format, such as **Case**. The first time, MGR creates the SKU, named *Brand · Format*, with no UPC and no keg pool. The SKU is then available in inventory, pricing, and order forms.
