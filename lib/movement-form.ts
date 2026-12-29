@@ -18,10 +18,10 @@ export const MOVEMENT_KIND_LABELS = MOVEMENT_TYPES.map(sentenceCase);
 export const MOVEMENT_TYPE_HELP: Record<(typeof MOVEMENT_TYPES)[number], string> = {
   opening_balance: "Initial stock when you start MGR",
   production_in: "Finished beer in from production",
-  adjustment: "Difference found by a verified physical count",
+  adjustment: "Difference found by a verified physical count, including missing stock",
   depletion: "Taproom sale or consumption",
   destruction: "Beer you meant to destroy",
-  loss: "Beer broken, spilled or missing",
+  loss: "Beer lost to breakage or a spill",
   sample: "Beer pulled as a sample",
   festival_removal: "Beer pulled for a festival",
   return_in: "Sellable beer back into inventory",
