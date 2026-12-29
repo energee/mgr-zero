@@ -2,12 +2,13 @@
 // at the schema (a 400 the outbox treats as permanent), not overflow the
 // numeric columns into a 500 the outbox retries forever. The form carries the
 // same bounds so the browser stops the value before it is queued.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fermentationReadingInput, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
-import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { correctionValues, latestReadingTime, readingCorrection, readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { parseGravity } from "@/lib/mgr/gravity-unit";
 
 const noTemp = { occupancyId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", at: "2026-09-23T12:00:00.000Z" };
@@ -107,5 +108,28 @@ describe("fermentation reading bounds (#468)", () => {
     expect(input).toContain('aria-invalid="true"');
     expect(input).toContain('aria-describedby="fr-ph-error"');
     expect(html).toContain('id="fr-ph-error"');
+  });
+});
+
+describe("the observed time of a reading (#2735)", () => {
+  const values = { observedAt: "2026-12-29T14:30:00", tempF: "66", gravity: "", ph: "" };
+  const latest = "2026-12-29T14:10:00";
+  it("cannot be in the future: the field says so and saving is withheld", () => {
+    const refused = readingValidation(values, "plato", latest);
+    expect(refused.errors.observedAt).toBe("Enter a time that is not in the future.");
+    expect(refused.reason).toBe("Still needed: an observation time that is not in the future.");
+    expect(refused.measurements).toBeNull();
+    // A picker leaves the seconds off.
+    expect(readingValidation({ ...values, observedAt: "2026-12-29T14:10" }, "plato", latest).reason).toBeNull();
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", identity: { vessel: "FV3" }, latest, values: { ...values, note: "" } }));
+    expect(html).toContain("Enter a time that is not in the future.");
+  });
+  it("allows ten minutes for a fast device clock, in the brewery's time", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-29T19:00:00Z") });
+    try { expect(latestReadingTime("America/New_York")).toBe(latest); } finally { vi.useRealTimers(); }
+  });
+  it("does not stop the correction of a reading already dated ahead", () => {
+    const reading = { id: "r", at: "2999-01-01T00:00:00Z", temp_f: 66, gravity_plato: 12, ph: null, note: null } as VesselReading;
+    expect(readingCorrection({ ...correctionValues(reading, "plato"), tempF: "67" }, reading, "plato")).toMatchObject({ reason: null, replacement: { tempF: 67 } });
   });
 });

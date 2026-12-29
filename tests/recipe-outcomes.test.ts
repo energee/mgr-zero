@@ -194,9 +194,9 @@ describe("get_recipe_outcomes by tank", () => {
   const potential = (55 * 37) / 31;
   let rows: RecipeOutcome[];
   const tanks: string[] = [], stillSplit: string[] = [];
-  /** Moves `volumeBbl` from a tank stay into a new tank, and answers the stay it opened there. */
-  const transfer = async (fromOccupancyId: string, volumeBbl: number) =>
-    ((await runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId: await tank(), volumeBbl }, brewer)) as { to_occupancy: { id: string } }).to_occupancy.id;
+  /** Moves `volumeBbl` from a tank stay into a new tank on that day, and answers the stay it opened there. */
+  const transfer = async (fromOccupancyId: string, volumeBbl: number, transferredOn: string) =>
+    ((await runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId: await tank(), volumeBbl, transferredOn }, brewer)) as { to_occupancy: { id: string } }).to_occupancy.id;
 
   beforeAll(async () => {
     const recipe = await createRecipe("Outcome split");
@@ -209,7 +209,7 @@ describe("get_recipe_outcomes by tank", () => {
     // Taken on the batch at knockout, before the split: it names no tank.
     await reading(ids.split, "2026-10-05", 14.2);
     await tankReading(first.occupancy.id, "2026-10-06", 14);
-    const moved = await transfer(first.occupancy.id, 10);
+    const moved = await transfer(first.occupancy.id, 10, "2026-10-07");
     tanks.push(`FV ${vesselNo}`);
     await tankReading(moved, "2026-10-07", 13.8);
     await tankReading(first.occupancy.id, "2026-10-12", 3.4);
@@ -221,7 +221,7 @@ describe("get_recipe_outcomes by tank", () => {
     const kept = await brewDay(ids.stillSplit, await tank(), 20, "2026-10-18");
     stillSplit.push(`FV ${vesselNo}`);
     await tankReading(kept.occupancy.id, "2026-10-19", 13.9);
-    await tankReading(await transfer(kept.occupancy.id, 8), "2026-10-20", 13.7);
+    await tankReading(await transfer(kept.occupancy.id, 8, "2026-10-20"), "2026-10-20", 13.7);
     stillSplit.push(`FV ${vesselNo}`);
 
     // A fermenter-to-brite handoff: the whole batch moves, so the first tank's stay ends as the second's begins.
@@ -229,7 +229,7 @@ describe("get_recipe_outcomes by tank", () => {
     const fermenter = await brewDay(ids.handoff, await tank(), 10, "2026-10-15");
     await tankReading(fermenter.occupancy.id, "2026-10-16", 14.1);
     await tankReading(fermenter.occupancy.id, "2026-10-22", 4.2);
-    const brite = await transfer(fermenter.occupancy.id, 10);
+    const brite = await transfer(fermenter.occupancy.id, 10, "2026-10-23");
     await tankReading(brite, "2026-10-24", 3.6);
     await tankReading(brite, "2026-10-26", 3.5);
 

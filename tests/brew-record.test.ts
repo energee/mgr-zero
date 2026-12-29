@@ -33,7 +33,8 @@ describe("starting gravity", () => {
     };
     const occupancyId = brew.occupancy.id;
     const at = new Date(Date.parse(brew.record.created_at) + 16 * 3_600_000).toISOString();
-    await runCommand("record_fermentation_reading", { occupancyId, at, gravityPlato: 12.4 }, f.brewer);
+    // Written as a row: the command takes no reading from tomorrow.
+    await ins("fermentation_readings", { brewery_id: f.brewer.breweryId, batch_id: f.input.batchId, occupancy_id: occupancyId, at, gravity_plato: 12.4, created_by: f.brewer.userId });
     const [batch] = await runCommand("list_batches", { readings: true }, f.brewer) as BatchListRow[];
     const recent = batch.active_occupancies[0].recent_gravity;
     expect(recent).toMatchObject([{ gravity_plato: 12.4 }, { at: brew.record.created_at, gravity_plato: 12.5 }]);

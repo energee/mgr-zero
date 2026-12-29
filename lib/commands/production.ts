@@ -1169,7 +1169,7 @@ defineCommand({
 // occupancy takes none at all, and neither does a live closed batch.
 defineCommand({
   name: "record_fermentation_reading",
-  description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); this is the only current operation eligible for exact offline replay",
+  description: "Log one timestamped fermentation reading against an open occupancy, a brewed batch, or both (the occupancy must hold the batch); at cannot be in the future or, on an occupancy, before the day it took the beer; this is the only current operation eligible for exact offline replay",
   compensation: "Correct or void it with void_fermentation_reading; both keep the original in the log.",
   input: fermentationReadingInput,
   roles: [...fermentationReadingOfflinePolicy.roles],
