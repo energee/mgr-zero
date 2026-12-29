@@ -9,7 +9,7 @@
 // Create transfer opens the new transfer's detail page.
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
@@ -24,7 +24,7 @@ type Bin = { id: string; location_id: string; name: string };
 type Line = { skuId: string; qty: string };
 
 /** `onHand` is get_bin_on_hand: picking From starts on the bin there holding the most of one SKU. */
-export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string }[]; onHand: { location_id: string; bin_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
+export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string }[]; onHand: { location_id: string; bin_id: string; sku_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
   const router = useRouter();
   const [fromId, setFromId] = useState("");
   const [toId, setToId] = useState("");
@@ -44,6 +44,12 @@ export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoO
   const reason = newTransferReason({ fromId, toId, fromBinId: fromBin, toBinId: toBin, lines });
   const fromBins = bins.filter(bin => bin.location_id === fromId);
   const toBins = bins.filter(bin => bin.location_id === toId);
+  const stock = useMemo(() => {
+    if (!fromBin) return;
+    const bySku = new Map<string, number>();
+    for (const row of onHand) if (row.bin_id === fromBin) bySku.set(row.sku_id, Number(row.qty));
+    return bySku;
+  }, [fromBin, onHand]);
   const model = {
     from: locations.find(location => location.id === fromId)?.name ?? "",
     fromOptions: locations.map(location => location.name),
@@ -55,7 +61,10 @@ export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoO
     toBinOptions: toBins.map(bin => bin.name),
     skuOptions: skus.map(sku => ({ value: sku.id, label: sku.label })),
     skusHref,
-    lines: lines.map(line => ({ sku: line.skuId, title: skus.find(sku => sku.id === line.skuId)?.label ?? "", qty: line.qty })),
+    lines: lines.map(line => ({
+      sku: line.skuId, title: skus.find(sku => sku.id === line.skuId)?.label ?? "", qty: line.qty,
+      onHand: stock && line.skuId ? stock.get(line.skuId) ?? 0 : undefined,
+    })),
   };
   return (
     <CommandForm open={form.open} onOpenChange={open => { form.setOpen(open); router.replace(open ? "/transfers?newTransfer=1" : "/transfers", { scroll: false }); }} title="New transfer" trigger={<Button size="sm">New transfer</Button>}>

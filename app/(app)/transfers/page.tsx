@@ -17,7 +17,7 @@ import { navTitle } from "@/lib/mgr/nav";
 
 export const metadata = { title: navTitle("/transfers") };
 
-type Transfer = { id: string; transfer_no: number | null; status: string; from_location_id: string; to_location_id: string; stock_transfer_lines: { id: string }[] };
+type Transfer = { id: string; transfer_no: number | null; status: string; created_at: string; received_at: string | null; from_location_id: string; to_location_id: string; stock_transfer_lines: { sku_id: string | null }[] };
 type Location = { id: string; name: string; uses: string[] };
 type Bin = { id: string; location_id: string; name: string };
 type Sku = { id: string; name: string; brands: { name: string } | null };
@@ -29,23 +29,30 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const [transfers, locations, bins, skus, onHand] = (await Promise.all([
     runCommand("list_stock_transfers", {}, ctx), runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx), runCommand("list_skus", {}, ctx),
     runCommand("get_bin_on_hand", {}, ctx),
-  ])) as [Transfer[], Location[], Bin[], Sku[], { location_id: string; bin_id: string; qty: string }[]];
+  ])) as [Transfer[], Location[], Bin[], Sku[], { location_id: string; bin_id: string; sku_id: string; qty: string }[]];
+  const skuOptions = skus.map(s => ({ id: s.id, label: skuLabel(s) }));
+  const skuById = new Map(skuOptions.map(s => [s.id, s.label]));
   const locationById = new Map(locations.map((l) => [l.id, l.name]));
   const locName = (id: string) => locationById.get(id) ?? "—";
   return (
     <TransfersView
       model={toTransfersViewProps({
         roles: ctx.roles,
+        timeZone: brewery.timeZone,
         transfers: transfers.map((t) => ({
           id: t.id,
           transfer_no: t.transfer_no,
           status: t.status,
+          created_at: t.created_at,
+          received_at: t.received_at,
+          sku: t.stock_transfer_lines.length === 1 && t.stock_transfer_lines[0].sku_id
+            ? skuById.get(t.stock_transfer_lines[0].sku_id) : undefined,
           from_name: locName(t.from_location_id),
           to_name: locName(t.to_location_id),
           line_count: t.stock_transfer_lines.length,
         })),
       })}
-      createAction={canRun(ctx, "create_stock_transfer") ? <NewTransferForm autoOpen={newTransfer === "1"} locations={locations} bins={bins} skus={skus.map((s) => ({ id: s.id, label: skuLabel(s) }))} onHand={onHand} skusHref={canRun(ctx, "create_sku") ? "/catalog" : null} /> : null}
+      createAction={canRun(ctx, "create_stock_transfer") ? <NewTransferForm autoOpen={newTransfer === "1"} locations={locations} bins={bins} skus={skuOptions} onHand={onHand} skusHref={canRun(ctx, "create_sku") ? "/catalog" : null} /> : null}
       workHrefs={workHrefsFor(brewery.roles)}
       linkRows
     />

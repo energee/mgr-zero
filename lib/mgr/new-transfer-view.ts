@@ -6,7 +6,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { isBlankLine, isCompleteLine, orderLineErrors } from "@/lib/order-form-rules";
 // Live create stays new-transfer-form.tsx: E.pick / E.stq are not a controlled CommandForm.
 /** sku is the picked option's value (the live form's SKU id); title is its label. */
-export type NewTransferLineView = { sku?: string; title: string; qty: number | string };
+export type NewTransferLineView = { sku?: string; title: string; qty: number | string; onHand?: number };
 
 export type NewTransferViewModel = {
   /** Where SKUs are made, for a user who may make one (create_sku). null when
