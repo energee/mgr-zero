@@ -23,7 +23,8 @@ import { isUuid } from "@/lib/uuid";
 // Admin and Brewer can pick its recipe the same way.
 // Its reading log (ReadingHistory, every tank it was in) sits under a recorded batch, each reading with Correct:
 // a completed batch is in no tank, so this is where its gravity is fixed.
-// Its additions after knockout (BatchAdditions, every tank it was in) sit above that log.
+// Its transfers (BatchTransfers, between its tanks and to or from other batches) and its
+// additions after knockout (BatchAdditions, every tank it was in) sit above that log.
 // Late packaging sits under a recorded batch: its released tanks awaiting counts
 // and the losses found packages can reduce. With no tank left to hold it, or
 // split over several (each linked to its own page), Complete batch sits among
@@ -58,10 +59,12 @@ import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { OccupancyActions } from "@/app/(app)/cellar/occupancy-actions";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
 import { batchPhase } from "@/lib/mgr/production-workflow";
+import { BatchTransfers } from "@/components/mgr/views/batch-transfers";
 import { BatchAdditions } from "@/components/mgr/views/batch-additions";
 import { ReadingHistory } from "@/components/mgr/views/reading-history";
 import { readingRows } from "@/app/(app)/cellar/reading-rows";
 import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
+import type { BatchTransfer } from "@/lib/mgr/cellar-transfer-view";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import type { LoggedReading } from "@/lib/mgr/vessel-detail-view";
 import { LatePackaging } from "../../packaging/late-packaging";
@@ -103,7 +106,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const recorded = phase === "active" || phase === "completed";
   // set_batch_brand refuses a cancelled batch, so it offers no pick; batchBrandOptions narrows the rest.
   const brandable = !batch.cancelled_at && canRun(ctx, "set_batch_brand");
-  const [activeVessels, occupancies, today, plan, history, brands, recipes, packagingRuns, readings, additions, gravityUnit] = (await Promise.all([
+  const [activeVessels, occupancies, today, plan, history, brands, recipes, packagingRuns, readings, additions, transfers, gravityUnit] = (await Promise.all([
     runCommand("list_vessels", {}, ctx),
     runCommand("list_occupancies", {}, ctx),
     breweryToday(ctx),
@@ -114,8 +117,9 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     recorded ? runCommand("list_batch_packaging_runs", { batchId: id, includeCancelled: false }, ctx) : [],
     recorded ? runCommand("list_fermentation_readings", { batchId: id, voided: true }, ctx) : [],
     recorded ? runCommand("list_batch_additions", { batchId: id }, ctx) : [],
+    recorded ? runCommand("list_batch_transfers", { batchId: id }, ctx) : [],
     runCommand("get_gravity_unit", {}, ctx),
-  ])) as [Vessel[], TankOccupancy[], string, Plan, { records: BrewRecordView[] }, Brand[] | null, Recipe[] | null, BatchPackagingRun[], LoggedReading[], BatchAddition[], { effective: GravityUnit }];
+  ])) as [Vessel[], TankOccupancy[], string, Plan, { records: BrewRecordView[] }, Brand[] | null, Recipe[] | null, BatchPackagingRun[], LoggedReading[], BatchAddition[], BatchTransfer[], { effective: GravityUnit }];
   const vessels = activeVessels.map(vessel => {
     const held = occupancies.find(occupancy => occupancy.vessel_id === vessel.id);
     return held ? { ...vessel, holding: occupancyIdentity(held) } : vessel;
@@ -179,5 +183,5 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   // The brand pick comes first: it is the batch's identity, then the recipe pick, then the tank's cellar verbs.
   const actions = <>{brand}{recipePick}{split && <div className="flex flex-wrap gap-2">{tanks.map(tank => <Fragment key={tank.vessel_id}>{E.btn(`${tank.vessel_name ?? "Tank"} · ${bblExact(tank.bbl, 3)}`, "g", `/cellar/vessels/${tank.vessel_id}`)}</Fragment>)}</div>}{occupancy && !split && <OccupancyActions ctx={ctx} occupancyId={occupancy.id} batch={{ id: batch.id, label: title }} readingHref={`/cellar/${occupancy.id}/reading?from=/batches/${batch.id}`} />}{completable && <BatchCompletionForm batches={[{ id: batch.id, label: title }]} />}</>;
   // The recipe in the key: a picked recipe brings a new plan, which the form's state would otherwise keep.
-  return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} /><BatchAdditions additions={additions} />{readings.length > 0 && <ReadingHistory rows={readingRows(readings, { unit: gravityUnit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id), nameTank: true })} />}{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
+  return <><RecordBrewDayForm key={`${batch.id}:${history.records.length}:${batch.recipe_version_id}`} batchId={batch.id} model={model} actions={actions} /><BatchTransfers batchId={batch.id} transfers={transfers} /><BatchAdditions additions={additions} />{readings.length > 0 && <ReadingHistory rows={readingRows(readings, { unit: gravityUnit.effective, timeZone: brewery.timeZone, openTanks: occupancies.map(tank => tank.occupancy_id), nameTank: true })} />}{recorded ? <LatePackaging ctx={ctx} batchId={batch.id} brands={brands} /> : null}</>;
 }

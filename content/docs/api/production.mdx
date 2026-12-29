@@ -434,6 +434,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_packaging_runs", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## list_batch_transfers [#list_batch_transfers]
+
+`query` · admin, brewer
+
+Every tank transfer of one batch, newest first: between its own tanks, into another batch (a split or a blend) and in from another batch. moved_on is the brewery's day, bbl the barrels that arrived, and from and to each give vessel_name, batch_id, batch_no and brand_name. Transfer losses are in get_brew_day's lossHistory
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `batchId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_batch_transfers", "input": { "batchId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## list_batches [#list_batches]
 
 `query` · admin, brewer

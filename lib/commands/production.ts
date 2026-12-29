@@ -17,6 +17,7 @@
 import { z } from "zod";
 import { numberedHistorySchema, readHistory, type HistoryRow } from "./history";
 import type { BatchAddition } from "@/lib/mgr/cellar-addition-view";
+import type { BatchTransfer } from "@/lib/mgr/cellar-transfer-view";
 import type { LoggedReading, VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { currentBrewRecords, type BatchLossHistory } from "@/lib/mgr/brew-day-view";
 import { INGREDIENT_STAGES, scheduleDays, timedInDays, timingLimitMinutes } from "@/lib/mgr/recipe-process-view";
@@ -203,6 +204,32 @@ defineQuery({
       id, added_on: breweryDate(breweries.timezone, new Date(at)), stage, vessel_name: tank?.vessels.name ?? null,
       material_name: used.materials.name, unit: used.materials.base_uom, lot_code: used.material_lots?.lot_code ?? null, qty: -used.qty,
     }));
+  },
+});
+
+const TRANSFER_SIDE = "batch_id, vessels(name), batches(batch_no, intended_brand_id)";
+
+// The batch page's Transfers list. A blend belongs to both batches, so either side of the move is enough.
+defineQuery({
+  name: "list_batch_transfers",
+  description: "Every tank transfer of one batch, newest first: between its own tanks, into another batch (a split or a blend) and in from another batch. moved_on is the brewery's day, bbl the barrels that arrived, and from and to each give vessel_name, batch_id, batch_no and brand_name. Transfer losses are in get_brew_day's lossHistory",
+  input: z.object({ batchId: z.string().uuid() }), roles: ["admin", "brewer"],
+  handler: async (ctx, i): Promise<BatchTransfer[]> => {
+    const stays = await completeRows("Tank stays", start => ctx.db.from("vessel_occupancies").select("id", { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("batch_id", i.batchId).order("id").range(start, start + PAGE_SIZE - 1));
+    const movesBy = (side: "from_occupancy_id" | "to_occupancy_id") => inChunks(stays.map(stay => stay.id), chunk => completeRows("Transfers", start => ctx.db.from("transfers")
+      .select(`id, at, bbl, breweries(timezone), from:vessel_occupancies!transfers_from_occupancy_id_brewery_id_fkey(${TRANSFER_SIDE}), to:vessel_occupancies!transfers_to_occupancy_id_brewery_id_fkey(${TRANSFER_SIDE})`, { count: "exact" })
+      .eq("brewery_id", ctx.breweryId).in(side, chunk).order("id").range(start, start + PAGE_SIZE - 1)));
+    const [out, into] = await Promise.all([movesBy("from_occupancy_id"), movesBy("to_occupancy_id")]);
+    // A move between two of the batch's own tanks is in both reads.
+    const moves = [...new Map([...out, ...into].map(move => [move.id, move])).values()]
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
+    const brands = await brandNames(ctx, moves.flatMap(move => [move.from.batches.intended_brand_id, move.to.batches.intended_brand_id]));
+    const side = (stay: (typeof moves)[number]["from"]) => ({
+      vessel_name: stay.vessels.name, batch_id: stay.batch_id, batch_no: stay.batches.batch_no,
+      brand_name: brands.get(stay.batches.intended_brand_id ?? "") ?? null,
+    });
+    return moves.map(move => ({ id: move.id, moved_on: breweryDate(move.breweries.timezone, new Date(move.at)), bbl: num(move.bbl), from: side(move.from), to: side(move.to) }));
   },
 });
 
