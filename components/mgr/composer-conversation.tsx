@@ -56,7 +56,7 @@ export default function ComposerConversation({ timeZone, chatConfigured, open, o
   const focusedRequest = useRef(0);
   // The latest setup load's controller. Starting another (Retry setup, Try
   // again) aborts it, so a replaced load stops its requests and drops its
-  // response. It is never cleared: once set, setup has started in this mount.
+  // response. Keep it across panel closes, but not an effect remount.
   const latestSetup = useRef<AbortController>(undefined);
   // One create_chat_conversation identity for every setup attempt, so a retry
   // after a timeout cannot create a second conversation.
@@ -126,7 +126,10 @@ export default function ComposerConversation({ timeZone, chatConfigured, open, o
     } catch (cause) { if (!signal.aborted) failed(cause, "Composer unavailable", () => reloadSetup(id)); }
   }
 
-  useEffect(() => () => latestSetup.current?.abort(), []);
+  useEffect(() => () => {
+    latestSetup.current?.abort();
+    latestSetup.current = undefined;
+  }, []);
 
   // Starts a setup load and supersedes the one in flight.
   function reloadSetup(id?: string) {
