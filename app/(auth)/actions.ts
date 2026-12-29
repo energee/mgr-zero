@@ -20,13 +20,12 @@ import { createServerClient, verifyCurrentPassword } from "@/lib/supabase/server
 import { readAppUrl } from "@/lib/env/server-parser";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { stopMasquerade } from "@/lib/auth/masquerade";
+import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { integrationFailureCause } from "@/lib/integration-failure";
 
 export type LoginState = { email?: string; error?: string };
 export type ResetState = LoginState & { sent?: boolean };
 
-/** The brewery and customer selection cookies share these options. */
-const SELECTION_COOKIE = { path: "/", sameSite: "lax" } as const;
 
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
   if (await hasMasquerade()) redirect("/masquerade");

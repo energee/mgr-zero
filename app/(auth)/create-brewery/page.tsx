@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { buildRouteContext } from "@/lib/commands/context";
 import { CommandError, runCommand } from "@/lib/commands/registry";
 import { getRequestIdentity } from "@/lib/auth/request-context";
+import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { getServerEnv } from "@/lib/env/server";
 import "@/lib/commands/all";
 import { EntrySurface } from "@/components/mgr/entry-surface";
@@ -35,7 +36,7 @@ async function provision(_previous: CreateBreweryState, form: FormData): Promise
     };
     throw error;
   }
-  (await cookies()).set("brewery", breweryId, { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" });
+  (await cookies()).set("brewery", breweryId, { ...SELECTION_COOKIE, httpOnly: true, secure: process.env.NODE_ENV === "production" });
   redirect("/");
 }
 

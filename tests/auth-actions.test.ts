@@ -23,7 +23,7 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", () => ({ redirect }));
 
-import { emailLogin, login, savePassword, sendReset } from "@/app/(auth)/actions";
+import { emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
 vi.stubEnv("APP_URL", "https://mgr.example");
@@ -279,5 +279,18 @@ describe("reset submission outcome (#1398)", () => {
     await expect(sendReset({ sent: true }, form)).resolves.toEqual({
       email: "buyer@example.com", error: "The reset link could not be requested. Try again.",
     });
+  });
+});
+
+describe("remembered brewery and customer choice (#2696)", () => {
+  it.each([
+    ["customer", switchCustomer, "customerId", "/portal"],
+    ["brewery", switchBrewery, "breweryId", "/"],
+  ])("keeps the chosen %s as long as the sign-in lasts", async (cookie, action, field, destination) => {
+    memberships.customer = [{ customerId: "second" }];
+    const form = new FormData();
+    form.set(field, "second");
+    await expect(action(form)).rejects.toThrow(new Error(`redirect:${destination}`));
+    expect(cookieStore.set).toHaveBeenLastCalledWith(cookie, "second", { path: "/", sameSite: "lax", maxAge: 400 * 24 * 60 * 60 });
   });
 });
