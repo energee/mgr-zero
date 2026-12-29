@@ -9,10 +9,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { E } from "@/components/mgr/e";
 import { RecordMovementView } from "@/components/mgr/views/record-movement";
 
-const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], toasts: [] as [string, string | undefined][], onSuccess: undefined as ((data: unknown) => void) | undefined, build: undefined as (() => unknown) | undefined }));
+const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[], toasts: [] as [string, string | undefined][], onSuccess: undefined as ((data: unknown) => void) | undefined, build: undefined as (() => unknown) | undefined }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
-  useEffect: () => {},
+  useEffect: (effect: () => void) => { state.effects.push(effect); },
   useState: (initial: unknown) => {
     const index = state.cursor++;
     if (!(index in state.values)) state.values[index] = typeof initial === "function" ? initial() : initial;
@@ -27,6 +27,8 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: (_name: stri
   state.build = options.build;
   return { open: true, setOpen: () => {}, submit: () => {}, busy: false, error: null };
 } }));
+const command = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/commands/client", async original => ({ ...await original<object>(), command }));
 import { MovementForm } from "@/app/(app)/inventory/movement-form";
 
 type FormProps = Parameters<typeof MovementForm>[0];
@@ -38,6 +40,8 @@ const STOCK = 0;
 
 beforeEach(() => {
   state.toasts = [];
+  state.effects = [];
+  command.mockReset();
   vi.stubGlobal("window", { location: { pathname: "/inventory", search: "?recordMovement=1", hash: "" }, history: { replaceState: () => {} } });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -50,7 +54,7 @@ it.each([false, true])("toasts the receipt line with the lot code captured befor
   const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", lotId: id }, initialLot: depleted ? { id, code: "QA-TEST-LOT" } : null, skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }] };
   const render = () => { state.cursor = 0; return MovementForm(props); };
   render();
-  state.values[STOCK] = depleted ? [] : [{ kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: id, lot_code: "QA-TEST-LOT", qty: 1 }];
+  state.values[STOCK] = { breweryId: "brewery", locationId: "location", rows: depleted ? [] : [{ kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: id, lot_code: "QA-TEST-LOT", qty: 1 }] };
   render();
   state.onSuccess!({ id, created_at: "2026-09-02T12:00:00Z", sku_id: "sku", location_id: "location", bin_id: "bin", qty: depleted ? 1 : -1, bbl: depleted ? 0.05 : -0.05, type: depleted ? "adjustment" : "loss", dest_state: null, lot_id: id, ref: null, note: null });
   expect(state.toasts).toHaveLength(1);
@@ -70,7 +74,7 @@ it("keeps colliding displayed lot labels distinct through the shared picker and 
   const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", lotId: depletedId, qty: 1, type: "adjustment" as const }, initialLot: { id: depletedId, code: label }, skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }] };
   const render = () => { state.cursor = 0; return MovementForm(props) as ViewElement; };
   render();
-  state.values[STOCK] = [{ kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: availableId, lot_code: "LOT-A", qty: 1 }];
+  state.values[STOCK] = { breweryId: "brewery", locationId: "location", rows: [{ kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: availableId, lot_code: "LOT-A", qty: 1 }] };
   const view = viewOf(render());
   const pick = vi.spyOn(E, "pick");
   renderToStaticMarkup(createElement(RecordMovementView, view.props));
@@ -103,6 +107,76 @@ it("starts a chosen SKU on the bin holding the most of it, and a SKU with no sto
   viewOf(render()).props.controls!.sku!("new");
   render();
   expect(state.build!()).toMatchObject({ skuId: "new", locationId: "a", binId: "a1" });
+});
+
+it("shows only loaded stock for the chosen SKU, bin and lot and previews its resulting balance", async () => {
+  state.values = [];
+  const props: FormProps = {
+    ...place,
+    bins: [...place.bins, { id: "walk", location_id: "location", name: "Walk-in" }],
+    locations: [...place.locations, { id: "other", name: "Other", uses: ["warehouse"] }],
+    initial: { skuId: "sku", locationId: "location", binId: "bin", qty: -0.2, type: "adjustment" },
+    skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.16666667 }, { id: "other-sku", label: "Hazy case", bblPerUnit: 0.05 }],
+  };
+  const view = () => { state.cursor = 0; return viewOf(MovementForm(props) as ViewElement).props; };
+  expect(view().model.onHand).toBeUndefined();
+  expect(view().model.preview).not.toContain("now");
+  command.mockResolvedValueOnce([
+    { kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: null, qty: 0.3 },
+    { kind: "sku", stock_id: "sku", bin_id: "bin", lot_id: "lot", lot_code: "L-1", qty: 5 },
+    { kind: "sku", stock_id: "sku", bin_id: "walk", lot_id: null, qty: 9 },
+    { kind: "sku", stock_id: "other-sku", bin_id: "bin", lot_id: null, qty: 7 },
+  ]);
+  state.effects[0]();
+  await vi.waitFor(() => expect(view().model.onHand).toBe("0.3 on hand in Cold · No lot (untracked)"));
+  expect(view().model.preview).toContain("0.3 now, 0.1 after");
+  view().controls!.lot!("lot");
+  expect(view().model.onHand).toBe("5 on hand in Cold · L-1");
+  expect(view().model.preview).toContain("5 now, 4.8 after");
+  view().controls!.bin!("Walk-in");
+  expect(view().model.onHand).toBe("9 on hand in Walk-in · No lot (untracked)");
+  view().controls!.sku!("other-sku");
+  expect(view().model.onHand).toBe("0 on hand in Walk-in · No lot (untracked)");
+  view().controls!.bin!("Cold");
+  expect(view().model.onHand).toBe("7 on hand in Cold · No lot (untracked)");
+  view().controls!.location!("Other");
+  expect(view().model.onHand).toBeUndefined();
+  expect(view().model.preview).toBeUndefined();
+});
+
+it("shows a failed stock read rather than a zero balance", async () => {
+  state.values = [];
+  const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty: 1, type: "loss" }, skus: [{ id: "sku", label: "Pils case", bblPerUnit: 0.05 }] };
+  const view = () => { state.cursor = 0; return viewOf(MovementForm(props) as ViewElement).props; };
+  view();
+  command.mockRejectedValueOnce(new Error("Stock read unavailable"));
+  state.effects[0]();
+  await vi.waitFor(() => expect(renderToStaticMarkup(createElement("div", null, view().messages))).toContain("Stock read unavailable"));
+  expect(view().model.onHand).toBeUndefined();
+  expect(view().model.preview).not.toContain("now");
+});
+
+it.each(["sample", "festival_removal"] as const)("offers a blank state picker for %s and preserves a proposed state", type => {
+  const props: FormProps = { ...place, initial: { type }, skus: [] };
+  state.values = [];
+  state.cursor = 0;
+  let model = viewOf(MovementForm(props) as ViewElement).props.model;
+  expect(model.destState).toBe("");
+  expect(model.destStateOptions).toContain("PA");
+  expect(renderToStaticMarkup(createElement(RecordMovementView, { model }))).toContain("Select destination state");
+  state.values = [];
+  state.cursor = 0;
+  model = viewOf(MovementForm({ ...props, initial: { type, destState: "OH" } }) as ViewElement).props.model;
+  expect(model.destState).toBe("OH");
+});
+
+it("uses two-decimal barrels in the movement preview and saved notice", () => {
+  state.values = [];
+  const props: FormProps = { ...place, initial: { skuId: "sku", locationId: "location", binId: "bin", qty: -2, type: "loss" }, skus: [{ id: "sku", label: "Pils sixtel", bblPerUnit: 0.16666667 }] };
+  state.cursor = 0;
+  expect(viewOf(MovementForm(props) as ViewElement).props.model.preview).toContain("-0.33 bbl");
+  state.onSuccess!({ sku_id: "sku", location_id: "location", bin_id: "bin", qty: -2, bbl: "-0.33333334", type: "loss", dest_state: null, lot_id: null });
+  expect(state.toasts[0][1]).toContain("-0.33 bbl");
 });
 
 it("sends only a day someone picked, and only for an adjustment", () => {

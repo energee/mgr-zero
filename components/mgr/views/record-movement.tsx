@@ -6,6 +6,8 @@
 import { useId, type ReactNode } from "react";
 import { BRIGHT_ON, E } from "@/components/mgr/e";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, MOVEMENT_TYPE_HELP } from "@/lib/movement-form";
 import type { RecordMovementViewModel } from "@/lib/mgr/record-movement-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { noSkus } from "./new-transfer";
@@ -41,21 +43,21 @@ export function RecordMovementView({
   const touched = useTouchedLines(!controls.qty);
   const qtyError = touched.shown(QTY) ? model.errors?.qty : undefined;
   const destStateError = touched.shown(DEST_STATE) ? model.errors?.destState : undefined;
+  const kindHelp = <ul className="flex flex-col gap-1">{MOVEMENT_TYPES.map((type, index) => <li key={type}>{MOVEMENT_KIND_LABELS[index]}: {MOVEMENT_TYPE_HELP[type]}</li>)}</ul>;
   let binPlaceholder = "Choose a location first";
   if (model.location) binPlaceholder = model.binOptions.length ? "Select bin" : "No bins at this location";
   return (
     <>
-      <div className="md:hidden"><Pick label="Movement type" value={model.kind} options={model.kindOptions} onChange={controls.kind} /></div>
-      <div className="hidden md:block"><ToggleGroup aria-label="Movement type" type="single" value={controls.kind ? model.kind : undefined} defaultValue={controls.kind ? undefined : model.kind} onValueChange={controls.kind} size="sm" className="flex-wrap justify-start">{model.kindOptions.map(option => <ToggleGroupItem key={option} value={option} className={BRIGHT_ON}>{option}</ToggleGroupItem>)}</ToggleGroup></div>
+      <div className="md:hidden">{E.pick("Movement type", model.kind, model.kindOptions, { onChange: controls.kind, help: kindHelp, placeholder: "Select movement type" })}</div>
+      <div className="hidden md:block"><Field><FieldLabel>Movement type {E.help(kindHelp, "About Movement type")}</FieldLabel><ToggleGroup aria-label="Movement type" type="single" value={controls.kind ? model.kind : undefined} defaultValue={controls.kind ? undefined : model.kind} onValueChange={controls.kind} size="sm" className="flex-wrap justify-start">{model.kindOptions.map(option => <ToggleGroupItem key={option} value={option} className={BRIGHT_ON}>{option}</ToggleGroupItem>)}</ToggleGroup></Field></div>
       {E.pick("SKU / package", model.skuId ?? model.sku, model.skuOptions, { id: `${id}-sku`, onChange: controls.sku, forward: true, placeholder: "Select SKU or package", displayValue: model.sku || undefined, empty: noSkus(model.skusHref) })}
       <Pick label="Location" value={model.location} options={model.locationOptions} onChange={controls.location} />
       <Pick label="Bin" value={model.bin} options={model.binOptions} onChange={controls.bin} disabled={model.binOptions.length === 0} placeholder={binPlaceholder} />
       {model.channelOptions.length ? <Pick label="Channel" value={model.channel} options={model.channelOptions} onChange={controls.channel} /> : null}
-      {model.destStateInput ? E.edit("Destination state", model.destState, "text", undefined, { id: `${id}-state`, onChange: controls.destState, onBlur: () => touched.touch(DEST_STATE), error: destStateError, required: true, maxLength: 2, pattern: "[A-Za-z]{2}", placeholder: "PA" })
-        : model.destStateOptions.length ? <Pick label="Destination state" value={model.destState} options={model.destStateOptions} onChange={controls.destState} /> : null}
+      {model.destStateOptions.length ? <div onBlur={() => touched.touch(DEST_STATE)}>{E.pick("Destination state", model.destState, model.destStateOptions, { id: `${id}-state`, onChange: controls.destState, error: destStateError, required: true, placeholder: "Select destination state" })}</div> : null}
       {model.directionOptions ? <Pick label="Direction" value={model.direction ?? ""} options={model.directionOptions} onChange={controls.direction} /> : null}
       {model.lotOptions ? E.pick("Lot", model.lotId ?? "", model.lotOptions, { id: `${id}-lot`, onChange: controls.lot, displayValue: model.lot || undefined }) : null}
-      {E.edit("Quantity", model.qty, "number", undefined, { id: `${id}-qty`, onChange: controls.qty, onBlur: () => touched.touch(QTY), error: qtyError, required: Boolean(controls.qty), min: "0.01", step: "0.01" })}
+      {E.edit("Quantity", model.qty, "number", undefined, { id: `${id}-qty`, onChange: controls.qty, onBlur: () => touched.touch(QTY), error: qtyError, note: model.onHand, required: Boolean(controls.qty), min: "0.01", step: "0.01" })}
       {model.countedOn ? E.edit("Counted on", model.countedOn.day, "date", undefined, { onChange: controls.countedOn, max: model.countedOn.today, required: true }) : null}
       {model.note !== undefined ? E.edit("Note", model.note, "text", undefined, { onChange: controls.note }) : null}
       {model.preview ? E.info(model.preview) : null}
