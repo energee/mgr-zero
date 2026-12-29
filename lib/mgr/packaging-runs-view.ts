@@ -11,6 +11,8 @@ export type PackagingRunSnapshot = {
   id: string;
   run_no: number;
   planned_on: string;
+  /** The day a closed run was packaged; null when it was cancelled or made no stock. */
+  packaged_on?: string | null;
   started_at: string | null;
   closed_at: string | null;
   cancelled_at: string | null;
@@ -39,7 +41,7 @@ export type PackagingRunRowView = {
   status?: "Closed" | "Cancelled" | "Started, then cancelled";
   overdue?: boolean;
   shortfall?: string;
-  /** Set on the first Recent row of each planned day: the day, its closed runs and their barrels. */
+  /** Set on the first Recent row of each day: the day, its closed runs and their barrels. */
   heading?: string;
   /** Actual output in words, such as "93 cases · 19 kegs". */
   output?: string;
@@ -103,12 +105,15 @@ function againstPlan(run: PackagingRunSnapshot): Pick<PackagingRunRowView, "pack
   };
 }
 
-/** "Sep 4, 2026 · 2 runs · 14.5 bbl packaged" for one planned day's finished runs. */
+/** The day a finished run is listed under in Recent. */
+const finishedDay = (run: PackagingRunSnapshot) => run.packaged_on ?? run.planned_on;
+
+/** "Sep 4, 2026 · 2 runs · 14.5 bbl packaged" for one day's finished runs. */
 function dayHeading(day: PackagingRunSnapshot[]) {
   const closed = day.filter(run => packagingPhase(run, Boolean(run.vessel_name)) === "closed");
   const bbl = packagedBbl(closed.flatMap(run => run.outputs ?? []));
   return [
-    formatDate(day[0].planned_on),
+    formatDate(finishedDay(day[0])),
     closed.length > 0 && `${closed.length} ${closed.length === 1 ? "run" : "runs"}`,
     !!bbl && `${bblExact(bbl, 1)} packaged`,
   ].filter(Boolean).join(" · ");
@@ -163,18 +168,16 @@ function finished(run: PackagingRunSnapshot): boolean {
 
 /** `timeZone` is breweries.timezone: an open run, started or not, is overdue once the brewery's own day passes its planned date, as on Today.
  *  Label orders use the query's brewery-local `late` flag.
- *  Recent is grouped by planned day, newest first. A page of history is in created order, so it is re-sorted here.
- *  `labels` are list_label_needs rows and whether this member may run draft_label_order.
- *  ponytail: the planned day stands in for the lot's packaged-on date, which matches it on every run so far;
- *  read the lot date in the list queries if runs start closing on a later day than planned. */
+ *  Recent is grouped by packaged day, newest first. A page of history is in created order, so it is re-sorted here.
+ *  `labels` are list_label_needs rows and whether this member may run draft_label_order. */
 export function toPackagingRunsViewProps(runs: PackagingRunSnapshot[], timeZone: string, hrefFor?: (id: string) => string, at: Date = new Date(), labels: { needs: LabelNeedRow[]; canOrder: boolean } = { needs: [], canOrder: false }): PackagingRunsViewModel {
   const today = breweryDate(timeZone, at);
-  const done = runs.filter(finished).sort((a, b) => b.planned_on.localeCompare(a.planned_on));
+  const done = runs.filter(finished).sort((a, b) => finishedDay(b).localeCompare(finishedDay(a)));
   return {
     upcoming: runs.filter((run) => !finished(run)).map((run) => row(run, today, hrefFor?.(run.id))),
     recent: done.map((run, index) => ({
       ...row(run, today, hrefFor?.(run.id)),
-      heading: run.planned_on === done[index - 1]?.planned_on ? undefined : dayHeading(done.filter(other => other.planned_on === run.planned_on)),
+      heading: index > 0 && finishedDay(run) === finishedDay(done[index - 1]) ? undefined : dayHeading(done.filter(other => finishedDay(other) === finishedDay(run))),
     })),
     labels: toLabelRows(labels.needs, labels.canOrder),
     empty: runs.length === 0 ? { title: "No runs planned" } : undefined,

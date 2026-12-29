@@ -693,6 +693,20 @@ describe("closing the run", () => {
     expect(after.planned).not.toContainEqual({ occupancy_id: day.occupancy.id });
   });
 
+  it("gives a closed run in history the day it was packaged, not the day it was planned", async () => {
+    const catalog = await seedCatalog(b.id, { product: "Late close", sku: "Late close case", format: "Late close case", bblPerUnit: 0.1 });
+    const plannedOn = shiftDays(fixtureDate, -3);
+    const { occupancyId } = await brewInto("FV-LATE-CLOSE", catalog.brandId, 8, plannedOn);
+    const plan = () => runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn, occupancyId, outputs: [{ skuId: catalog.skuId, qtyPlanned: 10 }] }, ctx) as Promise<{ id: string }>;
+    const [closed, cancelled] = [await plan(), await plan()];
+    await runCommand("cancel_packaging_run", { runId: cancelled.id }, ctx);
+    await runCommand("update_packaging_run", { runId: closed.id, startedAt: `${plannedOn}T14:00:00Z` }, ctx);
+    await closeWithConfirmedMaterials({ runId: closed.id, bblDrawn: 1, outputs: [{ skuId: catalog.skuId, qtyActual: 10 }], lotCode: "LATE-CLOSE", packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId }, ctx);
+    const { rows } = await runCommand("list_packaging_history", {}, ctx) as { rows: { id: string }[] };
+    expect(rows.find(run => run.id === closed.id)).toMatchObject({ planned_on: plannedOn, packaged_on: fixtureDate });
+    expect(rows.find(run => run.id === cancelled.id)).toMatchObject({ planned_on: plannedOn, packaged_on: null });
+  });
+
   it("keeps closed yield and consumed materials frozen after a format correction", async () => {
     const catalog = await seedCatalog(b.id, { product: "Correction", sku: "Correction case", bblPerUnit: 0.1 });
     const editor = await makeStaffCtx(b.id, "admin");

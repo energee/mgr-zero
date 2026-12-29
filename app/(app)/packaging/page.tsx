@@ -1,5 +1,5 @@
 // app/(app)/packaging/page.tsx — Work › Packaging: unfinished runs soonest
-// first (list_packaging_runs) and a page of finished ones grouped by planned
+// first (list_packaging_runs) and a page of finished ones grouped by packaged
 // day (list_packaging_history), each opening its own page to pick a tank,
 // start, or close. get_packaging_tanks reads schedule choices and ready tanks together:
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on

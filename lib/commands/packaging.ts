@@ -459,6 +459,8 @@ type RunOutputs = {
   lines: { skuId: string; qtyPlanned: number; format: string; qtyActual: number | null; bbl: number | null }[];
   planned: ByUnit[];
   outputs: ByUnit[];
+  /** The day of the run's finished stock, from Packaged on; null when it made none. */
+  packagedOn: string | null;
 };
 
 // Per run: its planned lines, and its plan and actual output grouped by
@@ -467,9 +469,9 @@ type RunOutputs = {
 // go 100 ids per read, and each read is paged past the 1000-row cap (#469).
 // The plan counts at each format's volume today, null when one has none.
 async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[]) {
-  const byRun = new Map<string, RunOutputs>(runs.map(run => [run.id, { occupancyId: run.occupancy_id, lines: [], planned: [], outputs: [] }]));
+  const byRun = new Map<string, RunOutputs>(runs.map(run => [run.id, { occupancyId: run.occupancy_id, lines: [], planned: [], outputs: [], packagedOn: null }]));
   const rows = await inChunks([...byRun.keys()], chunk => completeRows("Planned units", start => ctx.db.from("packaging_run_outputs")
-    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl), run:packaging_runs(occupancy_id)", { count: "exact" })
+    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl, occurred_on), run:packaging_runs(occupancy_id)", { count: "exact" })
     .eq("brewery_id", ctx.breweryId).in("run_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
   const skus = await inChunks([...new Set(rows.map(r => r.sku_id))], async chunk => ((await unwrap(ctx.db.from("skus")
     .select("id, formats(name, package_type, units_per_case), format_volume:format_volumes(bbl_per_unit)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as SkuPackage[]);
@@ -487,6 +489,7 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
     const qtyPlanned = Number(r.qty_planned);
     const qtyActual = r.qty_actual === null ? null : Number(r.qty_actual);
     const bbl = qtyActual === null ? null : outputBbl(r.movement?.bbl ?? null, qtyActual, perUnit);
+    run.packagedOn ??= r.movement?.occurred_on ?? null;
     run.lines.push({ skuId: r.sku_id, qtyPlanned, format: sku.formats.name, qtyActual, bbl });
     addToUnit(run.planned, unit, qtyPlanned, perUnit === null ? null : qtyPlanned * Number(perUnit));
     if (qtyActual !== null) addToUnit(run.outputs, unit, qtyActual, bbl);
@@ -559,7 +562,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
     list === "upcoming" ? materialShortages(ctx, runs) : null,
   ]);
   return Promise.all(runs.map(async r => {
-    const { lines, planned, outputs: actual } = outputs.get(r.id)!;
+    const { lines, planned, outputs: actual, packagedOn } = outputs.get(r.id)!;
     const lot = list === "batch" && r.closed_at ? await runLot(ctx, r.id) : null;
     return {
       ...r,
@@ -570,6 +573,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
       planned,
       outputs: actual,
       ...(shortages && { shortages: shortages.get(r.id) ?? [] }),
+      ...(list === "history" && { packaged_on: packagedOn }),
       ...(list === "batch" && {
         packaged_on: lot?.packaged_on ?? null, lot_code: lot?.code ?? null,
         formats: lines.map(({ format, qtyPlanned, qtyActual, bbl }) => ({ format, qty_planned: qtyPlanned, qty_actual: qtyActual, bbl })),
@@ -640,7 +644,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "list_packaging_history", description: "One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units",
+  name: "list_packaging_history", description: "One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units and packaged_on, the day it was packaged. packaged_on is null for a cancelled run and one that made no stock",
   input: numberedHistorySchema({}), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const q = ctx.db.from("packaging_runs").select(`${RUN_COLUMNS}, created_at`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
