@@ -89,7 +89,9 @@ never copy it into a second place.
   attempt is recorded.
 - An unknown outcome replays the frozen body, and a menu replay covers only its saved
   manifest. A known version conflict needs a new snapshot of the current object. A
-  missing or malformed owned object rejects its attempt.
+  missing or malformed owned object rejects its attempt. Only a confirmed missing
+  parent releases its current ownership link; sales retain their mappings and
+  publication history. Missing variations are recreated only when offered.
 - A definitive child rejection records every child outcome, so corrected work can
   start. An uncertain child keeps the manifest recoverable.
 - The catalog generation advances with a successful snapshot commit. A newer catalog
