@@ -330,7 +330,7 @@ describe("what the brewhouse still has to brew", () => {
     const cat = await seedCatalog(fresh.id, { product: "Amber", sku: "Amber case", bblPerUnit: 0.5 });
 
     // Demand: 100 units × 0.5 bbl = 50 bbl, on an open run planned today.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = sql(`select private.brewery_today('${fresh.id}')`, true)[0];
     await runCommand("schedule_packaging_run", {
       brandId: cat.brandId, plannedOn: today, outputs: [{ skuId: cat.skuId, qtyPlanned: 100 }],
     }, freshCtx);
