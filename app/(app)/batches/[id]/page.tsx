@@ -143,7 +143,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const tanks = occupancies.filter(tank => tank.batch_id === batch.id);
   const split = tanks.length > 1;
   const tankHref = occupancy ? `/cellar/vessels/${occupancy.vessel_id}` : undefined;
-  const confirmedBbl = currentBrewRecords(history.records).reduce((sum, record) => sum + record.initial_bbl, 0);
+  const confirmedBbl = Number(currentBrewRecords(history.records).reduce((sum, record) => sum + record.initial_bbl, 0).toFixed(8));
   // A batch started from a transfer: its recipe (plan.version is the batch's recipe version), and the pick that changes it.
   const batchRecipe = recipes?.find(recipe => recipe.id === plan.plan.version?.recipe_id);
   const recipeOptions = recipes && canRun(ctx, "set_batch_recipe") ? batchRecipeOptions(batch, startedFrom, recipes) : null;

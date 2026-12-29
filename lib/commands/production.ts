@@ -474,7 +474,10 @@ const brewRecordsOf = (ctx: Ctx, batchIds: string[]) => inChunks(batchIds, chunk
 /** Each batch's knockout: the barrels of each turn's current revision, summed. */
 function knockoutsOf(records: { id: string; batch_id: string; initial_bbl: unknown; corrects_id: string | null }[]) {
   const knockouts = new Map<string, number>();
-  for (const r of currentBrewRecords(records)) knockouts.set(r.batch_id, (knockouts.get(r.batch_id) ?? 0) + num(r.initial_bbl));
+  for (const r of currentBrewRecords(records)) {
+    const total = (knockouts.get(r.batch_id) ?? 0) + num(r.initial_bbl);
+    knockouts.set(r.batch_id, Number(total.toFixed(8)));
+  }
   return knockouts;
 }
 

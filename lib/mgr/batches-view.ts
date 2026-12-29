@@ -36,7 +36,7 @@ export type BatchesRowView = {
   plannedOn: string;
   brewedOn?: string;
   completedOn?: string;
-  /** Planned for plans and cancellations; knockout for brewed batches, null for transfer starts. */
+  /** Planned for plans and cancellations; knockout for brewed batches, null without a brew record. */
   barrels: number | null;
   vessel: string | null;
   readings?: BatchOccupancyView[];

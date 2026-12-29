@@ -169,6 +169,13 @@ describe("ingredients pending", () => {
 });
 
 describe("brew turn record revisions (#807)", () => {
+  it("reports the stored decimal precision when adding fractional turns", async () => {
+    const f = await plannedBrew(400);
+    for (const initialBbl of [1.1, 2.2]) await runCommand("record_brew_day", { ...f.input, initialBbl }, f.brewer);
+    expect(await runCommand("list_batches", { open: true }, f.brewer)).toContainEqual(
+      expect.objectContaining({ id: f.batch.id, knockout_bbl: 3.3 }),
+    );
+  });
   it("keeps each turn's materials and correction identity independent", async () => {
     const f = await plannedBrew(400);
     const first = await runCommand("record_brew_day", f.input, f.brewer) as { record: { id: string }; occupancy: { id: string } };
