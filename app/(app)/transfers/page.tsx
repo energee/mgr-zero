@@ -10,7 +10,7 @@ import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import { toTransfersViewProps } from "@/lib/mgr/transfers-view";
+import { singleTransferSku, toTransfersViewProps } from "@/lib/mgr/transfers-view";
 import "@/lib/commands/all";
 import { NewTransferForm } from "./new-transfer-form";
 import { navTitle } from "@/lib/mgr/nav";
@@ -45,8 +45,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
           status: t.status,
           created_at: t.created_at,
           received_at: t.received_at,
-          sku: t.stock_transfer_lines.length === 1 && t.stock_transfer_lines[0].sku_id
-            ? skuById.get(t.stock_transfer_lines[0].sku_id) : undefined,
+          sku: singleTransferSku(t.stock_transfer_lines, skuById),
           from_name: locName(t.from_location_id),
           to_name: locName(t.to_location_id),
           line_count: t.stock_transfer_lines.length,

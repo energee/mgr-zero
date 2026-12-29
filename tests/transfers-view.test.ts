@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { NewTransferView } from "../components/mgr/views/new-transfer";
 import { countDefaultBin } from "../lib/mgr/cycle-count-view";
 import { newTransferDraft, transferDetailSubmitted, transfersList } from "./fixtures/transfers";
-import { newTransferReason } from "../lib/mgr/new-transfer-view";
+import { newTransferReason, transferBinStock, transferDraftLines } from "../lib/mgr/new-transfer-view";
 import { toTransferDetailViewProps, transferReceiveReason, transferLineStatus, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
-import { toTransfersViewProps } from "../lib/mgr/transfers-view";
+import { singleTransferSku, toTransfersViewProps } from "../lib/mgr/transfers-view";
 import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
 
@@ -186,6 +186,13 @@ describe("transfer source allocation", () => {
   });
 });
 
+it("names only a single SKU line, not a material, keg or multi-line transfer", () => {
+  const labels = new Map([["a", "Harbor · Case"], ["b", "Pils · Keg"]]);
+  expect(singleTransferSku([{ sku_id: "b" }], labels)).toBe("Pils · Keg");
+  expect(singleTransferSku([{ sku_id: null }], labels)).toBeUndefined();
+  expect(singleTransferSku([{ sku_id: "a" }, { sku_id: "b" }], labels)).toBeUndefined();
+});
+
 describe("New transfer sheet (inventory-L166, L191, L192)", () => {
   const html = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(node);
   const model = { ...newTransferDraft, from: "", to: "" };
@@ -196,18 +203,28 @@ describe("New transfer sheet (inventory-L166, L191, L192)", () => {
     expect(markup).not.toMatch(/aria-label="Line 1 SKU"/);
   });
 
-  it("warns per line only above the selected bin's stock without blocking planned stock", () => {
-    const view = { ...newTransferDraft, fromBin: "Cold", lines: [
-      { title: "Cases", qty: "500", onHand: 73 }, { title: "Kegs", qty: "4", onHand: 4 }, { title: "Cans", qty: "1", onHand: 0 },
-    ] };
-    const markup = html(createElement(NewTransferView, { model: view }));
-    expect(markup).toContain("Only 73 on hand in Cold. You can still create this transfer.");
-    expect(markup).toContain("4 on hand in Cold");
-    expect(markup).not.toContain("Only 4");
+  it("checks all lines for each SKU against the selected bin without blocking planned stock", () => {
+    const rows = [
+      { bin_id: "cold", sku_id: "a", qty: "73" }, { bin_id: "dry", sku_id: "a", qty: "125" },
+      { bin_id: "cold", sku_id: "b", qty: 0.3 }, { bin_id: "dry", sku_id: "c", qty: 4 },
+    ];
+    const skus = ["a", "b", "c"].map(id => ({ id, label: id }));
+    const lines = [
+      { skuId: "a", qty: "50" }, { skuId: "b", qty: "0.1" }, { skuId: "a", qty: "50" },
+      { skuId: "b", qty: "0.2" }, { skuId: "c", qty: "1" },
+    ];
+    const draft = (bin: string) => transferDraftLines(lines, skus, transferBinStock(rows, bin), bin === "cold" ? "Cold" : "Dry");
+    const markup = html(createElement(NewTransferView, { model: { ...newTransferDraft, fromBin: "Cold", lines: draft("cold") } }));
+    expect(markup.match(/Only 73 on hand in Cold\. You can still create this transfer\./g)).toHaveLength(2);
+    expect(markup).toContain("0.3 on hand in Cold");
+    expect(markup).not.toContain("Only 0.3");
     expect(markup).toContain("Only 0 on hand in Cold");
-    expect(newTransferReason({ fromId: "wh", toId: "tap", fromBinId: "cold", toBinId: "tap-cold",
-      lines: view.lines.map(line => ({ skuId: line.title, qty: line.qty })),
-    })).toBeNull();
+    expect(draft("dry")[0].stockNote).toBe("125 on hand in Dry");
+    expect(draft("")[0].stockNote).toBeUndefined();
+    expect(newTransferReason({ fromId: "wh", toId: "tap", fromBinId: "cold", toBinId: "tap-cold", lines })).toBeNull();
+    lines.pop();
+    lines[2].qty = "23";
+    expect(draft("cold")[0].stockNote).toBe("73 on hand in Cold");
   });
 
   it("labels each line's quantity Qty and keeps its line in the accessible name", () => {

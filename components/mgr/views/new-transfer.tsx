@@ -63,11 +63,7 @@ export function NewTransferView({
         const errors = touched.shown(index) ? orderLineError({ skuId: line.sku ?? line.title, qty: String(line.qty) }, index, model.lines.length) : {};
         const ids = lineErrorIds(`${id}-${index}`, errors);
         const stockId = `${id}-${index}-stock`;
-        let note;
-        if (line.onHand !== undefined && !errors.qty) {
-          const available = `${line.onHand} on hand in ${model.fromBin}`;
-          note = Number(line.qty) > line.onHand ? `Only ${available}. You can still create this transfer.` : available;
-        }
+        const note = errors.qty ? undefined : line.stockNote;
         return <div key={`${line.title}:${index}`} className="flex flex-col gap-1">
           <div className="flex min-w-0 items-end gap-2 [&>*]:min-w-0">
             {/* The order form's searchable SKU picker; with no SKUs at all, the plain

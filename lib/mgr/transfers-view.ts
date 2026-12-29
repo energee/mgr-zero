@@ -44,6 +44,11 @@ export type TransfersSnapshot = {
   roles?: readonly string[];
 };
 
+export function singleTransferSku(lines: { sku_id: string | null }[], labels: ReadonlyMap<string, string>) {
+  const skuId = lines.length === 1 ? lines[0].sku_id : null;
+  return skuId ? labels.get(skuId) : undefined;
+}
+
 export function toTransfersViewProps({ transfers, roles, timeZone }: TransfersSnapshot): TransfersViewModel {
   const canReceive = roles === undefined || hasAnyRole(roles, ["admin", "warehouse"]);
   return {

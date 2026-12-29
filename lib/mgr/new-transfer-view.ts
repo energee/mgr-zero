@@ -6,7 +6,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { isBlankLine, isCompleteLine, orderLineErrors } from "@/lib/order-form-rules";
 // Live create stays new-transfer-form.tsx: E.pick / E.stq are not a controlled CommandForm.
 /** sku is the picked option's value (the live form's SKU id); title is its label. */
-export type NewTransferLineView = { sku?: string; title: string; qty: number | string; onHand?: number };
+export type NewTransferLineView = { sku?: string; title: string; qty: number | string; stockNote?: string };
 
 export type NewTransferViewModel = {
   /** Where SKUs are made, for a user who may make one (create_sku). null when
@@ -25,6 +25,37 @@ export type NewTransferViewModel = {
   skuOptions: { value: string; label: string }[];
   lines: NewTransferLineView[];
 };
+
+/** Each entry in get_bin_on_hand is for one SKU in one bin. */
+export function transferBinStock(rows: { bin_id: string; sku_id: string; qty: number | string }[], binId: string) {
+  if (!binId) return;
+  const stock = new Map<string, number>();
+  for (const row of rows) if (row.bin_id === binId) stock.set(row.sku_id, Number(row.qty));
+  return stock;
+}
+
+export function transferDraftLines(
+  lines: { skuId: string; qty: string }[],
+  skus: { id: string; label: string }[],
+  stock: ReadonlyMap<string, number> | undefined,
+  binName: string,
+): NewTransferLineView[] {
+  // Repeated SKUs draw from the same bin. Add whole hundredths so 0.1 + 0.2 fits 0.3.
+  const requested = new Map<string, number>();
+  for (const line of lines) {
+    if (!isCompleteLine(line)) continue;
+    requested.set(line.skuId, (requested.get(line.skuId) ?? 0) + Math.round(Number(line.qty) * 100));
+  }
+  return lines.map(({ skuId, qty }) => {
+    const title = skus.find(sku => sku.id === skuId)?.label ?? "";
+    if (!stock || !skuId) return { sku: skuId, title, qty };
+    const onHand = stock.get(skuId) ?? 0;
+    const available = `${onHand} on hand in ${binName}`;
+    const stockNote = (requested.get(skuId) ?? 0) / 100 > onHand
+      ? `Only ${available}. You can still create this transfer.` : available;
+    return { sku: skuId, title, qty, stockNote };
+  });
+}
 
 /** What Create transfer waits for: both locations, a bin at each, and every
  *  entered line sendable. The form picks a location's first bin itself, so a

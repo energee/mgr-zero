@@ -16,7 +16,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { newTransferReason, onlyOtherLocation, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
+import { newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 
 type Location = { id: string; name: string };
@@ -44,16 +44,12 @@ export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoO
   const reason = newTransferReason({ fromId, toId, fromBinId: fromBin, toBinId: toBin, lines });
   const fromBins = bins.filter(bin => bin.location_id === fromId);
   const toBins = bins.filter(bin => bin.location_id === toId);
-  const stock = useMemo(() => {
-    if (!fromBin) return;
-    const bySku = new Map<string, number>();
-    for (const row of onHand) if (row.bin_id === fromBin) bySku.set(row.sku_id, Number(row.qty));
-    return bySku;
-  }, [fromBin, onHand]);
+  const stock = useMemo(() => transferBinStock(onHand, fromBin), [fromBin, onHand]);
+  const binName = fromBins.find(bin => bin.id === fromBin)?.name ?? "";
   const model = {
     from: locations.find(location => location.id === fromId)?.name ?? "",
     fromOptions: locations.map(location => location.name),
-    fromBin: fromBins.find(bin => bin.id === fromBin)?.name ?? "",
+    fromBin: binName,
     fromBinOptions: fromBins.map(bin => bin.name),
     to: locations.find(location => location.id === toId)?.name ?? "",
     toOptions: locations.filter(location => location.id !== fromId).map(location => location.name),
@@ -61,10 +57,7 @@ export function NewTransferForm({ locations, bins, skus, onHand, skusHref, autoO
     toBinOptions: toBins.map(bin => bin.name),
     skuOptions: skus.map(sku => ({ value: sku.id, label: sku.label })),
     skusHref,
-    lines: lines.map(line => ({
-      sku: line.skuId, title: skus.find(sku => sku.id === line.skuId)?.label ?? "", qty: line.qty,
-      onHand: stock && line.skuId ? stock.get(line.skuId) ?? 0 : undefined,
-    })),
+    lines: transferDraftLines(lines, skus, stock, binName),
   };
   return (
     <CommandForm open={form.open} onOpenChange={open => { form.setOpen(open); router.replace(open ? "/transfers?newTransfer=1" : "/transfers", { scroll: false }); }} title="New transfer" trigger={<Button size="sm">New transfer</Button>}>
