@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedCustomer, seedLocation } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { kegEventPlace, type KegPlace } from "@/lib/mgr/keg-history-view";
 import "@/lib/commands/all";
 
 let b: { id: string };
@@ -122,6 +123,19 @@ describe("customer keg balance", () => {
     expect(after).toMatchObject({ rows: [], kegs_out: 0 });
     const fleetAfter = (await runCommand("get_keg_fleet", {}, ctx)) as { customers: unknown[] };
     expect(fleetAfter.customers).toEqual([]);
+  });
+
+  it("#2751 history names the location and bin of each event, so the two halves of a bin move differ", async () => {
+    const pool = (await runCommand("create_keg_pool", { name: "Moved", kind: "owned" }, ctx)) as { id: string };
+    const { data: walkIn } = await admin.from("bins").insert({ brewery_id: b.id, location_id: storage.id, name: "Rack 9" }).select("id").single().throwOnError();
+    await event({ poolId: pool.id, kegSize: "half_bbl", qty: 5, reason: "acquired", locationId: storage.id, binId: storage.binId });
+    await runCommand("move_stock_bin", { kegPoolId: pool.id, kegSize: "half_bbl", qty: 2, fromBinId: storage.binId, toBinId: walkIn!.id }, ctx);
+
+    const history = (await runCommand("list_keg_events", { poolId: pool.id }, ctx)) as KegPlace[];
+    const { data: from } = await admin.from("bins").select("name").eq("id", storage.binId).single().throwOnError();
+    expect(Object.fromEntries(history.map((e) => [e.reason, kegEventPlace(e)]))).toEqual({
+      acquired: `Storage / ${from!.name}`, transferred_out: `Storage / ${from!.name}`, transferred_in: "Storage / Rack 9",
+    });
   });
 
   it("a keg lost at a customer leaves the bin alone, so the fleet is bins plus customers (#449)", async () => {

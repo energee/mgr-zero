@@ -117,7 +117,7 @@ defineQuery({
   // Paged past PostgREST's 1000-row cap (#469); id breaks same-instant ties.
   handler: (ctx, i) => completeRows("Keg history", start => {
     let q = ctx.db.from("keg_events")
-      .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note", { count: "exact" })
+      .select("id, pool_id, keg_size, qty, reason, location_id, bin_id, customer_id, shipment_id, at, note, locations(name), bins(name)", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).order("at", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
     if (i.poolId) q = q.eq("pool_id", i.poolId);
     if (i.customerId) q = q.eq("customer_id", i.customerId);

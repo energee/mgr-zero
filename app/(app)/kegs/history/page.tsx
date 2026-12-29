@@ -7,7 +7,7 @@ import { KegHistoryView } from "@/components/mgr/views/keg-history";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import { kegHistoryScope, toKegHistoryViewProps } from "@/lib/mgr/keg-history-view";
+import { kegEventPlace, kegHistoryScope, toKegHistoryViewProps, type KegPlace } from "@/lib/mgr/keg-history-view";
 import "@/lib/commands/all";
 import { REASON_LABEL, SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { navTitle } from "@/lib/mgr/nav";
@@ -15,7 +15,7 @@ import { navTitle } from "@/lib/mgr/nav";
 export const metadata = { title: navTitle("/kegs/history") };
 
 type Named = { id: string; name: string };
-type Event = { id: string; pool_id: string; keg_size: string; qty: number; reason: string; customer_id: string | null; at: string; note: string | null };
+type Event = KegPlace & { id: string; pool_id: string; keg_size: string; qty: number; at: string; note: string | null };
 
 export default async function KegHistoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const scope = kegHistoryScope(await searchParams);
@@ -41,7 +41,7 @@ export default async function KegHistoryPage({ searchParams }: { searchParams: P
         rows: events.map((e) => ({
           key: e.id,
           title: `${REASON_LABEL[e.reason] ?? e.reason}${e.customer_id ? ` · ${name(customers, e.customer_id) ?? "customer"}` : ""}`,
-          detail: `${formatDate(e.at, brewery.timeZone)} · ${e.qty} × ${name(pools, e.pool_id) ?? "pool"} ${SIZE_LABEL[e.keg_size] ?? e.keg_size}${e.note ? ` · ${e.note}` : ""}`,
+          detail: [formatDate(e.at, brewery.timeZone), `${e.qty} × ${name(pools, e.pool_id) ?? "pool"} ${SIZE_LABEL[e.keg_size] ?? e.keg_size}`, kegEventPlace(e), e.note].filter(Boolean).join(" · "),
           warning: e.reason === "lost",
           ok: e.reason === "returned",
         })),

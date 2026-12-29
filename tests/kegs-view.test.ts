@@ -16,7 +16,7 @@ import { kegDepositRows } from "../lib/keg-deposits";
 import { kegCounts, toKegBalanceViewProps } from "../lib/mgr/keg-balance-view";
 import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
-import { kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
+import { kegEventPlace, kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
 import { formatDate } from "../lib/date-format";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
 
@@ -310,6 +310,13 @@ describe("Keg event history", () => {
     expect(control("Keg pool")).toContain("Owned ⅙ bbl");
     expect(control("Customer")).toContain("Ridgeline Tap Room");
     expect(html.indexOf(">Keg pool<")).toBeLessThan(html.indexOf(">Customer<"));
+  });
+
+  it("#2751 names where an event happened, except a keg lost at a customer, which never touched the bin", () => {
+    const at = { locations: { name: "Warehouse" }, bins: { name: "Cold" } };
+    expect(kegEventPlace({ ...at, reason: "returned", customer_id: CUSTOMER })).toBe("Warehouse / Cold");
+    expect(kegEventPlace({ ...at, reason: "lost", customer_id: null })).toBe("Warehouse / Cold");
+    expect(kegEventPlace({ ...at, reason: "lost", customer_id: CUSTOMER })).toBeUndefined();
   });
 
   it("#1030 asks to widen the filter only when a filter is set", () => {
