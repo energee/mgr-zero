@@ -65,7 +65,14 @@ defineCommand({
       p_payment_terms: i.paymentTerms ?? null, p_tax_treatment: i.taxTreatment ?? null, p_request_id: execution.requestId,
       p_alias: i.alias ?? null, p_country: i.country, p_release_delay_days: i.releaseDelayDays ?? null,
       ...(i.releaseSharePct === null ? { p_clear_release_share: true } : i.releaseSharePct !== undefined ? { p_release_share_pct: i.releaseSharePct } : {}),
-    }));
+    })).catch(async (error: unknown) => {
+      if (!(error instanceof CommandError) || error.code !== "permission_denied" || !i.id || canPrice) throw error;
+      // Diagnose only after the locked RPC refuses the write, so completed
+      // requests still replay even after a manager changes the channel.
+      const current = await unwrap(ctx.db.from("customers").select("sale_channel_id").eq("brewery_id", ctx.breweryId).eq("id", i.id).maybeSingle());
+      if (!current || current.sale_channel_id === i.saleChannelId) throw error;
+      throw new CommandError("The sale channel differs from the customer's current channel. Sales cannot change it. Reload the customer, then reapply your account changes and save.", 409, "conflict");
+    });
   },
 });
 
@@ -184,15 +191,18 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_customer", description: "One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it",
+  name: "get_customer", description: "One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it; omitted when the caller cannot check history",
   roles: ["admin", "sales", "warehouse", "pricing_manager"],
   input: z.object({ customerId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customer = await unwrap(ctx.db.from("customers").select("*, sale_channels(name)").eq("brewery_id", ctx.breweryId).eq("id", i.customerId).single());
     // Its own statement: tests/unpaged-reads.test.ts counts this unpaged read up to the semicolon.
     const shipTos = await unwrap(ctx.db.from("ship_tos").select().eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("label"));
-    const references = hasAnyRole(ctx.roles, ["admin", "sales", "warehouse"]) ? await Promise.all((["orders", "invoices", "keg_events"] as const).map(table =>
-      unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1)))) : [];
+    // Pricing-only callers cannot check history; omit inUse rather than
+    // claiming the customer is unused or exposing whether it has orders.
+    if (!hasAnyRole(ctx.roles, ["admin", "sales", "warehouse"])) return { customer, shipTos };
+    const references = await Promise.all((["orders", "invoices", "keg_events"] as const).map(table =>
+      unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1))));
     return { customer, shipTos, inUse: customer?.qbo_customer_id != null || references.some(rows => Boolean(rows?.length)) };
   },
 });

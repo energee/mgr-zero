@@ -30,6 +30,8 @@ describe("Brand selling setup", () => {
     expect(html).toContain('href="/pricing"');
     expect(html).not.toContain('aria-label="Price group"');
     expect(html).not.toContain(">Use<");
+    expect(html).toMatch(/<a[^>]*href="\/pricing"[^>]*>View pours<\/a>/);
+    expect(html).not.toContain("Edit pours");
   });
 
   it("offers eligible off switches without claiming an existing SKU", () => {

@@ -44,7 +44,7 @@ export async function CustomerDetail({ id }: { id: string }) {
   const isAdmin = brewery.roles.includes("admin");
   const canWrite = isAdmin || brewery.roles.includes("sales");
   const canPrice = isAdmin || brewery.roles.includes("pricing_manager");
-  const { customer, shipTos, inUse } = snapshot as { customer: Customer; shipTos: ShipTo[]; inUse: boolean };
+  const { customer, shipTos, inUse } = snapshot as { customer: Customer; shipTos: ShipTo[]; inUse?: boolean };
   // Open balance is Admin and Sales only, like the Invoices register's money (#1585).
   const [channels, portalUsers, invitations, unpaid] = (await Promise.all([
     runCommand("list_sale_channels", {}, ctx),
@@ -55,7 +55,7 @@ export async function CustomerDetail({ id }: { id: string }) {
   return <CustomerDetailForm key={JSON.stringify(customer)} customerId={customer.id} canWrite={canWrite} canPrice={canPrice}
     model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid ? unpaidBalance(unpaid) : undefined, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
-    deleteAction={isAdmin && !inUse ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
+    deleteAction={isAdmin && inUse === false ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
     detail={{
       shipTos: shipTos.map(s => ({
         key: s.id,

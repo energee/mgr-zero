@@ -198,7 +198,7 @@ export function BrandView({
                 ? E.polite(canAssignPriceGroup ? "Choose a price group and save to add pours or set prices." : "An Admin or Pricing Manager can assign a price group to add pours or set prices.")
                 : <div className="flex items-center gap-1 text-sm text-muted-foreground">
                   {!model.sells.pours.length && "No pours on this price group yet."}
-                  {linkRows !== false && E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}
+                  {linkRows !== false && E.link(canAssignPriceGroup ? "Edit pours" : "View pours", linkRows ? model.sells.priceGroupHref : undefined)}
                   {E.help("Pours are servings from the tap, not SKUs. Every brand on this price group shares them.", "About pours")}
                 </div>}
               {model.labels && (model.labels.href

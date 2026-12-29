@@ -170,7 +170,7 @@ describe("customer pricing authority", () => {
     const created = await runCommand("upsert_customer", input, ctx) as { id: string };
     const retail = await channelId(b.id, "DTC");
     await expect(runCommand("upsert_customer", input, sales)).rejects.toMatchObject({ status: 403 });
-    await expect(runCommand("upsert_customer", { ...input, id: created.id, saleChannelId: retail }, sales)).rejects.toMatchObject({ status: 403 });
+    await expect(runCommand("upsert_customer", { ...input, id: created.id, saleChannelId: retail }, sales)).rejects.toMatchObject({ status: 409, code: "conflict", message: expect.stringContaining("Sales cannot change it") });
     await expect(runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, sales)).rejects.toMatchObject({ status: 403 });
     const rpc = rawDatabase(sales.db);
     const args = { p_brewery: b.id, p_id: created.id, p_name: input.name, p_type: "retailer", p_state: "PA", p_sale_channel: retail, p_license_no: null, p_payment_terms: null, p_tax_treatment: null };
@@ -179,6 +179,28 @@ describe("customer pricing authority", () => {
     expect((await rpc.rpc("set_customer_sale_channel", { p_brewery: b.id, p_customer: created.id, p_sale_channel: retail, p_request_id: crypto.randomUUID() })).error?.code).toBe("42501");
     const edited = await runCommand("upsert_customer", { ...input, id: created.id, name: "Sales renamed account", paymentTerms: "net15" }, sales) as { name: string; sale_channel_id: string; payment_terms: string };
     expect(edited).toMatchObject({ name: "Sales renamed account", sale_channel_id: wholesale, payment_terms: "net15" });
+  });
+
+  it("tells Sales to reload a stale sale channel without reverting pricing, and preserves completed replays", async () => {
+    const sales = await makeStaffCtx(b.id, "sales");
+    const pm = await makeStaffCtx(b.id, "pricing_manager");
+    const input = { name: `Stale account ${crypto.randomUUID()}`, type: "retailer", state: "PA", saleChannelId: wholesale };
+    const created = await runCommand("upsert_customer", input, ctx) as { id: string };
+    const edit = { ...input, id: created.id, paymentTerms: "net15" };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const saved = await runCommand("upsert_customer", edit, sales, execution);
+    const retail = await channelId(b.id, "DTC");
+    await runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, pm);
+
+    // A lost response can still be recovered with the exact old payload.
+    expect(await runCommand("upsert_customer", edit, sales, execution)).toEqual(saved);
+    await expect(runCommand("upsert_customer", { ...edit, paymentTerms: "due_on_receipt" }, sales)).rejects.toMatchObject({
+      status: 409, code: "conflict", message: expect.stringContaining("Reload the customer, then reapply your account changes and save"),
+    });
+    const reloaded = await runCommand("get_customer", { customerId: created.id }, sales) as { customer: { sale_channel_id: string; payment_terms: string } };
+    expect(reloaded.customer).toMatchObject({ sale_channel_id: retail, payment_terms: "net15" });
+    const recovered = await runCommand("upsert_customer", { ...edit, saleChannelId: reloaded.customer.sale_channel_id, paymentTerms: "due_on_receipt" }, sales) as { sale_channel_id: string; payment_terms: string };
+    expect(recovered).toMatchObject({ sale_channel_id: retail, payment_terms: "due_on_receipt" });
   });
 
   it("combines Sales and Pricing Manager additively and rejects cross-brewery channel/customer IDs", async () => {
