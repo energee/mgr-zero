@@ -21,6 +21,8 @@
 # "Production deploy failing" issue. A success requests $MGR_URL/login: if the
 # page does not serve, the same issue opens; if it does, the issue closes.
 name: doc agent watch
+run-name: >-
+  ${{ github.event_name == 'workflow_run' && github.event.workflow_run.name != 'hosted jobs' && github.event.workflow_run.conclusion != 'skipped' && 'Documentation incident check' || 'doc agent watch' }}
 
 on:
   workflow_run:

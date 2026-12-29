@@ -52,6 +52,25 @@ describe("doc agent watch", () => {
     expect(watches("doc-incidents", "hosted jobs", "schedule", "dev")).toBe(false);
   });
 
+  it("refreshes health after incident reconciliation, not before it or after a healthy hosted job", () => {
+    const health = load(read(".github/workflows/documentation-health.yml")) as Workflow;
+    const title = (load(source)["run-name"] as string).trim().slice(3, -2);
+    function refresh(name: string, conclusion: string) {
+      const producer = { event_name: "workflow_run", event: { workflow_run: { name, conclusion } } };
+      const display_title = new Function("github", `return ${title}`)(producer);
+      const github = { ref: "refs/heads/dev", event_name: "workflow_run", event: {
+        repository: { default_branch: "dev" }, workflow_run: { display_title, event: "workflow_run", conclusion: "success" },
+      } };
+      return new Function("github", "format", `return ${health.jobs.update.if}`)(github, () => github.ref);
+    }
+    expect(health.on.workflow_run?.workflows).toEqual(["doc agent watch"]);
+    expect(refresh("Document changes from PR #123", "success")).toBe(true);
+    expect(refresh("Full API audit", "failure")).toBe(true);
+    expect(refresh("Dreaming", "success")).toBe(true);
+    expect(refresh("Document changes from PR #123", "skipped")).toBe(false);
+    expect(refresh("hosted jobs", "success")).toBe(false);
+  });
+
   it.each(["failed-run", "recovered"])("tracks hosted %s on dev schedules and main dispatches", (job) => {
     expect(watches(job, "hosted jobs", "schedule", "dev")).toBe(true);
     expect(watches(job, "hosted jobs", "workflow_dispatch", "main")).toBe(true);
@@ -112,10 +131,11 @@ describe("doc agent watch", () => {
     const run = {
       path: ".github/workflows/documentation-agent.yml", conclusion: "failure", run_attempt: 1,
       html_url: "https://github.com/org/repo/actions/runs/42", updated_at: "2026-12-28T17:35:37Z",
+      display_title: "Document changes from PR #2605",
     };
     const green = { ...run, conclusion: "success" };
     const pending = { number: 2614, title: "Doc agent failing: documentation agent / pending corrections",
-      state: "open", body: "Earlier run: https://github.com/org/repo/actions/runs/41", updated_at: "2026-12-28T16:00:00Z" };
+      state: "open", body: "Earlier run: https://github.com/org/repo/actions/runs/41", updated_at: "2026-12-28T16:00:00Z", closed_at: null };
     const accuracy = { ...pending, number: 100, title: "Doc agent failing: documentation agent / accuracy" };
     const failed = (name: string) => ({ name, conclusion: "failure" });
     const passed = (name: string) => ({ name, conclusion: "success" });
@@ -128,9 +148,15 @@ describe("doc agent watch", () => {
       expect(repeat).toEqual([["edit", "2614", "--body", expect.stringContaining(pending.body)]]);
       expect(repeat[0][3]).toContain(`${run.html_url}/attempts/1`);
       expect(incidentCommands(run, [blocked], [{ ...pending, body: repeat[0][3] }])).toEqual([]);
-      expect(incidentCommands(run, [blocked], [{ ...pending, state: "closed" }])).toEqual([
-        ["reopen", "2614", "--comment", expect.stringContaining(run.html_url)],
+      expect(repeat[0][3]).toContain("PR #2605");
+    });
+
+    it("reopens despite later issue edits, but does not replay a failure already closed", () => {
+      const edited = { ...pending, state: "closed", closed_at: "2026-12-28T16:10:00Z", updated_at: "2026-12-28T18:00:00Z" };
+      expect(incidentCommands(run, [blocked], [edited])).toEqual([
+        ["reopen", "2614"], ["edit", "2614", "--body", expect.stringContaining(run.html_url)],
       ]);
+      expect(incidentCommands(run, [blocked], [{ ...edited, closed_at: edited.updated_at }])).toEqual([]);
     });
 
     it("separates accuracy, guide and API incidents even for identically titled runs", () => {
@@ -146,9 +172,41 @@ describe("doc agent watch", () => {
       const skipped = { name: "publish", conclusion: "skipped" };
       expect(incidentCommands(green, [review, skipped], [pending, accuracy])).toEqual([]);
       expect(incidentCommands(green, [passed("backlog / queue")], [pending, accuracy])).toEqual([]);
-      expect(incidentCommands(green, [review, passed("publish")], [pending, accuracy])).toEqual([
+      const publish = { ...passed("publish"), steps: [passed("Publish documentation pull request")] };
+      expect(incidentCommands(green, [review, publish], [pending, accuracy])).toEqual([
         ["close", "2614", "--comment", expect.stringContaining(run.html_url)],
       ]);
+    });
+
+    it.each([
+      ["http-api-agent", "http api agent", "Validate the maintained reference", "Save the maintained reference"],
+      ["dreaming", "Dreaming", "Validate dream changes", "Save dream bundle"],
+    ])("requires a changed document before declaring %s validation recovered", (file, name, validate, save) => {
+      const success = { ...green, path: `.github/workflows/${file}.yml` };
+      const incident = { ...pending, title: `Doc agent failing: ${name} / validation` };
+      const steps = [passed(validate), { name: save, conclusion: "skipped" }];
+      expect(incidentCommands(success, [{ ...passed("maintain"), steps }], [incident])).toEqual([]);
+      steps[1] = passed(save);
+      expect(incidentCommands(success, [{ ...passed("maintain"), steps }], [incident])[0][0]).toBe("close");
+    });
+
+    it("does not treat advancing the Dreaming marker as publishing a dream", () => {
+      const dream = { ...green, path: ".github/workflows/dreaming.yml" };
+      const incident = { ...pending, title: "Doc agent failing: Dreaming / publication" };
+      const steps = [{ name: "Publish dream pull request", conclusion: "skipped" }, passed("Advance the last-checked marker")];
+      expect(incidentCommands(dream, [{ ...passed("publish"), steps }], [incident])).toEqual([]);
+      steps[0].conclusion = "success";
+      expect(incidentCommands(dream, [{ ...passed("publish"), steps }], [incident])[0][0]).toBe("close");
+    });
+
+    it("does not clear a failed held-back validation on the ordinary guide checks", () => {
+      const recheck = "Recheck the guide without held-back changes";
+      const incident = { ...pending, title: "Doc agent failing: documentation agent / held-back validation" };
+      expect(incidentCommands(run, [{ ...failed("maintain"), steps: [failed(recheck)] }], [])[0]).toContain(incident.title);
+      const steps = [passed("Validate the generated guide"), { name: recheck, conclusion: "skipped" }];
+      expect(incidentCommands(green, [{ ...passed("maintain"), steps }], [incident])).toEqual([]);
+      steps[1] = passed(recheck);
+      expect(incidentCommands(green, [{ ...passed("maintain"), steps }], [incident])[0][0]).toBe("close");
     });
 
     it("closes only a checked cause, not a newer incident or a legacy PR-specific review", () => {
@@ -165,7 +223,7 @@ describe("doc agent watch", () => {
 
     it("reopens a Dreaming startup incident without job records and closes it on recovery", () => {
       const dream = { ...run, path: ".github/workflows/dreaming.yml", conclusion: "startup_failure" };
-      const issue = { ...pending, title: "Doc agent failing: Dreaming / workflow", state: "closed" };
+      const issue = { ...pending, title: "Doc agent failing: Dreaming / workflow", state: "closed", closed_at: pending.updated_at };
       expect(incidentCommands(dream, [], [issue])[0][0]).toBe("reopen");
       expect(incidentCommands({ ...dream, conclusion: "success" }, [passed("maintain")], [{ ...issue, state: "open" }])[0][0]).toBe("close");
     });

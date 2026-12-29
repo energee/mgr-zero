@@ -3,16 +3,24 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Job } from "./documentation-health";
-import { accuracySteps, auditStages, auditSteps, docAlertTitle, type DocCause, workflows } from "./documentation-health.config";
-type Run = { path: string; conclusion: string; run_attempt: number; html_url: string; updated_at: string };
-type Issue = { number: number; title: string; body: string | null; state: string; updated_at: string };
+import { accuracySteps, auditStages, auditSteps, docAlertTitle, type DocCause, heldBackCheck, workflows } from "./documentation-health.config";
+
+type Run = { path: string; conclusion: string; run_attempt: number; html_url: string; updated_at: string; display_title: string };
+type Issue = { number: number; title: string; body: string | null; state: string; updated_at: string; closed_at: string | null };
 
 const writers = [auditSteps.guides[0], auditSteps.api[0], "Run dream"];
 const validation = new Set(["Validate dream changes", ...auditStages.guides.validation, ...auditStages.guides.repair,
   ...auditStages.api.validation, ...auditStages.api.repair]);
 
-function reviewStage(step: string): DocCause {
-  if (step.startsWith("Carry forward pending ") || step.startsWith("Alert the watchdog about an unpublished ")) return "pending corrections";
+function reviewStage(step: string, green: boolean): DocCause | undefined {
+  // These validators exit successfully without checking anything on an empty draft.
+  if (green && (step === auditSteps.api[1] || step === "Validate dream changes")) return;
+  if (green && (step === "Save the maintained reference" || step === "Save dream bundle")) return "validation";
+  if (step === heldBackCheck) return "held-back validation";
+  if (step.startsWith("Carry forward pending ") || step.startsWith("Alert the watchdog about an unpublished ")) {
+    // Prepare can succeed on dev alone while the rolling PR still conflicts.
+    return green ? undefined : "pending corrections";
+  }
   if (accuracySteps.includes(step)) return "accuracy";
   if (writers.includes(step)) return "writer";
   if (auditStages.guides.coverage.includes(step) || step.startsWith("Audit ")) return "audit";
@@ -27,8 +35,9 @@ function runCauses(jobs: Job[], green: boolean): Set<DocCause> {
     if (!outcomes.includes(job.conclusion ?? "")) continue;
     if (green) causes.add("workflow");
     if (job.name === "publish") {
+      // Dreaming can advance its marker without publishing a PR.
+      if (green && !job.steps?.some(step => step.name.startsWith("Publish ") && step.conclusion === "success")) continue;
       causes.add("publication");
-      // Prepare can succeed on dev alone while the rolling PR still conflicts.
       if (green) causes.add("pending corrections");
     } else if (job.name === "report") {
       causes.add("report");
@@ -38,8 +47,8 @@ function runCauses(jobs: Job[], green: boolean): Set<DocCause> {
       let identified = false;
       for (const step of job.steps ?? []) {
         if (!outcomes.includes(step.conclusion ?? "")) continue;
-        const cause = reviewStage(step.name);
-        if (!green || cause !== "pending corrections") causes.add(cause);
+        const cause = reviewStage(step.name, green);
+        if (cause) causes.add(cause);
         identified = true;
       }
       if (green || !identified) causes.add("maintenance");
@@ -55,6 +64,7 @@ export function incidentCommands(run: Run, jobs: Job[], issues: Issue[]): string
   if (!agent) throw new Error("Unrecognized documentation workflow");
   const green = run.conclusion === "success";
   const url = `${run.html_url}/attempts/${run.run_attempt}`;
+  const pr = run.display_title.match(/^Document (?:API )?changes from PR #(\d+)$/)?.[1];
   const commands: string[][] = [];
   for (const cause of runCauses(jobs, green)) {
     const title = docAlertTitle(agent.name, cause);
@@ -65,12 +75,19 @@ export function incidentCommands(run: Run, jobs: Job[], issues: Issue[]): string
       }
       continue;
     }
-    const evidence = `**${agent.name} / ${cause}** ended \`${run.conclusion}\`: ${url}`;
+    const evidence = `**${agent.name} / ${cause}**${pr ? ` for PR #${pr}` : ""} ended \`${run.conclusion}\`: ${url}`;
     if (!issue) {
       commands.push(["create", "--title", title, "--body", evidence]);
-    } else if (issue.state === "closed") {
-      if (issue.updated_at <= run.updated_at) commands.push(["reopen", String(issue.number), "--comment", evidence]);
-    } else if (!issue.body?.includes(evidence + "\n") && !issue.body?.endsWith(evidence)) {
+      continue;
+    }
+    if (issue.state === "closed") {
+      if (issue.closed_at && issue.closed_at > run.updated_at) {
+        console.log(`Issue #${issue.number} was closed after ${url}; not reopening.`);
+        continue;
+      }
+      commands.push(["reopen", String(issue.number)]);
+    }
+    if (!issue.body?.includes(evidence + "\n") && !issue.body?.endsWith(evidence)) {
       commands.push(["edit", String(issue.number), "--body", `${issue.body ?? ""}\n\n${evidence}`]);
     }
   }
@@ -93,7 +110,7 @@ if (import.meta.main) {
   }
   // List directly rather than relying on the search index to see a just-opened incident.
   const rows = execFileSync("gh", ["api", "--paginate", `${repo}/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100`, "--jq",
-    '.[] | select(.pull_request == null and (.title | startswith("Doc agent failing: "))) | {number,title,state,updated_at,body} | @json'], options);
+    '.[] | select(.pull_request == null and (.title | startswith("Doc agent failing: "))) | {number,title,state,updated_at,closed_at,body} | @json'], options);
   const issues = rows.split("\n").filter(Boolean).map(row => JSON.parse(row));
   for (const command of incidentCommands(run, jobs, issues)) {
     execFileSync("gh", ["issue", ...command], { stdio: "inherit" });

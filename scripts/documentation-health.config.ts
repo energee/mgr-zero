@@ -21,13 +21,14 @@ const coverageRetries = ["Retry outstanding historical comparisons", ...guideAre
 const accuracyRetries = ["Retry unsupported guide citations", "Retry unsupported repaired guide citations", "Retry unsupported final guide citations"];
 // Older runs separated the reviewer call from the evidence check.
 export const targetedRetries = [...coverageRetries, ...accuracyRetries, ...accuracyChecks.map(([, retry]) => retry)];
+export const heldBackCheck = "Recheck the guide without held-back changes";
 export const auditStages = {
   guides: {
     label: "Guides",
     coverage: [...historyChecks, ...coverageRetries, "Require historical audit success when sampled", ...auditSteps.guides.slice(0, 2),
       ...guideAreas.map(area => `Verify ${area} retry`),
       ...guideAreas.filter(area => area !== "portal").map(area => `Verify ${area} coverage`)],
-    validation: [auditSteps.guides[2], "Recheck the guide after repair", "Require a passing guide after the final repair"],
+    validation: [auditSteps.guides[2], "Recheck the guide after repair", "Require a passing guide after the final repair", heldBackCheck],
     repair: ["Repair guide validation failures", "Repair guide validation failures one last time"],
   },
   api: {
@@ -86,7 +87,8 @@ const trackedAlerts = new Map([
   ["Dreaming stale: no dream on dev for 3+ days", "Agent documentation"],
 ]);
 
-const docCauses = ["workflow", "backlog", "maintenance", "pending corrections", "audit", "writer", "validation", "accuracy", "publication", "report"] as const;
+const docCauses = ["workflow", "backlog", "maintenance", "pending corrections", "audit", "writer", "validation",
+  "held-back validation", "accuracy", "publication", "report"] as const;
 export type DocCause = typeof docCauses[number];
 export function docAlertTitle(name: string, cause: DocCause) {
   return `Doc agent failing: ${name} / ${cause}`;
