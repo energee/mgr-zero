@@ -784,7 +784,7 @@ defineCommand({
 // Prep is a draft: a full replace of the batch's pulls and planned tank, read
 // back by get_brew_day_plan. record_brew_day still does the consuming.
 defineCommand({
-  name: "save_batch_pulls", description: "Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock",
+  name: "save_batch_pulls", description: "Prep saves the lots and amounts pulled for a planned batch and its planned tank; moves no stock. One recipe line may have several pulls, each from its own lot and bin",
   compensation: "Reverse with save_batch_pulls and the previous pulls before brew day.",
   input: z.object({ batchId: z.string().uuid(), vesselId: z.string().uuid().nullable(), lines: z.array(brewPull) }),
   roles: ["admin", "brewer"],

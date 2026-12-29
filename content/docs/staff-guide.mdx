@@ -1776,12 +1776,13 @@ Prep works like the order [pick sheet](#pick-sheet). Lines are grouped under **M
 
 Touch only the exceptions. Each line has a packs field and, for a material with a pack size, a loose field beside it. A line planned at less than one pack shows only its loose field. Type what you actually pulled. Packs take decimals, so `4.4` sacks of 50 lb is 220 lb. A partly used bag is just loose pounds: MGR doesn't track open bags. A blank field counts as zero. Under each line's name you see its plan, its lot and its bin, such as *plan 220 lb = 4 × 50 lb + 20 lb · C-2 · Malt room / A2*. An untracked material reads *untracked* in place of a lot.
 
-A line is amber while it's short (pulled less than plan) or has no source chosen. A material held in exactly one bin starts with that source already chosen.
+A line is amber while it's short (pulled less than plan), has no source chosen, or pulls more than its lot and bin hold. A material held in exactly one bin starts with that source already chosen.
 
 | Control | What it does |
 | --- | --- |
 | **Short** | Shows on a line pulled below plan. It jumps to that line's first amount field so you can enter what you really pulled. |
 | **Choose lot** | Shows on a line with no source. It opens **Source**, this material's stock by lot, location and bin with the amount available, such as *C-2 · Malt room / A2 · 1000 lb available*. Pick the exact lot and bin you're pulling from. A material with no stock anywhere has no **Choose lot**. Instead, one note above the list names every such material, such as *No stock to choose a source from for Chit Malt.* |
+| **Add another source** | Shows under a line when this material has another lot or bin with stock. It adds a row for the same ingredient, starting at what is still missing from the plan. Choose its lot and set each row's amount. The line is short only when all its rows together are below plan. **Remove** takes the added row away. |
 | **Vessel** | Optional. The tank you plan to knock out into, where Brew day's Knockout starts. A tank holding beer is still offered but marked *in use* with the batch in it, such as *FV1 · fermenter · 25.5 bbl · in use: Pils · B-0409*. Retired tanks aren't offered, and a tank retired after you saved Prep shows as not chosen. |
 | **Later, in cellar** | What happens after knockout, for reading only. Each fermentation stage shows its temperature and days, such as **Primary** *68 °F · 4 days*. Each addition you don't pull for brew day shows its day if the recipe sets one, its rate, and its total for the planned barrels, such as *Dry hop · day 4 · 1.2 lb / bbl · 26.4 lb for 22 bbl*. With no such additions, **Additions** says *None*. Add them in [Cellar](#cellar) when the time comes. |
 | **Print pull list** | Prints the page so you can pull on paper. |
@@ -1789,7 +1790,7 @@ A line is amber while it's short (pulled less than plan) or has no source chosen
 
 **Done pulling** saves each line's lot, bin and pulled amount, plus the vessel. It moves no stock and reserves nothing, so you can pull the day before and there's nothing to reverse. To fix a saved amount, change it and select **Done pulling** again: saving replaces the whole list. To change a source already chosen, use **Edit** on the Brew day tab. A line pulled to zero with no source is left off the list, and the Brew day tab starts that line at zero.
 
-**Done pulling** stays disabled while a line is pulled above zero with no source, or while a packs or loose amount isn't a number at zero or above. The line beside it names the ingredient, such as *Still needed: a source for Chit Malt.*, or counts several, such as *Still needed: a source for 7 items.* Tap that line to go to the first ingredient still without a source.
+**Done pulling** stays disabled while a line is pulled above zero with no source, or while a packs or loose amount isn't a number at zero or above. The line beside it names the ingredient, such as *Still needed: a source for Chit Malt.*, or counts several, such as *Still needed: a source for 7 items.* Tap that line to go to the first ingredient still without a source. A pull above what its lot and bin hold can be saved, because a delivery may arrive before brew day.
 
 If every line is zero and none has a source, **Done pulling** is disabled: *Prep cannot save zero pulls without a source. Choose a source for one line, or use Brew day to enter and record zero ingredients.* Choose an available source for at least one zero-quantity line; it still moves no stock. If there is no stock to choose from, open **Brew day**, enter zero for each ingredient with **Edit**, confirm the lines, and switch on **Confirm no ingredients used** below the stages before recording. These Brew day edits are not recorded until you select **Record brew day**.
 
@@ -1803,7 +1804,7 @@ Each ingredient sits in the stage the recipe gives it. Lines start from the save
 
 - **Confirm all**, at the top, confirms every line at the amount and source it shows. Use it when the pull went to plan, then **Edit** any exception. It does not choose a source.
 - **Confirm** marks the ingredient as in the brew. It turns to **Pulled** and the line goes green. A confirmed line stays amber while it's pulled above zero with no source, or pulls more than its lot and bin hold. Tap **Pulled** to undo it.
-- **Edit** opens the same packs and loose fields as Prep, plus **Source** when the material has stock to pick from.
+- **Edit** opens the same packs and loose fields as Prep, plus **Source** when the material has stock to pick from. When a lot runs out part way, set the line to what it gave and select **Add another source** for the rest. The brew then takes each lot from stock and keeps both on its record. **Record brew day** names an ingredient that does not fit, such as *Still needed: a smaller pull or another source for Pale Malt.*
 
 Process readings sit in their stage. All are optional, and a blank one stays unrecorded. Minutes are whole numbers of zero or more, **Mash pH** runs from 4 to 7, whirlpool and knockout temperatures from 25 to 212 °F, and water and pre-boil amounts must be above zero (sparge water may be zero). A reading outside its range, or typed in exponent notation such as `1e1`, shows its rule under the field, and **Record brew day** stays disabled with *Still needed: process readings in range.*
 

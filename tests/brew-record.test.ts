@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { breweryToday, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import type { BrewMaterialSource, BrewPlan } from "@/lib/mgr/brew-day-view";
-import { timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
+import type { BrewMaterialSource, BrewPlan, BrewPull } from "@/lib/mgr/brew-day-view";
+import { brewIngredients, timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { currentFigures, fermentationState, type BatchListRow } from "@/lib/mgr/batches-view";
 
 async function plannedBrew(stock = 200) {
@@ -324,6 +324,28 @@ describe("actual brew-day record (#622)", () => {
     await runCommand(command, input, f.brewer);
     const movements = await admin.from("material_movements").select("qty").eq("material_id", gypsum).eq("type", "consumption").throwOnError();
     expect(movements.data).toEqual([{ qty: -80 }]);
+  });
+
+  it("records one recipe line from two lots, taking each from stock and into its own lot trace (#2731)", async () => {
+    const f = await plannedBrew(48.5);
+    const next = await ins("material_lots", { brewery_id: f.brewery.id, material_id: f.materialId, lot_code: "MALT-NEXT", received_on: "2026-09-02" });
+    await seedMovement(f.brewery.id, { materialId: f.materialId, locationId: f.location.id, binId: f.location.binId, lotId: next.id, qty: 100, createdBy: f.brewer.userId });
+    const pull = { ...f.input.actuals[0], stage: undefined };
+    await runCommand("save_batch_pulls", { batchId: f.batch.id, vesselId: f.vessel.id, lines: [{ ...pull, qty: 48.5 }, { ...pull, lotId: next.id, qty: 66.5 }] }, f.brewer);
+    const { plan, sources, pulls } = await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer) as { plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
+    const [command, input] = timelineRecordPayload({
+      title: "Pale", vesselId: f.vessel.id, vessels: [], brewedOn: f.input.brewedOn, initialBbl: "2", startingGravity: { text: "", unit: "plato" },
+      sources, targets: {}, later: [], process: {}, ingredients: brewIngredients(plan, pulls, sources, 2),
+    }, f.batch.id);
+    await runCommand(command, input, f.brewer);
+
+    const used = await admin.from("material_movements").select("lot_id, qty").eq("brewery_id", f.brewery.id).eq("type", "consumption").order("qty", { ascending: false }).throwOnError();
+    expect(used.data).toEqual([{ lot_id: f.lot.id, qty: -48.5 }, { lot_id: next.id, qty: -66.5 }]);
+    const { records } = await runCommand("get_brew_record", { batchId: f.batch.id }, f.brewer) as { records: { additions: { lot_code: string; confirmed_qty: number }[] }[] };
+    expect(records[0].additions.map(row => [row.lot_code, row.confirmed_qty]).sort()).toEqual([["MALT-NEXT", 66.5], ["MALT-ORIGINAL", 48.5]]);
+    for (const lot of [f.lot, next]) {
+      expect(JSON.stringify(await runCommand("trace_material_lot", { materialLotId: lot.id }, f.owner))).toContain(f.batch.id);
+    }
   });
 
   it("consumes confirmed quantities from the exact lot once, independent of recipe theory", async () => {

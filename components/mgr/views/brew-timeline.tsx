@@ -22,13 +22,13 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, rowChoices, rowTitle, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { gravityPlaceholder, gravityUnitShort, INVALID_GRAVITY, parseGravity } from "@/lib/mgr/gravity-unit";
 import { packs } from "@/lib/mgr/pack-qty";
 import { toTicks } from "@/lib/mgr/quantity-input";
 import { processFields } from "./brew-day";
-import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, REFUSAL, SourcePick } from "./brew-prep";
+import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuantity, PlannedLine, REFUSAL, SourceActions, SourcePick } from "./brew-prep";
 
 const processLabel = Object.fromEntries(processFields) as Record<string, string>;
 
@@ -58,18 +58,19 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
   const { text, unit } = value.startingGravity;
   const reading = (key: string) => <Fragment key={key}>{E.edit(processLabel[key], value.process[key] ?? "", "number", undefined, { id: `${id}-${key}`, error: errors[key], disabled: locked, step: key.endsWith("Minutes") ? "1" : "any", onChange: next => change({ process: { ...value.process, [key]: next } }) })}</Fragment>;
   const ingredient = (row: BrewIngredient) => {
-    const choices = sourceChoices(value.sources ?? [], row.materialId);
+    const choices = rowChoices(row, value.ingredients, value.sources ?? []), name = rowTitle(row, value.ingredients);
     const pulled = pulledQty(row);
     return <div key={row.key} className={ROW_ACTIONS}>
-      {E.row(row.name, <DetailParts text={toTicks(pulled) === toTicks(row.plan) ? pullDetail(row) : `pulled ${packs(pulled, row.packSize, row.unit)} · ${pullDetail(row)}`} />,
+      {E.row(name, <DetailParts text={!row.lineId && toTicks(pulled) === toTicks(row.plan) ? pullDetail(row) : `pulled ${packs(pulled, row.packSize, row.unit)} · ${pullDetail(row)}`} />,
         <div className="flex items-center gap-1 max-md:w-full">
-          <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${row.name}`} aria-expanded={editing === row.key} disabled={locked} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
-          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${row.name} pulled`} disabled={locked} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
+          <Button type="button" size="sm" variant="ghost" className={ACTION} aria-label={`Edit ${name}`} aria-expanded={editing === row.key} disabled={locked} onClick={() => setEditing(editing === row.key ? null : row.key)}>Edit</Button>
+          <Button type="button" size="sm" variant={row.confirmed ? "secondary" : "outline"} className={ACTION} aria-pressed={Boolean(row.confirmed)} aria-label={`${name} pulled`} disabled={locked} onClick={() => patchRow(row.key, { confirmed: !row.confirmed })}>{row.confirmed ? "Pulled" : "Confirm"}</Button>
         </div>,
-        timelineTone(row, value.sources), undefined,
+        timelineTone(row, value.sources, value.ingredients), undefined,
         editing === row.key ? <div className="flex flex-col gap-2">
-          <PackQuantity row={row} disabled={locked} onChange={patch => patchRow(row.key, patch)} />
+          <PackQuantity row={{ ...row, name }} disabled={locked} onChange={patch => patchRow(row.key, patch)} />
           {choices.length > 0 && <SourcePick row={row} choices={choices} disabled={locked} onChange={source => patchRow(row.key, { source })} />}
+          <SourceActions row={row} rows={value.ingredients} sources={value.sources} disabled={locked} onChange={ingredients => change({ ingredients, confirmEmpty: false })} />
         </div> : undefined)}
     </div>;
   };
