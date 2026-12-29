@@ -224,6 +224,7 @@ describe("Square parent-item publication corrections", () => {
     expect(sql(`select count(*) from public.pos_catalog_items where brand_id='${dead.brandId}';
       select count(*) from public.pos_catalog_ownership where brand_id='${dead.brandId}'`)).toEqual(["0", "0"]);
     expect(history()).toEqual(before);
+    expect(await runCommand("list_pos_variations", { selling: true }, f.ctx)).toEqual([]);
     // A replay stays rejected and cannot accept a replacement under the old attempt.
     await expect(publishSquareMenu(f.ctx, { posLocationId: "L1" }, requestId, client)).rejects.toMatchObject({ status: 409 });
     await recordSale(2);
@@ -237,10 +238,47 @@ describe("Square parent-item publication corrections", () => {
     }
     expect(provider.bodies).toHaveLength(soldOut ? 1 : 2);
     expect(history()).toEqual(before);
+    expect(await runCommand("list_pos_variations", { selling: true }, f.ctx)).toEqual([]);
+    expect(await runCommand("list_pos_variations", {}, f.ctx)).toContainEqual(
+      expect.objectContaining({ externalVariationId: variationId }));
     const rejected = sql(`select id from private.square_publications where brewery_id='${f.brewery.id}' and error_code='provider_missing'`)[0]!;
     await expect(finishSquarePublication(f.ctx, rejected, null, { catalogObject: { type: "ITEM", id: "LATE", version: 99 }, idMappings: [] }))
       .resolves.toMatchObject({ published: false, errorCode: "provider_missing" });
     expect(sql(`select external_item_id from public.pos_catalog_items where brand_id='${dead.brandId}'`)).toEqual(links);
+  });
+
+  it("scopes publication-history exclusion to the authorized tenant and exact catalog identity", async () => {
+    const f = await fixture();
+    const provider = createCatalogFetch();
+    const client = new SquareClient(config, provider.fetch);
+    await publishSquareMenu(f.ctx, { posLocationId: "L1" }, crypto.randomUUID(), client);
+    const [itemId, variationId] = sql(`select external_item_id||':'||external_variation_id
+      from public.pos_catalog_ownership where brand_id='${f.first.brandId}' limit 1`)[0]!.split(":");
+    const other = await fixture();
+    expect((await admin.from("pos_catalog_variations").insert({ brewery_id: other.brewery.id,
+      connection_id: other.connectionId, external_item_id: itemId, external_variation_id: variationId,
+      external_item_name: "External beer", source_version: 1 })).error).toBeNull();
+    expect((await admin.from("pos_sales").insert({ brewery_id: other.brewery.id, connection_id: other.connectionId,
+      external_order_id: "EXTERNAL", external_line_id: "line", external_item_id: itemId,
+      external_variation_id: variationId, sold_at: new Date().toISOString(), qty: 1 })).error).toBeNull();
+    expect(await runCommand("list_pos_variations", { selling: true }, other.ctx)).toEqual([
+      expect.objectContaining({ externalVariationId: variationId, disposition: "queued" }),
+    ]);
+    const lookup = `public.pos_variation_was_published('${f.brewery.id}','${f.connectionId}','${itemId}','${variationId}')`;
+    const asStaff = (userId: string, query: string) => sql(`set local role authenticated;
+      set local "request.jwt.claim.sub"='${userId}'; ${query}`, true);
+    expect(asStaff(f.ctx.userId, `select ${lookup};
+      select public.pos_variation_was_published('${f.brewery.id}','${other.connectionId}','${itemId}','${variationId}');
+      select public.pos_variation_was_published('${f.brewery.id}','${f.connectionId}','OTHER','${variationId}')`))
+      .toEqual(["t", "f", "f"]);
+    expect(asStaff(other.ctx.userId, `select ${lookup};
+      select count(*) from public.selling_pos_catalog_variations where brewery_id='${f.brewery.id}'`)).toEqual(["f", "0"]);
+    const sales = await makeStaffCtx(f.brewery.id, "sales");
+    expect(asStaff(sales.userId, `select ${lookup};
+      select count(*) from public.selling_pos_catalog_variations where brewery_id='${f.brewery.id}'`)).toEqual(["f", "0"]);
+    await expect(runCommand("list_pos_variations", { selling: true }, sales)).rejects.toMatchObject({ status: 403 });
+    expect(sql(`select has_function_privilege('anon',
+      'public.pos_variation_was_published(uuid,uuid,text,text)','execute')`, true)).toEqual(["f"]);
   });
 
   it("can explicitly adopt a remade item after the old owned item is confirmed missing", async () => {
@@ -299,6 +337,14 @@ describe("Square parent-item publication corrections", () => {
       const formatId = f.first.formats[0]!;
       const [itemId, oldVariationId] = sql(`select external_item_id||':'||external_variation_id from public.pos_catalog_ownership
         where brand_id='${f.first.brandId}' and format_id='${formatId}'`)[0]!.split(":");
+      const sale = await admin.from("pos_sales").insert({ brewery_id: f.brewery.id, connection_id: f.connectionId,
+        external_order_id: crypto.randomUUID(), external_line_id: "line", external_item_id: itemId,
+        external_variation_id: oldVariationId, external_location_id: "L1",
+        sold_at: new Date(Date.now() + 1000).toISOString(), qty: 1 }).select("id").single();
+      expect(sale.error).toBeNull();
+      expect(sql(`select private.reconcile_pos_sale('${f.brewery.id}','${sale.data!.id}')::text`)).toEqual(["true"]);
+      const mapping = sql(`select row_to_json(m)::text from public.pos_item_mappings m
+        where connection_id='${f.connectionId}' and external_variation_id='${oldVariationId}'`);
       const item = provider.store.get(itemId!)!;
       const data = item.item_data as { variations: Array<Record<string, unknown>> };
       if (missingKind === "absent") data.variations = data.variations.filter((v) => v.id !== oldVariationId);
@@ -314,8 +360,17 @@ describe("Square parent-item publication corrections", () => {
       const current = provider.store.get(itemId!)!.item_data as { variations: Array<Record<string, unknown>> };
       expect(current.variations.some((v) => v.id === oldVariationId)).toBe(false);
       expect(current.variations).toHaveLength(offered ? 2 : 1);
-      expect(sql(`select count(*) from public.pos_item_mappings where connection_id='${f.connectionId}'
-        and external_variation_id='${oldVariationId}'`)).toEqual(["1"]);
+      expect(await runCommand("list_pos_variations", { selling: true }, f.ctx)).toEqual([]);
+      expect(sql(`select row_to_json(m)::text from public.pos_item_mappings m
+        where connection_id='${f.connectionId}' and external_variation_id='${oldVariationId}'`)).toEqual(mapping);
+      const late = await admin.from("pos_sales").insert({ brewery_id: f.brewery.id, connection_id: f.connectionId,
+        external_order_id: crypto.randomUUID(), external_line_id: "line", external_item_id: itemId,
+        external_variation_id: oldVariationId, external_location_id: "L1",
+        sold_at: new Date(Date.now() + 2000).toISOString(), qty: 2 }).select("id").single();
+      expect(late.error).toBeNull();
+      expect(sql(`select private.reconcile_pos_sale('${f.brewery.id}','${late.data!.id}')::text;
+        select brand_id||':'||format_id||':'||serving_ounces from public.pos_sale_expectations where sale_id='${late.data!.id}'`))
+        .toEqual(["true", `${f.first.brandId}:${formatId}:16`]);
     }
   });
 
@@ -458,6 +513,7 @@ describe("Square packaged (Four Pack) publication", () => {
     expect(sql(`select count(*) from public.pos_catalog_ownership where brewery_id='${f.brewery.id}' and catalog_group='packaged'`)).toEqual(["0"]);
     expect(sql(`select count(*) from public.pos_item_mappings where connection_id='${f.connectionId}' and external_item_id='${itemId}'`)).toEqual(["1"]);
     expect(await expected(fourPack!, 2)).toEqual({ sku_id: f.caseSkuId, format_id: f.fourId, expected_bbl: 0.03225806 });
+    expect(await runCommand("list_pos_variations", { selling: true }, f.ctx)).toEqual([]);
     expect(await expected("CASE:CASE-VAR", 1)).toMatchObject({ sku_id: f.caseSkuId, expected_bbl: 0.09677419 });
   });
 
