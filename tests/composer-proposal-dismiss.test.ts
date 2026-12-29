@@ -5,8 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
 import { ComposerProposalView } from "@/components/mgr/views/composer";
 import { ComposerConversationView } from "@/components/mgr/views/composer-conversation";
+import { ComposerStripView } from "@/components/mgr/views/composer-strip";
+import { MAX_HISTORY_MESSAGES } from "@/lib/chat/model-messages";
 
-const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], messages: [] as UIMessage[] }));
+const state = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], messages: [] as UIMessage[], status: "ready", send: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useEffect: () => {},
@@ -25,8 +27,9 @@ vi.mock("react", async original => ({
     return [state.values[index], (value: unknown) => { state.values[index] = typeof value === "function" ? value(state.values[index]) : value; }];
   },
 }));
-vi.mock("@ai-sdk/react", () => ({ useChat: () => ({
-  messages: state.messages, status: "ready",
+vi.mock("@ai-sdk/react", () => ({ useChat: ({ id, messages }: { id?: string; messages: UIMessage[] }) => ({
+  messages: id === "conversation" ? state.messages : messages, status: state.status,
+  sendMessage: async (message: unknown) => state.send(id, message),
   setMessages: vi.fn(), clearError: vi.fn(), stop: vi.fn(),
 }) }));
 vi.mock("@/lib/brewery-provider", () => ({
@@ -59,15 +62,17 @@ function proposalMessage(previewToken: string): UIMessage {
 }
 function render(open = true) {
   state.cursor = 0;
-  const tree = ComposerConversation({ chatConfigured: true, open, onOpenChange: vi.fn(), focusRequest: 0, outboxCount: 0, onOutbox: vi.fn() });
+  const tree = ComposerConversation({ timeZone: "UTC", chatConfigured: true, open, onOpenChange: vi.fn(), focusRequest: 0, outboxCount: 0, onOutbox: vi.fn() });
   const children = tree.props.children as React.ReactNode[];
   return {
+    strip: children.find(child => typeof child === "object" && child !== null && "type" in child && child.type === ComposerStripView) as React.ReactElement<React.ComponentProps<typeof ComposerStripView>>,
     proposal: children.find(child => typeof child === "object" && child !== null && "type" in child && child.type === ComposerProposalView) as ProposalElement | undefined,
     conversation: children.find(child => typeof child === "object" && child !== null && "type" in child && child.type === ComposerConversationView) as React.ReactElement<React.ComponentProps<typeof ComposerConversationView>>,
   };
 }
 beforeEach(() => {
   state.values = ["conversation"];
+  state.status = "ready";
   state.messages = [proposalMessage(firstToken)];
   vi.clearAllMocks();
   const values = new Map<string, string>();
@@ -148,6 +153,7 @@ it("does not create a new conversation in the same tick as a movement commit", a
   const controls = render();
   controls.proposal!.props.onCommit!();
   controls.conversation.props.onNewChat!();
+  controls.conversation.props.onSelect!("other");
   resolve({ id: "movement" });
   await vi.waitFor(() => expect(render().proposal).toBeUndefined());
   expect(command).toHaveBeenCalledTimes(1);
@@ -155,19 +161,71 @@ it("does not create a new conversation in the same tick as a movement commit", a
 });
 
 it("reuses a failed new-chat identity and freezes movement actions until it answers", async () => {
-  const { promise, resolve } = Promise.withResolvers<{ id: string }>();
+  const { promise, resolve } = Promise.withResolvers<{ id: string; title: string; created_at: string }>();
   vi.mocked(command).mockRejectedValueOnce(new Error("response lost")).mockReturnValueOnce(promise);
   render().conversation.props.onNewChat!();
   await vi.waitFor(() => expect(render().conversation.props.onRetry).toBeDefined());
   render().conversation.props.onRetry!();
   expect(render().proposal!.props.locked).toBe(true);
   render().proposal!.props.onCommit!();
-  resolve({ id: "new-conversation" });
-  await vi.waitFor(() => expect(render().proposal!.props.locked).toBe(false));
+  resolve({ id: "new-conversation", title: "MGR conversation", created_at: "2026-01-01T12:00:00Z" });
+  await vi.waitFor(() => expect(render().proposal).toBeUndefined());
   const calls = vi.mocked(command).mock.calls;
   expect(calls).toHaveLength(2);
   expect(calls[0][1]).toBe("create_chat_conversation");
   expect(calls[1]).toEqual(calls[0]);
+});
+
+it("opens only the selected history, discards old actions and sends to the reopened chat", async () => {
+  const a = { id: "a", title: "MGR conversation", created_at: "2026-01-01T12:00:00Z" };
+  const b = { ...a, id: "b" };
+  const answer = { messages: [{ id: "reply", role: "assistant", content: "Review this movement." }] };
+  vi.mocked(command).mockResolvedValueOnce([a, b]).mockResolvedValueOnce(answer)
+    .mockResolvedValueOnce({ messages: [] }).mockResolvedValueOnce(answer);
+  state.values = [];
+  render().conversation.props.onSetupRetry!();
+  await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("a"));
+  const chats = render().conversation.props.chats!;
+  expect(chats[0].label).not.toBe(chats[1].label);
+  render().conversation.props.onSelect!("b");
+  await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("b"));
+  expect(render().conversation.props.messages).toEqual([]);
+  render().conversation.props.onSelect!("a");
+  await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("a"));
+  expect(render().conversation.props.messages[0].content).toBe("Review this movement.");
+  expect(render().proposal).toBeUndefined();
+  render().strip.props.onSubmit!("Continue");
+  expect(state.send).toHaveBeenCalledWith("a", { text: "Continue" });
+  expect(vi.mocked(command).mock.calls.map(call => [call[1], call[2]])).toEqual([
+    ["list_chat_conversations", {}],
+    ...["a", "b", "a"].map(conversationId => ["get_chat_history", { conversationId, recentTurns: MAX_HISTORY_MESSAGES }]),
+  ]);
+});
+
+it("retries the failed selection and ignores an older history arriving last", async () => {
+  const late = Promise.withResolvers<unknown>();
+  vi.mocked(command).mockReturnValueOnce(late.promise).mockRejectedValueOnce(new Error("History unavailable"))
+    .mockResolvedValueOnce({ messages: [] });
+  const old = render();
+  old.conversation.props.onSelect!("b");
+  old.proposal!.props.onCommit!();
+  expect(render().strip.props.disabled).toBe(true);
+  render().conversation.props.onSelect!("a");
+  await vi.waitFor(() => expect(render().conversation.props.error).toBe("History unavailable"));
+  render().conversation.props.onRetry!();
+  await vi.waitFor(() => expect(render().conversation.props.conversationId).toBe("a"));
+  late.resolve({ messages: [{ id: "late", role: "user", content: "wrong chat" }] });
+  await late.promise;
+  expect(render().conversation.props.messages).toEqual([]);
+  expect(render().conversation.props.conversationId).toBe("a");
+  expect(vi.mocked(command).mock.calls.map(call => call[2])).toEqual(["b", "a", "a"].map(conversationId => ({ conversationId, recentTurns: MAX_HISTORY_MESSAGES })));
+});
+
+it.each(["submitted", "streaming"])("locks navigation while %s", status => {
+  state.status = status;
+  const { onSelect, onNewChat } = render().conversation.props;
+  expect(onSelect).toBeUndefined();
+  expect(onNewChat).toBeUndefined();
 });
 
 it("shows a later preview even when it proposes identical movement fields", () => {

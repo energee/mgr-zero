@@ -39,6 +39,11 @@ describe("scoped composer history and provenance", () => {
       conversation: { id: conversation.id, title: "Inventory" },
       messages: [{ role: "user", content: "Remove one case" }],
     });
+    await runCommand("create_chat_conversation", { title: "Another author" }, foreignAuthor);
+    await admin.from("brewery_users").insert({ brewery_id: otherBreweryId, user_id: owner.userId, roles: ["admin"] }).throwOnError();
+    await runCommand("create_chat_conversation", { title: "Another brewery" }, { ...owner, breweryId: otherBreweryId });
+    const setup = await loadComposerSetup((name, input) => runCommand(name, input, owner), { current: undefined }, new AbortController().signal);
+    expect(setup.conversations).toMatchObject([{ id: conversation.id, title: "Inventory" }]);
     await expect(runCommand("get_chat_history", { conversationId: conversation.id }, foreignAuthor)).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("get_chat_history", { conversationId: conversation.id }, foreignTenant)).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("append_chat_message", {

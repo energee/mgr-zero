@@ -11,7 +11,8 @@ import { command } from "@/lib/commands/client";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { composerMessageText, latestComposerProposal } from "@/lib/chat/messages";
 import { blockedChatKey, CHAT_FAILURES, readBlockedChat, readChatFailure, rememberBlockedChat } from "@/lib/chat/failure";
-import { COMPOSER_SETUP_ACTIVITY, loadComposerSetup } from "@/lib/composer/setup";
+import { COMPOSER_SETUP_ACTIVITY, loadComposerSetup, type ChatSummary } from "@/lib/composer/setup";
+import { formatDateTime } from "@/lib/date-format";
 import { movementFormHref } from "@/lib/composer/state";
 
 function subscribeConnection(changed: () => void) {
@@ -23,7 +24,8 @@ const serverConnectionSnapshot = () => true;
 /** Read lazily: the readBlockedChat/rememberBlockedChat try/catch covers this access too. */
 const tabStorage = () => sessionStorage;
 
-export default function ComposerConversation({ chatConfigured, open, onOpenChange, focusRequest, outboxCount, onOutbox, children }: {
+export default function ComposerConversation({ timeZone, chatConfigured, open, onOpenChange, focusRequest, outboxCount, onOutbox, children }: {
+  timeZone: string;
   chatConfigured: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -37,6 +39,11 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   const online = useSyncExternalStore(subscribeConnection, connectionSnapshot, serverConnectionSnapshot);
   const [conversationId, setConversationId] = useState<string>();
   const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
+  const [conversations, setConversations] = useState<ChatSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const chats = useMemo(() => conversations.map((chat, index) => ({
+    value: chat.id, label: `${index + 1}. ${formatDateTime(chat.created_at, timeZone)} · ${chat.title}`,
+  })), [conversations, timeZone]);
   const [prompt, setPrompt] = useState("");
   // Setup and new-chat failures carry their own retry. Movement recovery uses
   // the shared durable command lifecycle below.
@@ -69,21 +76,38 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
       id, breweryId, expectedContext: { actorId: expectedContext.actorId, breweryId }, message: messages.findLast((message) => message.role === "user"),
     } }),
   }), [breweryId, expectedContext.actorId]);
-  const { messages, setMessages, sendMessage, regenerate, stop, status, error, clearError } = useChat({ id: conversationId, messages: initialMessages, generateId: () => crypto.randomUUID(), transport });
+  const { messages, sendMessage, regenerate, stop, status, error, clearError } = useChat({ id: conversationId, messages: initialMessages, generateId: () => crypto.randomUUID(), transport });
+  const streaming = status === "submitted" || status === "streaming";
+  const sending = useRef(false);
+  const activeId = useRef(conversationId);
+  useLayoutEffect(() => { activeId.current = conversationId; }, [conversationId]);
+
+  function resetThread() {
+    activeId.current = undefined;
+    currentPreview.current = undefined;
+    setPrompt("");
+    setReceipt(undefined);
+    setDismissedPreviewToken(undefined);
+    setAttemptedPreview(undefined);
+    setFailure(undefined);
+  }
 
   // New chat: a separate private conversation, opened in the panel.
   async function newChat() {
-    if (creatingConversation.current || committingRequest.current) return;
+    if (creatingConversation.current || committingRequest.current || sending.current || streaming) return;
     creatingConversation.current = true;
     setCreating(true);
     latestSetup.current?.abort();
-    stop();
-    clearError(); setFailure(undefined);
+    setFailure(undefined);
     try {
       const requestId = newConversationRequest.current ??= crypto.randomUUID();
-      const conversation = await command(breweryId, "create_chat_conversation", { title: "MGR conversation" }, requestId, expectedContext) as { id: string };
+      const conversation = await command(breweryId, "create_chat_conversation", { title: "MGR conversation" }, requestId, expectedContext) as ChatSummary;
       newConversationRequest.current = undefined;
-      setReceipt(undefined); setInitialMessages([]); setConversationId(conversation.id); setMessages([]); onOpenChange(true);
+      resetThread();
+      setConversations(previous => [conversation, ...previous.slice(0, 49)]);
+      setInitialMessages([]);
+      setConversationId(conversation.id);
+      onOpenChange(true);
     } catch (cause) { failed(cause, "Composer unavailable", () => void newChat()); }
     finally { creatingConversation.current = false; setCreating(false); }
   }
@@ -93,29 +117,39 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   // than only regenerating the last AI turn. loadComposerSetup's timeout ends
   // a stalled load in that same failure (#1105).
   // `signal` aborts when a newer load replaces this one.
-  async function loadSetup(signal: AbortSignal) {
+  async function loadSetup(signal: AbortSignal, id?: string) {
     try {
-      const setup = await loadComposerSetup((name, input, requestId, requestSignal) => command(breweryId, name, input, requestId, expectedContext, undefined, requestSignal), setupConversationRequest, signal);
+      const setup = await loadComposerSetup((name, input, requestId, requestSignal) => command(breweryId, name, input, requestId, expectedContext, undefined, requestSignal), setupConversationRequest, signal, id);
       if (signal.aborted) return;
-      setInitialMessages(setup.messages); setConversationId(setup.conversationId);
-    } catch (cause) { if (!signal.aborted) failed(cause, "Composer unavailable", reloadSetup); }
+      if (setup.conversations) setConversations(setup.conversations);
+      setInitialMessages(setup.messages);
+      setConversationId(setup.conversationId);
+    } catch (cause) { if (!signal.aborted) failed(cause, "Composer unavailable", () => reloadSetup(id)); }
   }
 
   useEffect(() => () => latestSetup.current?.abort(), []);
 
   // Starts a setup load and supersedes the one in flight.
-  function reloadSetup() {
-    if (creatingConversation.current) return;
+  function reloadSetup(id?: string) {
+    if (creatingConversation.current || committingRequest.current || sending.current || streaming) return;
     latestSetup.current?.abort();
     const load = latestSetup.current = new AbortController();
-    setFailure(undefined);
-    void loadSetup(load.signal);
+    resetThread();
+    setSelectedId(id);
+    setConversationId(undefined);
+    setInitialMessages([]);
+    void loadSetup(load.signal, id);
   }
 
   function retry() {
+    if (activeId.current !== conversationId || sending.current) return;
     if (movementFailure) { void commitProposal(); return; }
     if (failure) { failure.retry(); return; }
-    if (error && readChatFailure(error, online).retryable && online) { clearError(); void regenerate(); }
+    if (error && readChatFailure(error, online).retryable && online) {
+      clearError();
+      sending.current = true;
+      void regenerate().finally(() => { sending.current = false; });
+    }
   }
 
   useEffect(() => {
@@ -142,9 +176,8 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   const { proposal, error: proposalError } = latestComposerProposal(messages);
   const activeProposal = proposal && !receipt && proposal.previewToken !== dismissedPreviewToken ? proposal : undefined;
   useLayoutEffect(() => { currentPreview.current = activeProposal?.previewToken; }, [activeProposal?.previewToken]);
-  const movementFailure = attemptedPreview === activeProposal?.previewToken ? movement.error : undefined;
+  const movementFailure = activeProposal && attemptedPreview === activeProposal.previewToken ? movement.error : undefined;
   const transcript = messages.map((message) => ({ id: message.id, role: message.role === "user" ? "user" as const : "assistant" as const, content: composerMessageText(message) })).filter((message) => message.content);
-  const streaming = status === "submitted" || status === "streaming";
   // conversationId is set only after mount, so sessionStorage is defined here.
   const blockKey = conversationId ? blockedChatKey(expectedContext.actorId ?? "", breweryId, conversationId) : undefined;
   const restoredBlock = useMemo(() => blockKey ? readBlockedChat(tabStorage, blockKey) : undefined, [blockKey]);
@@ -176,11 +209,21 @@ export default function ComposerConversation({ chatConfigured, open, onOpenChang
   }
 
   return <>
-    <ComposerConversationView messages={transcript} onSetupRetry={chatConfigured && !conversationId ? reloadSetup : undefined} activity={chatConfigured && !conversationId && !failure && online ? COMPOSER_SETUP_ACTIVITY : status === "submitted" ? "Thinking…" : status === "streaming" ? "Responding…" : undefined} error={errorMessage} onRetry={chatConfigured && online && !busy && (movementFailure || failure || error && chatFailure?.retryable) ? retry : undefined} onNewChat={chatConfigured && !busy ? () => void newChat() : undefined} />
+    <ComposerConversationView messages={transcript} chats={chats} conversationId={conversationId}
+      onSelect={chatConfigured && !busy && !streaming ? reloadSetup : undefined}
+      onSetupRetry={chatConfigured && !conversationId ? () => reloadSetup(selectedId) : undefined}
+      activity={chatConfigured && !conversationId && !failure && online ? COMPOSER_SETUP_ACTIVITY : status === "submitted" ? "Thinking…" : status === "streaming" ? "Responding…" : undefined}
+      error={errorMessage} onRetry={chatConfigured && online && !busy && !streaming && (movementFailure || failure || error && chatFailure?.retryable) ? retry : undefined}
+      onNewChat={chatConfigured && !busy && !streaming ? () => void newChat() : undefined} />
     {proposalError && <p role="alert" className="rounded-md border border-destructive/40 bg-card p-3 text-sm">{proposalError}</p>}
     {activeProposal && <ComposerProposalView effects={activeProposal.effects} warnings={activeProposal.warnings} openHref={movementFormHref(activeProposal.input, activeProposal.previewToken)} onOpen={() => onOpenChange(false)} onDismiss={() => { currentPreview.current = undefined; setDismissedPreviewToken(activeProposal.previewToken); }} onCommit={() => void commitProposal()} committing={committing} locked={busy} />}
     {receipt && <p role="status" className="rounded-md border bg-card p-3 text-sm font-medium">{receipt}</p>}
     {children}
-    <ComposerStripView actions={[{ value: "attention", label: "What needs attention?" }, { value: "inventory", label: "Check inventory" }, { value: "movement", label: "Record a movement" }]} onAction={(value) => setPrompt(value === "attention" ? "What needs my attention today?" : value === "inventory" ? "What inventory is available?" : "Help me record an inventory movement.")} onOutbox={onOutbox} outboxCount={outboxCount} promptRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={(text) => { if (!conversationId || chatBlocked || streaming || committingRequest.current || creatingConversation.current) return; setPrompt(""); setReceipt(undefined); void sendMessage({ text }); }} disabled={!conversationId || chatBlocked || streaming || busy} disabledReason={chatBlocked ? chatFailure?.message : undefined} streaming={streaming} onStop={stop} />
+    <ComposerStripView actions={[{ value: "attention", label: "What needs attention?" }, { value: "inventory", label: "Check inventory" }, { value: "movement", label: "Record a movement" }]} onAction={(value) => setPrompt(value === "attention" ? "What needs my attention today?" : value === "inventory" ? "What inventory is available?" : "Help me record an inventory movement.")} onOutbox={onOutbox} outboxCount={outboxCount} promptRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={(text) => {
+      if (!conversationId || activeId.current !== conversationId || chatBlocked || streaming || sending.current || committingRequest.current || creatingConversation.current) return;
+      setPrompt(""); setReceipt(undefined);
+      sending.current = true;
+      void sendMessage({ text }).finally(() => { sending.current = false; });
+    }} disabled={!conversationId || chatBlocked || streaming || busy} disabledReason={chatBlocked ? chatFailure?.message : undefined} streaming={streaming} onStop={stop} />
   </>;
 }
