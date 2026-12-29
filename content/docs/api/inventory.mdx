@@ -152,6 +152,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_atp", "input": {} }'
 ```
 
+## get_bin_count_blocks [#get_bin_count_blocks]
+
+`query` · admin, warehouse
+
+The beers in one bin that record_bin_count would refuse now, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused if its stock changes
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `binId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "get_bin_count_blocks", "input": { "binId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## get_bin_move_stock [#get_bin_move_stock]
 
 `query` · admin, warehouse
@@ -391,7 +408,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)
+Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it, naming every beer at fault, when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)
 
 | Field | Type | Required |
 | --- | --- | --- |

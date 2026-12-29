@@ -1284,7 +1284,7 @@ Receipt records both sides of the move together. Stock changes location without 
 
 Count a whole bin at once and MGR works out the differences. Admin and Warehouse open the location from **Locations** and choose **Count** on the bin's row. A bin with no beer has no **Count**.
 
-1. First finish the paperwork for beer that has already moved. To count the rest now, leave a refused beer blank.
+1. First finish the paperwork for beer that has already moved. A beer still waiting on this has no **Counted** box: its row says what to finish. You can count the rest now.
    - Close or cancel started packaging runs, and [reconcile packaging](#packaging) from emptied tanks. MGR refuses every package of those beers, because finishing the paperwork adds packages, and a started run can still gain one nobody planned.
    - If a scheduled run is already packaged, start and close it. MGR does not refuse its beer, so counting first would add it twice. Leave a run that is not packaged yet as it is.
    - Ship the orders and receive the transfers that have left. MGR refuses a beer on any transfer that is not received or cancelled, in the bin it leaves and the bin it is going to, because it cannot tell whether that beer has left. Only a transfer on a route that has not departed can be counted. If a transfer came back, cancel it.
@@ -1296,7 +1296,7 @@ Count a whole bin at once and MGR works out the differences. Admin and Warehouse
 4. Leave a row blank to skip it. Its stock stays as it is.
 5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
 
-Each row that differs posts an **Adjustment** with the note *Bin count*. A row that matches posts nothing. If any row is refused, nothing is saved. To fix a row, count that beer again with the same **Counted on**. For a count dated today, you can instead use [Reverse movement](#inventory-corrections) on its adjustment; do not reverse one dated earlier.
+Each row that differs posts an **Adjustment** with the note *Bin count*. A row that matches posts nothing. If any row is refused, nothing is saved, and the message names every refused beer. To fix a row, count that beer again with the same **Counted on**. For a count dated today, you can instead use [Reverse movement](#inventory-corrections) on its adjustment; do not reverse one dated earlier.
 
 - **Stock changed while you counted** means a shipment or another entry moved that beer. MGR reads the stock again and blanks each row that changed. Count those again, then select **Record count**. The other rows keep what you typed.
 - A beer that is in the bin but not listed has no stock recorded there. Use **Record movement** to add it as an **Adjustment**.
