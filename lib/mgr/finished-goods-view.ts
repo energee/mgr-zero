@@ -117,6 +117,12 @@ export function assembleFinishedGoods(
 export const skuLabel = (sku: { name: string; brands?: { name: string } | null }) =>
   sku.brands?.name && !sku.name.startsWith(sku.brands.name) ? `${sku.brands.name} · ${sku.name}` : sku.name;
 
+/** The packages Record movement offers. A retired one is left out, because the database refuses a new movement for it. */
+export const movementSkuOptions = (skus: (Pick<FinishedGoodsSku, "id" | "name" | "brands" | "format_volume"> & { active: boolean })[]) =>
+  skus.filter(sku => sku.active).map(sku => ({
+    id: sku.id, label: skuLabel(sku), bblPerUnit: sku.format_volume?.bbl_per_unit == null ? null : Number(sku.format_volume.bbl_per_unit),
+  }));
+
 /** The name a SKU sorts and groups under: its brand, or its own name without one. */
 const brandOf = (sku: FinishedGoodsSku) => sku.brands?.name ?? sku.name;
 

@@ -8,7 +8,8 @@ import { isUuid } from "@/lib/uuid";
 // ledger from the loaded data. ?movementType= narrows the ledger to one
 // movement type in the query (the form's own prefill owns ?type=). Add SKU in
 // Catalog sits beside Record movement, and the form's empty SKU picker links
-// Catalog, only for a user who may create a SKU (#1113). Each active SKU's row opens Record movement on
+// Catalog, only for a user who may create a SKU (#1113). The form offers active SKUs only,
+// and a link to a retired one opens it with none chosen (#2810). Each active SKU's row opens Record movement on
 // that SKU for the same roles (#1507).
 import { sentenceCase } from "@/lib/mgr/labels";
 import { FinishedGoodsView } from "@/components/mgr/views/finished-goods";
@@ -17,7 +18,7 @@ import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand, requirePagePermission } from "@/lib/mgr/page-query";
 import { canRun } from "@/lib/commands/registry";
 import type { InventoryValue } from "@/lib/commands/inventory";
-import { assembleFinishedGoods, movementBbl, toFinishedGoodsViewProps, skuLabel } from "@/lib/mgr/finished-goods-view";
+import { assembleFinishedGoods, movementBbl, movementSkuOptions, toFinishedGoodsViewProps, skuLabel } from "@/lib/mgr/finished-goods-view";
 import "@/lib/commands/all";
 import { MovementForm } from "./movement-form";
 import { formatDayHeader, formatTimeOfDay } from "@/lib/date-format";
@@ -59,13 +60,14 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const skuById = new Map(skus.map((s) => [s.id, s]));
   const locationById = new Map(locations.map((l) => [l.id, l.name]));
   const locationName = (id: string) => locationById.get(id) ?? "—";
+  const movementSkus = movementSkuOptions(skus);
   const canMove = brewery.roles.includes("admin") || brewery.roles.includes("warehouse");
   const skusHref = canRun(ctx, "create_sku") ? "/catalog" : null;
   const requestedQty = Number(params.qty);
   const requestedState = movementInput.shape.destState.safeParse(String(params.destState ?? "").toUpperCase()).data;
   const handoffId = isUuid(params.movementHandoff) ? params.movementHandoff : undefined;
   const initial: Partial<MovementInput> | undefined = recordMovement === "1" ? {
-    ...(skus.some((sku) => sku.id === params.skuId) ? { skuId: params.skuId } : {}),
+    ...(movementSkus.some((sku) => sku.id === params.skuId) ? { skuId: params.skuId } : {}),
     ...(locations.some((location) => location.id === params.locationId) ? { locationId: params.locationId } : {}),
     ...(bins.some((bin) => bin.id === params.binId && (!params.locationId || bin.location_id === params.locationId)) ? { binId: params.binId } : {}),
     ...(isUuid(params.lotId) ? { lotId: params.lotId } : {}),
@@ -81,7 +83,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   return (
     <FinishedGoodsView
       model={toFinishedGoodsViewProps(assembleFinishedGoods(skus, onHand, atp, value))}
-      createAction={canMove ? <MovementForm key={movementFormInstanceKey(handoffId)} initial={initial} initialLot={initialLot} skus={skus.map((s) => ({ id: s.id, label: skuLabel(s), bblPerUnit: s.format_volume?.bbl_per_unit == null ? null : Number(s.format_volume.bbl_per_unit) }))} locations={locations} bins={bins} channels={channels} onHand={onHand} skusHref={skusHref} timeZone={brewery.timeZone} /> : null}
+      createAction={canMove ? <MovementForm key={movementFormInstanceKey(handoffId)} initial={initial} initialLot={initialLot} skus={movementSkus} locations={locations} bins={bins} channels={channels} onHand={onHand} skusHref={skusHref} timeZone={brewery.timeZone} /> : null}
       addSkuHref={skusHref}
       countHref={canRun(ctx, "record_taproom_count") ? "/taproom" : null}
       movements={{
