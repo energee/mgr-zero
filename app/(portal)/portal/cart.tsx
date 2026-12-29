@@ -16,7 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields } from "@/lib/portal-cart";
+import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
@@ -37,8 +37,10 @@ type CartProps = {
   autoSuggest?: boolean; shipTos: ShipToOption[]; scope: PortalScope; fulfillmentSource: { id: string; name: string } | null;
   /** The brewery's today (get_portal_account): a requested date before it is refused. */
   today: string;
-  /** A saved draft or reorder (reconcilePortalOrder); releasesClosed names lines whose release closed since. */
-  initial?: { fields: PortalFields; draftId: string | null; removed: string[]; releasesClosed?: string[] };
+  /** A saved draft, edited apart from the new cart. */
+  initial?: ReturnType<typeof reconcilePortalOrder>;
+  /** An old order to add to the new cart. */
+  reorder?: ReturnType<typeof reorderFrom>;
 };
 const subscribe = () => () => {};
 const tabCart = () => sessionStorage;
@@ -53,29 +55,33 @@ export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   return hydrated ? <ReadyCart {...props} /> : E.info("Loading order recovery…");
 }
+/** The names in either list, each once. */
+const either = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
 /** One order of a split cart, quoted for Review. */
 type QuotedOrder = { shipsFrom: string; requestedShipDate: string | null; lines: { skuId: string; qty: number; releaseId?: string }[]; quote: PortalQuote };
 
-function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false }: CartProps) {
+function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false }: CartProps) {
   const router = useRouter();
   const [recovery] = useState(() => {
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
     catch { return { attempt: null, error: "Order recovery could not be read. Check existing orders or contact the brewery before starting another order." }; }
   });
-  // Only a new cart (not a draft, reorder or pending request) is kept in this
-  // browser between visits (#710). ReadyCart renders only after hydration, so
-  // reading localStorage here cannot mismatch the server render.
+  // A new cart is kept in this browser between visits (#710), and so are the
+  // unsaved edits to a draft, under that draft (#2515). A pending request is
+  // not. ReadyCart renders only after hydration, so reading localStorage here
+  // cannot mismatch the server render.
+  const [draftScope] = useState(() => initial && { ...scope, draft: { id: initial.draftId, version: initial.version } });
   const keepWorking = !initial && !recovery.attempt;
   // Finish a split draft in this tab before reopening the browser's independent new cart.
   const [{ working, cartStorage }] = useState(() => {
-    if (!keepWorking) return { working: null, cartStorage: tabCart };
+    if (recovery.attempt) return { working: null, cartStorage: tabCart };
     const now = Date.now();
+    if (draftScope) return { working: restoreWorkingCart(browserCart, draftScope, items, shipTos, now), cartStorage: tabCart };
     const remainder = restoreWorkingCart(tabCart, scope, items, shipTos, now);
     if (remainder) return { working: remainder, cartStorage: tabCart };
     return { working: restoreWorkingCart(browserCart, scope, items, shipTos, now), cartStorage: browserCart };
   });
   const initialFields = recovery.attempt?.fields ?? initial?.fields;
-  const [fields, setFields] = useState<PortalFields>(initialFields ?? { shipToId: defaultShipToId(shipTos), poNumber: "", note: "", requestedShipDate: null, lines: [], ...working?.fields });
   /** The buyer's usual quantities for one ship date (absent: the soonest with any), for packages the cart does not hold yet, each on the release it was suggested for. */
   const suggestions = (held: Record<string, string>, heldOffers: Record<string, string>, shipsFrom?: string) => {
     // What the cart holds counts against the buyer's limit on each batch before anything is suggested.
@@ -85,34 +91,53 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     return dated.filter(s => s.shipsFrom === date);
   };
   // Opened from the digest, a new cart starts with the soonest ship date's suggested quantities filled in.
+  // Opened from Reorder, it has the old order added.
   const [opening] = useState(() => {
+    const fields: PortalFields = { shipToId: defaultShipToId(shipTos), poNumber: "", note: "", requestedShipDate: null, lines: [], ...initialFields, ...working?.fields };
     const qty = working?.qty ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, String(l.qty)]));
     const offers = working?.offers ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, l.releaseId ?? ""]));
+    const removed = either(initial?.removed, working?.removed);
+    if (reorder && !recovery.attempt) {
+      const cart = addReorder({ qty, offers }, reorder.lines);
+      // A cart already started keeps its own ship-to.
+      const shipToId = (!working && reorder.shipToId) || fields.shipToId;
+      return { prefilled: cart.added > 0, fields: { ...fields, shipToId }, qty: cart.qty, offers: cart.offers, removed: either(removed, reorder.removed), reordered: { notice: reorderNotice(reorder, cart.added) } };
+    }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
     // removed suggestion would return on reload or Back to that link.
     const fill = autoSuggest && !initialFields && !working ? suggestions(qty, offers) : [];
-    return { prefilled: fill.length > 0, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
+    return { prefilled: fill.length > 0, fields, removed, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
   });
+  const [fields, setFields] = useState(opening.fields);
   const [qty, setQty] = useState<Record<string, string>>(opening.qty);
   // The offer each line orders from: a release id, or "" for packaged stock.
   const [offers, setOffers] = useState<Record<string, string>>(opening.offers);
-  const removed = initial?.removed ?? working?.removed ?? [];
   // A draft and a kept cart both drop a release that has closed; the buyer is told which lines changed.
-  const releasesClosed = initial?.releasesClosed ?? working?.releasesClosed ?? [];
+  const releasesClosed = either(initial?.releasesClosed, working?.releasesClosed);
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
-  // Digest prefills are working-cart changes too: keep them before navigation,
+  const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
+  // Digest prefills and reorders are working-cart changes too: keep them before navigation,
   // without requiring a quantity edit or sending any order request.
   const untouched = useRef(opening.prefilled ? null : { fields, qty, offers, shipWith });
   useEffect(() => {
     // Track edits even while locked, so retiring an attempt cannot re-save its pending lines.
     const edited = !untouched.current || fields !== untouched.current.fields || qty !== untouched.current.qty || offers !== untouched.current.offers || shipWith !== untouched.current.shipWith;
     untouched.current = { fields, qty, offers, shipWith };
-    if (!keepWorking || attempt || !edited) return;
-    saveWorkingCart(cartStorage, scope, { fields, qty, offers, shipWith }, items);
-  }, [keepWorking, attempt, scope, fields, qty, offers, shipWith, items, cartStorage]);
-  const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
+    if (attempt || !edited) return;
+    const cart = { fields, qty, offers, shipWith };
+    if (keepWorking) saveWorkingCart(cartStorage, scope, cart, items);
+    // Placing the draft clears draftId (run): what is left of it is then a new cart, not that draft's edits.
+    // A page opened on a pending request shows that request's lines, which may not be this draft's.
+    else if (draftScope && draftId && !recovery.attempt) saveWorkingCart(browserCart, draftScope, cart, items);
+  }, [keepWorking, recovery, attempt, scope, fields, qty, offers, shipWith, items, cartStorage, draftScope, draftId]);
+  // The reorder is in the kept cart now. Leaving its address stops a reload or Back from adding it again.
+  useEffect(() => {
+    if (!opening.reordered) return;
+    if (opening.reordered.notice) toast.success(opening.reordered.notice, { id: "reorder", duration: 8000 });
+    router.replace("/portal", { scroll: false });
+  }, [opening, router]);
   const ready = !recovery.error;
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -161,9 +186,9 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
    *  split cart, the lines it did not send stay in the cart to be reviewed again. While an order is
    *  being placed, the saved cart holds only the orders after it, so a lost
    *  response or a reload never drops them and never keeps lines that may
-   *  already be ordered. A new cart saves to this browser; a draft's or
-   *  reorder's remainder saves to this tab, so the browser's separate new
-   *  cart is never overwritten (`cartStorage`). */
+   *  already be ordered. A new cart saves to this browser; a draft's
+   *  remainder saves to this tab, so the browser's separate new cart is never
+   *  overwritten (`cartStorage`). */
   async function run(purpose: "draft" | "submit") {
     if (inFlight.current || !ready) return;
     if (!attempt && disabled) return;
@@ -198,6 +223,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         const rest = sent ? unsentQty(left, sent) : {};
         const fromDraft = Boolean(order && draftId && index === 0);
         const keepRest = Object.keys(rest).length > 0;
+        const savesDraft = "orderId" in active.input && active.input.orderId === draftScope?.draft.id;
         id = await executePortalAttempt(active, sessionStorage, command, next => {
           active = next; setAttempt(next);
           if ("orderId" in next.input) setDraftId(next.input.orderId ?? null);
@@ -210,6 +236,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
           } else if (ownsCart || placed) clearWorkingCart(cartStorage, scope);
         });
         setAttempt(null); active = null; placed += 1;
+        // The brewery has these edits now, saved or ordered.
+        if (draftScope && savesDraft) clearWorkingCart(browserCart, draftScope);
         // The cart on screen is left alone until the run ends: changing it here would re-save lines already ordered.
         if (sent) left = rest;
         // The draft is now that order; any later groups are a new cart.
@@ -317,7 +345,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
       messages={<>
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* A cart that kept nothing has no remaining quantities to review. */}
-        {removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${removed.join(", ")}.`, "alert") : null}
+        {opening.removed.length ? E.info(Object.keys(opening.qty).length ? `Removed unavailable or unpriced items: ${opening.removed.join(", ")}. Review the remaining quantities.` : `None of these can be ordered now: ${opening.removed.join(", ")}.`, "alert") : null}
         {releasesClosed.length ? E.info(`The release you chose has closed for ${releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
         {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}

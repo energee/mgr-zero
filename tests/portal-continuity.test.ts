@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cartLines, reconcilePortalOrder, restorePortalAttempt, storePortalAttempt, portalAttemptKey } from "@/lib/portal-cart";
+import { addReorder, cartLines, reconcilePortalOrder, reorderFrom, restorePortalAttempt, storePortalAttempt, portalAttemptKey } from "@/lib/portal-cart";
 const id = "11111111-1111-4111-8111-111111111111";
 const scope = { actorId: id, customerId: id, breweryId: id };
 const fields = { shipToId: id, poNumber: "", note: "", requestedShipDate: null, lines: [{ skuId: id, qty: 2 }] };
@@ -10,26 +10,43 @@ describe("portal continuity", () => {
     for (const qty of ["-1", "1.5", "Infinity", "bad"]) expect(cartLines({ [id]: qty })).toBeNull();
     expect(cartLines({ [id]: "" })).toEqual([]);
   });
-  it("reconciles eligible lines at current prices and preserves explicit ship-to without copying old PO/date into reorder", () => {
-    const saved = { order: { id, status: "draft", ship_to_id: id, po_number: "old", note: "old note", requested_ship_date: "2020-01-01" }, lines: [{ sku_id: id, qty_ordered: 2 }, { sku_id: "removed", qty_ordered: 3 }] };
-    const got = reconcilePortalOrder(saved, [{ skuId: id }], [{ id }], true);
-    expect(got.fields).toEqual(fields);
-    expect(got.removed).toHaveLength(1);
-    expect(got.draftId).toBeNull();
-    expect(reconcilePortalOrder(saved, [{ skuId: id }], [{ id }], false).fields.poNumber).toBe("old");
-    expect(() => reconcilePortalOrder({ ...saved, order: { ...saved.order, status: "submitted" } }, [], [], false)).toThrow(/draft/);
+  it("takes a reorder's lines and ship-to, but not its old PO, note or date", () => {
+    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: "old", note: "old note", requested_ship_date: "2020-01-01" }, lines: [{ sku_id: id, qty_ordered: 2 }, { sku_id: "removed", qty_ordered: 3, skus: { name: "Old lager" } }] };
+    expect(reorderFrom(saved, [{ skuId: id }], [{ id }])).toEqual({ orderNo: "ORD-0005", shipToId: id, lines: [{ skuId: id, qty: 2 }], removed: ["Old lager"] });
+    // The old ship-to is gone, so the cart keeps its own.
+    expect(reorderFrom(saved, [{ skuId: id }], []).shipToId).toBeNull();
+    expect(reconcilePortalOrder(saved, [{ skuId: id }], [{ id }]).fields.poNumber).toBe("old");
+    expect(() => reconcilePortalOrder({ ...saved, order: { ...saved.order, status: "submitted" } }, [], [])).toThrow(/draft/);
   });
-  it("keeps a draft line's release, and a reorder starts from the current offers", () => {
+  it("adds a reorder to the cart, keeping the larger quantity, so adding it twice changes nothing (#2515)", () => {
+    const lines = [{ skuId: "pils", qty: 4 }, { skuId: "ipa", qty: 1 }, { skuId: "stout", qty: 2 }];
+    // Stout was taken out of the cart, so it does not go back on the pre-order it was on; Pils is still on one.
+    const once = addReorder({ qty: { pils: "1", ipa: "3", stout: "0", keg: "1" }, offers: { pils: "release-1", stout: "release-2" } }, lines);
+    expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5 });
+    expect(addReorder(once, lines)).toEqual({ ...once, added: 0 });
+    // A quantity still being corrected stays for the buyer to fix.
+    expect(addReorder({ qty: { pils: "x" }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: "x" }, added: 0 });
+  });
+  it("gives a draft a new version when its order changes, not when something on it is renamed (#2515)", () => {
+    const line = { sku_id: id, qty_ordered: 2, release_id: null, skus: { name: "Pils" } };
+    const other = { ...line, sku_id: "other", skus: { name: "Stout" } };
+    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: "PO-1", note: null, requested_ship_date: null }, lines: [line, other] };
+    const version = (over: Partial<typeof saved>) => reconcilePortalOrder({ ...saved, ...over }, [], []).version;
+    // A rename can also change the order the lines are read in.
+    expect(version({ lines: [{ ...other, skus: { name: "A stout" } }, line] })).toBe(version({}));
+    expect(version({ lines: [{ ...line, qty_ordered: 3 }, other] })).not.toBe(version({}));
+    expect(version({ order: { ...saved.order, po_number: "PO-2" } })).not.toBe(version({}));
+  });
+  it("keeps a draft line's release while it is still offered", () => {
     const release = "22222222-2222-4222-8222-222222222222";
-    const saved = { order: { id, status: "draft", ship_to_id: id, po_number: null, note: null, requested_ship_date: null }, lines: [{ sku_id: id, qty_ordered: 2, release_id: release }] };
+    const saved = { order: { id, order_no: 5, status: "draft", ship_to_id: id, po_number: null, note: null, requested_ship_date: null }, lines: [{ sku_id: id, qty_ordered: 2, release_id: release }] };
     const offered = [{ skuId: id, releases: [{ releaseId: release }] }];
-    expect(reconcilePortalOrder(saved, offered, [{ id }], false).fields.lines).toEqual([{ skuId: id, qty: 2, releaseId: release }]);
-    expect(reconcilePortalOrder(saved, offered, [{ id }], false).releasesClosed).toEqual([]);
+    expect(reconcilePortalOrder(saved, offered, [{ id }]).fields.lines).toEqual([{ skuId: id, qty: 2, releaseId: release }]);
+    expect(reconcilePortalOrder(saved, offered, [{ id }]).releasesClosed).toEqual([]);
     // The release closed since: the line drops it, and the buyer is told which package changed.
-    const closed = reconcilePortalOrder({ ...saved, lines: [{ ...saved.lines[0], skus: { name: "Stout case" } }] }, [{ skuId: id, releases: [] }], [{ id }], false);
+    const closed = reconcilePortalOrder({ ...saved, lines: [{ ...saved.lines[0], skus: { name: "Stout case" } }] }, [{ skuId: id, releases: [] }], [{ id }]);
     expect(closed.fields.lines).toEqual([{ skuId: id, qty: 2 }]);
     expect(closed.releasesClosed).toEqual(["Stout case"]);
-    expect(reconcilePortalOrder(saved, [{ skuId: id }], [{ id }], true).fields.lines).toEqual([{ skuId: id, qty: 2 }]);
   });
   it("restores only a validated exact attempt in the same actor/customer/brewery scope", () => {
     expect(restorePortalAttempt(JSON.stringify(attempt), scope)).toEqual(attempt);

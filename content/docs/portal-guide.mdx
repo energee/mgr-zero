@@ -82,15 +82,15 @@ On a phone the summary is a bar just above the bottom tabs: **N items · total**
 
 **Ship an earlier pre-order with a later one.** When your cart has pre-orders for more than one ship date, each earlier one shows a choice such as **Ship Dec 2, 2026 beer**. **On Dec 2, 2026** keeps it as its own order. **With the Dec 9, 2026 pre-order** holds that beer for the later order: one order, one pallet count and one delivery. The summary still lists each week apart, such as **Dec 2, 2026 pre-order** and **Dec 9, 2026 pre-order**, with its own subtotal. Beer can wait for a later date, never move to an earlier one. Stock beer that already joined the earlier pre-order moves with it.
 
-These choices are kept with your unsaved cart in this browser. A draft opened from **Order history** starts with every choice on **Now** or its own date again.
+These choices are kept with your unsaved cart in this browser. Changing them on an opened draft works the same way, but saving the draft does not keep them: opened again, it starts with every choice on **Now** or its own date.
 
 **Fill the pallet.** On Pre-order, each ship date with something in your order and room left on its pallets has a **Fill the pallet** button. It tops up the beers already in that date's order, evenly for their size, until one more of anything would need another pallet or pass your limit on a batch. It never adds a beer you did not choose, and it leaves packages marked **few left** and stock beer you shipped with that date as you entered them. Check the numbers before you review; the brewery still confirms what is available.
 
 **Drafts.** A draft keeps the requested date you entered, or none. Reopening a mixed draft does not delay stock beer to a pre-order date. Submitting a draft uses the shipping source, channel prices and requested date you just reviewed. Retrying **Save draft** keeps the same draft and does not place an order.
 
-**Ship-to.** Each ship-to is named with its city and state, or its country outside the US. A new cart selects your default ship-to, or the first address if none is the default. You can choose another, and saving the cart keeps your choice. Contact brewery staff to change the account default. A saved draft or **Reorder** keeps the order's own ship-to even if your default has changed. **Select a ship-to** is a prompt, not an address.
+**Ship-to.** Each ship-to is named with its city and state, or its country outside the US. A new cart selects your default ship-to, or the first address if none is the default. You can choose another, and saving the cart keeps your choice. Contact brewery staff to change the account default. A saved draft keeps its own ship-to even if your default has changed. **Reorder** uses the old order's ship-to in a new cart; a cart you have already started keeps its own. **Select a ship-to** is a prompt, not an address.
 
-**Unsaved cart:** this browser keeps a new cart's quantities, delivery details and choices to ship pre-orders together while you move around the portal, reload, or come back later. It belongs to your login and this customer account; another login or account on the same browser starts its own cart. It is cleared when you select **Save draft** or place the order, and dropped after 7 days without an edit. Nothing is sent to the brewery until you save or place the order. Drafts, reorders, and a pending order request are not part of it. If the browser blocks storage, the cart lasts only until you leave Shop; use **Save draft** to keep it.
+**Unsaved cart:** this browser keeps a new cart's quantities, delivery details and choices to ship pre-orders together while you move around the portal, reload, or come back later. It belongs to your login and this customer account; another login or account on the same browser starts its own cart. It is cleared when you select **Save draft** or place the order, and dropped after 7 days without an edit. Nothing is sent to the brewery until you save or place the order. A pending order request is not part of it. If the browser blocks storage, the cart lasts only until you leave Shop; use **Save draft** to keep it.
 
 - If a package left the catalog since then, Shop removes it and names it. A ship-to that no longer exists returns to your default.
 - If a release you chose has closed, that package stays in the cart and orders from what is offered now. Shop says **The release you chose has closed for …. Check where each now orders from and the requested date.** A saved draft shows the same message.
@@ -111,9 +111,11 @@ Submitting rechecks the price, ship-to address, shipping source, keg deposit, an
 
 If a split order loses its response, the orders already placed leave the cart and **Retry order request** confirms only the pending one. Any not yet sent remain for a fresh review, including after reloading this tab. Return to **Order now** if the retry opens the confirmed order. For a split draft, your separate unsaved cart reappears once you finish those orders.
 
-**Reorder.** From a shipped order, **Reorder** starts a new cart with the previous quantities of packages that are still active and priced, at current catalog prices. Packages you can no longer order are listed by name; when none can be ordered, the cart starts empty with **None of these can be ordered now:** and their names. The old PO, note and requested date are not copied. Review the new cart before submitting.
+**Unsaved draft changes.** This browser also keeps the changes you make to an opened draft, separately from your cart. Leave the draft and open it again with **Continue / edit**, and they are still there. They are cleared when you save or place that draft, and dropped after 7 days without an edit. If the draft was saved again somewhere else in the meantime, you see that newer draft instead.
 
-A new cart is shared between **Order now** and **Pre-order**, and each page links to the other under its beers. A cart opened from a saved draft or from **Reorder** stays on the page it opened on, without that link.
+**Reorder.** From a shipped order, **Reorder** adds its beer to your cart, at current catalog prices, and says how much it added, such as **Added 2 items from ORD-0005.** Beer already in your cart stays. When a package is in both, the larger quantity is kept, so reordering the same order twice does not double it. Packages you can no longer order are listed by name; when that leaves nothing in the cart, it says **None of these can be ordered now:** and their names. The old PO, note and requested date are not copied: beer you add this way ships under the ones in your cart. While an earlier order request is still unconfirmed, **Reorder** adds nothing; retry that request first. Review the cart before submitting.
+
+Your cart is shared between **Order now** and **Pre-order**, and each page links to the other under its beers. A saved draft stays on the page it opened on, without that link.
 
 ## Pre-order [#pre-order]
 
@@ -203,7 +205,7 @@ Only the platform operator can use **Switch user** to work in MGR as you. The op
 
 ## Errors and current limits [#help]
 
-**An action reports an error.** Read the message and fix the visible fields. Your entries stay on Shop until the action succeeds or you leave the page. If the error is about prices, ship-tos, access, or fulfillment setup, contact the brewery. If the message ends with **Reference:** and a number, the failure was on the server; give the brewery that number.
+**An action reports an error.** Read the message and fix the visible fields. Your entries stay on Shop until the action succeeds. If the error is about prices, ship-tos, access, or fulfillment setup, contact the brewery. If the message ends with **Reference:** and a number, the failure was on the server; give the brewery that number.
 
 **The signed-in account changed.** If it changes while an order or invoice question is pending, MGR refuses the action before writing. Return to the original account to retry an uncertain action unchanged, or check the saved order or question before starting again.
 
@@ -221,4 +223,4 @@ If the application and this guide disagree, report the page, action, and exact m
 
 ## Follow an order [#walkthrough]
 
-Start on Shop or Pre-order, enter quantities, review delivery details, then review and place the order. Open Order history to follow fulfillment and the linked invoice. Reorder starts a new cart at current prices.
+Start on Shop or Pre-order, enter quantities, review delivery details, then review and place the order. Open Order history to follow fulfillment and the linked invoice. Reorder adds the old order to your cart at current prices.
