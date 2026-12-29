@@ -4,7 +4,7 @@ import { createElement } from "react";
 import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MeSheetActions } from "../components/mgr/me-sheet";
-import { AppShell } from "@/components/mgr/app-shell";
+import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { canOpen } from "@/lib/mgr/nav";
 import { openingScrollTop } from "@/lib/mgr/page-scroll";
 
@@ -64,7 +64,8 @@ describe("where a page opens in the shell's scroll box (#2752)", () => {
   });
 
   it("is applied by the shell each time the path changes", () => {
-    renderToStaticMarkup(createElement(AppShell, { brand: "Demo", items: [], children: "body" }));
+    const props: AppShellProps = { brand: "Demo", items: [], children: "body" };
+    renderToStaticMarkup(createElement(AppShell, props));
     const [{ run, deps }] = layoutEffects;
     expect(deps).toEqual(["/unmapped"]);
     const page = { scrollTop: 500 };
