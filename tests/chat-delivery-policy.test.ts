@@ -317,15 +317,18 @@ describe("work that comes back after it was resolved", () => {
   const NOW = "2036-09-05T14:00:00Z";
   // What each person's Slack conversation shows: message id -> due or resolved.
   const inbox = new Map<string, Map<string, "due" | "resolved">>();
+  let connected = true;
+  const refuseIfDisconnected = () => { if (!connected) throw { data: { error: "token_revoked" } }; };
   const transport: ChatProviderTransport = {
     validateDestination: async () => ({ ok: true }),
     send: async ({ destinationId }) => {
+      refuseIfDisconnected();
       const messages = inbox.get(destinationId) ?? new Map();
       const messageId = `m${messages.size + 1}`;
       inbox.set(destinationId, messages.set(messageId, "due"));
       return { conversationId: destinationId, messageId };
     },
-    update: async ({ ref, resolved }) => { inbox.get(ref.conversationId)!.set(ref.messageId, resolved ? "resolved" : "due"); },
+    update: async ({ ref, resolved }) => { refuseIfDisconnected(); inbox.get(ref.conversationId)!.set(ref.messageId, resolved ? "resolved" : "due"); },
     publishHome: async () => { throw new Error("unexpected provider publish"); },
   };
   const scanAndSend = async () => {
@@ -388,6 +391,85 @@ describe("work that comes back after it was resolved", () => {
     expect(messages(picker)).toEqual(["m1 resolved"]);
   });
 
+  it("words the new message for the work as it is now", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await scanAndSend();
+    await pickAll(id);
+    await scanAndSend();
+    await raiseTo(id, 2);
+    const send = vi.spyOn(transport, "send");
+    await scanAndSend();
+    const sent = send.mock.calls.map(([message]) => message).filter((message) => message.destinationId === `D-${picker.userId.slice(0, 8)}`);
+    send.mockRestore();
+    expect(sent.map((message) => message.notification.detail)).toEqual(["pick due · ships Sep 5, 2026 · changed after pick"]);
+  });
+
+  it("still resolves a message whose work came back while a worker held its Resolved update", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await scanAndSend();
+    await pickAll(id);
+    await scan(NOW);
+    const held = await lease(10, 60, NOW);
+    await raiseTo(id, 2);
+    await scan(NOW);
+    // The worker reads the work as due again, so it leaves the message as it was.
+    for (const row of held) {
+      const { data } = await admin.from("notification_deliveries").select("provider_conversation_id, provider_message_id").eq("id", row.id).single();
+      await ok(admin.rpc("complete_chat_delivery", { p_delivery: row.id, p_lease: row.lease_expires_at, p_conversation_id: data!.provider_conversation_id!, p_message_id: data!.provider_message_id! }));
+    }
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+  });
+
+  it("keeps using a message that a mute left reading as due", async () => {
+    const picker = await linkedWarehouse();
+    const mute = (muted: boolean) => runCommand("set_notification_preference", { reason: "pick_due", enabled: !muted }, picker);
+    const id = await orderToPick();
+    await scanAndSend();
+    await mute(true);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await mute(false);
+    await raiseTo(id, 2);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+  });
+
+  it("reminds again after an Admin reconnects Slack", async () => {
+    const picker = await linkedWarehouse();
+    const whileDisconnected = async () => {
+      connected = false;
+      await scanAndSend();
+      connected = true;
+      await ok(admin.from("chat_installations").update({ state: "active" }).eq("id", inst.id));
+    };
+    const id = await orderToPick();
+    await whileDisconnected();
+    expect(messages(picker)).toEqual([]);
+    await pickAll(id);
+    await scanAndSend();
+    await raiseTo(id, 2);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 due"]);
+
+    await pickAll(id);
+    await whileDisconnected();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await raiseTo(id, 3);
+    await scanAndSend();
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+  });
+
   it("sends nothing new to a person who muted the reason or unlinked Slack since", async () => {
     const [muted, unlinked] = [await linkedWarehouse(), await linkedWarehouse()];
     const id = await orderToPick();
@@ -402,7 +484,7 @@ describe("work that comes back after it was resolved", () => {
     expect(messages(unlinked)).toEqual(["m1 resolved"]);
   });
 
-  it("reminds the first driver again when a stop moves to another driver and back", async () => {
+  it("keeps one message for the first driver when a stop moves to another driver and back", async () => {
     const [first, second] = [await linkedWarehouse(), await linkedWarehouse()];
     const id = await orderToPick();
     await pickAll(id);
@@ -415,8 +497,12 @@ describe("work that comes back after it was resolved", () => {
     await assign(second);
     await scanAndSend();
     expect(messages(second)).toEqual(["m1 due"]);
+    // Slack still shows the first driver this stop as due, so it is that message that comes back to life.
     await assign(first);
     await scanAndSend();
-    expect(messages(first).at(-1)).toBe("m2 due");
+    expect(messages(first)).toEqual(["m1 due"]);
+    await ok(admin.from("routes").update({ returned_at: "2026-09-05T20:00:00Z" }).eq("id", route.id));
+    await scanAndSend();
+    expect(messages(first)).toEqual(["m1 resolved"]);
   });
 });

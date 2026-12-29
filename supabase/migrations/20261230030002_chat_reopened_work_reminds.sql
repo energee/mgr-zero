@@ -1,9 +1,9 @@
 -- Work that came back after it was resolved, such as an order to pick again, never
 -- reminded anyone in Slack: its old message kept saying Resolved (#2797).
 --
--- Copied from 00001_baseline.sql. New: when an occurrence becomes active again, its
--- finished deliveries go back to waiting. The worker still checks quiet hours,
--- mutes and access before it sends.
+-- Copied from 00001_baseline.sql. New: when an occurrence becomes active again, it
+-- takes the work's current wording and its resolved deliveries go back to waiting.
+-- The worker still checks quiet hours, mutes and access before it sends.
 --
 -- Upserts active occurrences from the gated Today candidates. Semantic key:
 -- reason:subject:source_version, so a repeated scan or a retry can never
@@ -26,23 +26,25 @@ begin
       from public.scan_chat_today_candidates(p_brewery, p_now) c
       where p_subject_id is null or c.subject_id = p_subject_id
     on conflict (brewery_id, semantic_key) do update
-      set state = 'active', resolved_at = null, updated_at = now()
+      set state = 'active', resolved_at = null, updated_at = now(),
+          due_at = excluded.due_at, urgency = excluded.urgency, payload = excluded.payload
       where notification_occurrences.state <> 'active'
     -- A row that was updated, not inserted, carries the updating transaction in xmax.
     returning id, xmax <> 0 as reopened
   ), requeued as (
     update public.notification_deliveries d
-      set state = 'queued', next_attempt_at = p_now, attempt_count = 0, last_error_code = null,
-          -- Dropping the message id makes the worker post a new message: editing an old one
-          -- alerts nobody. A message Slack was never told to resolve still reads as due, so keep it.
-          provider_conversation_id = case when d.state in ('queued', 'retrying') then d.provider_conversation_id end,
-          provider_message_id = case when d.state in ('queued', 'retrying') then d.provider_message_id end,
-          sent_at = case when d.state in ('queued', 'retrying') then d.sent_at end,
+      -- A worker may hold a leased delivery: leave it the lease, so it can record its result.
+      set state = case when d.state = 'leased' then 'leased' else 'queued' end,
+          next_attempt_at = p_now, attempt_count = 0, last_error_code = null,
+          -- Only an updated delivery reads as Resolved in Slack. Dropping its message id makes
+          -- the worker post a new message, because editing an old one alerts nobody. In any
+          -- other state a message still reads as due, so keep it and let the worker edit it.
+          provider_conversation_id = case when d.state <> 'updated' then d.provider_conversation_id end,
+          provider_message_id = case when d.state <> 'updated' then d.provider_message_id end,
+          sent_at = case when d.state <> 'updated' then d.sent_at end,
           resolved_at = null, updated_at = now()
       from changed c
-      -- A worker holds a leased delivery, and Slack refused a terminal one for good.
-      where c.reopened and d.occurrence_id = c.id
-        and d.resolved_at is not null and d.state not in ('leased', 'terminal')
+      where c.reopened and d.occurrence_id = c.id and d.resolved_at is not null
   )
   select count(*) into n from changed;
   return n;

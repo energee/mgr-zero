@@ -40,7 +40,7 @@ A persistent home is an enhancement. A provider without one falls back to person
 
 ### 4.2 Personal DM
 
-One DM goes out when an item first becomes assigned, due or overdue for that person. A repeated scan or retry never adds a second message for the same occurrence and destination. Work that comes back after it was resolved sends a new one (§16, Deduplication). Resolution updates or suppresses the message. Deleting a chat message never changes MGR.
+One DM goes out when an item first becomes assigned, due or overdue for that person. A repeated scan or retry never adds a second message for the same occurrence and destination. Work that comes back after its message became **Resolved** sends a new one (§16, Deduplication). Resolution updates or suppresses the message. Deleting a chat message never changes MGR.
 
 ### 4.3 Private channel digest
 
@@ -164,7 +164,7 @@ Built integration-owned controls: open in MGR, snooze for one hour, mute a reaso
 
 - **Quiet hours.** Brewery hours are the default, and a personal window overrides them. A personal timezone without a window is only a preference. Quiet hours delay DMs; App Home and the digest are unaffected.
 - **Taproom-only staff** may mute reasons and choose a destination. They may not snooze or set quiet hours.
-- **Deduplication.** An occurrence key binds reason, subject and source version, or the digest window. A delivery key adds the destination. Callback receipts, notification deliveries and browser command requests are three separate dedupe identities; do not merge them. Work that comes back after it was resolved has the same key: its occurrence becomes active again and its delivery is queued again without the old message ID, so the person gets a new message. If the **Resolved** update never reached Slack, the old message is kept and still reads as due.
+- **Deduplication.** An occurrence key binds reason, subject and source version, or the digest window. A delivery key adds the destination. Callback receipts, notification deliveries and browser command requests are three separate dedupe identities; do not merge them. Work that comes back after it was resolved has the same key: its occurrence becomes active again with the current wording, and its delivery is queued again. If the old message reads **Resolved** in Slack, its ID is dropped and the person gets a new message. If the **Resolved** update never reached Slack (a mute, a reassignment, a lost connection), the old message still reads as due, so it is kept and edited.
 - **Atomic occurrence.** `submit_order` writes its occurrence in its own transaction. The scheduled scan is catch-up and derives the same key.
 - **Resolution.** Before each send, update or action the owning query runs again. Resolved, reassigned, stale or hidden work suppresses an unsent message, updates a sent one, or rejects the action with a generic stale message.
 - **Worker.** Leases last 60 seconds. The worker stops when under five seconds of lease is left, because a later send could post twice. Sends are paced to one per second per conversation inside one process. Running more than one worker instance needs a shared limiter first.
