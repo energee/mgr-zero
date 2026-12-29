@@ -1,6 +1,6 @@
 -- A buyer discards a saved draft of their own account (#2533). It becomes a
--- cancelled order, so it stays in Order history. Nothing is emailed: buyers are
--- emailed only when an order is confirmed.
+-- cancelled order, so it stays in Order history. Nothing is emailed: the only
+-- email about an order is its confirmation.
 -- security-definer: justified — buyers have no write access to orders; the caller's
 -- account and the order's account, brewery and draft status are all checked here.
 create function public.portal_discard_draft(p_brewery uuid, p_customer uuid, p_order uuid, p_request_id uuid)
@@ -11,6 +11,9 @@ begin
   v_replay := private.claim_command_request(p_brewery, 'portal_discard_draft', p_request_id,
     jsonb_build_object('brewery', p_brewery, 'customer', p_customer, 'order', p_order));
   if v_replay is not null then return v_replay; end if;
+  -- Brewery before order, as portal_submit_quote locks them. The cancelled event
+  -- needs the brewery row, so the other order deadlocks with placing the draft.
+  perform 1 from public.breweries where id = p_brewery for key share;
   perform 1 from public.orders where id = p_order and brewery_id = p_brewery and customer_id = p_customer for update;
   if not found then raise exception 'order not found'; end if;
   -- cancel_order_impl also takes placed orders, which only staff may cancel.

@@ -1,7 +1,7 @@
 // tests/portal-discard-draft.test.ts — a buyer discards a saved draft of their own account (#2533).
 // Refusals go straight to portal_discard_draft as a signed-in buyer, so the database is what refuses.
-import { beforeAll, describe, expect, it } from "vitest";
-import { admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, pgSession, priceSku, seedCatalog, seedCustomer, seedLocation, sql, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
 import { toPortalOrdersViewProps, type PortalOrdersSnapshot } from "../lib/mgr/portal-orders-view";
 import "../lib/commands/all";
@@ -144,5 +144,37 @@ describe("a tab that still has the discarded draft open", () => {
     await expect(runCommand("portal_discard_draft", { orderId }, a.buyer)).rejects.toThrow("order is cancelled");
     expect(await statusOf(orderId)).toBe("cancelled");
     expect((await admin.from("order_lines").select("qty_ordered").eq("order_id", orderId)).data).toEqual([{ qty_ordered: 2 }]);
+  });
+});
+
+describe("discarding a draft while it is being placed", () => {
+  afterEach(closePgSessions);
+
+  // Same race as portal-adjust-deadlock.test.ts: placing locks the brewery, then the
+  // source location, then the order. Holding the location pauses it with the brewery locked.
+  it("waits for the order to be placed instead of deadlocking, and is then refused", async () => {
+    const orderId = await saveDraft(a);
+    const { quoteId } = await runCommand("portal_quote_order", { shipToId: a.shipToId, lines: [{ skuId: a.skuId, qty: 2 }] }, a.buyer) as { quoteId: string };
+    const holder = await pgSession(), observer = await pgSession();
+    const placing = await staffSession(a.buyer.userId), discarding = await staffSession(a.buyer.userId);
+    const pidOf = async (c: typeof placing) => (await c.query("select pg_backend_pid() pid")).rows[0].pid as number;
+    const [placingPid, discardingPid] = [await pidOf(placing), await pidOf(discarding)];
+    const waits = (pid: number) => expect.poll(async () =>
+      (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type, { timeout: 5000 }).toBe("Lock");
+
+    await holder.query("begin");
+    await holder.query("select 1 from public.locations where id=$1 for update", [a.warehouseId]);
+    const placed = placing.query("select public.portal_submit_quote($1,$2,$3,$4,$5)", [a.breweryId, a.customerId, quoteId, orderId, crypto.randomUUID()])
+      .then(() => "placed", (e: Error) => e.message);
+    await waits(placingPid);
+    const discarded = discarding.query("select public.portal_discard_draft($1,$2,$3,$4)", [a.breweryId, a.customerId, orderId, crypto.randomUUID()])
+      .then(() => "discarded", (e: Error) => e.message);
+    await waits(discardingPid);
+
+    await holder.query("commit");
+    expect(await placed).toBe("placed");
+    await placing.query("commit");
+    expect(await discarded).toBe("order is submitted");
+    expect(await statusOf(orderId)).toBe("submitted");
   });
 });
