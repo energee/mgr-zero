@@ -9,7 +9,7 @@ import { createElement } from "react";
 const { action, view, router, toast } = vi.hoisted(() => ({
   toast: vi.fn(),
   action: { busy: false, error: null, run: vi.fn() },
-  view: { props: {} as { model: { selection: Record<string, number>; edited?: boolean }; onSave: () => void } },
+  view: { props: {} as { model: { selection: Record<string, number>; edited?: boolean; confirmDepartureDate?: string }; onSave: () => void } },
   router: { push: vi.fn(), refresh: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -39,6 +39,18 @@ it("appends an unassigned order without treating it as already saved", () => {
   }), expect.any(Function));
 });
 
+it("holds departure until the displayed stop numbers replace gaps in the saved plan", () => {
+  const route = {
+    id: "route-9", name: "North loop", delivery_date: "2026-10-27", driver_user_id: "u1", driver_email: "driver@example.test",
+    vehicle: null, note: null, departed_at: null, returned_at: null,
+    stops: [{ id: "stop", route_id: "route-9", label: "First", shipment_id: "sh-1", stock_transfer_id: null, stop_no: 3, delivered_at: null, invoice_timing: null }],
+  };
+  renderToStaticMarkup(createElement(RouteForm, { route, candidates, drivers: [], today: route.delivery_date }));
+  expect(view.props.model).toMatchObject({ edited: true, selection: { "sh-1": 1 } });
+  view.props.onSave();
+  expect(action.run).toHaveBeenCalledWith("save_route", expect.objectContaining({ stops: [{ shipmentId: "sh-1", stopNo: 1 }] }), expect.any(Function));
+});
+
 it("opens the new route after its first save", () => {
   render("sh-1");
   view.props.onSave();
@@ -53,6 +65,7 @@ it("says Route plan saved when an open route is saved, and stays on it", () => {
   renderToStaticMarkup(createElement(RouteForm, { route, candidates, drivers: [], today: "2026-10-27" } as never));
   // The form opens on the saved plan, so nothing holds Depart route yet.
   expect(view.props.model.edited).toBe(false);
+  expect(view.props.model.confirmDepartureDate).toBeUndefined();
   view.props.onSave();
   action.run.mock.calls[0][2]({ routeId: "route-9" });
   expect(toast).toHaveBeenCalledWith("Route plan saved");

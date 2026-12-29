@@ -31,9 +31,10 @@ export function RouteForm({ route, candidates, drivers, today, add, plannedRoute
   const [name, setName] = useState(route?.name ?? "");
   const [savedPlan, setSavedPlan] = useState(() => ({
     date: deliveryDate, driverId: driverUserId, vehicle, name,
-    selection: numberStops((route?.stops ?? []).map(s => (s.shipment_id ?? s.stock_transfer_id)!)),
+    selection: Object.fromEntries((route?.stops ?? []).map(s => [(s.shipment_id ?? s.stock_transfer_id)!, s.stop_no])),
   }));
-  const [stops, setStops] = useState(() => add ? toggleRouteStop(savedPlan.selection, add, true) : savedPlan.selection);
+  // Older plans can have gaps. Save the displayed numbers before letting the driver depart.
+  const [stops, setStops] = useState(() => add ? toggleRouteStop(savedPlan.selection, add, true) : numberStops(Object.keys(savedPlan.selection)));
   const { busy, pending, error, run } = useCommandAction(route?.id ?? "new-route");
   const delivered = new Set((route?.stops ?? []).filter((s) => s.delivered_at).map((s) => s.shipment_id ?? s.stock_transfer_id));
   const departure = route ? routeDeparturePolicy({ driver_user_id: savedPlan.driverId || null }, Object.keys(savedPlan.selection).length, actor) : undefined;

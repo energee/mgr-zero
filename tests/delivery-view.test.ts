@@ -192,6 +192,12 @@ describe("Route", () => {
     expect(clean).not.toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
     expect(clean).not.toContain("before departing");
   });
+  it("opens a confirmation dialog for off-date departures only", () => {
+    const model = { ...routeAPlan, saved: true, savedDriverId: "u1" };
+    const trigger = /<button[^>]*aria-haspopup="dialog"[^>]*>Depart route<\/button>/;
+    expect(htmlOf(createElement(RouteView, { model: { ...model, confirmDepartureDate: "2026-10-28" } }))).toMatch(trigger);
+    expect(htmlOf(createElement(RouteView, { model }))).not.toMatch(trigger);
+  });
   it("locks delivered stops and departs only with the saved driver, not an unsaved selection", () => {
     const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, savedDriverId: null, stops: [{ key: "s1", title: "Delivered stop", detail: "delivered", locked: true }] }, error: "Plan changed" }));
     expect(html).toContain("Plan changed");

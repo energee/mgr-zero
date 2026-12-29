@@ -57,22 +57,28 @@ type LoadLine = {
   qty: number | null;
   skus: { formats: Parameters<typeof packageUnit>[0] } | null;
   keg_pool_id?: string | null;
-  materials?: { base_uom: string } | null;
+  materials?: { name: string; base_uom: string } | null;
 };
 
 function stopLoad(lines: LoadLine[] = []) {
   const counts = new Map<PackagedOutput["unit"], number>();
   const materials: string[] = [];
+  let emptyKegs = 0;
   for (const line of lines) {
     if (line.materials) {
-      materials.push(`${line.qty} ${line.materials.base_uom}`);
+      materials.push(`${line.qty} ${line.materials.base_uom} ${line.materials.name}`);
       continue;
     }
-    const unit = line.keg_pool_id ? "keg" : packageUnit(line.skus?.formats ?? null);
+    if (line.keg_pool_id) {
+      emptyKegs += Number(line.qty);
+      continue;
+    }
+    const unit = packageUnit(line.skus?.formats ?? null);
     counts.set(unit, (counts.get(unit) ?? 0) + toTicks(Number(line.qty)));
   }
   const packages = outputWords(Array.from(counts, ([unit, ticks]) => ({ unit, qty: fromTicks(ticks) })));
-  return [packages, ...materials].filter(Boolean).join(" · ");
+  const empties = emptyKegs ? `${emptyKegs} empty ${emptyKegs === 1 ? "keg" : "kegs"}` : undefined;
+  return [packages, empties, ...materials].filter(Boolean).join(" · ");
 }
 
 function shipmentDoc({ id, orders, invoice_timing }: ShipmentRow, lines?: LoadLine[]): StopDoc {
@@ -142,7 +148,7 @@ defineQuery({
         .select("order_id, qty:qty_shipped, skus(formats(package_type, units_per_case))", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("order_id", ids).gt("qty_shipped", 0).order("id").range(start, start + PAGE_SIZE - 1))),
       inChunks(transferIds, ids => completeRows("Picked route lines", start => ctx.db.from("stock_transfer_lines")
-        .select("transfer_id, qty:qty_picked, skus(formats(package_type, units_per_case)), keg_pool_id, materials(base_uom)", { count: "exact" })
+        .select("transfer_id, qty:qty_picked, skus(formats(package_type, units_per_case)), keg_pool_id, materials(name, base_uom)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("transfer_id", ids).gt("qty_picked", 0).order("id").range(start, start + PAGE_SIZE - 1))),
     ]);
     const byOrder = Map.groupBy(shipped, line => line.order_id);
