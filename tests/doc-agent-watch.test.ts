@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { parse as load } from "yaml";
+import { incidentCommands } from "../scripts/doc-agent-watch";
 
 const read = (path: string) => readFileSync(path, "utf8");
 type Workflow = { on: Record<string, { workflows?: string[]; types?: string[] } | null>; jobs: Record<string, { if?: string; permissions?: Record<string, string>; steps?: { name?: string; run?: string; with?: Record<string, unknown> }[] }> };
@@ -29,23 +30,26 @@ describe("doc agent watch", () => {
     expect(watch.jobs["stale-dream"].permissions).toEqual({ contents: "read", issues: "write" });
   });
 
-  function watches(job: string, name: string, event: string, headBranch: string): boolean {
-    const conclusion = job === "recovered" ? "success" : "failure";
+  function watches(job: string, name: string, event: string, headBranch: string, conclusion = job === "recovered" ? "success" : "failure"): boolean {
     const github = { event_name: "workflow_run", event: { workflow_run: { name, event, head_branch: headBranch, conclusion } } };
     return new Function("github", "contains", "fromJSON", `return ${watch.jobs[job].if}`)(
       github, (values: string[], value: string) => values.includes(value), JSON.parse,
     );
   }
 
-  it("reports dev audits and post-merge writer failures on the PR's topic branch", () => {
-    for (const name of ["Dreaming", "documentation agent", "http api agent"]) {
-      expect(watches("failed-run", name, "schedule", "dev")).toBe(true);
-      expect(watches("failed-run", name, "workflow_dispatch", "main")).toBe(false);
-      expect(watches("failed-run", name, "workflow_dispatch", "feature")).toBe(false);
+  it("tracks dev audits and post-merge reviews, but not skips or unrelated dispatches", () => {
+    for (const name of ["Dreaming", "Full guide audit", "Daily documentation triage"]) {
+      expect(watches("doc-incidents", name, "schedule", "dev")).toBe(true);
+      expect(watches("doc-incidents", name, "workflow_dispatch", "main")).toBe(false);
+      expect(watches("doc-incidents", name, "workflow_dispatch", "feature")).toBe(false);
     }
-    for (const name of ["documentation agent", "http api agent"]) {
-      expect(watches("failed-run", name, "pull_request", "feature")).toBe(true);
+    for (const name of ["Document changes from PR #2605", "Document API changes from PR #2605"]) {
+      expect(watches("doc-incidents", name, "pull_request", "feature")).toBe(true);
+      expect(watches("doc-incidents", name, "pull_request", "feature", "success")).toBe(true);
+      expect(watches("doc-incidents", name, "pull_request", "feature", "skipped")).toBe(false);
+      expect(watches("failed-run", name, "pull_request", "feature")).toBe(false);
     }
+    expect(watches("doc-incidents", "hosted jobs", "schedule", "dev")).toBe(false);
   });
 
   it.each(["failed-run", "recovered"])("tracks hosted %s on dev schedules and main dispatches", (job) => {
@@ -104,15 +108,67 @@ describe("doc agent watch", () => {
     });
   };
 
-  it("keeps one documentation failure thread even across a manual closure", () => {
-    const title = "Doc agent failing: documentation agent";
-    const repeat = runFailedRun({ NAME: "documentation agent", EXISTING_TITLE: title });
-    expect(repeat.status).toBe(0);
-    expect(repeat.stdout).not.toMatch(/CREATE|COMMENT|REOPEN/);
-    const recurrence = runFailedRun({ NAME: "documentation agent", CLOSED_TITLE: title });
-    expect(recurrence.status).toBe(0);
-    expect(recurrence.stdout).toContain("REOPEN issue reopen 1700");
-    expect(recurrence.stdout).not.toContain("CREATE");
+  describe("documentation incidents", () => {
+    const run = {
+      path: ".github/workflows/documentation-agent.yml", conclusion: "failure", run_attempt: 1,
+      html_url: "https://github.com/org/repo/actions/runs/42", updated_at: "2026-12-28T17:35:37Z",
+    };
+    const green = { ...run, conclusion: "success" };
+    const pending = { number: 2614, title: "Doc agent failing: documentation agent / pending corrections",
+      state: "open", body: "Earlier run: https://github.com/org/repo/actions/runs/41", updated_at: "2026-12-28T16:00:00Z" };
+    const accuracy = { ...pending, number: 100, title: "Doc agent failing: documentation agent / accuracy" };
+    const failed = (name: string) => ({ name, conclusion: "failure" });
+    const passed = (name: string) => ({ name, conclusion: "success" });
+    const blocked = { ...failed("maintain"), steps: [failed("Alert the watchdog about an unpublished guide correction")] };
+
+    it("groups blocked patches with carry-forward conflicts across PRs, retaining each run link once", () => {
+      const old = { ...failed("maintain"), steps: [failed("Carry forward pending guide corrections")] };
+      expect(incidentCommands(run, [old], [])[0]).toContain(pending.title);
+      const repeat = incidentCommands(run, [blocked], [pending]);
+      expect(repeat).toEqual([["edit", "2614", "--body", expect.stringContaining(pending.body)]]);
+      expect(repeat[0][3]).toContain(`${run.html_url}/attempts/1`);
+      expect(incidentCommands(run, [blocked], [{ ...pending, body: repeat[0][3] }])).toEqual([]);
+      expect(incidentCommands(run, [blocked], [{ ...pending, state: "closed" }])).toEqual([
+        ["reopen", "2614", "--comment", expect.stringContaining(run.html_url)],
+      ]);
+    });
+
+    it("separates accuracy, guide and API incidents even for identically titled runs", () => {
+      const review = { ...failed("maintain"), steps: [failed("Require verified final citations")] };
+      expect(incidentCommands(run, [review], [pending])[0]).toContain(accuracy.title);
+      const api = { ...run, path: ".github/workflows/http-api-agent.yml" };
+      const conflict = { ...failed("maintain"), steps: [failed("Alert the watchdog about an unpublished API correction")] };
+      expect(incidentCommands(api, [conflict], [pending])[0]).toContain("Doc agent failing: http api agent / pending corrections");
+    });
+
+    it("needs publication to clear a conflict, not a green review on dev alone or an empty queue", () => {
+      const review = { ...passed("maintain"), steps: [passed("Carry forward pending guide corrections"), passed("Validate the generated guide")] };
+      const skipped = { name: "publish", conclusion: "skipped" };
+      expect(incidentCommands(green, [review, skipped], [pending, accuracy])).toEqual([]);
+      expect(incidentCommands(green, [passed("backlog / queue")], [pending, accuracy])).toEqual([]);
+      expect(incidentCommands(green, [review, passed("publish")], [pending, accuracy])).toEqual([
+        ["close", "2614", "--comment", expect.stringContaining(run.html_url)],
+      ]);
+    });
+
+    it("closes only a checked cause, not a newer incident or a legacy PR-specific review", () => {
+      const checked = { ...passed("maintain"), steps: [passed("Verify guide accuracy evidence")] };
+      const legacy = { ...accuracy, number: 2598, title: "Doc agent failing: Document changes from PR #2577" };
+      expect(incidentCommands(green, [checked], [pending, legacy, accuracy])).toEqual([
+        ["close", "100", "--comment", expect.stringContaining(run.html_url)],
+      ]);
+      expect(incidentCommands(green, [checked], [{ ...accuracy, updated_at: "2026-12-28T19:00:00Z" }])).toEqual([]);
+      expect(incidentCommands(run, [checked, failed("report")], [accuracy])).toEqual([
+        ["create", "--title", "Doc agent failing: documentation agent / report", "--body", expect.any(String)],
+      ]);
+    });
+
+    it("reopens a Dreaming startup incident without job records and closes it on recovery", () => {
+      const dream = { ...run, path: ".github/workflows/dreaming.yml", conclusion: "startup_failure" };
+      const issue = { ...pending, title: "Doc agent failing: Dreaming / workflow", state: "closed" };
+      expect(incidentCommands(dream, [], [issue])[0][0]).toBe("reopen");
+      expect(incidentCommands({ ...dream, conclusion: "success" }, [passed("maintain")], [{ ...issue, state: "open" }])[0][0]).toBe("close");
+    });
   });
 
   it("alerts for a different failed hosted worker while leaving repeat failures quiet", () => {

@@ -32,7 +32,7 @@ new figures.
   unless there is already a known gap.
 - **Automation** is judged separately. It flags open workflow alerts, current
   failures, overdue audits and any full run that did not pass in the last seven
-  days. A later success does not erase an earlier failure or close an alert.
+  days. Closing an automation alert does not erase a failed audit from the report.
 - A full audit is a weekly or manual guide or API run on the default branch in
   the last 30 days. Daily triage never counts. A pass needs a successful
   workflow, maintenance job, model step and validation step. Guide audits also
@@ -163,6 +163,17 @@ code, and code with documentation. This is a sample, not full coverage.
 
 Read the Actions run summary, then the log. Neither prints model text or file
 contents.
+
+The watchdog keeps one **Doc agent failing** issue per workflow and cause,
+not per PR. Repeat failures add run links to the issue body. A recurrence
+reopens the same thread. A green run closes only the stages it actually
+checked. A skipped review or an empty daily queue does not clear a failed
+review. Pending corrections require a successful publication job.
+
+An automatic closure means the automation recovered. It does not prove that
+an earlier review ran or that a saved patch was applied. Check each linked
+run for unpublished corrections. Older PR-specific alerts and **Docs gap**
+tickets still need manual review.
 
 | Label | What it tells you |
 | --- | --- |

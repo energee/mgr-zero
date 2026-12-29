@@ -4,8 +4,8 @@
 # Dreaming failed 13 days running (2026-09-29 to 2026-10-11) on one allowlist
 # line, and nothing told anyone. `hosted jobs` failed 20 runs in a row (404 from
 # a stale production build) the same way. This opens one issue per problem: a
-# run of any watched workflow that did not succeed, or no `dream:` commit on
-# dev for 3 days while dev moved. Recurring failures reopen their original issue.
+# failed documentation stage, a hosted worker, or no `dream:` commit on dev for
+# 3 days while dev moved. Recurring failures reopen their original issue.
 # Hosted jobs deduplicate by failed job name, so repeated hourly failures
 # stay quiet but a different failing worker opens its own issue. A hosted job's
 # issue closes when that job next succeeds, even in a run where another job
@@ -37,16 +37,39 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  failed-run:
+  doc-incidents:
+    # The writers filter PRs by base. The run name includes the PR number,
+    # so serialize failures and recoveries by the producer's permanent ID.
     concurrency:
-      group: watchdog-failure-${{ github.event.workflow_run.name }}
+      group: watchdog-docs-${{ github.event.workflow_run.workflow_id }}
       queue: max
-    # The writers filter PRs by base. Their workflow_run reports the topic branch as head.
     if: >-
       github.event_name == 'workflow_run' &&
-      (github.event.workflow_run.event == 'pull_request' ||
-       github.event.workflow_run.head_branch == 'dev' ||
-       (github.event.workflow_run.name == 'hosted jobs' && github.event.workflow_run.head_branch == 'main')) &&
+      github.event.workflow_run.name != 'hosted jobs' &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.head_branch == 'dev') &&
+      contains(fromJSON('["success","failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read, issues: write }
+    steps:
+      # Never execute code from the triggering PR or its artifacts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with: { bun-version-file: ".bun-version" }
+      - name: Reconcile documentation incidents
+        run: bun scripts/doc-agent-watch.ts
+
+  failed-run:
+    concurrency:
+      group: watchdog-failure-hosted-jobs
+      queue: max
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.name == 'hosted jobs' &&
+      contains(fromJSON('["dev","main"]'), github.event.workflow_run.head_branch) &&
       contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     permissions:
@@ -60,10 +83,10 @@ jobs:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          if [ "$NAME" = "hosted jobs" ] && [ "$CONCLUSION" = "startup_failure" ]; then
+          if [ "$CONCLUSION" = "startup_failure" ]; then
             # A startup failure may have no job records.
             jobs="workflow startup"
-          elif [ "$NAME" = "hosted jobs" ]; then
+          else
             # The job list can be empty just after the run completes (#1699), so retry.
             for attempt in 1 2 3 4 5; do
               jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure") | .name')
@@ -72,11 +95,9 @@ jobs:
             done
             # Still empty: name the workflow rather than guess a cause.
             [ -n "$jobs" ] || jobs="$NAME"
-          else
-            jobs="$NAME"
           fi
           while IFS= read -r job; do
-            if [ "$NAME" = "hosted jobs" ]; then title="Hosted job failing: $job"; else title="Doc agent failing: $NAME"; fi
+            title="Hosted job failing: $job"
             body="The **$NAME / $job** workflow job ended \`$CONCLUSION\`: $URL"
             open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\"))[0].number // empty")
             closed=""
@@ -87,8 +108,7 @@ jobs:
             [ "$job" != order-email ] || labels=(--label "severity: high")
             if [ -n "$closed" ]; then gh issue reopen "$closed" --comment "$body"
             elif [ -z "$open" ]; then gh issue create --title "$title" --body "$body" "${labels[@]}"
-            elif [ "$NAME" = "hosted jobs" ]; then echo "hosted job $job issue #$open already open; not commenting"
-            else echo "$NAME issue #$open already open; not commenting"; fi
+            else echo "hosted job $job issue #$open already open; not commenting"; fi
           done <<< "$jobs"
 
   recovered:

@@ -215,12 +215,17 @@ describe("documentation health", () => {
       issue(81, "Doc agent failing: Document changes from PR #123"),
       issue(82, "Doc agent failing: Document API changes from PR #124"),
       issue(83, "Doc agent failing: Document changes from PR #125 @other"),
+      issue(84, "Doc agent failing: documentation agent / pending corrections"),
+      issue(85, "Doc agent failing: http api agent / publication"),
+      issue(86, "Doc agent failing: documentation agent / accuracy @other"),
     ];
     const report = renderHealth(data);
     expect(report).toContain("**Automation** · **Needs Attention**");
     expect(report).toContain("/issues/81) | Investigate failed workflow | Customer guides");
     expect(report).toContain("/issues/82) | Investigate failed workflow | HTTP API reference");
-    expect(report).not.toMatch(/issues\/83|@other/);
+    expect(report).toContain("/issues/84) | Investigate failed workflow | Customer guides");
+    expect(report).toContain("/issues/85) | Investigate failed workflow | HTTP API reference");
+    expect(report).not.toMatch(/issues\/83|issues\/86|@other/);
   });
 
   it.each([

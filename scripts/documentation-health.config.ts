@@ -86,6 +86,17 @@ const trackedAlerts = new Map([
   ["Dreaming stale: no dream on dev for 3+ days", "Agent documentation"],
 ]);
 
+const docCauses = ["workflow", "backlog", "maintenance", "pending corrections", "audit", "writer", "validation", "accuracy", "publication", "report"] as const;
+export type DocCause = typeof docCauses[number];
+export function docAlertTitle(name: string, cause: DocCause) {
+  return `Doc agent failing: ${name} / ${cause}`;
+}
+
+for (const { name } of [workflows.guides, workflows.api, workflows.dreaming]) {
+  const area = trackedAlerts.get(`Doc agent failing: ${name}`)!;
+  for (const cause of docCauses) trackedAlerts.set(docAlertTitle(name, cause), area);
+}
+
 export function trackedAlertArea(title: string) {
   if (/^Doc agent failing: Document changes from PR #\d+$/.test(title)) return "Customer guides";
   if (/^Doc agent failing: Document API changes from PR #\d+$/.test(title)) return "HTTP API reference";
