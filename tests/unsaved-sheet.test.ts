@@ -1,6 +1,6 @@
 // tests/unsaved-sheet.test.ts — closing a customer or brand sheet asks before it drops unsaved changes (#2530):
-// Close, Escape and a click outside (one onClose), a link in the sheet, the browser's Back, what counts as unsaved on each form, and
-// Save customer's pinned bar.
+// Close, Escape and a click outside (one onClose), a link in the sheet, the browser's Back, what counts as unsaved on each form,
+// a removal inside the sheet, and Save customer's pinned bar.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
@@ -28,6 +28,7 @@ vi.mock("@/lib/commands/use-command-form", async importOriginal => ({
 }));
 
 import { BrandPage } from "@/app/(app)/catalog/brands/[id]/brand-page";
+import { DeleteCommandButton } from "@/app/(app)/delete-command-button";
 import { CommandForm } from "@/components/mgr/command-form";
 import { AddressSheet } from "@/components/mgr/order-sheet-link";
 import { RecordSheet } from "@/components/mgr/record-sheet";
@@ -59,7 +60,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("the sheet", () => {
   const HERE = "https://mgr.test/customers?q=al&customer=c1", LIST = "https://mgr.test/customers?q=al";
-  let unsaved: boolean, history: EventTarget & { traverseTo: ReturnType<typeof vi.fn> };
+  let unsaved: "true" | "saving" | undefined, history: EventTarget & { traverseTo: ReturnType<typeof vi.fn> };
   function sheet() {
     const drawn = draw(AddressSheet, { param: "customer", title: "Customer", children: "the record" });
     const question = find(drawn, CommandForm);
@@ -83,10 +84,10 @@ describe("the sheet", () => {
     return preventDefault.mock.calls.length > 0;
   }
   beforeEach(() => {
-    unsaved = false;
+    unsaved = undefined;
     history = Object.assign(new EventTarget(), { traverseTo: vi.fn() });
     vi.stubGlobal("window", { navigation: history });
-    vi.stubGlobal("document", { querySelector: (selector: string) => selector === "[data-unsaved]" && unsaved ? {} : null });
+    vi.stubGlobal("document", { querySelector: (selector: string) => selector === "[data-unsaved]" && unsaved ? { dataset: { unsaved } } : null });
     sheet();
     harness.effects[0]();
   });
@@ -100,7 +101,7 @@ describe("the sheet", () => {
   });
 
   it("asks Discard changes? first; Keep editing and Escape leave the sheet open, Discard closes it", () => {
-    unsaved = true;
+    unsaved = "true";
     for (const answer of [() => sheet().press("Keep editing"), () => sheet().dismiss()]) {
       sheet().close();
       expect(sheet()).toMatchObject({ asking: true, title: "Discard changes?" });
@@ -115,7 +116,7 @@ describe("the sheet", () => {
   });
 
   it("stops Back and asks, each time, then goes back on Discard", () => {
-    unsaved = true;
+    unsaved = "true";
     for (let press = 0; press < 2; press++) {
       expect(travel(LIST)).toBe(true);
       expect(sheet().asking).toBe(true);
@@ -129,7 +130,7 @@ describe("the sheet", () => {
   });
 
   it("does not ask for a move within the open sheet, the app's own navigation, or a Back the browser will not hold", () => {
-    unsaved = true;
+    unsaved = "true";
     expect(travel(`${HERE}#compliance`)).toBe(false);
     expect(travel(LIST, { navigationType: "replace" })).toBe(false);
     expect(travel(LIST, { cancelable: false })).toBe(false);
@@ -137,7 +138,7 @@ describe("the sheet", () => {
   });
 
   it("asks before a link in the sheet leaves it, but not for a jump or a new tab", () => {
-    unsaved = true;
+    unsaved = "true";
     expect(follow(`${HERE}#compliance`)).toBe(false);
     expect(follow("https://mgr.test/customers", { metaKey: true })).toBe(false);
     expect(follow("https://mgr.test/customers", { target: "_blank" })).toBe(false);
@@ -146,6 +147,18 @@ describe("the sheet", () => {
     expect(sheet().asking).toBe(true);
     sheet().press("Discard");
     expect(harness.push).toHaveBeenCalledExactlyOnceWith("https://mgr.test/customers");
+  });
+
+  it("stays open and asks nothing while the change is being saved, because Discard could not take it back", () => {
+    unsaved = "saving";
+    sheet().close();
+    expect(travel(LIST)).toBe(true);
+    expect(follow("https://mgr.test/customers")).toBe(true);
+    expect(sheet().asking).toBe(false);
+    expect(harness.replace).not.toHaveBeenCalled();
+    unsaved = undefined;
+    sheet().close();
+    expect(harness.replace).toHaveBeenCalledOnce();
   });
 
   it("opens in a browser without the Navigation API", () => {
@@ -159,19 +172,20 @@ describe("what counts as unsaved", () => {
   it("a customer field that differs from the saved one, until it is put back or saved", async () => {
     const model = toCustomerViewProps(customerRidgeline);
     const onSave = vi.fn(async () => true);
-    const view = () => draw(CustomerView, { model, onSave });
+    const view = (busy = false) => draw(CustomerView, { model, onSave, busy });
     const license = (value: string) => (find(view(), CustomerLicenseField).props.controls as { onChange: (value: string) => void }).onChange(value);
     const saved = model.editValues.licenseNumber;
     expect(view().props["data-unsaved"]).toBeUndefined();
     license(`${saved}9`);
-    expect(view().props["data-unsaved"]).toBe(true);
+    expect(view().props["data-unsaved"]).toBe("true");
     license(saved);
     expect(view().props["data-unsaved"]).toBeUndefined();
     license(`${saved}9`);
     const save = () => (find(view(), "form").props.onSubmit as (event: unknown) => unknown)({ preventDefault() {} });
+    expect(view(true).props["data-unsaved"]).toBe("saving");
     onSave.mockResolvedValueOnce(false);
     await save();
-    expect(view().props["data-unsaved"]).toBe(true);
+    expect(view().props["data-unsaved"]).toBe("true");
     await save();
     expect(view().props["data-unsaved"]).toBeUndefined();
   });
@@ -184,7 +198,7 @@ describe("what counts as unsaved", () => {
     const saved = brand.description ?? "";
     expect(page().props["data-unsaved"]).toBeUndefined();
     controls().description(`${saved}!`);
-    expect(page().props["data-unsaved"]).toBe(true);
+    expect(page().props["data-unsaved"]).toBe("true");
     controls().description(saved);
     expect(page().props["data-unsaved"]).toBeUndefined();
 
@@ -198,6 +212,15 @@ describe("what counts as unsaved", () => {
     await (page().props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
     expect(page().props["data-unsaved"]).toBeUndefined();
   });
+});
+
+it("a removal without a redirect leaves the sheet open", async () => {
+  harness.run.mockImplementation(async (_name: string, _input: unknown, onSuccess?: (data: unknown) => void) => { onSuccess?.({}); return true; });
+  const remove = (redirect?: string) => (draw(DeleteCommandButton, { control: () => null, command: "delete_ship_to", input: { shipToId: "s1" }, name: "Dock door", redirect }).props.onDelete as () => Promise<boolean>)();
+  await remove();
+  expect(harness.replace).not.toHaveBeenCalled();
+  await remove("/customers");
+  expect(harness.replace).toHaveBeenCalledExactlyOnceWith("/customers");
 });
 
 it("keeps Save customer in the bar stuck to the bottom of the scroll", () => {

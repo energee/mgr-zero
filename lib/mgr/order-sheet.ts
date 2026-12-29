@@ -6,7 +6,8 @@
 // own pages (Confirm, Edit draft, Put back, Ship) navigate to /orders/<id> after
 // they finish, and those must keep opening the full page.
 // Each list page reads its parameter (app/(app)/orders/order-sheet.tsx,
-// app/(app)/customers/customer-sheet.tsx, app/(app)/catalog/brand-sheet.tsx); components/mgr/order-sheet-link.tsx writes it.
+// app/(app)/customers/customer-sheet.tsx, app/(app)/catalog/brand-sheet.tsx); components/mgr/order-sheet-link.tsx writes it,
+// and asks before closing over a form that carries `unsavedMark`.
 
 import { isUuid } from "@/lib/uuid";
 
@@ -26,4 +27,10 @@ export function sheetHref(pathname: string, search: string, param: string, id: s
   if (id) query.set(param, id);
   const rest = query.toString();
   return rest ? `${pathname}?${rest}` : pathname;
+}
+
+/** A form's `data-unsaved` attribute: absent when its fields equal the saved ones, "saving" while a change is being sent. */
+export function unsavedMark(fields: object, saved: object, saving: boolean): "true" | "saving" | undefined {
+  if (JSON.stringify(fields) === JSON.stringify(saved)) return undefined;
+  return saving ? "saving" : "true";
 }

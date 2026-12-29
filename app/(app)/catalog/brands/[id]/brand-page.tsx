@@ -24,6 +24,7 @@ import { CatalogCategoriesControl } from "@/components/mgr/views/catalog-categor
 import { useCommandAction, useFields } from "@/lib/commands/use-command-form";
 import { sellsAsCommand, type SellsAsRow } from "@/lib/mgr/brand-sells-view";
 import { toBrandViewProps, UNPRICED, type BrandSnapshot } from "@/lib/mgr/brand-view";
+import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { brandAbvError } from "@/lib/mgr/brand-abv";
@@ -129,7 +130,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   return (
     // data-unsaved: the brand sheet asks before it closes over a change (order-sheet-link.tsx).
-    <form noValidate onSubmit={submit} data-unsaved={JSON.stringify(f) !== JSON.stringify(saved) || undefined} className="flex flex-col gap-4">
+    <form noValidate onSubmit={submit} data-unsaved={unsavedMark(f, saved, busy)} className="flex flex-col gap-4">
       <BrandView
         model={model}
         controls={controls}

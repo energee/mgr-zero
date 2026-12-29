@@ -11,6 +11,7 @@ import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
 import { E, type FieldControls } from "@/components/mgr/e";
 import { UsStateField } from "@/components/mgr/us-state-field";
 import { CUSTOMER_ALIAS_HELP, customerNameError, customerStateReason, RELEASE_DELAY_HELP, RELEASE_SHARE_HELP, releaseDelayError, releaseShareError, type CustomerEditValues, type CustomerViewModel } from "@/lib/mgr/customer-view";
+import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DeleteCustomerControl } from "./delete-customer";
@@ -115,7 +116,7 @@ export function CustomerView({
   const shareError = releaseShareError(values.releaseSharePct ?? "");
   return (
     // data-unsaved: the customer sheet asks before it closes over a change (order-sheet-link.tsx).
-    <div data-unsaved={JSON.stringify(values) !== JSON.stringify(saved) || undefined} className="@container flex min-w-0 flex-col gap-6">
+    <div data-unsaved={unsavedMark(values, saved, busy)} className="@container flex min-w-0 flex-col gap-6">
       <header className="min-w-0 [overflow-wrap:anywhere]">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
