@@ -20,7 +20,7 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
 import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
@@ -79,7 +79,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
     <PlannedLine planned={model.planned} note={model.note} />
     {model.unscaledWater && E.note("No recipe batch size: water, salts and pre-boil volume are not scaled.")}
     {brand}
-    <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
+    <form className="flex flex-col gap-4" onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
       <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
       {value.ingredientsPending && E.polite(INGREDIENTS_PENDING)}
       {!value.ingredientsPending && value.ingredients.some(row => !row.confirmed) && <div className="self-start">{E.act("Confirm all", "success", undefined, () => change({ ingredients: confirmAll(value.ingredients), confirmEmpty: false }), locked)}</div>}
