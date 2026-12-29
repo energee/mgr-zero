@@ -197,7 +197,8 @@ export function OrderForm({
         skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
-        shipTos, sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
+        shipTos, shipTosHref: customer ? `/customers?customer=${customer.id}` : undefined,
+        sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
         lines: lines.map(line => ({ ...line,
           name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),

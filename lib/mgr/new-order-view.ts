@@ -26,6 +26,8 @@ export type NewOrderViewModel = {
   backHref?: string;
   /** Where customers are made, on a live page; the inventory leaves it inert. */
   customersHref?: string;
+  /** The selected, authorized customer's ship-to editor. */
+  shipTosHref?: string;
   catalogHref?: string;
 };
 

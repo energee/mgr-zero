@@ -48,6 +48,20 @@ it("drops a customer, ship-to or location no longer offered, and keeps the lines
   expect(read({ customers: [], locations: [] })).toEqual({ ...typed, customerId: "", shipToId: "", fromLocationId: "" });
 });
 
+it("keeps an order through adding a missing ship-to without replacing typed entries or choosing an address silently", () => {
+  const order = { ...typed, customerId: "other", shipToId: "" };
+  writeOrderDraft(sessionStorage, key, { order, linkedCustomerId: "other" });
+  expect(read({ linkedCustomerId: "other", customers: [{ id: "other", shipTos: [{ id: "new-dock" }] }] })).toEqual(order);
+});
+
+it("links a missing ship-to to the restored customer, keeping its order entries", () => {
+  writeOrderDraft(sessionStorage, key, { order: { ...typed, customerId: "other", shipToId: "" } });
+  const html = open();
+  expect(html).toContain("No ship-tos yet.");
+  expect(html).toMatch(/href="\/customers\?customer=other"[^>]*>Add a ship-to/);
+  expect(html).toContain('value="PO-7"');
+});
+
 it("starts a new order for another customer's link, but survives a reload of the link it was typed under", () => {
   writeOrderDraft(sessionStorage, key, { order: typed, linkedCustomerId: "other" });
   expect(read({ linkedCustomerId: "third" })).toBeNull();
