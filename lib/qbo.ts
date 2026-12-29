@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { oauthState, sha256 } from "@/lib/hash";
-import { canRun, CommandError, UncertainCommandError, unwrap, type Ctx } from "@/lib/commands/registry";
+import { canRun, CommandError, latestOf, UncertainCommandError, unwrap, type Ctx } from "@/lib/commands/registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { QboInvoiceTax, QboPushResult } from "@/lib/mgr/qbo-ui";
 import { consumeAdmission } from "@/lib/commands/admission";
@@ -655,16 +655,18 @@ export async function pushInvoiceToQbo(
   }
   if (!start.providerRequestId) throw new Error("QuickBooks push start was invalid");
   if (!start.mayPost) {
+    const sent = await latestOf<{ qbo_entity_id: string }>(ctx.db.from("qbo_pushes").select("qbo_entity_id")
+      .eq("brewery_id", ctx.breweryId).eq("invoice_id", invoiceId).eq("realm_id", start.realmId).eq("status", "pushed"), "created_at");
     // A CommandError is MGR's own conflict advice; any other lookup failure may carry provider text.
     let stage = "invoice_reconcile";
-    let found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken)
+    let found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id)
       .catch((error: unknown) => { throw error instanceof CommandError ? error : new Error(sanitizeQboError(error, stage)); });
     if (!found.ok && found.status === 401 && !refreshed) {
       tokens = await refreshQboCredentials(ctx, client, tokens);
       refreshed = true;
       if (tokens.connectionId !== start.connectionId) throw new Error("QuickBooks is unavailable");
       stage = "invoice_reconcile_retry";
-      found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken)
+      found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id)
         .catch((error: unknown) => { throw error instanceof CommandError ? error : new Error(sanitizeQboError(error, stage)); });
     }
     if (!found.ok) throw new Error(sanitizeQboError({ name: "Error", status: found.status }, stage));
@@ -1064,33 +1066,48 @@ export class QboOAuthClient {
   }
 
   /**
-   * Reconciles an uncertain frozen Invoice or CreditMemo before another POST.
-   * No row lets the caller send the frozen copy; one exactly matching row is
-   * adopted. A conflicting document throws a 409 telling staff to fix or
-   * delete it in QuickBooks, because MGR never adopts it or posts a second copy.
+   * Reconciles a frozen Invoice or CreditMemo this company may already hold
+   * before a POST. No row lets the caller send the frozen copy; one exactly
+   * matching row is adopted. A conflicting document throws a 409 telling staff
+   * to fix or delete it in QuickBooks, because MGR never adopts it or posts a
+   * second copy. `sentId` is the ID QuickBooks gave the copy MGR last sent to
+   * this company, so a copy whose number was changed there is a conflict too.
    */
-  async findInvoice(realmId: string, entityType: "Invoice" | "CreditMemo", body: string, accessToken: string) {
+  async findInvoice(realmId: string, entityType: "Invoice" | "CreditMemo", body: string, accessToken: string, sentId?: string) {
     const frozen = asObject(JSON.parse(body));
     const customer = asObject(frozen?.CustomerRef);
     if (!frozen || typeof frozen.DocNumber !== "string" || !/^\d+$/.test(frozen.DocNumber)
       || !customer || typeof customer.value !== "string" || !customer.value
       || typeof frozen.TxnDate !== "string") throw new Error("QuickBooks invoice identity was invalid");
-    const url = new URL(`/v3/company/${encodeURIComponent(realmId)}/query`, this.config.apiBaseUrl);
-    url.searchParams.set("minorversion", ACCOUNTING_MINOR_VERSION);
-    url.searchParams.set("query", `select * from ${entityType} where DocNumber = '${frozen.DocNumber}'`);
-    const response = await this.request(url, {
-      method: "GET", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, redirect: "error",
-    });
-    if (!response.ok) return { ok: false as const, status: response.status };
-    const payload = asObject(await response.json());
-    const result = asObject(payload?.QueryResponse);
-    if (!result || payload?.Fault !== undefined || result.Fault !== undefined) throw new Error("QuickBooks reconciliation response was invalid");
-    const rows = result[entityType] === undefined ? [] : result[entityType];
-    if (!Array.isArray(rows)) throw new Error("QuickBooks reconciliation response was invalid");
-    if (rows.length === 0) return { ok: true as const, transaction: null };
+    const lookup = async (field: "DocNumber" | "Id", value: string) => {
+      const url = new URL(`/v3/company/${encodeURIComponent(realmId)}/query`, this.config.apiBaseUrl);
+      url.searchParams.set("minorversion", ACCOUNTING_MINOR_VERSION);
+      url.searchParams.set("query", `select * from ${entityType} where ${field} = '${value}'`);
+      const response = await this.request(url, {
+        method: "GET", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, redirect: "error",
+      });
+      if (!response.ok) return { ok: false as const, status: response.status };
+      const payload = asObject(await response.json());
+      const result = asObject(payload?.QueryResponse);
+      if (!result || payload?.Fault !== undefined || result.Fault !== undefined) throw new Error("QuickBooks reconciliation response was invalid");
+      const rows = result[entityType] === undefined ? [] : result[entityType];
+      if (!Array.isArray(rows)) throw new Error("QuickBooks reconciliation response was invalid");
+      return { ok: true as const, rows };
+    };
+    const document = `${entityType === "Invoice" ? "invoice" : "credit memo"} ${frozen.DocNumber}`;
+    const numbered = await lookup("DocNumber", frozen.DocNumber);
+    if (!numbered.ok) return numbered;
+    const { rows } = numbered;
+    if (rows.length === 0) {
+      const sent = sentId ? await lookup("Id", sentId) : null;
+      if (sent && !sent.ok) return sent;
+      if (sent?.rows.length) {
+        throw new CommandError(`QuickBooks already has ${document}, now numbered ${asObject(sent.rows[0])?.DocNumber ?? "blank"}. Change its number back in QuickBooks, or delete it there, then retry.`, 409, "conflict");
+      }
+      return { ok: true as const, transaction: null };
+    }
     const row = asObject(rows[0]);
     if (!row || row.DocNumber !== frozen.DocNumber) throw new Error("QuickBooks reconciliation response was invalid");
-    const document = `${entityType === "Invoice" ? "invoice" : "credit memo"} ${frozen.DocNumber}`;
     if (rows.length !== 1 || asObject(row.CustomerRef)?.value !== customer.value || row.TxnDate !== frozen.TxnDate) {
       throw new CommandError(`QuickBooks already has ${document} for a different customer or date, or more than once. Fix or delete the conflicting copy in QuickBooks, then retry.`, 409, "conflict");
     }

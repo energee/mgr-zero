@@ -76,6 +76,8 @@ Required fields precede the semicolon:
   missing references before importing. Replacing a name with its UUID is changed input, not a retry.
 - Product imports accept packaged formats only. They reuse an existing brand without changing its metadata. Duplicate
   customers and SKUs are blocked.
+- Leave `abv` blank or supply a decimal percent from 0 to 99.99 without a `%` sign. The range is checked before
+  rounding, so `99.991` blocks the row but `5.555` stores as `5.56` for a new brand.
 - Channel-price rows set the existing grid cell, in file order when a reference column mixes UUIDs and names. The last
   row wins when several target the same cell. Prices are nonnegative integer cents, at most 2147483647.
 - Opening quantities are positive SKU units, in a bin belonging to the location.
@@ -161,7 +163,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## approve_agent_proposal [#approve_agent_proposal]
 
-`command` · admin, sales, warehouse, brewer, taproom
+`command` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Approve a change assigned to you and run it now with your permissions
 
@@ -181,7 +183,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Choose the mapped MGR bin and sale channel that derive one Square location's menu
+Choose the bin and sale channel for one Square location's menu; choosing or changing the channel requires Admin or Warehouse with Pricing Manager, while Warehouse alone can change an existing menu's bin
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -232,7 +234,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## decline_agent_proposal [#decline_agent_proposal]
 
-`command` · admin, sales, warehouse, brewer, taproom
+`command` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Decline a change assigned to you so it never runs
 
@@ -315,7 +317,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_brewery_ai_model [#get_brewery_ai_model]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Read the brewery-wide AI Gateway model used by Ask MGR
 
@@ -360,9 +362,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_first_run_state [#get_first_run_state]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Whether the brewery has a location, a brand, any inventory movement, and staff besides the owner; Today shows the First-run checklist until a location and a brand exist
+Whether the brewery has a location, a brand, any inventory movement, and someone besides the owner who has joined, not only been invited; Today shows the First-run checklist until a location and a brand exist
 
 Takes no input.
 
@@ -375,7 +377,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_gravity_unit [#get_gravity_unit]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 The gravity display unit in force for the caller: the brewery default, their own override (null = none), and the effective one
 
@@ -405,7 +407,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_pos_menu [#get_pos_menu]
 
-`query` · admin, warehouse
+`query` · admin, warehouse, pricing_manager
 
 Read one complete Square-location menu derived from its configured bin, active keg stock, poured formats, and channel prices; externalItems lists only the unmapped Square variations that have sold at this location
 
@@ -422,7 +424,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_pos_menu_item [#get_pos_menu_item]
 
-`query` · admin, warehouse
+`query` · admin, warehouse, pricing_manager
 
 Read one poured menu item with its channel price (formatPriceCents), effective location price (priceCents) and price source
 
@@ -458,7 +460,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_proposal_status [#get_proposal_status]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Whether a proposed change is waiting, was approved or declined, and why it failed if it did
 
@@ -505,7 +507,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_square_connected [#get_square_connected]
 
-`query` · admin, warehouse
+`query` · admin, warehouse, pricing_manager
 
 Whether the brewery's Square seller is connected, and nothing else about the connection, for the roles that open Menu
 
@@ -545,7 +547,7 @@ Invite a person by email to join this brewery's staff with one role; use update_
 | Field | Type | Required |
 | --- | --- | --- |
 | `email` | string | yes |
-| `role` | admin or sales or warehouse or brewer or taproom | yes |
+| `role` | admin or sales or warehouse or brewer or taproom or pricing_manager | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -556,7 +558,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_agent_proposals [#list_agent_proposals]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Proposed changes waiting for your approval, and those that expired undecided in the last 7 days
 
@@ -631,9 +633,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_pos_locations [#list_pos_locations]
 
-`query` · admin, warehouse
+`query` · admin, warehouse, pricing_manager
 
-List every observed Square location and its explicit labeled MGR location mapping
+List every observed Square location and its MGR location mapping; management roles also receive mapping labels
 
 Takes no input.
 
@@ -1011,7 +1013,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## set_my_gravity_unit [#set_my_gravity_unit]
 
-`command` · admin, sales, warehouse, brewer, taproom
+`command` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Set your own gravity display unit, or null to follow the brewery default
 
@@ -1067,7 +1069,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## set_pos_price_override [#set_pos_price_override]
 
-`command` · admin, warehouse
+`command` · admin, pricing_manager
 
 Set or clear one beer's nullable poured-format price override for one Square location
 
@@ -1268,7 +1270,7 @@ Change one member's roles (admin); refused when it would leave the brewery witho
 | Field | Type | Required |
 | --- | --- | --- |
 | `userId` | uuid | yes |
-| `roles` | array of admin or sales or warehouse or brewer or taproom | yes |
+| `roles` | array of admin or sales or warehouse or brewer or taproom or pricing_manager | yes |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
