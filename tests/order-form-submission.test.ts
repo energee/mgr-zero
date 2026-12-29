@@ -19,7 +19,8 @@ vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof impor
 } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (href: string) => { harness.pushed.push(href); } }) }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: [
-  { id: "sku-1", name: "One", brands: null }, { id: "sku-2", name: "Two", brands: null },
+  { id: "sku-1", name: "One", brands: null, formats: { name: "Keg", package_type: "keg" } },
+  { id: "sku-2", name: "Two", brands: null, formats: { name: "Case", package_type: "can" } },
 ] }) }));
 // `answer` settles create_order: it calls harness.reset for a saved order, or leaves it refused or unanswered.
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
@@ -52,7 +53,7 @@ function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "ta
   } }, harness.unsubmitted];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
-  try { return OrderForm({ timeZone: "America/Los_Angeles",
+  try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: true,
     customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }] }],
     locations: [{ id: "source", name: "Warehouse", kind: "warehouse" }],
     skus: emptyCatalog ? [] : [{ id: "sku-1", label: "One" }, { id: "sku-2", label: "Two" }],
@@ -83,12 +84,22 @@ it.each([
 });
 
 it("asks to complete the only row without offering nonexistent clearing or Remove actions", () => {
-  const view = render([{ skuId: "sku-1", qty: "" }]).props.children;
+  const view = render([{ skuId: "sku-2", qty: "" }]).props.children;
   const html = renderToStaticMarkup(view);
   expect(html).toContain("Still needed: a SKU with a quantity above zero (at most two decimals) on each line.");
   expect(html).not.toContain('clear the line');
   expect(html).not.toContain('remove the line');
   expect(html).not.toContain(">Remove<");
+});
+
+it("sends neither save command after switching from a fractional case to a keg", async () => {
+  const qty = "1.5";
+  expect(render([{ skuId: "sku-2", qty }]).props.children.props.reason).toBeNull();
+  const form = render([{ skuId: "sku-1", qty }]);
+  expect(form.props.children.props.reason).toContain("whole kegs");
+  await form.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  await form.props.children.props.controls.saveAndSubmit();
+  expect(harness.sent).toEqual([]);
 });
 
 it("sends every valid line and ignores only wholly blank spare rows", () => {

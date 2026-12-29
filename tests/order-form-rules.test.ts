@@ -5,6 +5,24 @@ const catalog = { customers: 1, locations: 1, skus: 1 };
 const line = { skuId: "sku-1", qty: "12" };
 
 describe("orderFormReadiness", () => {
+  it.each([
+    [false, "can", "1.5", "units"],
+    [false, "can", "2", undefined],
+    [true, "can", "1.5", undefined],
+    [true, "can", "1.555", "decimal"],
+    [true, "keg", "1.5", "kegs"],
+    [false, "keg", "1.5", "kegs"],
+  ] as const)("checks fractional=%s, %s, %s at the line and before saving", (fractional, package_type, qty, correction) => {
+    const [sku] = toSkuOptions([{ id: line.skuId, name: "IPA", formats: { name: "Pack", package_type } }], fractional);
+    const entered = { ...line, qty, whole: sku.whole };
+    const result = orderFormReadiness({ kind: "wholesale", customerId: "c", shipToId: "s", fromLocationId: "l", toLocationId: "", lines: [entered], catalog });
+    expect(result.submittable).toBe(!correction);
+    const error = orderLineError(entered, 0, 1).qty;
+    if (correction) {
+      expect(error).toContain(correction);
+      expect(result.reason).toContain(correction);
+    } else expect(error).toBeUndefined();
+  });
   it("is not submittable with nothing chosen", () => {
     const r = orderFormReadiness({
       kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "", toLocationId: "",
