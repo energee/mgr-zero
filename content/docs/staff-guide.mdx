@@ -295,10 +295,11 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
   The tab you land on after signing in. It shows the next action for each item. Admin sees everything, and multiple roles combine their tasks.
 
   - **Sales:** submitted orders (**Confirm**).
-  - **Warehouse:** confirmed orders whose requested ship date has arrived, or that have no ship date (**Pick**); picked orders on the same date rule (**Ship**, which opens the ship page, or completes a taproom transfer); and orders holding staged beer that needs restocking (**Put back**), including cancelled ones, until restock is confirmed. The weekly count is under **Beer → Weekly count**, not on Today.
+  - **Warehouse:** confirmed orders whose requested ship date has arrived, or that have no ship date (**Pick**); picked orders on the same date rule (**Ship**, which opens the ship page, or **Complete transfer** for a taproom transfer); and orders holding staged beer that needs restocking (**Put back**), including cancelled ones, until restock is confirmed. You record the weekly count under **Beer → Weekly count**, not on Today.
   - **Taproom:** **Tap board**, **Weekly count**, and **Variance · 4 weeks**, each with its latest observed fact. A mapped variance from incomplete POS coverage is labeled **partial POS coverage**.
   - **Admin and Sales:** buyer invoice questions with [**Answer**](#invoices), and refused beer from an **Invoice now** shipment with [**Return and credit**](#invoices).
   - **Admin and Warehouse:** refused beer from an **On delivery** shipment with [**Check in**](#deliveries).
+  - **Admin and Warehouse:** **More than recorded** for extra stock found in a [taproom count](#taproom-counts), with **Check count**. These notices don't appear on Work.
   - **Admin and Brewer:** a [planned batch](#batches) shows **Brew due** from its planned day. **View batch** opens it. It leaves the queue when brewed, cancelled or moved to a future day.
   - **Admin and Brewer:** an open [packaging run](#packaging) shows **Packaging due** from its planned day, with **not started** or **started, not closed**. **View run** opens it. The row leaves when the run is closed, cancelled or moved to a future day. A run whose tank was emptied before its counts were entered shows only as **Packaging pending**.
   - **Admin, Sales and Warehouse:** **Shipped, not invoiced** for beer shipped with **Invoice on delivery** that is on no route. MGR raises that invoice when the stop is delivered, so without a route the customer is never billed. **Add to route** opens **New route** with the order ticked. Sales cannot plan routes, so their row says **View order**. The row leaves once the order is on a route.
@@ -1700,7 +1701,7 @@ MGR never guesses an alpha acid. A hop with no **Alpha acid**, a boil hop with n
 
 Changing the size from 15 to 30 bbl doubles the malt, hops, mash water, sparge water, salts and pre-boil volume. Check the totals under **Goes in on brew day**. Adjust water and salts in **Water** and the pre-boil volume in **Recipe numbers** before saving.
 
-Without a batch size, ingredient rows read per barrel, such as *57.5 lb / bbl*. Water, salts and pre-boil volume stay as entered and are marked **not scaled**. Entering the first size sets the basis for later changes.
+Without a batch size, ingredient rows read per barrel, such as *57.5 lb / bbl*. Water, salts and pre-boil volume stay as entered and are marked **not scaled**. Entering the first size doesn't change those amounts. To scale from that size, close **Recipe numbers** before you change it again.
 
 On **Brew day**, a batch planned for 10 bbl from a 15 bbl recipe calls for 80 g of a 120 g salt addition. The amount you confirm comes off stock. Without a recipe size, the full 120 g stays on the plan. Changing the recipe does not change batches already brewed.
 
@@ -1786,7 +1787,7 @@ If saving is refused, the message shows above **Done pulling** and your entries 
 
 ### Brew day: log and record the brew [#brew-day]
 
-Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. Each stage heading shows how many ingredients you've confirmed, such as *2 of 4 confirmed*, and any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. These volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Tap another stage's heading to open it.
+Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. A stage heading with ingredients shows how many you've confirmed, such as *2 of 4 confirmed*, unless **Ingredients pending** is on. Headings also show any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. When the recipe has a batch size, these volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Knockout opens instead when no ingredient is left to confirm, or when **Ingredients pending** is on. Tap another stage's heading to open it.
 
 Each ingredient sits in the stage the recipe gives it. Lines start from the saved Prep pulls, already confirmed. A line Prep left off starts at zero and unconfirmed. Before Prep is saved, every line starts at plan. Either way, its source is already chosen when the material sits in only one bin. A line pulled above or below plan reads *pulled …* before its plan. A short line is amber until you confirm it.
 
@@ -2470,6 +2471,12 @@ A layer of cases holds the case format's **Pallet fit**. Each layer is as tall a
 | **Calculate limits from purchases (days)** | With a number, a customer without a typed share is limited to their part of all customers' purchases over that many days | blank (off) |
 | **Stock purchases count (times)** | How much more a barrel bought from stock counts toward a calculated limit than a pre-ordered one | 2 |
 | **Largest calculated limit (%)** | A calculated limit never goes above this | 50 |
+
+Change what you need, then select **Save releases**. Nothing here saves on its own, including **Weekly digest**.
+
+**Save releases** stays unavailable until you've changed something and every value is valid. **Still needed** names what's missing.
+
+**Open to wholesale (%)** and **Largest calculated limit (%)** take 1 to 100. **Ordering closes (days before ship)** takes 0 to 60. **Customer limits lift (days before ship)** takes 0 to 90. **Calculate limits from purchases (days)** takes 7 to 730, or blank. Those five are whole numbers. **Stock purchases count (times)** takes 1 to 10, with up to two decimals.
 
 Changing the first two only changes what the release form suggests next time; open releases keep their dates and pools. Changing when limits lift applies to open releases at once.
 
