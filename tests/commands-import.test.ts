@@ -205,6 +205,7 @@ describe("import_csv rows", () => {
     const { result, peak } = await concurrentImport("products_skus", rows, row => row === 0);
     expect(peak).toBe(1);
     expect(result.outcomes.map(o => o.status)).toEqual(["committed", "blocked"]);
+    expect(result.outcomes[1]).toMatchObject({ error: "This package or UPC already exists" });
   });
   it("stops starting rows after a row RPC fails (#758)", async () => {
     const tag = crypto.randomUUID().slice(0, 8);
@@ -232,7 +233,8 @@ describe("import_csv rows", () => {
     const group = await seedPriceGroup(ctx.breweryId, "Import");
     const prices = await execute("channel_prices", [{ saleChannelId: channel, priceGroupId: group, formatId: format, unitPriceCents: "1234" }, { saleChannelId: channel, priceGroupId: group, formatId: format, unitPriceCents: "1.2" }]);
     expect(prices.committed).toBe(1); expect(prices.blocked).toBe(1);
-    expect((await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }])).blocked).toBe(1);
+    const duplicate = await execute("customers", [{ name: "Ship customer", type: "retailer", state: "PA", saleChannelId: channel }]);
+    expect(duplicate.outcomes).toMatchObject([{ status: "blocked", error: "A customer with this name already exists" }]);
   });
 
 });

@@ -7,7 +7,7 @@ import { discardRecovery, readRecoveries } from "@/lib/commands/recovery";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { useCommandContext } from "@/lib/brewery-provider";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
-import { IMPORT_KINDS, IMPORT_FIELDS, mapCsvRows, parseCsv, readyImportRowNumbers, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportResult } from "@/lib/import-csv";
+import { IMPORT_KINDS, IMPORT_FIELDS, importColumnMapping, importCorrectionRows, mapCsvRows, parseCsv, readyImportRowNumbers, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportResult } from "@/lib/import-csv";
 
 /** Marks the import batch's saved request: this wizard recovers it (with its preview row numbers), not the shared panel. */
 const IMPORT_OWNER = "import";
@@ -47,7 +47,7 @@ function ImportSession({ lookups }: { lookups: ImportLookups }) {
   const validation = useMemo(() => validateImportRows(kind, rows, lookups), [rows, kind, lookups]);
 
   function stage(next: ReturnType<typeof parseCsv>) {
-    setCsv(next); setMapping(Object.fromEntries(fields.map(f => [f.name, next.headers.indexOf(f.name)]))); setError(null);
+    setCsv(next); setMapping(importColumnMapping(kind, next.headers)); setError(null);
   }
   async function commit() {
     const action = batch ?? { requestId: crypto.randomUUID(), kind, rows: readyImportRows(rows, validation), previewRows: readyImportRowNumbers(validation), expectedContext: renderedContext };
@@ -67,9 +67,10 @@ function ImportSession({ lookups }: { lookups: ImportLookups }) {
   }
   function correctBlocked() {
     if (!batch || !result) return;
-    const blocked = result.outcomes.filter(row => row.status === "blocked").map(row => batch.rows[row.row - 1]);
+    const blocked = importCorrectionRows(rows, batch, result.outcomes);
     stage({ headers: fields.map(f => f.name), rows: blocked.map(row => fields.map(f => row[f.name] ?? "")) });
     setBatch(null); setResult(null); setStep(2);
+    router.refresh();
   }
   // Results are recovered (run already cleared the saved batch): start a fresh upload of
   // any kind, and refresh lookups so the next file sees records this batch created.

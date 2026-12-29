@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { defineCommand, unwrap } from "./registry";
-import { IMPORT_KINDS, IMPORT_ROW_CAP, PRICE_REFERENCE_FIELDS, importRowKey, isImportUuid, validateImportRow, type ImportOutcome } from "@/lib/import-csv";
+import { CUSTOMER_EXISTS, IMPORT_KINDS, IMPORT_ROW_CAP, PRICE_REFERENCE_FIELDS, importRowKey, isImportUuid, validateImportRow, type ImportOutcome } from "@/lib/import-csv";
 
 // Imports preserve raw batch identity while resolving existing references per atomic row.
 // Concurrent row RPCs per import. ponytail: fixed; raise it if a 5000-row import is still slow.
@@ -19,8 +19,20 @@ defineCommand({
     const outcomes = new Array<ImportOutcome>(input.rows.length);
     const importRow = async (row: number) => {
       const outcome = await unwrap(ctx.db.rpc("import_csv_row", { p_brewery: ctx.breweryId, p_request_id: execution.requestId, p_row_n: row })) as ImportOutcome;
+      outcomes[row] = { ...outcome, row: row + 1 };
+      if (outcome.status !== "blocked") return;
       const errors = validateImportRow(input.kind, input.rows[row]);
-      outcomes[row] = { ...outcome, row: row + 1, ...(outcome.status === "blocked" && errors.length ? { error: errors.join("; ") } : {}) };
+      if (errors.length) outcomes[row].error = errors.join("; ");
+      else if (outcome.error?.startsWith("duplicate key value violates unique constraint")) {
+        // The RPC stores a per-row failure as data, so it never passes through rpcError.
+        console.error("import_csv duplicate:", outcome.error);
+        if (input.kind === "customers") outcomes[row].error = CUSTOMER_EXISTS;
+        else if (input.kind === "products_skus") outcomes[row].error = "This package or UPC already exists";
+        else outcomes[row].error = "This record already exists";
+      } else if (outcome.error?.includes("violates") && outcome.error.includes("constraint")) {
+        console.error("import_csv constraint:", outcome.error);
+        outcomes[row].error = "Check the row’s values and references before importing it again.";
+      }
     };
     // atomic-exempt: independent CSV rows; every dependent write within a row shares one RPC transaction.
     // Rows sharing importRowKey run in file order; distinct keys run IMPORT_CONCURRENCY at a time (#758).

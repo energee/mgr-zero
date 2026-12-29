@@ -54,7 +54,9 @@ and the API alike with `403 permission_denied`.
 
 `import_csv` accepts 1–5000 string-field rows and returns `{ committed, blocked, outcomes }`. Each outcome names its
 1-based `row`, its `status` (`committed` or `blocked`), and its original `result` or `error`. Writes within one row
-commit together, and rows commit independently.
+commit together, and rows commit independently. Duplicate records return a `blocked` row with a readable error,
+not a database constraint name. The staff upload page converts payment labels such as **Net 30** to codes before
+sending the request. API callers send the code, such as `net30`.
 
 Resend the identical kind and complete rows array with the same request ID to recover the original outcomes. Changed,
 appended or removed rows conflict. Start a new request containing only corrected blocked rows: posting committed

@@ -132,7 +132,7 @@ export function importOutcomeWorkflow(result: ImportResult | null | undefined): 
   };
   if (result.blocked > 0) return {
     state: result.committed > 0 ? "import_partially_committed" : "import_blocked", attention: ["import_rows_blocked"],
-    recovery: "Correct only blocked rows in a new batch. Rows already imported must not be imported again.",
+    recovery: "Correct unsaved rows in a new batch. Rows already imported must not be imported again.",
   };
   return { state: "import_committed" };
 }

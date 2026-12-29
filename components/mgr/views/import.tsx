@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importRowSummary, importTemplateCsv, importTemplateName, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, IMPORT_ROW_CAP_LABEL, canReviewImport, importChoiceLabel, importLookupItems, importRowSummary, importTemplateCsv, importTemplateName, validateImportRows, type ImportKind, type ImportLookups, type ImportOutcome, type ImportResult } from "@/lib/import-csv";
 import { downloadCsv } from "@/lib/download-csv";
-import { importKindLabel, paymentTermLabel, sentenceCase } from "@/lib/mgr/labels";
+import { importKindLabel } from "@/lib/mgr/labels";
 import { ConfirmDiscard } from "@/components/mgr/views/command-recovery";
 import { importOutcomeWorkflow } from "@/lib/mgr/administration-workflow";
 
@@ -29,19 +29,17 @@ function columnRequirementLabel(field: { required?: boolean; type?: string }): s
   return "optional";
 }
 
-/** A fixed-choice cell as the New customer form reads it ("net30" → "Net 30", "retailer" → "Retailer"). */
-const choiceLabel = (field: string, value: string) => field === "paymentTerms" ? paymentTermLabel(value) : sentenceCase(value);
 /** Lists a field's choices by label. When the label is more than the cell in other capitals
  *  ("Net 30" for net30), the cell to type follows in parentheses. */
 function choiceHint(field: string, values: readonly string[]): string {
   return values.map(value => {
-    const label = choiceLabel(field, value);
+    const label = importChoiceLabel(field, value);
     return label.toLowerCase() === value ? label : `${label} (${value})`;
   }).join(", ");
 }
 /** Wraps E.tbl's cells, which otherwise stay on one line, so a long record or error
  *  leaves every column in view on a phone. */
-const wrapCells = (table: React.ReactNode) => <div className="[&_table]:min-w-0 [&_td]:whitespace-normal [&_td]:wrap-anywhere max-md:[&_td]:px-2 max-md:[&_th]:px-2">{table}</div>;
+const wrapCells = (table: React.ReactNode) => <div className="min-w-0 [&_table]:min-w-0 [&_td]:whitespace-normal [&_td]:wrap-anywhere max-md:[&_td]:px-1 max-md:[&_th]:px-1 max-md:[&_th_button]:mx-0 max-md:[&_th_button]:px-0">{table}</div>;
 /** The page an imported record opens on, from import_csv_row's `result` (#1497): a ship-to is edited
  *  on its customer, a SKU under its brand's Sells as. Channel prices and opening balances have no page. */
 function recordHref(kind: ImportKind, result: ImportOutcome["result"]) {
@@ -49,6 +47,90 @@ function recordHref(kind: ImportKind, result: ImportOutcome["result"]) {
   if (kind === "ship_tos" && result?.customer_id) return `/customers/${result.customer_id}`;
   if (kind === "products_skus" && result?.brand_id) return `/catalog/brands/${result.brand_id}#sells-as`;
   return undefined;
+}
+
+export function ImportRowFields({ kind, lookups, row, index, edit }: Pick<ImportViewModel, "kind" | "lookups"> & {
+  row: Record<string, string>; index: number; edit: (index: number, field: string, value: string) => void;
+}) {
+  return <div className="grid gap-3 py-3 sm:grid-cols-2">{IMPORT_FIELDS[kind].map(field => {
+    const label = IMPORT_FIELD_LABELS[field.name] + (field.required ? " *" : "");
+    const value = row[field.name] ?? "";
+    const onChange = (next: string) => edit(index, field.name, next);
+    const id = `import-${index}-${field.name}`;
+    if (field.lookup) {
+      const items = importLookupItems(kind, field.lookup, lookups, row);
+      // A name can identify several records. Only the ID distinguishes those choices.
+      const names = new Set<string>(), ambiguous = new Set<string>();
+      for (const item of items) {
+        const name = item.name.toLowerCase();
+        if (names.has(name)) ambiguous.add(name);
+        names.add(name);
+      }
+      const options = items.map(item => ({
+        value: item.id, label: ambiguous.has(item.name.toLowerCase()) ? `${item.name} · ${item.id}` : item.name,
+      }));
+      return <div key={field.name}>{E.searchPick(label, value.trim(), options, { id, selectedLabel: value.trim(), onChange })}</div>;
+    }
+    const controls = { id, onChange, "aria-label": `Row ${index + 1} ${IMPORT_FIELD_LABELS[field.name]}` };
+    if (!field.values) return <div key={field.name}>{E.edit(label, value, "text", undefined, controls)}</div>;
+    const options = [{ value: "", label: "Choose a value" }, ...field.values.map(code => ({ value: code, label: importChoiceLabel(field.name, code) }))];
+    const displayValue = field.values.includes(value.trim()) ? undefined : value.trim() || undefined;
+    return <div key={field.name}>{E.pick(label, value.trim(), options, { ...controls, displayValue })}</div>;
+  })}</div>;
+}
+
+function ReviewEditors({ kind, lookups, rows, validation, summaries, edit }: Pick<ImportViewModel, "kind" | "lookups" | "rows" | "validation"> & {
+  summaries: string[]; edit: (index: number, field: string, value: string) => void;
+}) {
+  // Keep the editor in its group while typing, even when the first keystroke makes the row valid.
+  const [active, setActive] = useState<{ index: number; blocked: boolean } | null>(null);
+  const blockedRows: React.ReactNode[] = [], readyRows: React.ReactNode[] = [];
+  rows.forEach((row, index) => {
+    const open = active?.index === index;
+    const problem = validation[index].join("; ");
+    const blocked = open ? active.blocked : !!problem;
+    const group = blocked ? blockedRows : readyRows;
+    group.push(<details key={index} open={open} onToggle={event => {
+      if (event.currentTarget.open) setActive({ index, blocked });
+      else setActive(current => current?.index === index ? null : current);
+    }}>
+      <summary>Edit row {index + 1} · {summaries[index] || importKindLabel(kind)}{problem && <span className="block wrap-anywhere text-sm text-destructive">{problem}</span>}</summary>
+      {open && <ImportRowFields kind={kind} lookups={lookups} row={row} index={index} edit={edit} />}
+    </details>);
+  });
+  return <div className="flex min-w-0 flex-col gap-2 wrap-anywhere">
+    {blockedRows}
+    {readyRows.length > 0 && <details><summary>Edit a ready row</summary>{readyRows}</details>}
+  </div>;
+}
+
+function ImportResults({ kind, result, previewRows, validation, summaries, busy, onCorrectBlocked }: Pick<ImportViewModel, "kind" | "previewRows" | "validation" | "busy"> & {
+  result: ImportResult; summaries: string[]; onCorrectBlocked?: () => void;
+}) {
+  // The saved request remembers only sent rows. After a reload, leave the original row numbers intact.
+  const lines: React.ReactNode[][] = [];
+  for (const row of result.outcomes) {
+    const number = previewRows?.[row.row - 1] ?? row.row;
+    const summary = summaries[number - 1], href = recordHref(kind, row.result);
+    const status = row.status === "committed" ? "Imported" : "Blocked";
+    lines.push([String(number), summary && href ? E.link(summary, href) : summary, row.error ? `${status}: ${row.error}` : status]);
+  }
+  const leftOut = previewRows && validation.length ? validation.length - previewRows.length : 0;
+  if (leftOut > 0) {
+    const sent = new Set(previewRows);
+    validation.forEach((errors, index) => {
+      if (!sent.has(index + 1)) lines.push([String(index + 1), summaries[index], `Left out: ${errors.join("; ")}`]);
+    });
+    lines.sort((a, b) => Number(a[0]) - Number(b[0]));
+  }
+  const counts = [`${result.committed} imported`];
+  if (leftOut) counts.push(`${leftOut} left out`);
+  if (result.blocked || !leftOut) counts.push(`${result.blocked} blocked`);
+  return <>
+    <p>{counts.join(" · ")}</p>
+    {wrapCells(E.tbl(["Row", "Record", "Result"], lines, ["r", "l", "l"]))}
+    {(leftOut > 0 || result.blocked > 0) && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}
+  </>;
 }
 
 /**
@@ -69,8 +151,8 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     const next = rows.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: value } : row);
     setDraft({ rows: next, validation: validateImportRows(kind, next, lookups) });
   };
-  const fields = IMPORT_FIELDS[kind], ready = readyImportRows(rows, validation).length;
-  const summaries = rows.map(row => importRowSummary(kind, row, lookups));
+  const fields = IMPORT_FIELDS[kind], ready = validation.reduce((count, errors) => errors.length ? count : count + 1, 0);
+  const summaries = step >= 2 ? rows.map(row => importRowSummary(kind, row, lookups)) : [];
   // The other kinds are summed up by several values, so a blank one is not a missing name.
   const blankName = (kind === "customers" || kind === "products_skus") && <span className="text-muted-foreground">(no name)</span>;
   const canReview = canReviewImport(kind, mapping, model.headers ?? [], rows);
@@ -96,7 +178,7 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     </FieldSet>
     {model.error && !fileRejected && <p role="alert" className="text-destructive">{model.error}</p>}
     {step === 0 && <>
-      <p className="text-sm">Save your spreadsheet as CSV. Columns with exactly these names match themselves; you match the rest in the next step.</p>
+      <p className="text-sm">Save your spreadsheet as CSV. Use either name shown for each column. Capitals and spaces at either end do not matter. You can match other headers in the next step.</p>
       {E.ttl(`${importKindLabel(kind)} columns`)}
       <ul className="space-y-1 text-sm">{fields.map(field => <li key={field.name}>{IMPORT_FIELD_LABELS[field.name]} · <code>{field.name}</code> · {columnRequirementLabel(field)}{field.lookup && " · name or ID"}</li>)}</ul>
       {E.btn("Download template", "g", undefined, () => downloadCsv(importTemplateName(kind), importTemplateCsv(kind)))}
@@ -127,28 +209,17 @@ export function ImportView({ model, onKind, onFile, onStep, onMapping, onEdit, o
     </>}
     {step === 2 && <>
       <p>{ready} ready · {rows.length - ready} blocked{ready < rows.length && ". Fix blocked rows first, or they are left out."}</p>
-      {wrapCells(E.tbl(["Row", "Record", "Problem", "Status"], summaries.map((summary, index) => [String(index + 1), summary || blankName, validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"]))}
-      {rows.map((row, index) => <details key={index}><summary>Edit row {index + 1} · {summaries[index] || importKindLabel(kind)}</summary>
-        <div className="grid gap-3 py-3 sm:grid-cols-2">{fields.map(field => <Field key={field.name}>
-          {field.values
-            ? E.pick(`${IMPORT_FIELD_LABELS[field.name]}${field.required ? " *" : ""}`, row[field.name]?.trim() ?? "", [{ value: "", label: "Choose a value" }, ...field.values.map(value => ({ value, label: choiceLabel(field.name, value) }))], { onChange: value => edit(index, field.name, value), "aria-label": `Row ${index + 1} ${IMPORT_FIELD_LABELS[field.name]}`, displayValue: field.values.includes(row[field.name]?.trim() ?? "") ? undefined : row[field.name]?.trim() || undefined })
-            : E.edit(`${IMPORT_FIELD_LABELS[field.name]}${field.required ? " *" : ""}`, row[field.name] ?? "", "text", undefined, { onChange: value => edit(index, field.name, value), "aria-label": `Row ${index + 1} ${IMPORT_FIELD_LABELS[field.name]}` })}
-        </Field>)}</div>
-      </details>)}
+      <ReviewEditors kind={kind} lookups={lookups} rows={rows} validation={validation} summaries={summaries} edit={edit} />
       <Button disabled={!ready || busy} onClick={onCommit}>{kind === "opening_balances" ? "Post opening balances" : `Import ${plural(ready, "row")}`}</Button>
       <Button variant="outline" onClick={() => onStep?.(1)}>Back to matching columns</Button>
+      {wrapCells(E.tbl(["Row", "Record", "Problem", "Status"], summaries.map((summary, index) => [String(index + 1), summary || blankName, validation[index]?.join("; ") || "Validated", validation[index]?.length ? "Blocked" : "Ready"]), ["r", "l", "l", "l"]))}
     </>}
     {step === 3 && <>
-      <p>{busy ? "Importing rows…" : result ? `${result.committed} imported · ${result.blocked} blocked` : "Results have not come back yet"}</p>
+      {!result && <p>{busy ? "Importing rows…" : "Results have not come back yet"}</p>}
       <details><summary>Batch request</summary><p className="break-all text-sm">{model.batchId}</p></details>
       {outcome.recovery && E.info(outcome.recovery)}
-      {result && wrapCells(E.tbl(["Row", "Record", "Result"], result.outcomes.map(row => {
-        const previewRow = model.previewRows?.[row.row - 1] ?? row.row;
-        const summary = summaries[previewRow - 1], href = recordHref(kind, row.result);
-        return [String(previewRow), summary && href ? E.link(summary, href) : summary, `${row.status === "committed" ? "Imported" : "Blocked"}${row.error ? `: ${row.error}` : ""}`];
-      }), ["r", "l", "l"]))}
+      {result && <ImportResults kind={kind} result={result} previewRows={model.previewRows} validation={validation} summaries={summaries} busy={busy} onCorrectBlocked={onCorrectBlocked} />}
       {outcome.state === "import_outcome_unknown" && <Button variant="outline" disabled={busy} onClick={onCommit}>Retry same batch</Button>}
-      {outcome.attention?.includes("import_rows_blocked") && <Button disabled={busy} onClick={onCorrectBlocked}>Correct blocked rows in a new batch</Button>}
       {result && !busy && <Button variant="outline" onClick={onNextFile}>Import another file</Button>}
       {!result && !busy && onDiscard && <ConfirmDiscard onDiscard={onDiscard}
         note="MGR will stop offering this retry and will not send the batch. Check the result first: open the imported records and confirm which rows were saved." />}
