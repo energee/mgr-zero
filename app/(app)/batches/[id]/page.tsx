@@ -157,7 +157,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     // Brewed as planned, the Planned line would only repeat Knockout and Brewed on.
     planned: recorded && brewedAsPlanned({ bbl: plannedBbl, on: batch.planned_on }, { bbl: initialBbl, on: brewedOn }) ? undefined : planned, note: batch.note ?? undefined,
     today, plannedBbl, recorded, cancelled: !!batch.cancelled_at, vesselId: occupancy?.vessel_id ?? "", vesselName: split ? andList(tanks.map(tank => tank.vessel_name ?? "Tank")) : occupancy?.vessel_name,
-    vesselHref: split ? "/cellar" : tankHref, vessels,
+    vesselHref: split ? "/cellar" : tankHref, vesselBbl: tanks.length === 1 ? tanks[0].bbl : undefined, vessels,
     initialBbl, brewedOn,
     lossHistory: lossHistory ?? undefined,
     packagingRuns: packagingRuns.map(({ id, run_no, planned_on, started_at, closed_at, packaged_on, lot_code, formats }) => ({

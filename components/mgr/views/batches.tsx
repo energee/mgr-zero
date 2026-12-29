@@ -66,7 +66,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
   /** A completed batch's final figure, or one figure of a batch's tanks, in tank order; a tank without it is left out. Null when there is none, so a phone card leaves its label out. */
   const figure = (row: BatchesRowView, key: "abv" | "attenuation") => (row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ")) || null;
   return <RecordTable
-    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
+    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], brewed ? "Knockout barrels" : "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
     align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : []), ...(ordering ? ["l" as const] : [])]}
     rows={rows.map(row => ({
       key: row.key,
@@ -76,7 +76,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
         orMissing(row.brand, "No brand yet"),
         orMissing(row.recipe, "No recipe"),
         row.overdue ? <Fragment key="planned">{E.status("Overdue", "w")} {row.plannedOn}</Fragment> : row[date],
-        row.plannedBbl,
+        row.barrels,
         ...(brewed ? [figure(row, "abv"), figure(row, "attenuation")] : []),
         ...(vesselHead ? [row.readings ? <Occupancies key="vessel" readings={row.readings} /> : row.vessel] : []),
         ...(ordering ? [row.release && <Ordering key="ordering" release={row.release} releaseAction={releaseAction} />] : []),
@@ -88,7 +88,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
         row.brand,
         row.recipe,
         row[date] ?? null,
-        row.plannedBbl,
+        row.barrels,
         // Percents sort as numbers; a batch with no figure yet sorts last.
         ...(brewed ? [parseFloat(figure(row, "abv") ?? "") || null, parseFloat(figure(row, "attenuation") ?? "") || null] : []),
         ...(vesselHead ? [row.readings ? row.readings.map(occupancy => occupancy.vessel).join(", ") || null : row.vessel] : []),
