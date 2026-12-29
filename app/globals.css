@@ -411,11 +411,13 @@
 
 /* Print the pick sheet (and any other page) without the shell chrome: the
    header, the phone tab bar, and the desktop rail (shadcn's Sidebar renders
-   divs, so it is addressed by its data-slot; that hides its gap column too). */
+   divs, so it is addressed by its data-slot; that hides its gap column too).
+   Toasts go too: one is fixed to the window, so it would print on every sheet. */
 @media print {
   header,
   nav,
-  [data-slot="sidebar"] {
+  [data-slot="sidebar"],
+  [data-sonner-toaster] {
     display: none;
   }
   /* A page marked data-print-document (the invoice) goes to a customer, so it

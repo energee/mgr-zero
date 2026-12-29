@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PrintButton } from "../app/(app)/pick/print-button";
+import { CommandRecoveryView } from "../components/mgr/views/command-recovery";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
 import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
 import { ALS } from "./fixtures/demo";
@@ -180,8 +181,9 @@ describe("Invoice view", () => {
   it("labels an edited QuickBooks total beside the frozen MGR subtotal only when QuickBooks flagged the edit", () => {
     const { summary } = toInvoiceViewProps(invoiceEditedInQbo);
     expect(summary.total).toEqual({ label: "Current invoice total", value: "$640.00" });
-    expect(summary.rows.at(-1)).toEqual({ label: "Frozen MGR line subtotal", value: "$615.00" });
-    expect(summary.note).toMatch(/original lines do not change/);
+    expect(summary.rows.at(-1)).toEqual({ label: "Frozen MGR line subtotal", value: "$615.00", staffOnly: true });
+    expect(summary.note).toBe("Edited in QuickBooks. The original lines do not change.");
+    expect(summary.staffNote).toBe("Review the difference in QuickBooks.");
     // An edit that left the total unchanged is still an edit.
     const same = toInvoiceViewProps({ ...invoiceEditedInQbo, invoice: { ...invoiceEditedInQbo.invoice, qbo_total_cents: 61500 } }).summary;
     expect(same.total).toEqual({ label: "Current invoice total", value: "$615.00" });
@@ -508,5 +510,17 @@ describe("printed invoice (#2531)", () => {
     expect(html).toMatch(/<div class="[^"]*print:block[^"]*"><div data-slot="table-container"/);
     expect(html).toMatch(/<ul class="[^"]*md:hidden print:hidden"/);
     expect(html.match(/<tr[^>]*print:break-inside-avoid/g)).toHaveLength(invoiceLocalPartlyPaid.lines.length);
+  });
+
+  it("says why an edited invoice's lines miss its total, without the frozen figure or the staff instruction", () => {
+    const edited = htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(invoiceEditedInQbo) }));
+    expect(edited).toMatch(/<div class="[^"]*print:hidden"><dt[^>]*>Frozen MGR line subtotal</);
+    expect(edited).toMatch(/>Edited in QuickBooks\. The original lines do not change\.<span class="print:hidden"> Review the difference in QuickBooks\.<\/span>/);
+    expect(edited).toMatch(/<div class="flex justify-between gap-4"><dt[^>]*>Items</);
+  });
+
+  it("leaves a saved request's panel off every printed page", () => {
+    const panel = htmlOf(createElement(CommandRecoveryView, { rows: [{ requestId: "r", name: "resolve_invoice_question", input: {}, path: "/invoices/1" }] }));
+    expect(panel).toMatch(/<section aria-label="Unresolved requests" class="[^"]*print:hidden"/);
   });
 });
