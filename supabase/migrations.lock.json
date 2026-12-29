@@ -409,5 +409,8 @@
   "20261229094611_first_run_joined_staff.sql": "5fff0e281436e3b43998a7d3b38ed4d8a9e0ac30cce778bec19100ca1f9da790",
   "20261229094612_portal_unreleased_schedule.sql": "17252b8246d8437d7e0e14bac9bb09238dd6e7c4493cd05982c18b9953864126",
   "20261229110105_portal_closed_release_schedule.sql": "1b6a4253e6f5097ba93df5dd55018c2c46d3aaa1c9417de39e1aa1554fb7064f",
-  "20261229112000_warehouse_creates_replenishment.sql": "8dbafce57cc77ad891cba7a694b9e57187e4deaa7495a6c663a30aab162053f6"
+  "20261229112000_warehouse_creates_replenishment.sql": "8dbafce57cc77ad891cba7a694b9e57187e4deaa7495a6c663a30aab162053f6",
+  "20261230030000_release_digest_once_per_customer.sql": "8cef097a798bdd9794a485f466dd191f83648d56ea183accb2c1d4d00ab667c1",
+  "20261230030001_buyer_email_portal_wording.sql": "57759398164bf4d095fe5c5e1e025f0705391627703c7c046e910008024b30b0",
+  "20261230030002_chat_reopened_work_reminds.sql": "0c335a9470cc1c2acce65b6f5e533749a86b0d06c3bce5ab91f2d55e9dd5df36"
 }

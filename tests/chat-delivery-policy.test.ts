@@ -1,11 +1,14 @@
 import { assert } from "vitest";
 // tests/chat-delivery-policy.test.ts — delivery policy: brewery/personal quiet
 // hours (incl. DST), 08:00/12:00 digest windows with missed-window recovery,
-// and bounded leasing with lease-token outcomes and crash recovery (live DB).
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku } from "./helpers";
+// bounded leasing with lease-token outcomes and crash recovery, and a new
+// message when resolved work comes back (live DB).
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { admin, channelId, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import { runChatDeliveryBatch } from "@/lib/chat/jobs";
+import type { ChatProviderTransport } from "@/lib/chat/provider";
 
 import * as slackAdapterModule from "@/lib/chat/slack-adapter";
 import type { SlackClientLike } from "@/lib/chat/slack-transport";
@@ -307,5 +310,113 @@ describe("multi-role notification union", () => {
     await expect(runCommand("snooze_notification", {
       deliveryId: assignedDelivery.id, until: new Date(Date.now() + 60_000).toISOString(),
     }, mixed)).rejects.toThrow(/permission/i);
+  });
+});
+
+describe("work that comes back after it was resolved", () => {
+  const NOW = "2036-09-05T14:00:00Z";
+  // What each person's Slack conversation shows: message id -> due or resolved.
+  const inbox = new Map<string, Map<string, "due" | "resolved">>();
+  const transport: ChatProviderTransport = {
+    validateDestination: async () => ({ ok: true }),
+    send: async ({ destinationId }) => {
+      const messages = inbox.get(destinationId) ?? new Map();
+      const messageId = `m${messages.size + 1}`;
+      inbox.set(destinationId, messages.set(messageId, "due"));
+      return { conversationId: destinationId, messageId };
+    },
+    update: async ({ ref, resolved }) => { inbox.get(ref.conversationId)!.set(ref.messageId, resolved ? "resolved" : "due"); },
+    publishHome: async () => { throw new Error("unexpected provider publish"); },
+  };
+  const scanAndSend = async () => {
+    await scan(NOW);
+    await runChatDeliveryBatch({ now: new Date(NOW), transport, db: admin });
+  };
+  const messages = (ctx: Ctx) => [...inbox.get(`D-${ctx.userId.slice(0, 8)}`) ?? []].map(([id, state]) => `${id} ${state}`);
+  const ok = async (call: PromiseLike<{ error: unknown }>) => { expect((await call).error).toBeNull(); };
+
+  const orderToPick = async () => {
+    const id = await submittedOrder();
+    await ok(adminCtx.db.rpc("confirm_order", { p_order: id, p_request_id: crypto.randomUUID() }));
+    return id;
+  };
+  const pickAll = async (id: string) => {
+    const line = (await admin.from("order_lines").select("id, qty_ordered").eq("order_id", id).single()).data!;
+    await ok(adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: line.qty_ordered }], p_request_id: crypto.randomUUID() }));
+  };
+  const raiseTo = async (id: string, qty: number) => {
+    await ok(adminCtx.db.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty }], p_reason_code: "customer_request", p_reason: "customer raised", p_request_id: crypto.randomUUID() }));
+    expect((await admin.from("orders").select("status").eq("id", id).single()).data?.status).toBe("confirmed");
+  };
+  // Each test links people of its own, and starts with no work or message waiting.
+  const linkedWarehouse = async () => { const ctx = await makeStaffCtx(b.id, "warehouse"); await linkWithDm(ctx); return ctx; };
+  beforeEach(async () => {
+    await ok(admin.from("notification_deliveries").update({ state: "terminal" }).in("state", ["queued", "retrying", "leased"]));
+    await ok(admin.from("orders").update({ status: "cancelled" }).eq("brewery_id", b.id).in("status", ["submitted", "confirmed"]));
+  });
+
+  it("sends one new message for a second pick, then resolves that one", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+
+    await raiseTo(id, 2);
+    await scan(NOW);
+    await scanAndSend();
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 due"]);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved"]);
+  });
+
+  it("keeps the first message when the work comes back before Slack was told it was resolved", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await scanAndSend();
+    await pickAll(id);
+    await scan(NOW);
+    await raiseTo(id, 2);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await scanAndSend();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+  });
+
+  it("sends nothing new to a person who muted the reason or unlinked Slack since", async () => {
+    const [muted, unlinked] = [await linkedWarehouse(), await linkedWarehouse()];
+    const id = await orderToPick();
+    await scanAndSend();
+    await pickAll(id);
+    await scanAndSend();
+    await runCommand("set_notification_preference", { reason: "pick_due", enabled: false }, muted);
+    await ok(admin.from("chat_user_links").update({ state: "unlinked" }).eq("user_id", unlinked.userId));
+    await raiseTo(id, 2);
+    await scanAndSend();
+    expect(messages(muted)).toEqual(["m1 resolved"]);
+    expect(messages(unlinked)).toEqual(["m1 resolved"]);
+  });
+
+  it("reminds the first driver again when a stop moves to another driver and back", async () => {
+    const [first, second] = [await linkedWarehouse(), await linkedWarehouse()];
+    const id = await orderToPick();
+    await pickAll(id);
+    const shipment = await ins("shipments", { brewery_id: b.id, order_id: id, created_by: adminCtx.userId });
+    const route = await ins("routes", { brewery_id: b.id, name: "Driver swap", delivery_date: "2026-09-05", driver_user_id: first.userId, departed_at: "2026-09-05T12:00:00Z" });
+    await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    const assign = (ctx: Ctx) => ok(admin.from("routes").update({ driver_user_id: ctx.userId }).eq("id", route.id));
+    await scanAndSend();
+    expect(messages(first)).toEqual(["m1 due"]);
+    await assign(second);
+    await scanAndSend();
+    expect(messages(second)).toEqual(["m1 due"]);
+    await assign(first);
+    await scanAndSend();
+    expect(messages(first).at(-1)).toBe("m2 due");
   });
 });
