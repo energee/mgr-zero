@@ -15,6 +15,18 @@ depends on the invoice timing:
 - On an invoice issued at shipment, `return_shipment` with `refusedDeliveryId`
   credits it.
 
+When beer was marked refused by mistake, `correct_refused_delivery` (Admin only)
+records how much of it was really delivered. It takes only refused beer that is
+not checked in, credited or on the reorder. It moves no stock, and the stop keeps
+the outcome the driver recorded. On an invoice issued at shipment nothing else
+changes. On an on-delivery invoice it adds the beer to the stop's invoice at the
+order's prices, or creates that invoice after a full refusal. If that invoice was
+sent to QuickBooks, paid, credited, written off or is dated in a filed period, the
+call returns `400 bad_request` with the reason and changes nothing.
+
+`get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
+and `corrections` with each correction's time, reason and lines.
+
 Each `list_routes` stop includes its `outstanding_qty`, for both timings, and
 `invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
 
@@ -77,6 +89,25 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "confirm_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## correct_refused_delivery [#correct_refused_delivery]
+
+`command` · admin
+
+Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or reordered, moves no stock, and keeps the driver's outcome on record. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `deliveryId` | uuid | yes |
+| `lines` | array of object | yes |
+| `reason` | string | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "correct_refused_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000", "lines": [ { "orderLineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ], "reason": "string" } }'
+```
+
 ## depart_route [#depart_route]
 
 `command` · admin, warehouse
@@ -98,7 +129,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
+One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart, and says how much was refused and how much of that an Admin corrected to delivered), those corrections, invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
 
 | Field | Type | Required |
 | --- | --- | --- |

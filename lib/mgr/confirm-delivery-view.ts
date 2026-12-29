@@ -28,22 +28,40 @@ type DeliveryOutcomeDraft = {
   transferRefused: boolean;
 };
 
-/** Keep typed counts intact until each line is valid; only positive refusals enter the command. */
-export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: DeliveryOutcomeDraft, transfer = false) {
-  const rows = transfer ? [] : lines.map(line => {
-    const value = draft.refused[line.key] ?? "0";
+/** Each line with its count kept as typed (0 until typed) and an error unless it is a quantity from 0 to that line's `qty`. */
+function countedRows(lines: ConfirmDeliveryLineView[], typed: Record<string, string>, noun: "refused" | "delivered") {
+  return lines.map(line => {
+    const value = typed[line.key] ?? "0";
     const qty = Number(value);
-    const shipped = Number(line.qty);
-    const valid = /^\d+(?:\.\d{1,2})?$/.test(value) && Number.isFinite(qty) && qty <= shipped;
+    const valid = /^\d+(?:\.\d{1,2})?$/.test(value) && Number.isFinite(qty) && qty <= Number(line.qty);
     return {
       ...line, value,
-      accepted: valid ? Math.round((shipped - qty) * 100) / 100 : null,
-      error: valid ? undefined : `Enter a refused quantity from 0 to ${line.qty}, with at most two decimal places and no exponent notation. Kegs must be whole.`,
+      error: valid ? undefined : `Enter a ${noun} quantity from 0 to ${line.qty}, with at most two decimal places and no exponent notation. Kegs must be whole.`,
     };
   });
+}
+
+/** The lines a command is sent: the valid counts above 0. */
+const countedLines = (rows: ReturnType<typeof countedRows>) =>
+  rows.filter(row => !row.error && Number(row.value) > 0).map(row => ({ orderLineId: row.key, qty: Number(row.value) }));
+
+/** What Correct a refusal sends and what it still needs. Each line's `qty` is its refused beer still outstanding. */
+export function refusalCorrectionState(lines: ConfirmDeliveryLineView[], delivered: Record<string, string>, reason: string) {
+  const rows = countedRows(lines, delivered, "delivered");
+  const corrected = countedLines(rows);
+  const missing: string[] = [];
+  if (rows.some(row => row.error)) missing.push("valid delivered quantities within each refused amount");
+  else if (!corrected.length) missing.push("a delivered quantity above zero");
+  if (!reason.trim()) missing.push("a reason");
+  return { rows, corrected, reason: submitReason(missing) };
+}
+
+/** Keep typed counts intact until each line is valid; only positive refusals enter the command. */
+export function deliveryOutcomeState(lines: ConfirmDeliveryLineView[], draft: DeliveryOutcomeDraft, transfer = false) {
+  const rows = countedRows(transfer ? [] : lines, draft.refused, "refused")
+    .map(row => ({ ...row, accepted: row.error ? null : Math.round((Number(row.qty) - Number(row.value)) * 100) / 100 }));
   const invalid = rows.some(row => row.error);
-  const refused = rows.filter(row => !row.error && Number(row.value) > 0)
-    .map(row => ({ orderLineId: row.key, qty: Number(row.value) }));
+  const refused = countedLines(rows);
   const hasRefusal = transfer ? draft.transferRefused : refused.length > 0;
   const fullRefusal = transfer ? draft.transferRefused : !invalid && rows.length > 0 && rows.every(row => row.accepted === 0);
   const missing: string[] = [];

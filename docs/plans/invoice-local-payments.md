@@ -48,7 +48,8 @@ remaining balance. Its recorded payments stay as they are.
 3. **Paid state.** `paid_at` is stored although it could be derived, so every
    existing reader of paid state works unchanged. That is safe: an invoice's
    lines are frozen at issue, the ledger's writers hold the invoice row lock, and a
-   payment is refused once `paid_at` is set. It is the brewery-local start of
+   payment is refused once `paid_at` is set. The one exception to frozen lines is
+   `correct_refused_delivery`, which refuses an invoice with any payment, credit or push. It is the brewery-local start of
    the latest received day among the unvoided payments, so a backdated payment
    cannot date it early. A void that drops below the total clears it.
 4. **Nothing to pay.** A ledger-owned invoice whose total is $0.00 or less reads

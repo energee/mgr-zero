@@ -887,7 +887,7 @@ For example, if 10 are staged and the order goes up to 11, the line needs a new 
 
 If a pick saves but this browser cannot clear or update its working counts, the saved warning stays on screen. Select **Continue to saved order** after Done picking, or **Back to Pick** after resolving a shortage, then check the saved quantities. The warning does not mean the saved pick failed.
 
-For a refused delivery, Admin or Sales can open the shipped order and choose **Reorder refused beer**. MGR creates an editable draft containing only the refused quantities, with the same customer, ship-to, fulfillment source, pickup choice, customer PO and note. It uses current prices and leaves the new ship date blank for scheduling. Review or change the draft before submitting it. Each shipped order is reordered once: afterwards its history shows **Reorder created** with the draft's number, the button is gone, and another attempt is refused. This does not check in the refused beer or move stock; use **Check in refused beer** separately when the truck brings it back.
+For a refused delivery, Admin or Sales can open the shipped order and choose **Reorder refused beer**. MGR creates an editable draft containing only the refused quantities, less any an Admin [corrected to delivered](#correct-a-confirmed-delivery), with the same customer, ship-to, fulfillment source, pickup choice, customer PO and note. It uses current prices and leaves the new ship date blank for scheduling. Review or change the draft before submitting it. Each shipped order is reordered once: afterwards its history shows **Reorder created** with the draft's number, the button is gone, and another attempt is refused. This does not check in the refused beer or move stock; use **Check in refused beer** separately when the truck brings it back.
 
 An order waiting for **Put back** cannot record another pick or short pick. Confirm **Put back** first so the timeline retains the physical put-back quantities; recording a pick never clears that obligation. **Ship** and **Complete transfer** work the same way: opening either on an order still waiting for **Put back** sends you to **Put back** first.
 
@@ -1002,7 +1002,7 @@ A one-way keg line instead adds a **One-way keg fee** line for the kegs shipped,
 
 **Credit memos.** A credit memo's total is negative and includes tax refunded by QuickBooks. It is not an amount to collect. A known QuickBooks zero reads **$0.00**; a credit not yet synced uses its original line amounts. Its page keeps those lines unchanged and shows **Tax refunded (QuickBooks)** separately. **Other QuickBooks changes** is any remaining difference to the current total, not an estimate of tax. A credit memo deleted or voided in QuickBooks can no longer be applied, and its page says so.
 
-**Refused beer.** While beer refused on an **Invoice now** shipment is outstanding, Admin and Sales see **Refused beer to return and credit** on Today and under **Orders** on Work, even after the route returns. **Return and credit** opens the invoice's [Beer return form](#return-beer-and-correct-the-invoice) for that refusal. Record only what physically came back. The task stays until the refused quantity is returned and credited; ordinary returns of accepted beer do not clear it. Warehouse keeps the returned beer for Admin or Sales to record.
+**Refused beer.** While beer refused on an **Invoice now** shipment is outstanding, Admin and Sales see **Refused beer to return and credit** on Today and under **Orders** on Work, even after the route returns. **Return and credit** opens the invoice's [Beer return form](#return-beer-and-correct-the-invoice) for that refusal. Record only what physically came back. The task stays until the refused quantity is returned and credited, or an Admin [corrects a refusal made by mistake](#correct-a-confirmed-delivery); ordinary returns of accepted beer do not clear it. Warehouse keeps the returned beer for Admin or Sales to record.
 
 The **Payment** and **Accounting** columns use these labels. For Admin and Sales, **Accounting** lists only exceptions and is empty on an ordinary row.
 
@@ -1356,14 +1356,26 @@ A completed transfer stop says its stock remains in transit until received or ca
 
 ### Correct a confirmed delivery [#correct-a-confirmed-delivery]
 
-A confirmed outcome cannot be edited or undone. Once any beer is marked refused, the stop says **This cannot be changed after you record it.** above the button. On a finished customer stop, select the info icon beside **Outcome** to see how a mistake is corrected.
+The outcome a driver records is never edited. Once any beer is marked refused, the stop says **Only an Admin can correct this after you record it.** above the button. On a finished customer stop, select the info icon beside **Outcome** to see how a mistake is corrected.
 
-Beer wrongly marked refused cannot be changed back to accepted on that stop:
+**Beer marked refused by mistake.** Only an Admin can correct this:
 
-- On an **Invoice on delivery** shipment, the invoice leaves that beer out. Admin or Sales opens the order and selects **Reorder refused beer**. The draft holds everything marked refused on the order, so remove what the customer really refused before submitting it.
-- On an **Invoice now** shipment, the invoice raised at ship already charges for that beer. Do not enter a new order or a credit for it.
+1. Open the finished stop from its route and select **Correct a refusal**. The button is there only while refused beer is outstanding, which means not checked in, not credited and not corrected already.
+2. For each line, enter how much was really **delivered**. Leave **0** on a line the customer did refuse.
+3. Enter the **Reason** and select **Record correction**. It cannot be undone.
 
-Record only beer that physically comes back:
+The stop then shows each line's new *accepted · refused* quantities and a **Corrected** row with the time, the quantity and the reason. **Outcome** still reads what the driver recorded, on the stop, the route and the order. The order's history adds **Refusal corrected** and who made it. The beer leaves Today, Work, the route's *awaiting check-in* and the Beer return form. No stock or keg moves, because shipping already moved it.
+
+What the customer is charged depends on the invoice timing:
+
+- On an **Invoice now** shipment, the invoice already charges for the beer and does not change.
+- On an **Invoice on delivery** shipment, the beer, its keg deposits and its one-way keg fees join the stop's own invoice at the order's prices. A stop that was wholly refused gets its invoice now, dated today. An invoice already there keeps its number and dates.
+
+MGR refuses the correction when that **Invoice on delivery** invoice was sent to QuickBooks, has a payment or a credit, was written off, or is dated in a filed period. Instead, [check in the refused beer](#check-in-refused-beer), then select **Reorder refused beer** on the order and ship the new order. Stock and kegs end up right, and the customer is billed on the new invoice at current prices.
+
+MGR also refuses beer that is on the order **Reorder refused beer** created, and names that order. Take what was delivered off it, or cancel it, first. If it has shipped, it already billed the beer and took it from stock, so check in the refused beer, or use **Return and credit** on an **Invoice now** shipment, instead.
+
+**Beer that physically comes back.** Record only what returned:
 
 - For accepted, invoiced beer, Admin or Sales opens the invoice and selects **Return**. Follow [Return beer and correct the invoice](#return-beer-and-correct-the-invoice).
 - For refused beer on an **Invoice on delivery** shipment, Warehouse or Admin uses [Check in refused beer](#check-in-refused-beer).

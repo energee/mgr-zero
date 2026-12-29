@@ -169,7 +169,7 @@ defineCommand({
 
 defineCommand({
   name: "confirm_delivery", description: "Close a stop with accepted and refused quantities; invoice only accepted goods on delivery, never restore stock",
-  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment.",
+  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment, or a mistaken refusal with correct_refused_delivery (Admin).",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to close"), signedBy: z.string().trim().optional(),
     refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units refused, to two decimal places; kegs must be whole") })).default([]),

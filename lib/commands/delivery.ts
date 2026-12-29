@@ -3,6 +3,7 @@
 // picked stock transfer (locations spec Decision 4). save_route writes the
 // header and replaces the stops in one RPC; confirm_delivery stays in
 // orders.ts (Program 1) and stamps transfer stops without invoicing.
+// correct_refused_delivery is the only change to a closed customer stop.
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { z } from "zod";
 import { docNo, trfNo } from "@/lib/mgr/doc-no";
@@ -114,7 +115,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_delivery_stop", description: "One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first",
+  name: "get_delivery_stop", description: "One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart, and says how much was refused and how much of that an Admin corrected to delivered), those corrections, invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first",
   roles: [...READ],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to read") }),
   handler: async (ctx, i) => {
@@ -126,27 +127,37 @@ defineQuery({
     // lines are {id, name, qty} whichever document the stop delivers
     if (shipments) {
       const shipToId = shipments.orders.ship_to_id;
-      const [lines, invoice, signed] = await Promise.all([
+      const [lines, invoice, signed, corrected] = await Promise.all([
         completeRows("Shipment lines", start => ctx.db.from("order_lines")
-          .select("id, qty_shipped, qty_refused, skus(name, brands(name, alias), formats(name))", { count: "exact" })
+          .select("id, qty_shipped, qty_refused, qty_refusal_corrected, skus(name, brands(name, alias), formats(name))", { count: "exact" })
           .eq("order_id", shipments.orders.id).gt("qty_shipped", 0).order("id").range(start, start + PAGE_SIZE - 1)
-        ) as unknown as Promise<{ id: string; qty_shipped: number; qty_refused: number; skus: BrandedSku }[]>,
+        ) as unknown as Promise<{ id: string; qty_shipped: number; qty_refused: number; qty_refusal_corrected: number; skus: BrandedSku }[]>,
         unwrap(ctx.db.from("invoices").select("id, invoice_no").eq("shipment_id", shipments.id).eq("kind", "invoice").maybeSingle()),
         // Received by suggestions (#1505): the latest signatures at this ship-to; 50 is ample for a handful of names.
         shipToId ? rows<{ signed_by: string }>(ctx.db.from("deliveries").select("signed_by, shipments!inner(orders!inner(ship_to_id))")
           .eq("brewery_id", ctx.breweryId).eq("shipments.orders.ship_to_id", shipToId).not("signed_by", "is", null).neq("signed_by", "")
           .order("delivered_at", { ascending: false }).limit(50)) : [],
+        completeRows("Refusal corrections", start => ctx.db.from("order_events").select("id, created_at, payload", { count: "exact" })
+          .eq("order_id", shipments.orders.id).eq("event", "refusal_corrected").order("created_at").order("id").range(start, start + PAGE_SIZE - 1)
+        ) as unknown as Promise<{ id: string; created_at: string; payload: RefusalCorrection }[]>,
       ]);
       const signers = [...new Set(signed.map((d) => d.signed_by))];
-      return { delivery, lines: lines.map((l) => ({ id: l.id, ...lineLabel(l.skus), qty: Number(l.qty_shipped), refused: Number(l.qty_refused) })), invoice, signers };
+      return {
+        delivery, invoice, signers,
+        lines: lines.map((l) => ({ id: l.id, ...lineLabel(l.skus), qty: Number(l.qty_shipped), refused: Number(l.qty_refused), corrected: Number(l.qty_refusal_corrected) })),
+        corrections: corrected.map(({ id, created_at, payload }) => ({ id, created_at, reason: payload.reason, lines: payload.lines })),
+      };
     }
     const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
       .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
       .eq("transfer_id", stock_transfers!.id).order("seq").range(start, start + PAGE_SIZE - 1)
     ) as unknown as { id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
-    return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [] };
+    return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [], corrections: [] };
   },
 });
+
+/** One correction as its refusal_corrected order event stores it. */
+type RefusalCorrection = { reason: string; lines: { order_line_id: string; qty: number }[] };
 
 const routeInput = z.object({ routeId: z.string().uuid() });
 
@@ -183,6 +194,18 @@ defineCommand({
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("check_in_refused_return", {
     p_delivery: i.deliveryId, p_location: i.locationId, p_request_id: execution.requestId,
     p_lines: i.lines.map((l) => ({ order_line_id: l.orderLineId, sources: l.sources.map((s) => ({ movement_id: s.movementId, bin_id: s.binId, qty: s.qty, damaged: s.damaged })) })),
+  })),
+});
+
+defineCommand({
+  name: "correct_refused_delivery", description: "Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or reordered, moves no stock, and keeps the driver's outcome on record. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused",
+  compensation: "Cannot be undone; take beer that came back with return_shipment on the stop's invoice.",
+  roles: ["admin"], requiresConfirmation: true,
+  input: z.object({ deliveryId: z.string().uuid().describe("The finished stop"), lines: z.array(z.object({
+    orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Refused units that were really delivered, to two decimal places; kegs must be whole"),
+  })).min(1), reason: z.string().trim().min(1).max(500).describe("Why the refusal was wrong") }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("correct_refused_delivery", {
+    p_delivery: i.deliveryId, p_lines: i.lines.map((l) => ({ order_line_id: l.orderLineId, qty: l.qty })), p_reason: i.reason, p_request_id: execution.requestId,
   })),
 });
 
