@@ -236,9 +236,8 @@ defineQuery({
   handler: async (ctx, i) => ({ dataUrl: await unwrap(ctx.db.rpc("portal_cola_label_image", { p_customer: requireCustomer(ctx), p_brand: i.brandId })) as string | null }),
 });
 
-// Pre-order's planned list: upcoming planned batches as brand + expected week (Monday), soonest
-// first, and whether the brand has a package on the buyer's list. The
-// portal_schedule view exposes nothing else about a batch.
+// Pre-order lists only weeks with a batch still unreleased to this buyer.
+// The view exposes no batch details beyond brand, week and listing status.
 defineQuery({
   name: "portal_schedule", description: "Portal: planned batches not yet open for pre-order to this buyer, grouped by brand and expected week, and whether that brand is on the buyer's list",
   roles: "customer", input: z.object({}),

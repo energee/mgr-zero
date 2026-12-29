@@ -72,12 +72,20 @@ describe("portal_schedule", () => {
     expect(await schedule()).toEqual([first, later]);
 
     // Shipping in the successor's brew week must not hide that successor.
-    await runCommand("release_sku", { batchId, shipsFrom: later.planned_week, lines: [{ skuId, qty: 40 }] }, staff);
+    const { releases: [release] } = await runCommand("release_sku", {
+      batchId, shipsFrom: later.planned_week, lines: [{ skuId, qty: 40 }],
+    }, staff) as { releases: { id: string }[] };
     expect(await schedule()).toEqual([later]);
     await admin.from("customers").update({ release_delay_days: 2 }).eq("id", customerId).throwOnError();
     expect(await schedule()).toEqual([first, later]);
     await admin.from("customers").update({ release_delay_days: 0 }).eq("id", customerId).throwOnError();
+    await runCommand("update_release", { releaseId: release.id, qty: 40, ordersCloseOn: "2020-01-01" }, staff);
+    expect(await schedule()).toEqual([later]);
+    await runCommand("withdraw_release", { releaseId: release.id }, staff);
+    expect(await schedule()).toEqual([first, later]);
+
     await planBatches(breweryId, [{ brand: brandId, plannedOn: first.planned_week }]);
+    await runCommand("release_sku", { batchId, shipsFrom: later.planned_week, lines: [{ skuId, qty: 40 }] }, staff);
     expect(await schedule()).toEqual([first, later]);
   });
   it("leaves batches unreadable to the customer", async () => {
