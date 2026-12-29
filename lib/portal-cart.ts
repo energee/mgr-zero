@@ -75,6 +75,11 @@ const attemptSchema = z.object({
   scope: scopeSchema, requestId: z.string().uuid(), purpose: z.enum(["draft", "submit"]), fields: fieldsSchema,
   command: z.enum(["portal_create_order", "portal_update_draft_order", "portal_submit_order", "portal_submit_quote"]),
   input: z.union([createInputSchema, createInputSchema.extend({ orderId: z.string().uuid() }), submitInputSchema, submitQuoteInputSchema]),
+  // The unordered cart belongs to this attempt, not whichever page Retry opens on.
+  cart: z.object({
+    fields: fieldsSchema, shipWith: z.record(z.string(), z.string()),
+    storage: z.enum(["browser", "tab"]), ownsStorage: z.boolean(),
+  }).strict().optional(),
 }).strict().superRefine((a, ctx) => {
   const expected = a.command === "portal_submit_quote" ? submitQuoteInputSchema
     : a.command === "portal_submit_order" ? submitInputSchema
@@ -138,7 +143,7 @@ export function clearWorkingCart(storage: CartStorage, scope: PortalScope) {
  *  those lines drop it, as a draft's do (reconcilePortalOrder), and then order
  *  from what the catalog offers now. A line with no quantity orders nothing, so
  *  it drops the release without being named. */
-export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now = Date.now()) {
+export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
   let saved;
   try {
     const raw = storage().getItem(workingCartKey(scope));
