@@ -7,7 +7,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
 import { ReplenishmentView } from "@/components/mgr/views/replenishment";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { replenishmentLines, replenishReason } from "@/lib/replenishment-form";
+import { replenishmentLines, replenishmentShortage, replenishReason } from "@/lib/replenishment-form";
 import type { ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { QuantityForm, ReleaseAllocationForm } from "./quantity-form";
 
@@ -32,12 +32,14 @@ export function ReplenishForm({ model, skus, workHrefs }: {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
     reset: () => setQtys(initialQtys()),
     onSuccess: data => toast.success("Replenishment order created", {
-      description: "Confirmed and ready to pick.",
+      description: shortage?.atSource ? `Confirmed. Short at ${source?.name}.` : "Confirmed and ready to pick.",
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },
     }),
   });
   const parValues = Object.fromEntries(model.suggestions.map(s => [s.skuId, s.par]));
   const standingValues = Object.fromEntries(model.allocations.map(a => [a.skuId, a.qty]));
+  const source = model.sources.find(s => s.id === fromLocationId);
+  const shortage = replenishmentShortage(lines, model.suggestions, model.stock, source);
 
   return <ReplenishmentView
     model={model}
@@ -52,6 +54,7 @@ export function ReplenishForm({ model, skus, workHrefs }: {
       <QuantityForm key={`standing-${JSON.stringify(standingValues)}`} locationId={model.locationId} locationName={model.locationName ?? ""} skus={skus} kind="standing" values={standingValues} />
     </> : null}
     releaseAction={allocation => model.canEdit ? <ReleaseAllocationForm allocationId={allocation.id} sku={allocation.sku} qty={allocation.qty} /> : null}
+    shortage={shortage?.note}
     feedback={<CommandFormMessage error={form.error} />}
     submitAction={E.pin(E.submit("Create replenishment order", {
       submitting: form.submitting,

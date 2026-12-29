@@ -5,7 +5,7 @@ import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { ReplenishForm } from "./replenish-form";
 import { navTitle } from "@/lib/mgr/nav";
-import type { ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
+import type { ReplenishmentStock, ReplenishmentSuggestion, ReplenishmentViewModel } from "@/lib/mgr/replenishment-view";
 import { workHrefsFor } from "@/components/mgr/work-tabs";
 
 export const metadata = { title: navTitle("/replenishment") };
@@ -32,12 +32,16 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     ]) : [[], []];
     return { taprooms, toLocationId, allocations, suggestions };
   };
-  const [shortfalls, { taprooms, toLocationId, allocations, suggestions }, locationRows, skus] = await Promise.all([
+  const [shortfalls, { taprooms, toLocationId, allocations, suggestions }, locationRows, skus, onHand, available] = await Promise.all([
     runCommand("get_shortfalls", sku ? { skuId: sku } : {}, ctx) as Promise<Shortfall[]>,
     forTaproom(),
     runCommand("list_locations", {}, ctx) as Promise<LocationRow[]>,
     runCommand("list_skus", {}, ctx) as Promise<{ id: string; name: string; formats: { name: string; package_type: string } | null; format_volume: { bbl_per_unit: number } | null }[]>,
+    // What the form warns about before an order is created: the sender's stock, and what is still unpromised.
+    runCommand("get_on_hand", {}, ctx) as Promise<ReplenishmentStock["onHand"]>,
+    runCommand("get_atp", {}, ctx) as Promise<ReplenishmentStock["available"]>,
   ]);
+  const suggested = new Set(suggestions.map(s => s.skuId));
   const selectedLocation = taprooms.find(t => t.id === toLocationId);
   const model: ReplenishmentViewModel = {
     backHref: "/work",
@@ -53,6 +57,10 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
     sources: locationRows.filter(l => l.id !== toLocationId)
       .sort((a, b) => Number(b.uses.includes("warehouse")) - Number(a.uses.includes("warehouse"))).map(l => ({ id: l.id, name: l.name })),
     suggestions,
+    stock: {
+      onHand: onHand.filter(row => suggested.has(row.sku_id) && row.location_id !== toLocationId).map(({ location_id, sku_id, qty }) => ({ location_id, sku_id, qty })),
+      available: available.filter(row => suggested.has(row.sku_id)).map(({ sku_id, qty }) => ({ sku_id, qty })),
+    },
     allocations: allocations.map(a => ({ id: a.id, skuId: a.sku_id, sku: a.skus?.name ?? a.sku_id, qty: Number(a.qty) })),
     shortfalls: shortfalls.map(shortfall => {
       const item = skus.find(s => s.id === shortfall.skuId);
