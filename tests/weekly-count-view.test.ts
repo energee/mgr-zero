@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WeeklyCountCorrectionView, WeeklyCountDraftView, WeeklyCountPrintAction, WeeklyCountView } from "../components/mgr/views/weekly-count";
 import { weeklyCount } from "./fixtures/taproom";
@@ -7,12 +7,43 @@ import { readFileSync } from "node:fs";
 import { countDraftFromSnapshot, correctionStateFromReceipt, updateCorrectionReason, updateCountQuantity, beginCorrectionAttempt, beginCountAttempt, failCorrectionAttempt, failCountAttempt } from "../lib/mgr/taproom-count-state";
 import type { StaffRole } from "@/lib/commands/registry";
 import type * as CommandFormModule from "@/components/mgr/command-form";
+import { BinCountForm } from "@/app/(app)/locations/bin-count-form";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ open: true }) }));
 
 // Portaled dialog bodies do not render on the server; expose an open body's real children.
 vi.mock("@/components/mgr/command-form", async (original) => {
   const real = await original<typeof CommandFormModule>();
   return { ...real, CommandForm: ({ open, trigger, children }: { open: boolean; trigger?: ReactNode; children: ReactNode }) =>
     createElement("div", null, trigger, open ? children : null) };
+});
+
+it.each([
+  ["weekly count", () => WeeklyCountDraftView({ state: weeklyCount.draft!, roles: ["taproom"], lotLabels: {}, timeZone: "UTC" })],
+  ["correction", () => WeeklyCountCorrectionView({ state: weeklyCount.receipt!.correctionForm!, open: true })],
+  ["bin count", () => BinCountForm({ bin: { id: "cold", name: "Cold" }, stock: [], timeZone: "UTC" })],
+] as const)("keeps Enter in a number box from posting a %s", (_, draw) => {
+  type KeyEvent = { key: string; target: { tagName: string }; preventDefault: () => void };
+  let onKeyDown: ((event: KeyEvent) => void) | undefined;
+  // Render with real React hooks, retaining the form's event handler before HTML serialization.
+  renderToStaticMarkup(createElement(function CountForm() {
+    const view = draw();
+    Children.forEach(view.props.children, child => {
+      if (isValidElement<{ onKeyDown?: typeof onKeyDown }>(child) && child.type === "form") onKeyDown = child.props.onKeyDown;
+    });
+    return null;
+  }));
+  const stops = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    onKeyDown?.({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(stops("Enter", "INPUT")).toBe(true);
+  expect(stops("Tab", "INPUT")).toBe(false);
+  expect(stops("Enter", "BUTTON")).toBe(false);
+  expect(stops(" ", "BUTTON")).toBe(false);
+  expect(stops("Enter", "TEXTAREA")).toBe(false);
 });
 
 it("freezes the shared bucket controls while keeping exact retry available", () => {

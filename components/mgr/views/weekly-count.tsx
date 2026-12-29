@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from "@/lib/date-format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
@@ -132,7 +133,7 @@ export function WeeklyCountDraftView({ state: controlledState, roles, lotLabels,
     </div>;
   return <>
     {!expectationBelow && expectation}
-    <form noValidate onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
+    <form noValidate onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!countSubmitReason(state)) onSubmit?.(event); }} className="flex flex-col gap-3" aria-label="Count every stock bucket">
       <div className="contents print:hidden">
       <div className="flex items-end justify-between gap-3">
         {E.ttl("Count every stock bucket")}
@@ -231,7 +232,7 @@ export function WeeklyCountCorrectionView({ state: controlledState, open: contro
       </Button>
     </CommandFormFooter>}
   >
-    <form id={formId} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">Correct quantities counted too low or too high, from zero through the recorded stock before the count. The original count stays unchanged in the audit trail.</p>
       {state.lines.map((line, index) => <div key={line.id} className="grid gap-2 rounded-xl border p-3 md:grid-cols-[1fr_8rem] md:items-end">
         <div>
