@@ -18,6 +18,7 @@ import type { Ctx } from "./registry";
 import { requireAdmission } from "./admission";
 import { escapeRegex } from "@/lib/escape-regex";
 import { movementReferences } from "./inventory";
+import { batNo } from "@/lib/mgr/doc-no";
 
 const ROLES = ["admin", "sales"] as const;
 // The three registry upserts below keep a saved value when the caller omits
@@ -180,6 +181,16 @@ export type Report = {
   warnings: string[];
 };
 
+/** One row the report counts. `line` is its key in the report's figures (packaged, a form figure, or a key of removals);
+ *  null for a move inside the brewery. qty and bbl are as the line counts them, so beer out is positive.
+ *  A move is negative where beer leaves and positive where it arrives. */
+export type ReportTransaction = {
+  countsOn: string; line: string | null; class: ReportLine["class"] | "cellar"; side: "in" | "out" | "transfer" | null; type: string;
+  beer: string | null; package: string | null; qty: number | null; bbl: number; state: string | null; document: string | null; customer: string | null;
+};
+/** The figures come from the same moment as the rows; filedFigures only when this exact period is filed. */
+export type ReportTransactions = { figures: Report["figures"]; filedFigures: Report["figures"] | null; rows: ReportTransaction[] };
+
 const period = z.object({ jurisdiction: z.string().regex(/^[A-Z-]+$/, "TTB or US-XX"), periodStart: isoDate, periodEnd: isoDate });
 
 const positiveBblText = z.string()
@@ -197,6 +208,23 @@ defineQuery({
   name: "generate_compliance_report", description: "Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); balances is false for a negative Begin or End in any package class after rounding to two decimals, even when Begin + In - Out = End, with a warning naming the class; check missing opening stock and stock excluded by Books opened on; a tank emptied by the period end and still awaiting packaging counts also leaves balances false, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened",
   roles: [...ROLES], input: period,
   handler: (ctx, i) => unwrap(ctx.db.rpc("generate_compliance_report", { p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd })) as Promise<Report>,
+});
+
+defineQuery({
+  name: "list_compliance_transactions", description: "Every transaction a period report counts, finished goods and cellar removals, dated on the day it counts, with the report line it belongs to, its beer, package, quantity, bbl, document and customer; the rows of a line add up to that figure before the report rounds it; returned with the figures from the same moment, and the filed figures when this exact period is filed; it does not cover begin, beer in process, beer produced or invoices; refused for a period that starts before the books opened",
+  roles: ["admin"], input: period,
+  handler: async (ctx, i): Promise<ReportTransactions> => {
+    type Row = Omit<ReportTransaction, "document" | "customer"> & { ref: string | null; originalRef: string | null; batchNo: number | null };
+    const { rows, ...figures } = await unwrap(ctx.db.rpc("list_compliance_transactions", {
+      p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd,
+    })) as unknown as Omit<ReportTransactions, "rows"> & { rows: Row[] };
+    const references = await movementReferences(ctx, rows.flatMap(row => [row.ref, row.originalRef]));
+    return { ...figures, rows: rows.map(({ ref, originalRef, batchNo, ...row }) => {
+      // A packaging correction names its own record, so it shows the run it corrects.
+      const source = references.get(ref ?? "") ?? references.get(originalRef ?? "");
+      return { ...row, document: batchNo ? batNo(batchNo) : source?.ref_label ?? null, customer: source?.customer ?? null };
+    }) };
+  },
 });
 
 export type LossAllocation = {
