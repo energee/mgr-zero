@@ -17,7 +17,7 @@ export type CellarMapViewModel = {
    *  reading, fill or day, and its detail is its capacity: the view lists it on
    *  its group's Empty line, not as a tile. `day` is the days the beer has been
    *  in this tank ("Day 14"). `readToday` says the tank's newest reading was
-   *  taken today. A tile's readingHref is set only when it holds beer; it
+   *  taken today. `overdue` is Today's reading-overdue status. A tile's readingHref is set only when it holds beer; it
    *  draws an Add reading button beside the reading line. The inventory gives
    *  "" to draw the button inert. `layout` is the saved Tiles / Rows choice;
    *  none draws Tiles. */
@@ -96,7 +96,7 @@ export function toCellarMapViewProps(vessels: (OrderedVessel & { capacity_bbl: n
 // Each open occupancy's latest reading, keyed by occupancy id, from one
 // list_batches({ readings: true }) read — the batch list already embeds the
 // newest reading per open occupancy, so the cellar map never asks per tank (#700).
-// A tank with no reading and no ABV has no entry: the map says "No readings yet" there, or only Add reading when it links to Reading.
+// A tank with no reading and no ABV has no entry: the map says "No readings yet" there, or Add reading when linked, with Overdue when Today says it is due.
 // A tile is narrow, so it says only the beer's ABV so far ("5.4% ABV"), from
 // the same figures Batches shows; the reading itself, its age and Fermenting or
 // Finished are on Batches and Vessel detail. A tank whose only gravity is the

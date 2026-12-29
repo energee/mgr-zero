@@ -43,7 +43,7 @@ export default async function CellarPage() {
   const [occupancies, vessels, batches, materials, lots, planned, brands, recipes, todayItems] = (await Promise.all([
     runCommand("list_occupancies", {}, ctx), runCommand("list_vessels", {}, ctx), runCommand("list_batches", { readings: true, open: true }, ctx), runCommand("list_materials", {}, ctx),
     runCommand("list_material_lots", {}, ctx), runCommand("list_batches", { open: false }, ctx), runCommand("list_brands", {}, ctx),
-    runCommand("list_recipes", {}, ctx), runCommand("get_today", {}, ctx),
+    runCommand("list_recipes", {}, ctx), runCommand("get_today", { readingsOnly: true }, ctx),
   ])) as [Occupancy[], Vessel[], Batch[], AdditionMaterial[], (AdditionLot & { material_id: string })[], Parameters<typeof plannedBatchChoices>[0], CellarTransferViewModel["brands"], CellarTransferViewModel["recipes"], TodayItem[]];
   const { materials: additionMaterials, lotsByMaterial } = additionChoices(materials, lots);
   const completionCandidates = batches.map((batch) => ({ id: batch.id, label: batchLabel(batch.batch_no, batch.brand_name) }));
