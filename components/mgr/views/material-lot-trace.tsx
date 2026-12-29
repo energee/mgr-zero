@@ -16,6 +16,8 @@ export function MaterialLotTraceView({ model }: { model: MaterialLotTraceViewMod
     </>}
     {E.ttl("Effective consumption")}
     {model.uses.length ? model.uses.map(use => <Fragment key={use.id}>{E.fld(use.title, use.detail)}</Fragment>) : E.blank("No recorded consumption")}
+    {E.ttl("In tanks now")}
+    {model.tanks.length ? model.tanks.map(tank => <Fragment key={tank.key}>{E.fld(tank.title, [tank.detail, tank.trailing].filter(Boolean).join(" · "))}</Fragment>) : E.blank("No beer from this lot is in a tank")}
     {E.ttl("Finished lots")}
     {model.lots.length ? model.lots.map(lot => <Fragment key={lot.id}>{E.nav(lot.title, lot.detail, "", undefined, lot.href)}</Fragment>) : E.blank("No recorded finished lots")}
     {E.ttl("Recipients")}
