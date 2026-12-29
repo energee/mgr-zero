@@ -9,6 +9,7 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
+import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
 import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
@@ -641,8 +642,11 @@ defineQuery({
     const addIncoming = (skuId: string, qty: number) => onOrderTicks.set(skuId, (onOrderTicks.get(skuId) ?? 0) + toTicks(qty));
     // An order lowered after picking leaves the excess at the source.
     for (const line of openLines) addIncoming(line.sku_id, Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered));
-    // Once a transfer is picked, omitted lines bring nothing.
-    for (const line of incoming) addIncoming(line.sku_id!, line.stock_transfers.status === "submitted" ? line.qty : line.qty_picked ?? 0);
+    // Once picked, omitted lines bring nothing and an over-pick cannot all be received.
+    for (const line of incoming) {
+      const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
+      addIncoming(line.sku_id!, stockTransferReceiptQty(line.qty, picked));
+    }
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));

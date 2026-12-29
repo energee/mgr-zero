@@ -59,8 +59,9 @@ response.
 A taproom holds stock like any other location, with two additions: a par level per SKU, and standing
 allocations that reserve stock against a recurring need. Setting a standing allocation to zero releases it.
 
-Replenishment suggests a transfer quantity: par less what is on hand and what
-open taproom orders already bring. `create_replenishment_order` turns those quantities into an
+Replenishment subtracts stock on hand, open taproom orders and incoming stock
+transfers from par. After a transfer is picked, only beer that can be received
+counts. `create_replenishment_order` turns the suggested quantities into an
 already-confirmed taproom transfer, skipping the draft and submit steps.
 
 ### Kegs
