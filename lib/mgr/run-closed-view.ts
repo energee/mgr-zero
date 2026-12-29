@@ -1,4 +1,4 @@
-// lib/mgr/run-closed-view.ts — view-model for Run closed, and its small-heel Complete batch prompt.
+// Run closed: small-heel batch completion and separate empty-tank release prompts.
 import type { PackagingActualDraft, PackagingMaterialRecord } from "./packaging-actuals";
 import type { PackagingCloseFieldsModel } from "./close-packaging-run-view";
 import { batchLabel } from "./doc-no";
@@ -56,7 +56,7 @@ export type RunClosedViewModel = {
   /** packaging_runs.closed_at, an instant printed as its day in timeZone. */
   closedAt: string;
   bblDrawn?: number | null;
-  /** heelPrompt's text: shown above the run's facts, beside the Complete batch slot. */
+  /** Tank-release or batch-completion guidance above the run's facts and actions. */
   heel?: string;
   lot?: { id: string; code: string; packaged_on: string; best_by: string | null } | null;
   outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null; bbl: number | null }[];

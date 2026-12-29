@@ -11,6 +11,9 @@ describe("emptyTankPrompt", () => {
     const empty = { ...fv3, bbl: 0 };
     const other = { ...fv3, occupancy_id: "other", bbl: 5 };
     expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [])).toEqual(empty);
+    const smallHeel = [empty, { ...other, bbl: 0.3 }];
+    expect(emptyTankPrompt(empty.occupancy_id, smallHeel, [])).toEqual(empty);
+    expect(heelPrompt(empty.occupancy_id, smallHeel, [])?.batch.id).toBe(empty.batch_id);
     expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [{ occupancy_id: other.occupancy_id }])).toEqual(empty);
     expect(emptyTankPrompt(empty.occupancy_id, [empty, other], [{ occupancy_id: empty.occupancy_id }])).toBeNull();
     expect(emptyTankPrompt(empty.occupancy_id, [empty, fv4], [])).toBeNull();

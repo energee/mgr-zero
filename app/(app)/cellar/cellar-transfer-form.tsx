@@ -16,7 +16,8 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
  *  `addVesselHref` links to Add vessel when the source is the only vessel; null for a role that cannot add one. */
 export function CellarTransferForm({ occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref, disabled, fromId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; vessels: TransferVessel[]; plannedBatches: CellarTransferViewModel["plannedBatches"]; brands: CellarTransferViewModel["brands"]; recipes: CellarTransferViewModel["recipes"]; today: string; addVesselHref: string | null; disabled?: boolean; fromId?: string }) {
   const formId = useId();
-  const empty = { fromId, toId: "", volume: "", loss: "", keepBbl: null, toBatchId: "", newBrandId: "", on: today };
+  const transferFromId = occupancies.some(o => o.occupancy_id === fromId && o.bbl > 0) ? fromId : "";
+  const empty = { fromId: transferFromId, toId: "", volume: "", loss: "", keepBbl: null, toBatchId: "", newBrandId: "", on: today };
   const [fields, setFields] = useState<TransferFields>(empty);
   const model = { ...fields, occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref };
   const submission = transferSubmission(model);

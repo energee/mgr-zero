@@ -36,7 +36,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={event => { if (form.open || releaseSource) event.preventDefault(); }}
           className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
           <DropdownMenu.Group>
-            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Emptied — packaging pending</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Release empty tank</DropdownMenu.Label>
             {sources.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
               trigger.current?.focus();
               setReleaseSource(tank);

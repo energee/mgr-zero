@@ -5,7 +5,8 @@
 // mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
 // facts beside its close day, with Correct counts and Correct material actuals;
 // when its tank is left with a small heel, it prompts the admin or brewer to
-// Complete batch (heelPrompt). A run whose tank was released
+// Complete batch (heelPrompt), and an empty tank can be freed separately.
+// A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for
 // a role that sees it. get_packaging_run is the read.
 import { cache, type ReactNode } from "react";
@@ -99,15 +100,18 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
       outputs: outputs.map(row => ({ ...row, qty_actual: lastCount.replacement_outputs.find(count => count.sku_id === row.sku_id)?.qty_actual ?? 0 })),
     } : { bblDrawn: run.bbl_drawn, outputs };
     const emptyTank = askHeel ? emptyTankPrompt(run.occupancy_id, occupancies, planned) : null;
-    const heel = askHeel && !emptyTank ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
+    const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
         model={{
           title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
           plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, timeZone: brewery.timeZone,
-          heel: emptyTank ? `${emptyTank.vessel_name ?? "This tank"} is empty. Free this tank without completing the batch or changing beer in its other tanks.` : heel?.text,
+          heel: emptyTank ? `${emptyTank.vessel_name ?? "This tank"} is empty. Free this tank without completing the batch or changing beer in its other tanks.${heel ? ` ${heel.text}` : ""}` : heel?.text,
         }}
-        complete={emptyTank ? <FreeTankButton source={emptyTank} today={today} /> : heel ? <BatchCompletionForm batches={[heel.batch]} /> : null}
+        complete={<>
+          {emptyTank && <FreeTankButton source={emptyTank} today={today} />}
+          {heel && <BatchCompletionForm batches={[heel.batch]} />}
+        </>}
         action={<>
           {data.counts_correctable ? <CountCorrection key={lastCount?.id} runId={run.id} previousCorrectionId={lastCount?.id ?? null} {...counted} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
           {latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
