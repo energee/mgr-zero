@@ -5914,6 +5914,9 @@ isOneToOne: false
 "has_active_canonical_chat_installation":
 { Args: { "p_external_installation_id": string }; Returns: boolean
                            },
+"has_joined_staff":
+{ Args: { "p_brewery": string }; Returns: boolean
+                           },
 "has_qbo_credit_push":
 { Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.has_qbo_credit_push with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
                            },
