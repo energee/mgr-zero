@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Approval, License, RegistryBrand } from "@/lib/commands/compliance";
 import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceUnbalanced } from "./fixtures/monthly-compliance";
-import { brandLabelState, filingState, lossFullyAllocated, registryExpiry, reportFilingReason, reportingBooksState, reportingWorkflow } from "@/lib/mgr/reporting-workflow";
+import { brandLabelState, complianceWarning, filingState, lossFullyAllocated, registryExpiry, reportFilingReason, reportingBooksState, reportingWorkflow } from "@/lib/mgr/reporting-workflow";
 import { toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -41,6 +41,14 @@ describe("reporting workflow", () => {
     const html = renderToStaticMarkup(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceUnbalanced), fileAction: null, lossAction: () => null }));
     expect(html).not.toContain("Every package class balances");
     expect(html).toContain("The report has blocking warnings.");
+  });
+
+  it.each([["keg", "Kegs"], ["can", "Cans"], ["bottle", "Bottles"]])("explains negative %s stock beside the disabled filing action", (packageType, label) => {
+    const warning = `${packageType} has negative stock`;
+    const message = `${label} show less than zero stock. Check for beer that was never entered. Beer entered before Books opened on is not counted.`;
+    expect(complianceWarning(warning)).toBe(message);
+    const negative = { ...report, figures: { ...report.figures, balances: false }, warnings: [warning] };
+    expect(reportFilingReason(negative)).toBe(`Save is off: ${message}`);
   });
 
   it("requires an exact calendar TTB period without imposing that rule on a state report", () => {

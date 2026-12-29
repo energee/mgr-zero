@@ -11,6 +11,8 @@ export function complianceWarning(warning: string): string {
   if (warning === UNASSIGNED_WARNING) return "Some transactions have no recorded destination. Check the Unassigned row; MGR does not guess a state.";
   const unbalanced = /^(keg|can|bottle) does not balance$/.exec(warning)?.[1] as keyof typeof CLASS_LABEL | undefined;
   if (unbalanced) return `${CLASS_LABEL[unbalanced]} do not balance.`;
+  const negative = /^(keg|can|bottle) has negative stock$/.exec(warning)?.[1] as keyof typeof CLASS_LABEL | undefined;
+  if (negative) return `${CLASS_LABEL[negative]} show less than zero stock. Check for beer that was never entered. Beer entered before Books opened on is not counted.`;
   const unclassified = /^unclassified movement type (.+)$/.exec(warning)?.[1];
   if (unclassified) return `${sentenceCase(unclassified)} movements have no report column.`;
   return warning;
