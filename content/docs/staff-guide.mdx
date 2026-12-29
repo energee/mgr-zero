@@ -755,7 +755,9 @@ Open **Settings** from **More**, then **Accounting**, and select **Review** on *
 
 *Admin and Sales manage prices. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
 
-Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid, and the page address remembers the tab you choose. Put each brand on a group (**Catalog** → **Brand** → **Price group**) and fill the cells; every SKU of that brand then sells at its format's cell on the customer's channel. An empty cell means unpriced, and an order for that SKU is refused. A group a brand sits on, a pour belongs to, or a cell is filled for, cannot be deleted.
+Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid. **Price groups** opens on **Wholesale** if you have it, otherwise on the first tab. A link to a particular channel opens that tab instead. With groups but no formats, choose **Add a format** below the grid to open **Formats** in Catalog. You can still open a group by its name.
+
+Put each brand on a group (**Catalog** → **Brand** → **Price group**) and fill the cells; every SKU of that brand then sells at its format's cell on the customer's channel. An empty cell means unpriced, and an order for that SKU is refused. A group a brand sits on, a pour belongs to, or a cell is filled for, cannot be deleted.
 
 A format that no group prices on the selected channel is hidden; turn on **Show n formats not priced on** the channel, above the grid, to price it. A channel with no prices yet shows every format. Each group's cost ceiling reads under its name, for example **Up to $65.00/bbl cost**, or **No cost ceiling**.
 
@@ -804,7 +806,7 @@ Order-line quantities must be above zero and no greater than 9,999,999,999.99; e
 4. For a transfer, choose the destination in **To location**; it must differ from the source, or saving fails with "A transfer needs a different source and destination location."
 5. Add one or more lines. Select or search a SKU, then type a quantity or use **−** and **+**. A wholesale order offers only active SKUs priced on the customer's sale channel; a transfer offers every active SKU. **Add line** adds a row. **Remove** takes one away, but at least one row stays. Availability is shown only when supplied; a missing availability figure does not mean zero stock.
 
-   While prices load, the list says **Loading customer-priced SKUs**. **Waiting for connection** means the read will resume when you reconnect. A failed read shows its error and **Try again**; choices already loaded stay visible, marked **Showing last-known data**. **No active SKUs are priced for this customer** means you should check **Price groups** or choose another customer. **No matching SKUs** means your search does not match a loaded choice.
+   While prices load, the list says **Loading customer-priced SKUs**. **Waiting for connection** means the read will resume when you reconnect. A failed read shows its error and **Try again**; choices already loaded stay visible, marked **Showing last-known data**. If none of your active SKUs has a price on the customer's channel, the picker names the channel. Choose **Price groups** to open its tab and set a price, then return to the order. **No matching SKUs** means your search does not match a loaded choice.
 
    Changing customers keeps entered quantities and SKU selections. A SKU the new customer cannot buy stays visible with an **unavailable** warning: choose an available SKU or remove that line before saving. The server checks eligibility again when saving, and names any SKU that is not active and priced for this customer.
 

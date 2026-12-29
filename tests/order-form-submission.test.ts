@@ -53,7 +53,7 @@ function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "ta
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
   try { return OrderForm({ timeZone: "America/Los_Angeles",
-    customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }] }],
+    customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }] }],
     locations: [{ id: "source", name: "Warehouse", kind: "warehouse" }],
     skus: emptyCatalog ? [] : [{ id: "sku-1", label: "One" }, { id: "sku-2", label: "Two" }],
   }); }

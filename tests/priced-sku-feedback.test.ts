@@ -11,7 +11,10 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ r
 import { OrderForm } from "@/app/(app)/orders/order-form";
 import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
-const customers = [{ id: "a", name: "Buyer A", sale_channel_id: "a", shipTos: [{ id: "dock", label: "Dock" }] }, { id: "b", name: "Buyer B", sale_channel_id: "b", shipTos: [{ id: "dock-b", label: "Dock B" }] }];
+const customers = [
+  { id: "a", name: "Buyer A", sale_channel_id: "a", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }] },
+  { id: "b", name: "Buyer B", sale_channel_id: "b", sale_channels: { name: "Distributor" }, shipTos: [{ id: "dock-b", label: "Dock B" }] },
+];
 const skus = [{ id: "sku", label: "Fixture Beer Keg" }, { id: "other", label: "Other Keg" }];
 let customer = "a";
 let kind = "wholesale";
@@ -41,7 +44,10 @@ it("distinguishes cold loading, offline, failure and genuine empty pricing", () 
   expect(failed.skuOptionsReady).toBe(false);
   state.error = null; state.data = [];
   expect(view().skuOptionsReady).toBe(true);
-  expect(view().skuEmptyMessage).toBe("No active SKUs are priced for this customer. Check Price groups or choose another customer.");
+  customer = "b";
+  const empty = renderToStaticMarkup(view().skuEmptyMessage);
+  expect(empty).toContain("No SKUs have a Distributor price yet.");
+  expect(empty).toContain('href="/pricing?channel=b"');
 });
 it("offers catalog recovery rather than pricing advice when no active catalog exists", () => {
   state.data = [];
@@ -114,5 +120,7 @@ it("renders error linkage and genuine empty guidance through the actual shared v
   expect(html).toContain('aria-describedby="test-error-sku-0"');
   expect(html).toContain("This SKU is unavailable");
   const picker = OrderSkuPicker({ value: "", label: "SKU", options: [], emptyMessage: props.skuEmptyMessage });
-  expect(renderToStaticMarkup(picker.props.children)).toContain("No active SKUs are priced for this customer");
+  const empty = renderToStaticMarkup(picker.props.children);
+  expect(empty).toContain("No SKUs have a Wholesale price yet.");
+  expect(empty).toMatch(/href="\/pricing\?channel=a"[^>]*>Price groups<\/a>/);
 });
