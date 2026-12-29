@@ -32,7 +32,7 @@ const available = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], desti
 type View = { shippedOn: string; today: string; onShippedOn: (value: string) => void; reason?: string };
 function render() {
   harness.next = 0;
-  const form = ShipForm({ snapshot, available, timeZone: "America/New_York" }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  const form = ShipForm({ snapshot, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { view: form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 const sentDay = () => (harness.run.mock.calls[0][1] as { shippedOn?: string }).shippedOn;
@@ -68,7 +68,7 @@ it("withholds Ship order when the picked day is cleared", () => {
 
 it.each(["wholesale", "taproom_transfer"])("does not submit a %s order when Enter is pressed in a box (#2459)", kind => {
   harness.next = 0;
-  const form = ShipForm({ snapshot: { ...snapshot, order: { ...snapshot.order, kind } }, available, timeZone: "America/New_York" }) as ReactElement<{ onKeyDown?: (event: unknown) => void }>;
+  const form = ShipForm({ snapshot: { ...snapshot, order: { ...snapshot.order, kind } }, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onKeyDown?: (event: unknown) => void }>;
   /** Whether the form stops the browser's own response to a key, which for Enter in a box is to submit. */
   const stops = (key: string, tagName: string) => {
     const preventDefault = vi.fn();

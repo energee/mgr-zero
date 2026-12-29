@@ -1,6 +1,7 @@
 "use client";
 
 import { lineLabel } from "@/lib/mgr/brand-lines";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -93,8 +94,6 @@ function shipsNothing(lines: ShippingSnapshot["lines"], qtys: Record<string, str
   return lines.every(line => qtys[line.id].trim() !== "" && Number(qtys[line.id]) === 0);
 }
 
-/** Matches ship_order's refusal. The pickers who ship cannot cancel, so it names who can. */
-const NOTHING_TO_SHIP = "Nothing to ship. Ask Sales or Admin to cancel this order.";
 const RESTORED = "Restored what you had entered. Check it before you ship.";
 const CHANGED = "This order's lines, pick, stock or bins changed since you entered bins and lots, so the page starts over.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
@@ -120,8 +119,9 @@ function openShip(lines: ShippingSnapshot["lines"], available: ShipSources): { l
 
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
- *  past midnight ships on the new day. A transfer has no Shipped on. */
-export function ShipForm({ snapshot, available, timeZone }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string }) {
+ *  past midnight ships on the new day. A transfer has no Shipped on. `canCancel` is whether this person may cancel
+ *  the order, which is what an order with nothing on it needs (#2784). */
+export function ShipForm({ snapshot, available, timeZone, canCancel }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string; canCancel: boolean }) {
   const router = useRouter();
   const transfer = snapshot.order.kind === "taproom_transfer";
   const { busy, error, setError, run } = useCommandAction();
@@ -192,10 +192,15 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   ];
   // Picking the chosen day again in the calendar clears it.
   if (pickedDay === "") needs.unshift("a shipped date");
-  const reason = shipsNothing(snapshot.lines, qtys) ? NOTHING_TO_SHIP : submitReason(needs);
+  const nothing = shipsNothing(snapshot.lines, qtys);
+  const nothingToShip = `Nothing to ship. ${canCancel ? "Cancel this order instead." : "Ask Admin or Sales to cancel this order."}`;
+  const reason = nothing ? nothingToShip : submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
   const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
-  const messages = <CommandFormMessage error={error} />;
+  const messages = <>
+    <CommandFormMessage error={error} />
+    {nothing && canCancel && <Link className="text-sm underline" href={`/orders/${snapshot.order.id}#cancel-order`}>Go to Cancel order</Link>}
+  </>;
   const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
   return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {

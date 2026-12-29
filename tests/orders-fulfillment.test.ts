@@ -230,13 +230,19 @@ describe("pick and ship", () => {
     const id = await confirmedOrder(4);
     const line = await lineOf(id);
     await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() }).throwOnError();
-    const { error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
-    expect(error?.message).toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
+    const warehouseDb = await asUser((await makeStaff(b.id, "warehouse")).email);
+    for (const db of [warehouseDb, staffDb]) {
+      const { error } = await db.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+      expect(error?.message).toBe("Nothing to ship. Cancel this order instead, or ask someone who can.");
+    }
     expect((await admin.from("shipments").select("id").eq("order_id", id).throwOnError()).data).toEqual([]);
     expect((await admin.from("orders").select("status").eq("id", id).single().throwOnError()).data).toEqual({ status: "picked" });
     expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "open" });
 
-    await staffDb.rpc("cancel_order", { p_order: id, p_reason: "none on hand", p_request_id: crypto.randomUUID() }).throwOnError();
+    // On a customer's order Warehouse has to ask, and Admin can do it.
+    const cancel = { p_order: id, p_reason: "none on hand" };
+    expect((await warehouseDb.rpc("cancel_order", { ...cancel, p_request_id: crypto.randomUUID() })).error).not.toBeNull();
+    await staffDb.rpc("cancel_order", { ...cancel, p_request_id: crypto.randomUUID() }).throwOnError();
     expect((await admin.from("orders").select("status,needs_restock").eq("id", id).single().throwOnError()).data).toEqual({ status: "cancelled", needs_restock: false });
     expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "released" });
     expect((await admin.from("inventory_movements").select("id").eq("ref", id).throwOnError()).data).toEqual([]);

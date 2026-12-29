@@ -34,14 +34,14 @@ const available: ShipSources = { bins: [{ id: "bin", name: "Cold", location_id: 
 type View = {
   quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
   onQuantity: (id: string, value: string) => void; onReason: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
-  reason: string | null;
+  reason: string | null; messages: ReactNode;
   sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
 };
 let tab: Map<string, string>;
 /** Draw the form on its stored state. */
-function draw(current = snapshot, stock = available) {
+function draw(current = snapshot, stock = available, canCancel = false) {
   harness.next = 0;
-  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC" }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC", canCancel }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { ...form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 /** Load the page afresh, as a reload does. */
@@ -216,16 +216,21 @@ it("starts over from the order's current lines when they changed while Ship was 
   expect(harness.setError).toHaveBeenLastCalledWith("This order was changed after you opened it. Check the current lines and counts before shipping.");
 });
 
-it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and sends the worker to cancellation (#2784)", kind => {
+it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and says who can cancel it (#2784)", kind => {
   const current = { ...snapshot, order: { ...order, kind }, lines: [line, { ...line, id: "b", qty_picked: 0 }] } as ShippingSnapshot;
   load(current).onQuantity("a", "0");
   const view = draw(current);
-  expect(view.reason).toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
-  view.submit();
+  expect(view.reason).toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
+  expect(renderToStaticMarkup(view.messages)).not.toContain("<a");
+  const cancels = draw(current, available, true);
+  expect(cancels.reason).toBe("Nothing to ship. Cancel this order instead.");
+  expect(renderToStaticMarkup(cancels.messages)).toMatch(/<a[^>]*href="\/orders\/order#cancel-order"[^>]*>Go to Cancel order<\/a>/);
+  for (const drawn of [view, cancels]) drawn.submit();
   expect(harness.run).not.toHaveBeenCalled();
   // A cleared quantity is not a 0: the field itself asks for it. One line that ships brings back the usual needs.
   draw(current).onQuantity("a", "");
-  expect(draw(current).reason).not.toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
+  expect(draw(current).reason).not.toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
   draw(current).onQuantity("a", "1");
   expect(draw(current).reason).toMatch(/^Still needed: /);
+  expect(renderToStaticMarkup(draw(current, available, true).messages)).not.toContain("<a");
 });
