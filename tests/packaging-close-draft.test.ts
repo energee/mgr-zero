@@ -76,6 +76,36 @@ it("drops only material edits when the plan changed, explaining why while keepin
   expect(view.model).toMatchObject({ lotCode: "PILS-6", outputs: [{ qty: "6" }], actuals: [{ used: "12", loss: "0", unused: "0" }] });
   expect(renderToStaticMarkup(view.messages)).toContain("material plan changed");
 });
+it("keeps manual materials after adding a package and then reloading without another edit", async () => {
+  enter();
+  const added = { ...props.outputs[0], id: "new-output", sku_id: "new-sku", qty_planned: 0 };
+  const updatedPlan = { ...props.initialPlan, revision: "added-package", planned: [{ ...props.initialPlan.planned[0], bom: [...props.initialPlan.planned[0].bom, { skuId: added.sku_id, qtyPerUnit: 1 }] }] };
+  state.command.mockResolvedValueOnce({ outputs: props.outputs }).mockResolvedValueOnce(updatedPlan);
+  state.run.mockResolvedValueOnce(true);
+  await draw().onAddPackage!(added.sku_id);
+  const view = load({ ...props, outputs: [...props.outputs, added], initialPlan: updatedPlan });
+  expect(view.model).toMatchObject({ lotCode: "PILS-6", actuals: [{ used: "5", loss: "1", unused: "2" }] });
+  expect(renderToStaticMarkup(view.messages)).not.toContain("material plan changed");
+});
+
+it("uses today's date after a reload unless the operator picked a packaged date", () => {
+  load().onOutput!("sku", "6");
+  expect(load({ ...props, today: "2026-12-30" }).model.packagedOn).toBe("2026-12-30");
+  draw().onField!("packagedOn", "2026-12-28");
+  expect(load({ ...props, today: "2026-12-30" }).model.packagedOn).toBe("2026-12-28");
+});
+
+it("asks for a current destination instead of sending a deleted or moved saved bin", () => {
+  enter();
+  const view = load({ ...props, bins: [{ ...props.bins[0], location_id: "taproom" }] });
+  expect(view.model).toMatchObject({ locationId: "warehouse", binId: "" });
+  view.onSubmit!();
+  expect(state.command).not.toHaveBeenCalled();
+  expect(state.run).not.toHaveBeenCalled();
+  const removedLocation = load({ ...props, locations: [{ id: "taproom", name: "Taproom" }] });
+  expect(removedLocation.model).toMatchObject({ locationId: "", binId: "" });
+});
+
 it("isolates unfinished entries by person, brewery and run", () => {
   enter();
   expect(load({ ...props, runId: "other" }).model.lotCode).toBe("");

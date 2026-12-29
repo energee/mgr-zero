@@ -1,4 +1,4 @@
-// components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output and material history;
+// components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output, count correction history and material history;
 // first, when its tank holds only a small heel, the prompt with the Complete batch slot.
 import type { ReactNode } from "react";
 import { PackagingMaterialHistory, PackagingMaterialCorrection } from "./packaging-materials";

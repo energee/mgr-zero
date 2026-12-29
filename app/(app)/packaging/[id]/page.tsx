@@ -3,7 +3,7 @@
 // Start run (picking the tank too when none was) or close; before it starts,
 // reschedule or cancel the plan, and once started, cancel a run started by
 // mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
-// facts beside its close day, with Correct counts and Correct material actuals;
+// facts beside its close day and count history, with Correct counts and Correct material actuals;
 // when its tank is left with a small heel, it prompts the admin or brewer to
 // Complete batch (heelPrompt). A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for

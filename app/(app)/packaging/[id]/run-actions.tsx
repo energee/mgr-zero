@@ -5,8 +5,9 @@
 // and the finished-goods location + bin). Barrels drawn and each material's
 // Used follow the typed counts until someone changes them, and the
 // finished-goods location and bin start on the only one; Close re-reads the
-// material plan before it sends (#1508). Add package saves a package nobody
-// planned, so it can be counted on the same run.
+// material plan before it sends (#1508). Unfinished close entries stay in this
+// tab per person, brewery and run. Add package saves a package nobody planned,
+// so it can be counted on the same run.
 "use client";
 
 import { PackagingSourcePicker, type PackagingSourceOccupancy as Occupancy } from "@/components/mgr/views/plan-actions";
@@ -71,7 +72,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const router = useRouter();
   const key = packagingCloseDraftKey(context, runId);
   const [initial] = useState((): PackagingCloseChoices => ({
-    typed: { lotCode: "", packagedOn: today, bestBy: "", ...finishedGoodsStart(locations, bins) },
+    typed: { lotCode: "", packagedOn: null, bestBy: "", ...finishedGoodsStart(locations, bins) },
     // A package added after the start has no count yet.
     quantities: Object.fromEntries(outputs.map(row => [row.sku_id, row.qty_planned ? String(row.qty_planned) : ""])),
     typedDraw: null,
@@ -81,12 +82,12 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const { typed, quantities, typedDraw, changed } = choices;
   const [plan, setPlan] = useState(initialPlan);
   // A refresh after adding a package must not restore over entries already being edited.
-  const [loadedRevision] = useState(initialPlan.revision);
+  const [loaded] = useState(() => ({ revision: initialPlan.revision, locations, bins }));
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     function restore() {
       try {
-        const kept = readPackagingCloseDraft(sessionStorage.getItem(key), loadedRevision);
+        const kept = readPackagingCloseDraft(sessionStorage.getItem(key), loaded.revision, loaded.locations, loaded.bins);
         if (kept) {
           setChoices(kept.choices);
           setNotice(kept.planChanged ? MATERIALS_CHANGED : RESTORED);
@@ -94,15 +95,18 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       } catch { setNotice("What you had entered could not be restored. Enter it again."); }
     }
     restore();
-  }, [key, loadedRevision]);
+  }, [key, loaded]);
+  function keep(next: PackagingCloseChoices, revision: string) {
+    try {
+      sessionStorage.removeItem(key);
+      if (JSON.stringify(next) !== JSON.stringify(initial)) writePackagingCloseDraft(sessionStorage, key, revision, next);
+      if (notice === NOT_KEPT) setNotice(null);
+    } catch { setNotice(NOT_KEPT); }
+  }
   function change(patch: Partial<PackagingCloseChoices>) {
     const next = { ...choices, ...patch };
     setChoices(next);
-    try {
-      sessionStorage.removeItem(key);
-      if (JSON.stringify(next) !== JSON.stringify(initial)) writePackagingCloseDraft(sessionStorage, key, plan.revision, next);
-      if (notice === NOT_KEPT) setNotice(null);
-    } catch { setNotice(NOT_KEPT); }
+    keep(next, plan.revision);
   }
   function clearDraft() {
     try { sessionStorage.removeItem(key); }
@@ -122,7 +126,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
   const retry = pending?.name === "close_packaging_run" && !busy;
   // The beer in the packages counted so far, not the planned ones.
   const draw = plannedDrawBbl(outputs.map(row => ({ qty: plannedPackageQty(quantities[row.sku_id]), bblPerUnit: row.bbl_per_unit ?? undefined })));
-  const fields = { ...typed, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(suggestedDrawBbl(draw))) };
+  const fields = { ...typed, packagedOn: typed.packagedOn ?? today, bblDrawn: typedDraw ?? (draw === undefined ? "" : String(suggestedDrawBbl(draw))) };
   const rowsFrom = (sources: PackagingClosePlan["sources"]) => followSuggestions(changed.rows, changed.edited, suggestedPackagingActuals({ planned: countedRequirements(plan.planned, quantities), sources }));
   const actuals = rowsFrom(plan.sources);
   /** Save rows changed by hand. Their materials stop following the counts. */
@@ -144,6 +148,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       if (!await run("update_packaging_run", { runId, outputs: [...planned, { skuId, qtyPlanned: 0 }] })) return;
       const current = await command(breweryId, "get_packaging_close_plan", { runId }, undefined, context) as PackagingClosePlan;
       setPlan(current);
+      keep(choices, current.revision);
       if (plannedAmounts(current) !== plannedAmounts(plan)) setError(PLAN_CHANGED);
       // New stock can suggest other lots for the rows already on the form.
       else if (JSON.stringify(rowsFrom(current.sources)) !== JSON.stringify(actuals)) setError(STOCK_CHANGED);
@@ -209,7 +214,7 @@ export function CloseRunForm({ runId, outputs, packages, locations, bins, today,
       void reviewAndClose();
     }}
     messages={<>
-      {notice ? <DraftNotice onStartOver={!busy && !blocked && !reviewing && (notice === RESTORED || notice === MATERIALS_CHANGED) ? startOver : undefined}>{notice}</DraftNotice> : null}
+      {notice && !busy && !blocked && !reviewing ? <DraftNotice onStartOver={notice === RESTORED || notice === MATERIALS_CHANGED ? startOver : undefined}>{notice}</DraftNotice> : null}
       <CommandFormMessage error={error} />
     </>} />;
 }
