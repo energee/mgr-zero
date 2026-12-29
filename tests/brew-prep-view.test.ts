@@ -75,6 +75,12 @@ describe("timeline", () => {
     expect(timelineReason({ ...sourced, ingredients: [oats, { ...hops, confirmed: true }] })).not.toBeNull();
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "" }, { vesselId: "missing" }, { brewedOn: "" }]) expect(timelineReason({ ...sourced, ...patch })).not.toBeNull();
   });
+  it("names a restored future brew date and accepts today or an earlier day", () => {
+    const dated = { ...sourced, today: "2026-10-22" };
+    expect(timelineReason({ ...dated, brewedOn: "2026-10-23" })).toBe("Still needed: a brew date that is not in the future.");
+    expect(timelineReason(dated)).toBeNull();
+    expect(timelineReason({ ...dated, brewedOn: "2026-10-21" })).toBeNull();
+  });
   it("names each out-of-range or exponent process reading, the field and the reason from one check (#1476)", () => {
     const bad: [string, string, string][] = [
       ["targetMashPh", "3.9", "Enter a mash pH from 4 to 7."], ["targetMashPh", "7.1", "Enter a mash pH from 4 to 7."],

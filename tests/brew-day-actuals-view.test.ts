@@ -36,6 +36,12 @@ describe("brew actual confirmation", () => {
       expect(renderToStaticMarkup(createElement(BrewDayView, { model: turn("10.333") }))).not.toContain("Enter knockout barrels");
     }
   });
+  it("blocks a future new turn but leaves an existing future turn's ingredients correctable", () => {
+    const turn: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }], initialBbl: "2", brewedOn: "2026-10-23", today: "2026-10-22", addingTurn: true, actuals: [], confirmEmpty: true };
+    expect(canRecordBrewDay(turn)).toBe(false);
+    expect(canRecordBrewDay({ ...turn, brewedOn: turn.today! })).toBe(true);
+    expect(canRecordBrewDay({ ...turn, addingTurn: false, correctionRecordId: "record", correctionReason: "Ingredient sheet arrived" })).toBe(true);
+  });
   it("says what an added turn's knockout still needs, and shows the baseline once it is set", () => {
     const page = (initialBbl: string) => renderToStaticMarkup(createElement(BrewDayView, { model: { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }], initialBbl, brewedOn: "2026-10-01", addingTurn: true, actuals: [] } }));
     expect(page("")).toContain("Still needed: knockout barrels above zero.");

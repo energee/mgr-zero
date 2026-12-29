@@ -97,6 +97,7 @@ export type BrewTimelineViewModel = {
   vessels: BrewDayVessel[];
   initialBbl: string;
   brewedOn: string;
+  today?: string;
   /** Record knockout and process now; reconcile ingredient use later without confirming zero. */
   ingredientsPending?: boolean;
   /** The brewer confirmed nothing was pulled: record_brew_day refuses an empty record without it. */

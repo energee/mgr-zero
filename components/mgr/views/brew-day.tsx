@@ -153,7 +153,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
       </>}
       {value.correctionRecordId ? E.fld("Vessel", "Fixed by the recorded turn") : E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: busy || Boolean(value.addingTurn), required: true, placeholder: "Choose vessel", id: id + "-vessel" })}
       {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: (nextValue: string) => change({ initialBbl: nextValue }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: busy, required: true, min: "0", step: "any" })}
-      <fieldset disabled={busy || Boolean(value.correctionRecordId)}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>
+      <fieldset disabled={busy || Boolean(value.correctionRecordId)}><DatePicker label="Brewed on" value={value.brewedOn} max={value.today} onChange={brewedOn => change({ brewedOn })} /></fieldset>
       {E.fld("Knockout baseline", knockoutBaseline)}
       {value.correctionRecordId && E.edit("Correction reason", value.correctionReason ?? "", "text", undefined, { onChange: correctionReason => change({ correctionReason }), required: true, disabled: busy })}
       <BrewPlanSheet plan={value.plan} bbl={knockoutBblError(value.initialBbl) ? 0 : Number(value.initialBbl)} frozen={Boolean(value.correctionRecordId)} />

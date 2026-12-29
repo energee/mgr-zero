@@ -98,7 +98,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
             {E.cols(
               E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: locked, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
               E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: locked, required: true, min: "0", step: "any" }),
-              <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
+              <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} max={value.today} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
               ...stage.process.map(reading),
             )}
             {E.edit(`Starting gravity (${gravityUnitShort(unit)}) · optional`, text, "text", undefined, {

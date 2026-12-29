@@ -46,6 +46,10 @@ cancelled.
 
 ### Brew days
 
+`record_brew_day` refuses a `brewedOn` date after today in the brewery's time zone with
+`a brew cannot be dated in the future`. This applies to first and later turns; an unchanged retry
+of an already recorded request still returns its original result.
+
 For `record_brew_day`, send `actuals` with exact sources or, for a confirmed zero, an empty array with
 `confirmEmpty: true`. If usage is unknown, send `ingredientsPending: true` and omit `actuals` and
 `confirmEmpty`. This opens or tops up the tank and records the process without deducting materials. Use
@@ -57,6 +61,8 @@ the returned occupancy for readings. Do not send a second brew turn to add ingre
 no later record pointing to it through `corrects_id` is outstanding. Reconcile it with
 `correct_brew_record`, using that `recordId`, a reason, actual ingredients, the recorded `initialBbl` and
 `process`, and a new request ID. Packages closed while ingredients are pending remain uncosted.
+A knockout volume correction counts on that turn's `brewedOn` day. A reduction that would leave
+negative tank volume on an affected day is refused with that day named in the message.
 
 ### Cellar
 
