@@ -12,7 +12,7 @@ import { ShipForm, buildShipLines, shipmentSourceNeeds, shippedLines, shortReaso
 import { toShipmentDoneViewProps } from "@/lib/mgr/shipment-done-view";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import type { ShipSources } from "@/lib/commands/orders";
-import { newShipmentSource } from "@/components/mgr/views/shipment-sources";
+import { defaultShipmentDestination, newShipmentSource, setShipmentDestination } from "@/components/mgr/views/shipment-sources";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 const params = Promise.resolve({ id: "order" });
@@ -74,6 +74,42 @@ it("prefills each added source with the edited line's remaining quantity (#1385)
   expect(newShipmentSource(3, [{ key: "bin:", qty: "1.25", toBinId: "" }])).toEqual({ key: "", qty: "1.75", toBinId: "" });
   expect(newShipmentSource(0.3, [{ key: "bin:", qty: "0.1", toBinId: "" }]).qty).toBe("0.2");
   expect(newShipmentSource(2, [{ key: "bin:", qty: "3", toBinId: "" }]).qty).toBe("0");
+});
+
+it("copies a chosen destination to empty sources without replacing another beer's choice (#2482)", () => {
+  const allocations = {
+    a: [{ key: "bin:", qty: "3", toBinId: "" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "other" }, { key: "second:", qty: "1", toBinId: "" }],
+    later: [],
+  };
+  const filled = setShipmentDestination(allocations, "a", 0, "cooler");
+  expect(filled).toEqual({
+    a: [{ key: "bin:", qty: "3", toBinId: "cooler" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "other" }, { key: "second:", qty: "1", toBinId: "cooler" }],
+    later: [],
+  });
+  expect(allocations.a[0].toBinId).toBe("");
+  expect(setShipmentDestination(filled, "b", 1, "dry")).toEqual({
+    ...filled, b: [filled.b[0], { ...filled.b[1], toBinId: "dry" }],
+  });
+  expect(setShipmentDestination(filled, "a", 0, "")).toEqual({
+    ...filled, a: [{ ...filled.a[0], toBinId: "" }],
+  });
+});
+
+it("adds a source with the destination already shown, or the transfer's only bin (#2482)", () => {
+  const bins = [{ id: "cooler" }, { id: "dry" }];
+  const allocations = setShipmentDestination({
+    a: [{ key: "bin:", qty: "3", toBinId: "" }],
+    b: [],
+  }, "a", 0, "dry");
+  expect(newShipmentSource(2, allocations.b, defaultShipmentDestination(allocations, bins)))
+    .toEqual({ key: "", qty: "2", toBinId: "dry" });
+  expect(newShipmentSource(4, allocations.a, defaultShipmentDestination(allocations, bins)))
+    .toEqual({ key: "", qty: "1", toBinId: "dry" });
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [bins[0]])).toBinId).toBe("cooler");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, bins)).toBinId).toBe("");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [])).toBinId).toBe("");
 });
 
 it("sends a trimmed reason only for a line that ships short (#624)", () => {

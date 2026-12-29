@@ -12,7 +12,7 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { ShipView } from "@/components/mgr/views/ship";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
-import { ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+import { defaultShipmentDestination, ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 import { shipSourceLabel, shipsShort, toShipViewProps, type ShipSnapshot } from "@/lib/mgr/ship-view";
 import { readShipDraft, shipBasis, shipDraftKey, writeShipDraft, type ShipChoices } from "@/lib/mgr/ship-draft";
 import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/shipment-done-view";
@@ -40,7 +40,7 @@ export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<st
  *  none, for the user to choose. A transfer's only destination bin, if it has just one,
  *  is chosen too. */
 export function defaultShipAllocations(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, available: ShipSources): ShipmentAllocations {
-  const toBinId = available.destinationBins.length === 1 ? available.destinationBins[0].id : "";
+  const toBinId = defaultShipmentDestination({}, available.destinationBins);
   return Object.fromEntries(lines.map(line => {
     const quantity = Number(qtys[line.id]);
     const covering = available.stock.filter(stock => stock.stock_id === line.sku_id && stock.qty >= quantity);
