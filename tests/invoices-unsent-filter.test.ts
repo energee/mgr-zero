@@ -9,7 +9,10 @@ type Page = { rows: { id: string }[]; nextCursor: string | null; total?: number 
 let sales: Ctx, warehouse: Ctx;
 const id = () => crypto.randomUUID();
 const unsent = { neverPushed: id(), rejected: id(), paymentVoided: id(), creditMemo: id() };
-const left = { pushed: id(), historical: id(), writtenOff: id(), paidInMgr: id(), creditOfPaidSale: id() };
+const left = {
+  pushed: id(), historical: id(), writtenOff: id(), paidInMgr: id(), voided: id(), deleted: id(),
+  creditOfPaidSale: id(), creditOfWrittenOffSale: id(), creditOfVoidedSale: id(), creditOfDeletedSale: id(),
+};
 
 beforeAll(async () => {
   const brewery = await makeBrewery();
@@ -26,7 +29,12 @@ beforeAll(async () => {
     { id: left.writtenOff, written_off_at: "2026-10-01T12:00:00Z", written_off_by: sales.userId, written_off_reason: "Uncollectable" },
     { id: unsent.paymentVoided },
     { id: left.paidInMgr },
+    { id: left.voided, qbo_sync_status: "pushed", qbo_invoice_id: "remote-voided", qbo_remote_state: "voided" },
+    { id: left.deleted, qbo_sync_status: "pushed", qbo_invoice_id: "remote-deleted", qbo_remote_state: "deleted" },
     { id: left.creditOfPaidSale, kind: "credit_memo" },
+    { id: left.creditOfWrittenOffSale, kind: "credit_memo" },
+    { id: left.creditOfVoidedSale, kind: "credit_memo" },
+    { id: left.creditOfDeletedSale, kind: "credit_memo" },
     { id: unsent.creditMemo, kind: "credit_memo" },
   ];
   await admin.from("invoices").insert(rows.map((row, i) => ({
@@ -36,9 +44,12 @@ beforeAll(async () => {
   const sale = async (invoiceId: string) => (await admin.from("invoice_lines").insert({
     brewery_id: brewery.id, invoice_id: invoiceId, sku_id: skuId, description: "Beer", qty: 2, unit_price_cents: 5000,
   }).select("id").single().throwOnError()).data!.id;
-  const paidLine = await sale(left.paidInMgr), unpaidLine = await sale(unsent.neverPushed);
   await sale(unsent.paymentVoided);
-  await admin.from("invoice_lines").insert([[left.creditOfPaidSale, paidLine], [unsent.creditMemo, unpaidLine]].map(([invoice_id, credited_invoice_line_id]) => ({
+  await admin.from("invoice_lines").insert([
+    [left.creditOfPaidSale, await sale(left.paidInMgr)], [left.creditOfWrittenOffSale, await sale(left.writtenOff)],
+    [left.creditOfVoidedSale, await sale(left.voided)], [left.creditOfDeletedSale, await sale(left.deleted)],
+    [unsent.creditMemo, await sale(unsent.neverPushed)],
+  ].map(([invoice_id, credited_invoice_line_id]) => ({
     brewery_id: brewery.id, invoice_id, credited_invoice_line_id, sku_id: skuId, description: "Return", qty: -1, unit_price_cents: 5000,
   }))).throwOnError();
   // Payments are written only by the payment commands, so the service role cannot insert them.

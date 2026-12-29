@@ -97,8 +97,9 @@ Before a new push, call `get_qbo_invoice_tax` with `invoiceId` and the same
   sending.
 
 A new push of a credit memo is refused while the sale it credits has an unvoided payment
-recorded in MGR, and `get_qbo_invoice_tax` returns the same refusal. A pending push of it can
-still be retried.
+recorded in MGR, or was written off, voided or deleted. `get_qbo_invoice_tax` returns the same
+refusal, and `get_invoice` reports the two cases as `creditedSalePaid` and `creditedSaleClosed`.
+A pending push of it can still be retried.
 
 What to do after a failed or changed push:
 
@@ -106,9 +107,9 @@ What to do after a failed or changed push:
 | --- | --- |
 | Uncertain | Reuse the original request. MGR checks the saved document before sending it again. A pending attempt cannot be redirected to another company. |
 | `qbo_sync_status: "push_failed"` in the connected company | Fix the rejection and send `newAttemptReason: "corrected"` with a new request ID. |
-| Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. |
+| Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. If the document was sent to this company before, MGR looks for that copy first. It links a matching copy, sends the document only if the copy was deleted, and otherwise returns `409 conflict` and leaves the push pending. |
 
-`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment. Connecting a different QuickBooks company resets every earlier invoice and credit memo, except historical ones, to never pushed, so each is listed again unless it is written off or has an MGR payment.
+`list_invoices` with `status: "unsent"` keeps the invoices and credit memos that still have to go to QuickBooks: never pushed, with a failed push, or with an unconfirmed push. It leaves out what `push_invoice_to_qbo` refuses: written-off and historical invoices, and any document with an unvoided payment recorded in MGR. A credit memo is also left out when the sale it credits has such a payment or was written off, voided or deleted. Connecting a different QuickBooks company resets every earlier invoice and credit memo, except historical ones, to never pushed, so each is listed again unless it is written off or has an MGR payment.
 
 ### QuickBooks payment sync
 
@@ -412,7 +413,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo
 
 | Field | Type | Required |
 | --- | --- | --- |

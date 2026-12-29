@@ -530,6 +530,11 @@ async function sessionAs(userId: string) {
 
 const refused = /payments for this invoice are recorded in MGR, so it is not sent to QuickBooks/;
 const creditRefused = /payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks/;
+const creditOfClosedSaleRefused = /the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks/;
+
+/** Admin writes the sale off through the real command. */
+const writeOff = async (f: Fixture) =>
+  runCommand("write_off_invoice", { invoiceId: f.invoiceId, reason: "Uncollectable" }, await makeStaffCtx(f.breweryId, "admin"));
 
 describe("start_qbo_push and local payments", () => {
   it.each(["deleted", "added"])("rechecks a credit %s during a definitively rejected invoice push", async change => {
@@ -605,36 +610,77 @@ describe("start_qbo_push and local payments", () => {
     expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
   });
 
-  it("resumes a credit memo's pending push when its sale already holds a payment", async () => {
+  it.each(["written off", "voided", "deleted"] as const)("refuses a credit memo while the sale it credits is %s", async state => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
+    const saleClosed = async () => (await runCommand("get_invoice", { invoiceId: memo.invoiceId }, f.sales) as { creditedSaleClosed: boolean }).creditedSaleClosed;
+    const setRemoteState = (qbo_remote_state: "live" | "voided" | "deleted") => admin.from("invoices")
+      .update({ qbo_sync_status: "pushed", qbo_invoice_id: "remote-sale", qbo_remote_state }).eq("id", f.invoiceId).throwOnError();
+    expect(await saleClosed()).toBe(false);
+    if (state === "written off") await writeOff(f);
+    else await setRemoteState(state);
+    expect(await saleClosed()).toBe(true);
+    expect((await startPush(memo)).error?.message).toMatch(creditOfClosedSaleRefused);
+    // The tax preview, which opens the confirmation, gives the same reason.
+    expect((await f.sales.db.rpc("start_qbo_push", {
+      p_brewery: f.breweryId, p_invoice: memo.invoiceId, p_new_attempt_reason: null as never, p_request_id: crypto.randomUUID(), p_preview: true,
+    })).error?.message).toMatch(creditOfClosedSaleRefused);
+    expect(sql(`select count(*) from public.qbo_pushes where invoice_id='${memo.invoiceId}'`, true)).toEqual(["0"]);
+    if (state === "written off") return; // A write-off is final.
+    await setRemoteState("live");
+    expect(await saleClosed()).toBe(false);
+    expect((await startPush(memo)).data).toMatchObject({ status: "pending" });
+  });
+
+  it("tells only the brewery's own Admin, Sales and Warehouse that a credited sale is closed, and lets Warehouse push nothing", async () => {
+    const f = await localInvoice();
+    await connectBooks(f);
+    const memoId = (await credit(f, 1)).invoice_id;
+    await writeOff(f);
+    const read = async (ctx: Ctx) => (await ctx.db.from("invoices").select("credited_sale_block").eq("id", memoId).throwOnError()).data;
+    for (const role of ["admin", "sales", "warehouse"] as const) {
+      expect(await read(await makeStaffCtx(f.breweryId, role)), role).toEqual([{ credited_sale_block: "closed" }]);
+    }
+    for (const role of ["brewer", "taproom"] as const) expect(await read(await makeStaffCtx(f.breweryId, role)), role).toEqual([]);
+    expect(await read((await localInvoice()).sales)).toEqual([]);
+    const warehouse = await makeStaffCtx(f.breweryId, "warehouse");
+    expect((await startPush({ ...f, invoiceId: memoId, sales: warehouse })).error?.message).toMatch(/permission denied/);
+  });
+
+  it.each(["holds a payment", "is written off"])("resumes a credit memo's pending push when its sale already %s", async state => {
     const f = await localInvoice();
     await connectBooks(f);
     const memo = { ...f, invoiceId: (await credit(f, 1)).invoice_id };
     const started = (await startPush(memo).throwOnError()).data!;
     // record_invoice_payment refuses this payment now; a row from before that rule is inserted directly.
-    pay(f, 5000);
+    if (state === "holds a payment") pay(f, 5000);
+    else await writeOff(f);
     // QuickBooks may already hold this credit, so the saved request must stay retryable.
     const resumed = await startPush(memo);
     expect(resumed.error).toBeNull();
     expect(resumed.data).toMatchObject({ pushId: started.pushId, status: "pending" });
   });
 
-  it("makes a credit memo push wait on a payment of its sale, then refuses it", async () => {
+  it.each([
+    ["payment", "select public.record_invoice_payment($1,$2,4000,'2026-10-20','check',null,$3)", creditRefused],
+    ["write-off", "select public.write_off_invoice($1,$2,'Uncollectable',$3)", creditOfClosedSaleRefused],
+  ] as const)("makes a credit memo push wait on a %s of its sale, then refuses it", async (_change, statement, message) => {
     const f = await localInvoice();
     await connectBooks(f);
     const memoId = (await credit(f, 1)).invoice_id;
-    const payer = await sessionAs(f.staffId);
+    const payer = await sessionAs((await makeStaffCtx(f.breweryId, "admin")).userId);
     const pusher = await sessionAs(f.staffId);
     let pushing: Promise<unknown> | undefined;
     try {
       await payer.client.query("begin");
-      await payer.client.query("select public.record_invoice_payment($1,$2,4000,'2026-10-20','check',null,$3)",
-        [f.breweryId, f.invoiceId, crypto.randomUUID()]);
+      await payer.client.query(statement, [f.breweryId, f.invoiceId, crypto.randomUUID()]);
       pushing = pusher.client.query("select public.start_qbo_push($1,$2,null,$3)", [f.breweryId, memoId, crypto.randomUUID()]);
       const settled = pushing.then(() => "started", (e: Error) => e.message);
       await expect.poll(() => sql(`select wait_event_type from pg_stat_activity where pid=${pusher.pid}`, true)[0], { timeout: 3000 })
         .toBe("Lock");
       await payer.client.query("commit");
-      expect(await settled).toMatch(creditRefused);
+      expect(await settled).toMatch(message);
     } finally {
       await payer.client.query("rollback").catch(() => undefined);
       if (pushing) await Promise.allSettled([pushing]);

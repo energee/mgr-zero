@@ -1,7 +1,7 @@
 // A credit memo's page offers a QuickBooks push only when start_qbo_push would
-// take it: not while the credited sale has an unvoided payment recorded in MGR.
-// The real page and get_invoice run over in-memory rows; the refusal itself is
-// covered against a database in tests/invoice-payments.test.ts.
+// take it: not while the credited sale is paid in MGR, written off, voided or deleted.
+// The real page and get_invoice run over in-memory rows; credited_sale_block and the
+// refusal itself are covered against a database in tests/invoice-payments.test.ts.
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -34,13 +34,15 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFoun
 import InvoiceDetailPage from "@/app/(app)/invoices/[id]/page";
 import { BreweryProvider } from "@/lib/brewery-provider";
 
-const SALE = "a0000000-0000-4000-8000-000000000001";
 const MEMO = "a0000000-0000-4000-8000-000000000002";
 
+const PAID = "Payments recorded in MGR for the credited sale", CLOSED = "The credited sale was written off, voided or deleted";
+
 it.each([
-  { payment: "unvoided", salePaidCents: 5000, offersPush: false },
-  { payment: "voided", salePaidCents: 0, offersPush: true },
-])("a credit memo whose sale has a $payment MGR payment offers the push: $offersPush", async ({ salePaidCents, offersPush }) => {
+  { block: "paid", reason: PAID },
+  { block: "closed", reason: CLOSED },
+  { block: null, reason: null },
+])("a credit memo whose sale is blocked as $block shows the reason instead of the push", async ({ block, reason }) => {
   const brewery_id = "brewery";
   const memoLine = { id: "memo-line", brewery_id, invoice_id: MEMO, kind: "sku", sku_id: "sku", qty: -1, unit_price_cents: 5000, amount_cents: -5000, description: "Hazy", credited_invoice_line_id: "sale-line", skus: null };
   Object.assign(tables, {
@@ -48,17 +50,15 @@ it.each([
       id: MEMO, brewery_id, kind: "credit_memo", invoice_no: 1042, customer_id: "customer", shipment_id: null, issued_on: "2026-12-01", due_on: null, paid_at: null, written_off_at: null,
       has_qbo_credit_push: false, qbo_invoice_id: null, qbo_sync_status: "pending", qbo_sync_error: null, qbo_remote_state: "live", qbo_total_cents: null, qbo_tax_cents: null,
       qbo_balance_cents: null, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, shipments: null,
-      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" },
+      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" }, credited_sale_block: block,
     }],
-    invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE }, memoLine],
     invoice_lines_with_returns: [memoLine],
-    // The memo itself never has a payment; its sale's total carries the unvoided sum.
-    invoice_totals: [{ invoice_id: SALE, brewery_id, local_paid_cents: salePaidCents, local_credit_cents: 5000 }, { invoice_id: MEMO, brewery_id, local_paid_cents: 0, local_credit_cents: 0 }],
+    invoice_totals: [{ invoice_id: MEMO, brewery_id, local_paid_cents: 0, local_credit_cents: 0 }],
     invoice_payments: [], invoice_questions: [], qbo_pushes: [],
     qbo_connections: [{ id: "connection", brewery_id, realm_id: "realm", state: "connected", qbo_beer_sales_item_id: "7" }],
   });
   const page = await InvoiceDetailPage({ params: Promise.resolve({ id: MEMO }) });
   const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "user" } as ComponentProps<typeof BreweryProvider>, page));
-  expect(html.includes(">Push to QuickBooks</button>")).toBe(offersPush);
-  expect(html.includes("Payments recorded in MGR for the credited sale")).toBe(!offersPush);
+  expect(html.includes(">Push to QuickBooks</button>")).toBe(reason === null);
+  expect([PAID, CLOSED].filter(text => html.includes(text))).toEqual(reason ? [reason] : []);
 });
