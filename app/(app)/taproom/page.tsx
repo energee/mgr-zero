@@ -5,7 +5,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
-import { countOutcome, savedLineDetail, worksheetOrder, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
+import { countOutcome, savedLineDetail, worksheetGroups, type TaproomCountSnapshot } from "@/lib/mgr/taproom-count-state";
 import { varianceReason } from "@/lib/mgr/taproom-variance-view";
 import { kegsOnTap, type TapInterval } from "@/lib/mgr/tap-board-state";
 import type { TaproomLineMovementType } from "@/lib/supabase/rpc-results";
@@ -19,7 +19,7 @@ export const metadata = { title: navTitle("/taproom") };
 
 type Location = { id: string; name: string; uses: string[] };
 type CountHeader = { id: string; root_id: string; effective_id: string; location_id: string; counted_on: string; observed_at: string; counted_by: string; created_at: string; prior_count_id: string | null; corrected_at: string | null; corrected_by: string | null; correction_reason: string | null; observations: number; movements: number; depleted_units: number; destroyed_units: number; excess_units: number };
-type ReceiptLine = { id: string; bin_id: string; bin_name: string | null; sku_id: string; sku_name: string | null; lot_id: string | null; lot_code: string | null; qty_before: number; qty_counted: number; excess_counted: number | null; movement_id: string | null; bbl: number | null; movement_type: TaproomLineMovementType };
+type ReceiptLine = { id: string; bin_id: string; bin_name: string | null; sku_id: string; sku_name: string | null; brand_id: string | null; brand_name: string | null; lot_id: string | null; lot_code: string | null; qty_before: number; qty_counted: number; excess_counted: number | null; movement_id: string | null; bbl: number | null; movement_type: TaproomLineMovementType };
 type Receipt = CountHeader & { correction_eligible: boolean; lines: ReceiptLine[] };
 const key = (binId: string, skuId: string, lotId: string | null) => `${binId}:${skuId}:${lotId ?? "untracked"}`;
 
@@ -66,7 +66,10 @@ export default async function TaproomPage({ searchParams }: { searchParams: Prom
       recorded: `Recorded by ${shownReceipt.counted_by === ctx.userId ? "you" : "staff"} at ${formatDateTime(shownReceipt.created_at, brewery.timeZone)}${shownReceipt.prior_count_id ? "" : `. ${varianceReason("missing_baseline")}.`}`,
       priorHref: shownReceipt.prior_count_id ? `/taproom?location=${location.id}&count=${shownReceipt.prior_count_id}#saved-count` : undefined,
       correction: shownReceipt.corrected_at ? `Corrected by ${shownReceipt.corrected_by === ctx.userId ? "you" : "Admin"} at ${formatDateTime(shownReceipt.corrected_at, brewery.timeZone)} · ${shownReceipt.correction_reason}` : undefined,
-      lines: worksheetOrder(shownReceipt.lines.map(line => ({ saved: line, skuName: line.sku_name ?? "Saved SKU", binName: line.bin_name ?? "Saved bin" }))).map(({ line: { saved: line }, row }) => {
+      lines: worksheetGroups(shownReceipt.lines.map(line => ({
+        saved: line, skuName: line.sku_name ?? "Saved SKU", binName: line.bin_name ?? "Saved bin",
+        brandId: line.brand_id ?? line.sku_id, brandName: line.brand_name ?? line.sku_name ?? "Saved SKU",
+      }))).flatMap(group => group.rows).map(({ line: { saved: line }, row }) => {
         const disposition = line.movement_type === "destruction" ? "destroyed" : "sold";
         return { key: line.id, name: line.sku_name ?? "Saved SKU",
           detail: savedLineDetail(line, row, { showBin: receiptBins > 1, showLotCode: !onlyRoles(roles, ["taproom"]) }),

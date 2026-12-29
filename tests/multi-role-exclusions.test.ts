@@ -96,19 +96,25 @@ function includesElement(value: unknown, type: unknown): boolean {
 
 describe("live page exclusion decisions", () => {
   it("orders saved count packages like the worksheet while retaining printed lot row numbers and effective quantities", async () => {
-    const line = (id: string, name: string, counted: number, movementType = "depletion") => ({
-      id, sku_id: id, sku_name: name, bin_id: "bin", bin_name: "Cold", lot_id: "lot", lot_code: "PRIVATE-LOT",
+    const line = (id: string, name: string, brandId: string, brandName: string, counted: number, movementType = "depletion") => ({
+      id, sku_id: id, sku_name: name, brand_id: brandId, brand_name: brandName,
+      bin_id: "bin", bin_name: "Cold", lot_id: "lot", lot_code: "PRIVATE-LOT",
       qty_before: 12, qty_counted: counted, excess_counted: null, movement_id: `movement-${id}`,
       movement_type: movementType, bbl: -.38709676,
     });
-    pageState.receiptLines = [line("pils-keg", "Pils · keg", 8), line("hazy-keg", "Hazy · keg", 10, "destruction"), line("hazy-case", "Hazy · case", 8)];
+    // Renaming a beer does not rename its old SKU, while a new package may use the new name.
+    pageState.receiptLines = [
+      line("lion-keg", "Lion · Keg", "lion", "Lion", 8),
+      line("masai-keg", "Masai Giraffe · Sixtel", "masai", "Masai Giraffe", 10, "destruction"),
+      line("masai-case", "Animal #31 · Case", "masai", "Masai Giraffe", 8),
+    ];
     const params = { searchParams: Promise.resolve({ location: "tap", count: "count" }) };
     const receipt = (await TaproomPage(params)).props.model.receipt;
-    expect(receipt.lines.map((row: { key: string }) => row.key)).toEqual(["hazy-case", "hazy-keg", "pils-keg"]);
-    expect(receipt.lines[0]).toMatchObject({ detail: "Worksheet row 3", recorded: 12, counted: 8, result: "4 sold · 0.39 bbl" });
-    expect(receipt.lines[1]).toMatchObject({ detail: "Worksheet row 2", result: "2 destroyed · 0.39 bbl" });
+    expect(receipt.lines.map((row: { key: string }) => row.key)).toEqual(["lion-keg", "masai-case", "masai-keg"]);
+    expect(receipt.lines[1]).toMatchObject({ detail: "Worksheet row 3", recorded: 12, counted: 8, result: "4 sold · 0.39 bbl" });
+    expect(receipt.lines[2]).toMatchObject({ detail: "Worksheet row 2", result: "2 destroyed · 0.39 bbl" });
     pageState.receiptLines[2] = { ...pageState.receiptLines[2], qty_counted: 11, bbl: -.09677419 };
-    expect((await TaproomPage(params)).props.model.receipt.lines[0]).toMatchObject({ counted: 11, result: "1 sold · 0.10 bbl" });
+    expect((await TaproomPage(params)).props.model.receipt.lines[1]).toMatchObject({ counted: 11, result: "1 sold · 0.10 bbl" });
   });
 
   it("mounts Search only when another held role permits it", async () => {
