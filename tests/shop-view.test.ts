@@ -320,9 +320,23 @@ describe("Shop Pre-order page", () => {
     expect(model.preOrder?.groups.map((g) => g.product)).toEqual(["Pils"]);
   });
 
-  it("names planned beers that are not released yet, and skips ones already open for pre-order", () => {
-    const model = shop([sku("1", "Pils", { releases: [batch] }), sku("2", "Stout")], [
+  it("keeps both planned Pils weeks until the first opens, then shows its offer and the next week", () => {
+    const weeks = [
       { brand_name: "Pils", planned_week: "2026-11-30", listed: true },
+      { brand_name: "Pils", planned_week: "2026-12-14", listed: true },
+    ];
+    const stock = sku("1", "Pils", { releases: [{ ...batch, fromBatch: false }] });
+    expect(shop([stock], weeks).preOrder?.planned.map(p => p.detail)).toEqual([
+      "Planned for the week of Nov 30 · not open for pre-order yet",
+      "Planned for the week of Dec 14 · not open for pre-order yet",
+    ]);
+    const model = shop([sku("1", "Pils", { releases: [batch] })], weeks.slice(1));
+    expect(model.preOrder?.groups.map(g => g.product)).toEqual(["Pils"]);
+    expect(model.preOrder?.planned.map(p => p.detail)).toEqual(["Planned for the week of Dec 14 · not open for pre-order yet"]);
+  });
+
+  it("distinguishes planned beers from beers not yet listed", () => {
+    const model = shop([sku("2", "Stout")], [
       { brand_name: "Stout", planned_week: "2026-12-07", listed: true },
       { brand_name: "Saison", planned_week: "2026-12-14", listed: false },
     ]);

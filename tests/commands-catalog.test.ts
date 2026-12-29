@@ -20,14 +20,15 @@ beforeAll(async () => {
 
 describe("catalog commands", () => {
   it("validates price-group Position before Postgres integer conversion (#1385)", async () => {
-    await expect(runCommand("upsert_price_group", { name: "Out of range", position: 99999999999 }, salesCtx))
+    await expect(runCommand("upsert_price_group", { name: "Out of range", position: 99999999999 }, adminCtx))
       .rejects.toMatchObject({ code: "invalid_input", status: 400 });
-    await expect(runCommand("upsert_price_group", { name: "Last position", position: 2_147_483_647 }, salesCtx))
+    await expect(runCommand("upsert_price_group", { name: "Last position", position: 2_147_483_647 }, adminCtx))
       .resolves.toMatchObject({ position: 2_147_483_647 });
   });
 
   it("creates catalog records through RPC-backed commands: brand, format, sku = brand × format", async () => {
-    const brand = await runCommand("upsert_brand", { name: "Command Lager", style: "Lager", abv: 5.1, priceGroupId: await seedPriceGroup(salesCtx.breweryId, "Standard", 1) }, salesCtx) as { id: string; style_id: string };
+    const brand = await runCommand("upsert_brand", { name: "Command Lager", style: "Lager", abv: 5.1 }, salesCtx) as { id: string; style_id: string };
+    await runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: await seedPriceGroup(salesCtx.breweryId, "Standard", 1) }, adminCtx);
     const fmt = await runCommand("upsert_format", { name: "16 oz can", basis: "packaged", packageType: "can", bblPerUnit: 0.004 }, salesCtx) as { id: string };
     const sku = await runCommand("create_sku", { brandId: brand.id, formatId: fmt.id }, salesCtx) as { id: string; name: string };
     const location = await runCommand("create_location", { name: "Command Warehouse", uses: ["warehouse"] }, adminCtx) as { id: string };
@@ -43,8 +44,8 @@ describe("catalog commands", () => {
     await expect(runCommand("create_location", { name: "Command Warehouse", uses: ["warehouse"] }, adminCtx))
       .rejects.toMatchObject({ status: 409, code: "conflict", message: "That name is already used. Choose a different name.", issues: [{ path: ["name"], code: "duplicate" }] });
     // a poured format is never a sku
-    const group = await runCommand("upsert_price_group", { name: `g-${crypto.randomUUID().slice(0, 8)}`, position: 99 }, salesCtx) as { id: string };
-    const pour = await runCommand("upsert_format", { name: "pint", basis: "poured", priceGroupId: group.id, ounces: 16 }, salesCtx) as { id: string };
+    const group = await runCommand("upsert_price_group", { name: `g-${crypto.randomUUID().slice(0, 8)}`, position: 99 }, adminCtx) as { id: string };
+    const pour = await runCommand("upsert_format", { name: "pint", basis: "poured", priceGroupId: group.id, ounces: 16 }, adminCtx) as { id: string };
     await expect(runCommand("create_sku", { brandId: brand.id, formatId: pour.id }, salesCtx)).rejects.toThrow(/packaged/);
     // upsert by id renames; the same style name reuses the style row
     const again = await runCommand("upsert_brand", { id: brand.id, name: "Command Lager", style: "Lager", abv: 5.2 }, salesCtx) as { style_id: string };
@@ -52,6 +53,48 @@ describe("catalog commands", () => {
     const brands = await runCommand("list_brands", {}, salesCtx) as { id: string; styles: { name: string } | null; skus: { id: string }[] }[];
     expect(brands.find((b) => b.id === brand.id)).toMatchObject({ styles: { name: "Lager" } });
     expect(brands.find((b) => b.id === brand.id)!.skus.map((s) => s.id)).toEqual([sku.id]);
+  });
+
+  it("keeps Sales edits unpriced or on the existing group and rejects pricing assignments through commands and raw RPCs", async () => {
+    const groupId = await seedPriceGroup(adminCtx.breweryId, `Assignment ${crypto.randomUUID()}`, 2);
+    const brand = await runCommand("upsert_brand", { name: "Sales unpriced" }, salesCtx) as { id: string };
+    await expect(runCommand("upsert_brand", { name: "Sales priced", priceGroupId: groupId }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    const manager = await makeStaffCtx(adminCtx.breweryId, "pricing_manager");
+    await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, manager)).resolves.toMatchObject({ price_group_id: groupId });
+    await expect(runCommand("upsert_brand", { id: brand.id, name: "Sales renamed", description: "Updated" }, salesCtx)).resolves.toMatchObject({ name: "Sales renamed", description: "Updated", price_group_id: groupId });
+    await expect(runCommand("upsert_brand", { id: brand.id, name: "Clear", priceGroupId: null }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    expect((await salesCtx.db.rpc("upsert_brand", {
+      p_brewery: salesCtx.breweryId, p_id: brand.id, p_name: "Raw clear", p_style: null, p_abv: null,
+      p_description: null, p_category: null, p_price_group: null, p_hops: null, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
+    expect((await salesCtx.db.rpc("set_brand_price_group", {
+      p_brewery: salesCtx.breweryId, p_brand: brand.id, p_price_group: null, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
+    await expect(runCommand("upsert_brand", { id: brand.id, name: "PM cannot edit" }, manager)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: null }, manager)).resolves.toMatchObject({ name: "Sales renamed", description: "Updated", price_group_id: null });
+    const foreign = await makeStaffCtx((await makeBrewery()).id);
+    const foreignGroup = await seedPriceGroup(foreign.breweryId, "Foreign assignment", 1);
+    await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: foreignGroup }, manager)).rejects.toBeTruthy();
+    await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, foreign)).rejects.toBeTruthy();
+  });
+
+  it("requires pricing authority for pour assignments but preserves Sales nonpricing edits and additive roles", async () => {
+    const groupId = await seedPriceGroup(adminCtx.breweryId, `Pour assignment ${crypto.randomUUID()}`, 3);
+    const input = { name: "Assignment pint", basis: "poured", priceGroupId: groupId, ounces: 16 };
+    await expect(runCommand("upsert_format", input, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    expect((await salesCtx.db.rpc("upsert_format", {
+      p_brewery: salesCtx.breweryId, p_id: null, p_name: "Raw assignment pint", p_basis: "poured",
+      p_package_type: null, p_keg_size: null, p_units_per_case: null, p_bbl_per_unit: null,
+      p_price_group: groupId, p_ounces: 16, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
+    const manager = await makeStaffCtx(adminCtx.breweryId, "pricing_manager");
+    await expect(runCommand("upsert_format", input, manager)).rejects.toMatchObject({ code: "permission_denied" });
+    const combined = await makeStaffCtx(adminCtx.breweryId, ["sales", "pricing_manager"]);
+    const pour = await runCommand("upsert_format", input, combined) as { id: string };
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
+    await expect(runCommand("upsert_format", { id: pour.id, name: "Clear pour group", basis: "packaged" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("delete_format", { formatId: pour.id }, manager)).rejects.toMatchObject({ code: "permission_denied" });
   });
 
   it("denies sales members admin-only location creation in the registry and raw RPC", async () => {

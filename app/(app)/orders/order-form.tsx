@@ -14,7 +14,7 @@ import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
 import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
 import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
-import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions } from "@/lib/order-form-rules";
+import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions, type SkuOption } from "@/lib/order-form-rules";
 
 export type CustomerOption = {
   id: string;
@@ -23,8 +23,7 @@ export type CustomerOption = {
   shipTos: { id: string; label: string; is_default?: boolean }[];
 };
 export type LocationOption = { id: string; name: string; kind: "warehouse" | "taproom" };
-export type SkuOption = { id: string; label: string };
-export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
+export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string; package_type: string } | null };
 
 const RESTORED = "Restored the order you had not saved.";
 const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again.";
@@ -45,6 +44,7 @@ export function OrderForm({
   customers,
   locations,
   skus,
+  fractional,
   timeZone,
   feedback,
   linkedCustomerId,
@@ -53,6 +53,7 @@ export function OrderForm({
   customers: CustomerOption[];
   locations: LocationOption[];
   skus: SkuOption[];
+  fractional: boolean;
   timeZone: string;
   feedback?: ReactNode;
   /** `?customerId=` from the link that opened New order; see initialOrderChoices. */
@@ -110,7 +111,7 @@ export function OrderForm({
   // picker offers only those SKUs once a customer is chosen.
   const channel = skuPickerChannel(kind, customer);
   const priced = useCommandQuery<SkuRow[]>("list_skus", { saleChannelId: channel }, channel !== undefined);
-  const skuOptions = channel === undefined ? skus : toSkuOptions(priced.data ?? []);
+  const skuOptions = channel === undefined ? skus : toSkuOptions(priced.data ?? [], fractional);
   // A cold channel read is not an empty list; retain inputs but block submission until it resolves.
   const skuOptionsReady = channel === undefined || priced.data !== undefined;
   const availableSkuIds = skuOptions.map(sku => sku.id);
@@ -118,8 +119,13 @@ export function OrderForm({
     error={priced.error} loading={!priced.data ? "Loading customer-priced SKUs" : undefined}
     paused={priced.isPaused} fetching={priced.isFetching} updatedAt={priced.dataUpdatedAt}
     retry={() => void priced.refetch()} />;
+  const orderLines = lines.map(line => {
+    const sku = skuOptions.find(sku => sku.id === line.skuId) ?? skus.find(sku => sku.id === line.skuId);
+    return { ...line, whole: sku?.whole, name: sku?.label ?? (line.skuId ? "Selected SKU" : ""),
+      skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined };
+  });
   const readiness = orderFormReadiness({
-    kind, customerId, shipToId, fromLocationId, toLocationId, lines, availableSkuIds,
+    kind, customerId, shipToId, fromLocationId, toLocationId, lines: orderLines, availableSkuIds, fractional,
     catalog: { customers: customers.length, locations: locations.length, skus: skus.length },
   });
   const blocked = !skuOptionsReady || !readiness.submittable;
@@ -201,9 +207,7 @@ export function OrderForm({
         shipTos, shipTosHref: customer ? sheetHref("/customers", "", CUSTOMER_SHEET_PARAM, customer.id) : undefined,
         sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
-        lines: lines.map(line => ({ ...line,
-          name: skuOptions.find(sku => sku.id === line.skuId)?.label ?? skus.find(sku => sku.id === line.skuId)?.label ?? (line.skuId ? "Selected SKU" : ""),
-          skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined })),
+        lines: orderLines,
       }} controls={{
         kind: kind => change({ kind }),
         customer: customerId => change({ customerId, shipToId: defaultShipToId(customers.find(customer => customer.id === customerId)?.shipTos ?? []) }),

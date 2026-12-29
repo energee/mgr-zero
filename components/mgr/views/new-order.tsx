@@ -92,7 +92,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
     };
   }, []);
   const touched = useTouchedLines(!controls.lineQty);
-  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty) }));
+  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty), whole: line.whole }));
   const lineErrors = entered.map((line, index): LineErrors => {
     if (!touched.shown(index)) return {};
     const repeated = repeatedSkuError(entered, index);
