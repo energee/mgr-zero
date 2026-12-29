@@ -1520,7 +1520,8 @@ Both costs take zero or more, with at most two decimal places; exponent notation
    - **Acquired** and **Retired** add kegs to or remove them from the fleet at that bin. No customer.
    - **Shipped** and **Returned** move empty kegs to or from a customer; the customer is required. Shipped names the bin they left from, Returned the bin they came back into. The fleet total does not change.
    - **Lost** removes kegs from the fleet. Without a customer they come out of that bin. Name the customer when they were lost out at a customer, and they come off that customer's balance instead (they already left the bin when shipped).
-   - **Found** adds kegs back to a bin and never names a customer: a keg found at a customer is a shipped keg.
+   - **Found** adds kegs back to a bin and never names a customer. A keg recorded as **Lost** at a customer that comes back is **Found**, in the bin where you put it; name the customer in the **Note**. Any other keg that comes back from a customer is **Returned**.
+   - If **Lost** was a mistake and the customer still has the keg, record **Found** at a bin, then **Shipped** from that bin to the customer. A keg you find at a customer that was never recorded there is **Shipped** too.
 3. Choose the location and bin (the first bin is preselected).
 4. Enter **Kegs**, a whole number of at least 1 without exponent notation, and an optional **Note**, which shows in Keg event history.
 5. Select **Record keg event**. **Still needed** beside it names anything missing, such as *Still needed: a location and a bin.*

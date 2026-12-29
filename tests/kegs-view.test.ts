@@ -99,6 +99,8 @@ describe("Keg fleet", () => {
 
   it("#974 Reason is a labeled select stating the chosen reason's effect, for each of the six manual reasons", () => {
     expect(Object.keys(REASON_EFFECT)).toEqual([...KEG_EVENT_REASONS]);
+    // Returned refuses a keg written off at a customer, so Found must claim it (#2815).
+    expect(REASON_EFFECT.found).toContain("including a lost keg a customer brings back");
     for (const reason of KEG_EVENT_REASONS) {
       const html = htmlOf(createElement(KegEventFields, { value: { ...kegEventValue, reason }, options: kegEventOptions, onChange: () => {} }));
       expect(html, reason).toMatch(/<label[^>]*for="keg-reason"[^>]*>Reason<\/label>/);

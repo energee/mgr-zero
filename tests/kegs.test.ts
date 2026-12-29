@@ -144,6 +144,24 @@ describe("customer keg balance", () => {
     expect([await page(1), await page(2), await page(3), await page(4)]).toEqual([[1, 2], [3, 4], [5], []]);
   });
 
+  it("#2815 a keg lost at a customer that comes back is Found, and every count is back where it started", async () => {
+    const pool = (await runCommand("create_keg_pool", { name: "Came back", kind: "owned" }, ctx)) as { id: string };
+    const { customerId } = await seedCustomer(b.id, { name: "Harbor Room" });
+    const k = { poolId: pool.id, kegSize: "half_bbl", locationId: storage.id, binId: storage.binId };
+    await event({ ...k, qty: 10, reason: "acquired" });
+    await event({ ...k, qty: 3, reason: "shipped", customerId });
+    await event({ ...k, qty: 1, reason: "lost", customerId });
+    await expect(event({ ...k, qty: 3, reason: "returned", customerId })).rejects.toMatchObject({ code: "bad_request", status: 400 });
+    await event({ ...k, qty: 2, reason: "returned", customerId });
+    await event({ ...k, qty: 1, reason: "found" });
+
+    expect(await runCommand("get_customer_keg_balance", { customerId }, ctx)).toMatchObject({ kegs_out: 0 });
+    const fleet = (await runCommand("get_keg_fleet", {}, ctx)) as { rows: { pool_id: string; qty: number }[] };
+    expect(fleet.rows.find((r) => r.pool_id === pool.id)?.qty).toBe(10);
+    const { data: total } = await admin.from("keg_fleet_totals").select("qty").eq("pool_id", pool.id).single().throwOnError();
+    expect(Number(total!.qty)).toBe(10);
+  });
+
   it("#2751 history names the location and bin of each event, so the two halves of a bin move differ", async () => {
     const pool = (await runCommand("create_keg_pool", { name: "Moved", kind: "owned" }, ctx)) as { id: string };
     const { data: walkIn } = await admin.from("bins").insert({ brewery_id: b.id, location_id: storage.id, name: "Rack 9" }).select("id").single().throwOnError();
