@@ -579,12 +579,12 @@ async function creditedSalePaid(ctx: Ctx, creditedLineIds: string[]) {
 }
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, the brewery's name and the address it prints on invoices, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. creditedSalePaid is true on a credit memo whose sale has an unvoided payment recorded in MGR, which blocks a new QuickBooks push of the memo",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
-      unwrap(ctx.db.from("invoices").select("*, has_qbo_credit_push, customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("invoices").select("*, has_qbo_credit_push, breweries(name, invoice_address), customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
       completeRows("Invoice lines", start => ctx.db.from("invoice_lines_with_returns").select("*, skus(name, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),

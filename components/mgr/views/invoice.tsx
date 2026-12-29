@@ -5,8 +5,9 @@
 // recorded in MGR (#1045), QuickBooks and accounting, buyer questions, and
 // Return in a closing section. RecordPaymentView and VoidPaymentView are the
 // payment sheets' bodies, used by payment-form.tsx. The page passes authorized
-// actions and uses null to suppress unavailable ones. On paper only the heading,
-// facts, price summary and lines are left; every staff section is print:hidden,
+// actions and uses null to suppress unavailable ones. On paper the brewery's
+// name and invoice address come first, which the screen leaves out, then only the
+// heading, facts, price summary and lines; every staff section is print:hidden,
 // and data-print-document makes it dark text on white (app/globals.css, #2531).
 import { plural } from "@/lib/mgr/plural";
 import type { ReactNode } from "react";
@@ -123,6 +124,10 @@ export function InvoiceView({
   const openCount = model.questions.filter((q) => !q.answered).length;
   return (
     <div data-print-document className="flex flex-col gap-6 [overflow-wrap:anywhere]">
+      <div className="hidden print:block">
+        <p className="text-xl font-semibold">{model.letterhead.name}</p>
+        {model.letterhead.address ? <p className="mt-1 text-sm whitespace-pre-line">{model.letterhead.address}</p> : null}
+      </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:gap-8">
         <div className="min-w-0">
           {/* Not a <header>: app/globals.css hides those in print. */}

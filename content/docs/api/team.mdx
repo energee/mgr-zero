@@ -302,7 +302,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, the address printed on invoices, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -1242,7 +1242,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue (omit to keep the current value)
+Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, the address printed under the name on invoices and credit memos (omit to keep the current one; empty clears it), and how many hours until a fermentation reading is overdue (omit to keep the current value)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -1250,6 +1250,7 @@ Edit the brewery's basics from Settings (admin): name, timezone, TTB registry nu
 | `timezone` | string | yes |
 | `ttbRegistryNo` | string | no |
 | `customerPhone` | string | no |
+| `invoiceAddress` | string | no |
 | `readingDueHours` | integer | no |
 
 ```bash

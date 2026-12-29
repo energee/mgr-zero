@@ -13,6 +13,7 @@ import { GRAVITY_UNITS, type GravityUnit } from "@/lib/mgr/gravity-unit";
 import { KEG_SIZES } from "@/lib/mgr/enums";
 import { chatModelFromSettings, DEFAULT_CHAT_MODEL, MODEL_ID } from "@/lib/chat/models";
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
+import { INVOICE_ADDRESS_MAX } from "@/lib/mgr/settings-view";
 
 defineQuery({
   name: "get_gravity_unit",
@@ -120,29 +121,30 @@ defineCommand({
 
 const readingDueHours = z.number().int().min(1).max(168);
 const gatewayModel = z.string().trim().min(3).max(200).regex(MODEL_ID);
-const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, fractional_order_quantities, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents, label_vendor:vendors!breweries_label_vendor_id_id_fkey(id, name)";
+const BREWERY_COLUMNS = "id, name, timezone, ttb_registry_no, customer_phone, invoice_address, fermentation_reading_due_hours, days_to_package, gravity_unit, portal_fulfillment_location_id, books_opened_on, agents_enabled, fractional_order_quantities, release_open_pct, release_order_by_days, release_cap_lift_days, release_digest_dow, release_share_window_days, release_stock_multiplier, release_max_share_pct, pallet_rules, label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents, label_vendor:vendors!breweries_label_vendor_id_id_fkey(id, name)";
 
 defineQuery({
   name: "get_brewery",
-  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents",
+  description: "The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, the address printed on invoices, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents",
   input: z.object({}), roles: ["admin", "sales", "warehouse", "brewer"],
   handler: (ctx) => unwrap(ctx.db.from("breweries").select(BREWERY_COLUMNS).eq("id", ctx.breweryId).single()),
 });
 
 defineCommand({
   name: "update_brewery",
-  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue (omit to keep the current value)",
+  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, the address printed under the name on invoices and credit memos (omit to keep the current one; empty clears it), and how many hours until a fermentation reading is overdue (omit to keep the current value)",
   compensation: "Reverse with update_brewery and the previous values; after the first filing the timezone cannot change.",
   roles: ["admin"],
   input: z.object({
     name: z.string().trim().min(1).describe("The brewery's name"), timezone: z.string().trim().min(1),
     ttbRegistryNo: z.string().trim().optional(), customerPhone: phone.optional(),
+    invoiceAddress: z.string().trim().max(INVOICE_ADDRESS_MAX).optional(),
     readingDueHours: readingDueHours.optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_brewery", {
     p_brewery: ctx.breweryId, p_name: i.name, p_timezone: i.timezone, p_ttb_registry_no: i.ttbRegistryNo || null,
     p_customer_phone: i.customerPhone || null, p_reading_due_hours: (i.readingDueHours ?? null) as number, // null keeps the saved hours
-    p_request_id: execution.requestId,
+    p_request_id: execution.requestId, p_invoice_address: i.invoiceAddress, // left out keeps the saved address; "" clears it
   })),
 });
 

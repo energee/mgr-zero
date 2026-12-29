@@ -79,6 +79,40 @@ describe("brewery settings (Program 10 task 4)", () => {
       .toMatchObject({ name: "Kept hours", fermentation_reading_due_hours: 48 });
   });
 
+  it("update_brewery saves the invoice address with its line breaks, keeps it when sent none, and clears it when sent empty", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    const basics = { name: "Letterhead", timezone: "America/New_York" };
+    const saved = async () => ((await runCommand("get_brewery", {}, owner)) as { invoice_address: string | null }).invoice_address;
+    expect(await saved()).toBeNull();
+    await runCommand("update_brewery", { ...basics, invoiceAddress: "  12 Harbor Street\nPittsburgh, PA 15201\n" }, owner);
+    expect(await saved()).toBe("12 Harbor Street\nPittsburgh, PA 15201");
+    await runCommand("update_brewery", basics, owner);
+    expect(await saved()).toBe("12 Harbor Street\nPittsburgh, PA 15201");
+    await runCommand("update_brewery", { ...basics, invoiceAddress: "" }, owner);
+    expect(await saved()).toBeNull();
+  });
+
+  it("caps the invoice address at 300 characters in the command and in the database", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    const basics = { name: "Letterhead", timezone: "America/New_York" };
+    await runCommand("update_brewery", { ...basics, invoiceAddress: "a".repeat(300) }, owner);
+    await expect(runCommand("update_brewery", { ...basics, invoiceAddress: "a".repeat(301) }, owner)).rejects.toThrow();
+    const direct = await owner.db.rpc("update_brewery", {
+      p_brewery: owner.breweryId, p_name: basics.name, p_timezone: basics.timezone, p_ttb_registry_no: null as unknown as string,
+      p_customer_phone: null as unknown as string, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(), p_invoice_address: "a".repeat(301),
+    });
+    expect(direct.error?.code).toBe("23514");
+  });
+
+  it("refuses a replayed update_brewery whose invoice address differs", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const input = { name: "Letterhead", timezone: "America/New_York", invoiceAddress: "12 Harbor Street" };
+    const saved = await runCommand("update_brewery", input, owner, execution);
+    expect(await runCommand("update_brewery", input, owner, execution)).toEqual(saved);
+    await expect(runCommand("update_brewery", { ...input, invoiceAddress: "14 Harbor Street" }, owner, execution)).rejects.toThrow(/different payload/);
+  });
+
   it("stores one brewery-wide AI model and exposes it to staff", async () => {
     expect(await runCommand("get_brewery_ai_model", {}, brewerCtx)).toEqual({ model: "minimax/minimax-m3.1-flash" });
     await expect(runCommand("set_brewery_ai_model", { model: "openai/gpt-5.4" }, brewerCtx)).rejects.toThrow(/permission denied/);

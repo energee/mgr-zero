@@ -167,7 +167,7 @@ const withHelp = (name: ReactNode, help: ReactNode, className?: string) =>
   help ? <div data-help className={cn("flex items-center gap-1", className)}>{name}{help}</div> : name;
 
 /** A field's label, and the ⓘ for its `help`. */
-const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
+export const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
   withHelp(<FieldLabel {...attributes}>{label}</FieldLabel>, help && E.help(help, `About ${label}`));
 
 /** The empty note under a picker, outside the control, so a disabled or
