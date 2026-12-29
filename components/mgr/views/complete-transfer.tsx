@@ -38,10 +38,10 @@ export function CompleteTransferView({
         <Fragment key={line.key}>{E.row(line.name, `move / picked · ${line.detail}`, <OrderQuantity label={`${line.name} transfer quantity`} value={quantities?.[line.key] ?? line.qty} max={line.picked} step="0.01" required onChange={onQuantity && (value => onQuantity(line.key, value))} />, line.tone ?? "")}</Fragment>
       ))}
       {E.tape((tape ?? model.tape).map(([label, volume], index) => [label, <span key={index} className="whitespace-nowrap">{volume}</span>]))}
-      {E.info("No invoice: this is an internal move.")}
       {sources}
       {messages}
       {E.sp()}
+      {E.info("Moves the beer now. This cannot be undone.")}
       {footer !== undefined ? footer : E.pin(<IrreversibleSubmit label="Complete transfer" reason={reason} submitting={submitting} busy="Completing…" />)}
     </>
   );

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AtpWarnings } from "../app/(app)/orders/[id]/atp-warnings";
 import { ConfirmOrderView } from "../components/mgr/views/confirm-order";
+import { CompleteTransferView } from "../components/mgr/views/complete-transfer";
 import { PutBackView } from "../components/mgr/views/put-back";
 import { orderPickedRestock, orderPickedRestockPutBack, orderSubmittedRidgeline, orderTransferComplete } from "./fixtures/orders";
 import { toCompleteTransferViewProps } from "../lib/mgr/complete-transfer-view";
@@ -184,6 +185,18 @@ describe("Confirm order view loop", () => {
 });
 
 describe("Complete transfer view loop", () => {
+  it("puts the one irreversible warning after the sources and before Complete transfer (#2482)", () => {
+    const html = renderToStaticMarkup(createElement(CompleteTransferView, {
+      model: toCompleteTransferViewProps(orderTransferComplete),
+      sources: createElement("div", null, "Source choices"),
+    }));
+    const warning = "Moves the beer now. This cannot be undone.";
+    expect(html.split(warning)).toHaveLength(2);
+    expect(html.indexOf("Source choices")).toBeLessThan(html.indexOf(warning));
+    expect(html.indexOf(warning)).toBeLessThan(html.indexOf('data-variant="irreversible"'));
+    expect(html).not.toContain("No invoice:");
+  });
+
   it("maps the shared fixture through the adapter", () => {
     const model = toCompleteTransferViewProps(orderTransferComplete);
     expect(model.backTo).toBe("ORD-0088");

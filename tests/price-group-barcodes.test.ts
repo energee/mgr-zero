@@ -11,12 +11,13 @@ type Ctx = Awaited<ReturnType<typeof makeStaffCtx>>;
 let breweryId: string;
 let owner: Ctx;
 let sales: Ctx;
+let pricing: Ctx;
 let brewer: Ctx;
 let group: string;
 let can: string;
 
 const once = (requestId: string) => ({ requestId, correlationId: requestId });
-const set = (input: Record<string, unknown>, ctx: Ctx = sales, exec?: ReturnType<typeof once>) =>
+const set = (input: Record<string, unknown>, ctx: Ctx = pricing, exec?: ReturnType<typeof once>) =>
   runCommand("set_price_group_barcode", { priceGroupId: group, formatId: can, ...input }, ctx, exec);
 const stored = async () => (await admin.from("price_group_barcodes").select("upc").eq("price_group_id", group).eq("format_id", can)).data ?? [];
 
@@ -24,6 +25,7 @@ beforeAll(async () => {
   breweryId = (await makeBrewery()).id;
   owner = await makeStaffCtx(breweryId, "admin");
   sales = await makeStaffCtx(breweryId, "sales");
+  pricing = await makeStaffCtx(breweryId, "pricing_manager");
   brewer = await makeStaffCtx(breweryId, "brewer");
   group = await seedPriceGroup(breweryId, "Tier 1", 1);
   can = (await seedCatalog(breweryId, { product: "Alma", sku: "Alma case", packageType: "can", priceGroupId: group })).formatId;
@@ -57,8 +59,8 @@ describe("set_price_group_barcode", () => {
 
   it("replays a request", async () => {
     const id = crypto.randomUUID();
-    const first = await set({ upc: "860009737631" }, sales, once(id));
-    expect(await set({ upc: "860009737631" }, sales, once(id))).toEqual(first);
+    const first = await set({ upc: "860009737631" }, pricing, once(id));
+    expect(await set({ upc: "860009737631" }, pricing, once(id))).toEqual(first);
   });
 });
 

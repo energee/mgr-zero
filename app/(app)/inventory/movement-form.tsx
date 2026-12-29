@@ -27,7 +27,7 @@ import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { Button } from "@/components/ui/button";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { RecordMovementView, type RecordMovementViewModel } from "@/components/mgr/views/record-movement";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -221,7 +221,7 @@ export function MovementForm({
 
   return (
     <CommandForm open={movementOpen} onOpenChange={changeOpen} title="Record movement" trigger={<Button size="sm">Record movement</Button>}>
-        <form onSubmit={e => { if (!fields) { e.preventDefault(); return; } void form.submit(e); }} className="flex flex-col gap-4">
+        <form onKeyDown={stopEnterSubmit} onSubmit={e => { if (!fields) { e.preventDefault(); return; } void form.submit(e); }} className="flex flex-col gap-4">
           <RecordMovementView
             model={movementModel}
             controls={{
