@@ -22,17 +22,25 @@ describe("portal continuity", () => {
     const lines = [{ skuId: "pils", qty: 4 }, { skuId: "ipa", qty: 1 }, { skuId: "stout", qty: 2 }];
     // Stout was taken out of the cart, so it does not go back on the pre-order it was on; Pils is still on one.
     const once = addReorder({ qty: { pils: "1", ipa: "3", stout: "0", keg: "1" }, offers: { pils: "release-1", stout: "release-2" } }, lines);
-    expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5 });
+    expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5, skipped: [] });
     expect(addReorder(once, lines)).toEqual({ ...once, added: 0 });
     // A quantity still being corrected stays for the buyer to fix.
-    for (const typed of ["x", "1.5"]) expect(addReorder({ qty: { pils: typed }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: typed }, added: 0 });
+    for (const typed of ["x", "1.5"]) expect(addReorder({ qty: { pils: typed }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: typed }, added: 0, skipped: ["pils"] });
     // A cleared box orders none.
     expect(addReorder({ qty: { pils: "" }, offers: {} }, [lines[0]])).toMatchObject({ qty: { pils: "4" }, added: 4 });
   });
-  it("does not say everything is in the cart when some of the order can no longer be ordered (#2515)", () => {
+  it("skips an old quantity the portal cannot order, and leaves the cart's own line alone (#2515)", () => {
+    const lines = [{ skuId: "pils", qty: 2.5 }, { skuId: "ipa", qty: 1200 }, { skuId: "stout", qty: 3 }];
+    expect(addReorder({ qty: { pils: "2" }, offers: { pils: "release-1" } }, lines))
+      .toEqual({ qty: { pils: "2", stout: "3" }, offers: { pils: "release-1" }, added: 3, skipped: ["pils", "ipa"] });
+  });
+  it("says everything is in the cart only when it is (#2515)", () => {
     const reorder = { orderNo: "ORD-0005", lines: [{}], removed: [] as string[] };
-    expect(reorderNotice(reorder, 0)).toBe("Everything from ORD-0005 is already in your cart.");
-    expect(reorderNotice({ ...reorder, removed: ["Old lager"] }, 0)).toBe("Everything you can still order from ORD-0005 is already in your cart.");
+    expect(reorderNotice(reorder, { added: 0, skipped: [] })).toBe("Everything from ORD-0005 is already in your cart.");
+    expect(reorderNotice({ ...reorder, removed: ["Old lager"] }, { added: 0, skipped: [] })).toBe("Everything you can still order from ORD-0005 is already in your cart.");
+    // The cart names what was skipped, so there is nothing else to say.
+    expect(reorderNotice(reorder, { added: 0, skipped: ["pils"] })).toBeNull();
+    expect(reorderNotice(reorder, { added: 2, skipped: ["pils"] })).toBe("Added 2 items from ORD-0005.");
   });
   it("gives a draft a new version when its order changes, not when something on it is renamed (#2515)", () => {
     const line = { sku_id: id, qty_ordered: 2, release_id: null, skus: { name: "Pils" } };
