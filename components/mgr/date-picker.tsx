@@ -66,7 +66,7 @@ export function DatePicker({ label, help, defaultValue = "", value, onChange, di
           </Button>
         </PopoverTrigger>
         <PopoverContent className="max-h-(--radix-popover-content-available-height) w-auto overflow-y-auto p-0" align="end">
-          <Calendar mode="single" selected={date} onSelect={selectDate} defaultMonth={date} disabled={maxDate && { after: maxDate }} />
+          <Calendar autoFocus mode="single" selected={date} onSelect={selectDate} defaultMonth={date} disabled={maxDate && { after: maxDate }} />
         </PopoverContent>
       </Popover>
       {(required || name) && <input type="date" aria-hidden="true" className="sr-only" tabIndex={-1} name={name} required={required} disabled={disabled} max={max} value={isoDate} onInvalid={event => { event.preventDefault(); document.getElementById(triggerId)?.focus(); setOpen(true); }} onChange={event => selectDate(parseISODate(event.target.value))} />}

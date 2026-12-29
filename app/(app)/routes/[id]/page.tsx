@@ -24,7 +24,7 @@ const getRouteData = cache(async function getRouteData(id: string) {
   if (!isUuid(id)) notFound();
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const list = await orNotFound(runCommand("list_routes", { id }, ctx)) as RouteList;
+  const list = await orNotFound(runCommand("list_routes", { id }, ctx, "this route")) as RouteList;
   const route = list.routes[0];
   if (!route) notFound();
   return { brewery, ctx, list, route };

@@ -87,7 +87,7 @@ const getBatchPageData = cache(async function getBatchPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // Confirm the batch exists before its dependent RPCs can fail independently.
-  const day = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx)) as {
+  const day = await orNotFound(runCommand("get_brew_day", { batchId: id }, ctx, "this batch")) as {
     batch: Batch; occupancy: Occupancy | null; startedFrom: StartedFrom | null; writeOffBbl: number | null;
     packagedBbl: number | null; packagingBrandIds: string[]; lossHistory: BatchLossHistory | null;
   };

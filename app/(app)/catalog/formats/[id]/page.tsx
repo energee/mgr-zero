@@ -34,7 +34,7 @@ type Detail = {
 const getFormatPageData = cache(async function getFormatPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_format_composition", { formatId: id }, ctx)) as Detail;
+  const data = await orNotFound(runCommand("get_format_composition", { formatId: id }, ctx, "this format")) as Detail;
   const { basis, name, price_groups } = data.format;
   return { ctx, data, title: basis === "poured" ? `${price_groups?.name ?? "Price group"} · ${name}` : name };
 });
