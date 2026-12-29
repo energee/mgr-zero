@@ -5,7 +5,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FocusEventHandler, type ReactNode } from "react";
-import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
+import { describedBy, E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { SearchPick } from "@/components/mgr/search-pick";
@@ -27,10 +27,9 @@ export type NewOrderControls = {
   saveAndSubmit?: () => void;
 };
 
-function OrderPick({ label, value, options, onChange, empty }: { label: string; value: string; options: OrderOption[]; onChange?: (value: string) => void; empty?: PickEmpty }) {
-  // The id ties the label, and an empty note, to the trigger.
+function OrderPick({ label, value, options, onChange }: { label: string; value: string; options: OrderOption[]; onChange?: (value: string) => void }) {
   const id = useId();
-  return E.pick(label, value, options.map(option => typeof option === "string" ? option : { value: option.id, label: option.label }), { id, onChange, placeholder: label, empty });
+  return E.pick(label, value, options.map(option => typeof option === "string" ? option : { value: option.id, label: option.label }), { id, onChange, placeholder: label });
 }
 
 // The adapter supplies options and request feedback. SearchPick keeps pending
