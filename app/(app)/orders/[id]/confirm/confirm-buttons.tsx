@@ -37,7 +37,8 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
   const model = toConfirmOrderViewProps({
     ...snapshot,
     order: warnings ? { ...snapshot.order, status: "confirmed" } : snapshot.order,
-    lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: Number(qtys[l.id]) })),
+    // Keep invalid notation invalid after conversion (Number("1e2") is 100).
+    lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: edit.qtyErrors[l.id] ? NaN : Number(qtys[l.id]) })),
   });
   let footer: ReactNode;
   if (warnings) footer = (
