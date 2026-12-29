@@ -1,4 +1,5 @@
 import { isoDate } from "@/lib/commands/registry";
+import { canRetireCommandFailure } from "@/lib/commands/failure";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isUuid } from "@/lib/uuid";
 // lib/portal-cart.ts — pure decisions behind the portal cart's Save draft /
@@ -137,7 +138,7 @@ export function clearWorkingCart(storage: CartStorage, scope: PortalScope) {
  *  those lines drop it, as a draft's do (reconcilePortalOrder), and then order
  *  from what the catalog offers now. A line with no quantity orders nothing, so
  *  it drops the release without being named. */
-export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now: number) {
+export function restoreWorkingCart(storage: CartStorage, scope: PortalScope, items: { skuId: string; releases?: { releaseId: string }[] }[], shipTos: { id: string; is_default?: boolean }[], now = Date.now()) {
   let saved;
   try {
     const raw = storage().getItem(workingCartKey(scope));
@@ -197,6 +198,18 @@ export function reconcilePortalOrder(saved: PortalSavedOrder, items: { skuId: st
       lines: kept.map(l => ({ skuId: l.sku_id, qty: Number(l.qty_ordered), ...(!reorder && l.release_id && offered(l) ? { releaseId: l.release_id } : {}) })),
     },
   };
+}
+
+// portal_submit_quote replays a committed request before checking the quote.
+// These refusals therefore prove even an earlier uncertain send made no order.
+export function canRetirePortalFailure(command: PortalAttempt["command"] | undefined, status: number, retrying: boolean, code: string | undefined, message: string) {
+  const refusedBeforeOrdering = command === "portal_submit_quote"
+    && ((status === 400 && code === "bad_request")
+      || (status === 409 && code === "conflict" && (
+        message === "quote expired; review the order again"
+        || message === "order details changed; review the current quote again"
+      )));
+  return refusedBeforeOrdering || canRetireCommandFailure(status, retrying, code);
 }
 
 /** Explicit retry only. Each stage is durable before transport; a lost submit
