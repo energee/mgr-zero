@@ -85,7 +85,7 @@ export type ShopSnapshot = {
   requestedDate: string;
   source: { name: string };
   catalog: ShopCatalogItem[];
-  /** portal_schedule rows: planned batches as brand and week. One whose brand has no planned-batch release yet is named under Pre-order as not open. */
+  /** portal_schedule returns one notice per brand and week with a batch not yet open to this buyer. */
   planned?: { brand_name: string; planned_week: string; listed: boolean }[];
   /** portal_brands: the buyer's brands with sell-sheet fields and label, matched to a heading by brand name (unique per brewery). */
   brands?: PortalBrand[];
@@ -573,8 +573,7 @@ export function toShopViewProps({
       ...(left == null ? {} : limitLine(left, until)),
     };
   });
-  const open = new Set(preOrderGroups.map((g) => g.product));
-  const notOpen = planned.filter((p) => !open.has(p.brand_name)).map((p) => ({
+  const notOpen = planned.map((p) => ({
     key: `${p.brand_name}-${p.planned_week}`, title: p.brand_name,
     detail: `Planned for the week of ${formatMonthDay(p.planned_week)} · ${p.listed ? "not open for pre-order yet" : "not yet listed"}`,
   }));
