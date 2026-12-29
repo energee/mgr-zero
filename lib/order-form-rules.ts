@@ -74,7 +74,7 @@ function lineQtyError(qty: string, n: number, otherwise: string): string {
  *  how many rows the form has: with more than one, removing the row is an option. */
 export function orderLineError(line: OrderLine, index: number, count: number): LineErrors {
   if (isBlankLine(line)) return {};
-  if (line.whole && isInOrderRange(line.qty) && !Number.isInteger(Number(line.qty))) return { qty: `Enter whole ${line.whole}.` };
+  if (line.whole && isInOrderRange(line.qty) && !Number.isInteger(Number(line.qty))) return { qty: `Line ${index + 1}: Enter whole ${line.whole}.` };
   const remove = count > 1 ? ", or remove the line" : "";
   return {
     ...(line.skuId ? {} : { sku: `Line ${index + 1}: select a SKU${remove}.` }),
@@ -82,7 +82,7 @@ export function orderLineError(line: OrderLine, index: number, count: number): L
   };
 }
 
-/** Every row's corrections as one list, for readiness checks; shared by order and transfer rows. */
+/** Every row's corrections as one list for New transfer readiness. */
 export function orderLineErrors(lines: { skuId: string; qty: string }[]): string[] {
   return lines.flatMap((line, index) => Object.values(orderLineError(line, index, lines.length)));
 }
@@ -118,10 +118,14 @@ export function isUnavailableSku(skuId: string, availableSkuIds: string[]): bool
  *  submitReason. A blank line is ignored. Shared by New order and Edit draft. */
 export function orderLineNeeds(lines: OrderLine[], availableSkuIds?: string[], fractional?: boolean): string[] {
   const needs: string[] = [];
-  const index = lines.findIndex(line => !isBlankLine(line) && !isCompleteLine(line));
-  const whole = lines[index]?.whole;
-  if (whole) needs.push(`a positive quantity in whole ${whole} on line ${index + 1}`);
-  else if (index !== -1 || lines.every(isBlankLine)) needs.push(fractional === false
+  let incomplete = lines.every(isBlankLine);
+  lines.forEach((line, index) => {
+    if (isBlankLine(line) || isCompleteLine(line)) return;
+    if (line.whole) needs.push(`a positive quantity in whole ${line.whole} on line ${index + 1}`);
+    else incomplete = true;
+  });
+  if (incomplete && needs.length) needs.push("a SKU and a valid quantity on every other started line");
+  else if (incomplete) needs.push(fractional === false
     ? "a SKU with a positive whole quantity on each line"
     : "a SKU with a quantity above zero (at most two decimals) on each line");
   if (lines.some((_, index) => repeatedSkuError(lines, index))) needs.push("each SKU on only one line");

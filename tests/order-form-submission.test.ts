@@ -46,14 +46,14 @@ beforeEach(() => {
   return () => { vi.unstubAllGlobals(); };
 });
 const complete = { skuId: "sku-1", qty: "12" };
-function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string } = {}, state?: unknown) {
+function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string; fractional?: boolean } = {}, state?: unknown) {
   harness.values = [state ?? { notice: null, order: {
     kind, customerId: "customer", shipToId: "dock", fromLocationId: "source", toLocationId: typed.to ?? "", requestedShipDate: "",
     poNumber: typed.po ?? "", pickup: false, lines, note: typed.note ?? "",
   } }, harness.unsubmitted];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
-  try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: true,
+  try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: typed.fractional ?? true,
     customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }] }],
     locations: [{ id: "source", name: "Warehouse", kind: "warehouse" }],
     skus: emptyCatalog ? [] : [{ id: "sku-1", label: "One" }, { id: "sku-2", label: "Two" }],
@@ -90,6 +90,16 @@ it("asks to complete the only row without offering nonexistent clearing or Remov
   expect(html).not.toContain('clear the line');
   expect(html).not.toContain('remove the line');
   expect(html).not.toContain(">Remove<");
+});
+
+it("blocks both actions for a priced case fraction when the brewery requires whole units", async () => {
+  const caseOrder = (qty: string) => render([{ skuId: "sku-2", qty }], "wholesale", false, { fractional: false });
+  const form = caseOrder("1.5");
+  expect(form.props.children.props.reason).toContain("whole units");
+  await form.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  await form.props.children.props.controls.saveAndSubmit();
+  expect(harness.sent).toEqual([]);
+  expect(caseOrder("2").props.children.props.reason).toBeNull();
 });
 
 it("sends neither save command after switching from a fractional case to a keg", async () => {

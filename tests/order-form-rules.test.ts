@@ -23,6 +23,17 @@ describe("orderFormReadiness", () => {
       expect(result.reason).toContain(correction);
     } else expect(error).toBeUndefined();
   });
+  it("names whole kegs alongside another incomplete line in either order", () => {
+    const keg = { skuId: "keg", qty: "1.5", whole: "kegs" as const };
+    const missing = { skuId: "", qty: "2" };
+    for (const lines of [[keg, missing], [missing, keg]]) {
+      const { reason } = orderFormReadiness({ kind: "wholesale", customerId: "c", shipToId: "s", fromLocationId: "l", toLocationId: "", lines, catalog });
+      expect(reason).toContain("whole kegs");
+      expect(reason).toContain("a SKU");
+      expect(reason).not.toContain("two decimals");
+    }
+  });
+
   it("is not submittable with nothing chosen", () => {
     const r = orderFormReadiness({
       kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "", toLocationId: "",
