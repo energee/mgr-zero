@@ -37,7 +37,8 @@ export type NewOrderViewModel = {
 };
 
 /** "$48.00 each · 4 available across all locations". The price is left out when the order has none (a transfer).
- *  `atp` is get_atp, the available count Confirm order shows: a SKU without a row has 0, and the count is left out until it loads. */
+ *  `atp` is get_atp, where Confirm order's available count also comes from; the count is left out until it loads.
+ *  A SKU without a row has no stock history and reads 0, as on the Order page. Confirm order leaves that SKU's count out. */
 export function orderLineDetail(skuId: string, unitPriceCents?: number, atp?: { sku_id: string; qty: number }[]): string {
   return [
     unitPriceCents === undefined ? "" : `${money(unitPriceCents)} each`,

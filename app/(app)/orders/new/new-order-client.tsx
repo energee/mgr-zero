@@ -22,8 +22,10 @@ export function NewOrderClient({ timeZone, customerId }: { timeZone: string; cus
     {E.hd("New order")}
     <QueryFeedback timeZone={timeZone} error={error} loading="Loading order options" paused={paused} retry={retry} />
   </>;
+  // Until stock has loaded it has no age, and its 0 would hide how old the lists on the form are.
+  const updatedAt = Math.min(customers.dataUpdatedAt, locations.dataUpdatedAt, skus.dataUpdatedAt, brewery.dataUpdatedAt, atp.data ? atp.dataUpdatedAt : Infinity);
   return <OrderForm timeZone={timeZone} linkedCustomerId={customerId} fulfillmentLocationId={brewery.data.portal_fulfillment_location_id}
-    feedback={<QueryFeedback timeZone={timeZone} showCheckedAt={false} error={error} fetching={fetching} paused={paused} updatedAt={Math.min(customers.dataUpdatedAt, locations.dataUpdatedAt, skus.dataUpdatedAt, brewery.dataUpdatedAt, atp.dataUpdatedAt)} retry={retry} />}
+    feedback={<QueryFeedback timeZone={timeZone} showCheckedAt={false} error={error} fetching={fetching} paused={paused} updatedAt={updatedAt} retry={retry} />}
     customers={customers.data} locations={locations.data} skus={toSkuOptions(skus.data)} atp={atp.data}
   />;
 }
