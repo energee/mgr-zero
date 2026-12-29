@@ -1621,7 +1621,7 @@ One number moves without **Use**: when you save, delete or move a mash step so t
 
 A scheduled batch brews the recipe as it stands on brew day. When you select **Save changes**, every batch of the recipe that is scheduled and not yet brewed or cancelled moves to the recipe as just saved. The page then says how many moved, as in *Saved. 2 scheduled batches will brew these changes.* A moved batch keeps its planned tank and its **Prep** pulls, but a pull for an ingredient the changed recipe no longer has is removed. A brewed batch never moves: it keeps the recipe it was brewed from, which **As brewed** lists.
 
-To change a recipe, open it and select the name, number or button for what you need. The first change brings up a bar with **Save changes**, **Discard**, which puts the sheet back to what is saved, and **Change note · optional**. The bar names everything still wrong, such as *Still needed: a mash step and yeast attenuation from 0 to 100%.*, because a saved copy cannot be edited. The change note starts blank for each change and then reads on the *Last change* line. A new recipe's first save does not ask for one.
+To change a recipe, open it and select the name, number or button for what you need. The first change brings up a bar with **Save changes**, **Discard**, which puts the sheet back to what is saved, and **Change note · optional**. The bar names everything still wrong, such as *Still needed: a mash step and yeast attenuation from 0 to 100%.*, because a saved copy cannot be edited. The change note starts blank for each change and then reads on the *Last change* line. A new recipe's first save does not ask for one. After you select **Save changes**, the sheet cannot be changed until the saved recipe is on the page.
 
 | Select | What it opens |
 | --- | --- |
@@ -1650,6 +1650,7 @@ When the recipe has a **Batch size**, you can enter an ingredient three ways, an
 A change you leave unsaved is kept in that browser tab. Coming back to the recipe shows *Restored your unsaved changes*, with the save bar up.
 
 - If the recipe was saved again meanwhile, the notice reads *Restored your unsaved changes. The recipe has been saved again since you made them.* Saving then makes your sheet the current recipe, without the other save's changes.
+- If someone else saves the recipe while you have it open, **Save changes** is refused, and nothing is saved. The page loads their recipe and puts your change back over it with that same notice, so you can save it anyway or select **Discard** to keep theirs.
 - Finishing a save with an unknown result through **Retry saved request** reloads the page without clearing the kept change, so the notice can appear even though the save went through.
 - If a restored ingredient quantity isn't an ordinary number above zero, the save bar asks for *a quantity per bbl above zero for every ingredient*, or for *an ingredient with a quantity per bbl* when no ingredient has a usable one. Select that ingredient's name, fix the quantity and select **Save ingredient**.
 - A new recipe is kept the same way: its fields and its sheet come back when you return to **New recipe** in the same tab. **Discard** clears them. So does **Create recipe** once it saves the recipe. If the recipe was created but its sheet was not saved, the sheet is kept on that recipe's own page instead.

@@ -140,7 +140,7 @@ const AUTHENTICATED_RPCS = [
   "cancel_purchase_order(uuid,uuid,text,uuid)",
   "close_purchase_order_short(uuid,uuid,text,uuid)",
   "create_recipe(uuid,uuid,text,text,uuid,uuid)",
-  "create_recipe_version(uuid,uuid,jsonb,jsonb,jsonb,numeric,numeric,integer,numeric,text,jsonb,uuid)",
+  "create_recipe_version(uuid,uuid,jsonb,jsonb,jsonb,numeric,numeric,integer,numeric,text,jsonb,uuid,integer)",
   "create_replenishment_order(uuid,uuid,jsonb,uuid)",
   "create_sku(uuid,uuid,uuid,text,text,uuid,uuid)",
   "create_stock_transfer(uuid,uuid,uuid,date,text,jsonb,uuid)",

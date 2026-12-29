@@ -5620,7 +5620,7 @@ isOneToOne: false
 { Args: { "p_base"?: string,"p_brand": string,"p_brewery": string,"p_name": string,"p_note": string,"p_request_id": string }; Returns: Json
                            },
 "create_recipe_version":
-{ Args: { "p_boil_minutes": number,"p_brewery": string,"p_brewhouse_efficiency": number,"p_fermentation_schedule": Json,"p_ingredients": Json,"p_mash_schedule": Json,"p_note": string,"p_process": Json,"p_recipe": string,"p_request_id": string,"p_target_ibu": number,"p_yeast_attenuation": number }; Returns: Json
+{ Args: { "p_boil_minutes": number,"p_brewery": string,"p_brewhouse_efficiency": number,"p_expected_version"?: number,"p_fermentation_schedule": Json,"p_ingredients": Json,"p_mash_schedule": Json,"p_note": string,"p_process": Json,"p_recipe": string,"p_request_id": string,"p_target_ibu": number,"p_yeast_attenuation": number }; Returns: Json
                            },
 "create_replenishment_order":
 { Args: { "p_from": string,"p_lines": Json,"p_request_id": string,"p_to": string }; Returns: Json
