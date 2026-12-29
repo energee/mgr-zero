@@ -62,6 +62,8 @@ no later record pointing to it through `corrects_id` is outstanding. Reconcile i
 
 A fermentation reading must carry at least one of `tempF`, `gravityPlato` or `ph`. A note alone is
 refused with `400 invalid_input`.
+`record_batch_addition` takes the material from the fullest bin first, then from the next. It writes one
+addition for each bin and returns the first. It refuses a quantity above what all bins hold.
 
 `record_batch_addition` refuses an `addedOn` day with `400 bad_request` when:
 
@@ -514,7 +516,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded
+Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: a batch_additions row and its consumption movement for each bin it is taken from, the fullest bin first, and the first row returned; refused when the bins together hold less than qty; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded
 
 | Field | Type | Required |
 | --- | --- | --- |

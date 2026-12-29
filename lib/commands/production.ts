@@ -169,11 +169,11 @@ defineCommand({
 });
 
 // A post-knockout addition (dry hop, fruit, adjunct) against an open
-// occupancy: one RPC writes the batch_additions row and its consumption
-// movement. Not record_movement (finished goods) and not brew day (knockout).
+// occupancy: one RPC writes a batch_additions row and a consumption movement
+// for each bin the material comes from. Not record_movement (finished goods) and not brew day (knockout).
 defineCommand({
   name: "record_batch_addition",
-  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: one batch_additions row plus its consumption movement from the bin holding the most of it; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
+  description: "Add a post-knockout material (dry hop, fruit, adjunct) to an open occupancy: a batch_additions row and its consumption movement for each bin it is taken from, the fullest bin first, and the first row returned; refused when the bins together hold less than qty; lot required when the material is lot-tracked. addedOn is the brewery-local day it went in (today or left out: timed now; an earlier day: dated that day); the stock movement keeps the moment it was recorded",
   compensation: "Cannot be undone; no command corrects a batch addition.",
   input: z.object({
     occupancyId: z.string().uuid(), materialId: z.string().uuid(), stage: z.enum(INGREDIENT_STAGES),

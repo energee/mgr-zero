@@ -1975,7 +1975,7 @@ A transfer that empties the source on an earlier day ends the source on that day
 4. Set **Added on**. It starts on today; choose an earlier day when the material went in before you recorded it.
 5. Enter the **Quantity** in the material's base unit, check the consumption preview, and select **Record addition**.
 
-One action posts the addition against the batch and takes the material out of the bin holding the most of it. A quantity above what that bin holds is refused. A quantity above what the lot holds, or above 9,999,999,999.9999, also shows an amber warning.
+One action posts the addition against the batch and takes the material out of the bin holding the most of it. If that bin holds too little, the rest comes from the next fullest bin, and each bin has its own row under **Additions**. A quantity above what all bins hold together is refused. A quantity above what the lot holds, or above 9,999,999,999.9999, also shows an amber warning.
 
 **Added on** cannot be later than today or earlier than the day the tank took the beer. An earlier day is refused when a report is filed for a period ending on or after it, or when beer left the tank on or after it, by a transfer or a closed packaging run; date the addition after that day. Lot trace reads the day you choose. The stock movement is still dated when you record it, because the stock ledger never rewrites the past.
 
