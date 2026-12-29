@@ -1,7 +1,7 @@
 // app/(app)/packaging/[id]/page.tsx — one packaging run: planned facts and
 // its planned outputs, with the one next action for its state (run-actions.tsx):
 // Start run (picking the tank too when none was) or close; before it starts,
-// reschedule or cancel the plan, and once started, cancel a run started by
+// edit its packages and tank, reschedule or cancel the plan; once started, cancel a run started by
 // mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
 // facts beside its close day, with Correct counts and Correct material actuals;
 // when its tank is left with a small heel, it prompts the admin or brewer to
@@ -78,7 +78,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
-  const [tanks, locations, bins, today, closePlan, packages, materialHistory, countHistory] = (await Promise.all([
+  const [tanks, locations, bins, today, closePlan, packages, materialHistory, countHistory, planPackages, planRuns] = (await Promise.all([
     editing || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
@@ -87,17 +87,15 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     closing ? runCommand("list_skus", { active: true, brandId: run.brand_id }, ctx) : [],
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
     data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
-  ])) as [{ occupancies: (HeelOccupancy & ScheduleRunData["occupancies"][number])[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
+    editing ? runCommand("list_skus", { brandId: run.brand_id }, ctx) : [],
+    editing ? runCommand("list_packaging_runs", {}, ctx) : [],
+  ])) as [{ occupancies: (HeelOccupancy & ScheduleRunData["occupancies"][number])[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }, ScheduleRunData["skus"], ScheduleRunData["runs"]];
   const { occupancies, planned } = tanks;
-  const editData = editing ? await Promise.all([
-    runCommand("list_skus", { brandId: run.brand_id }, ctx),
-    runCommand("list_packaging_runs", {}, ctx),
-  ]) as [ScheduleRunData["skus"], ScheduleRunData["runs"]] : null;
-  const editPlan = editData ? <ScheduleRunForm
+  const editPlan = editing ? <ScheduleRunForm
     key={`${run.occupancy_id}:${outputs.map(output => output.id).join(",")}`}
     edit={{ runId: id, draft: { brandId: run.brand_id, occupancyId: run.occupancy_id ?? "", plannedOn: run.planned_on, qty: Object.fromEntries(outputs.map(output => [output.sku_id, String(output.qty_planned)])) } }}
     brands={[{ id: run.brand_id, name: run.brand_name ?? "—" }]}
-    occupancies={occupancies} skus={editData[0]} runs={editData[1]}
+    occupancies={occupancies} skus={planPackages} runs={planRuns}
     today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null}
   /> : null;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.

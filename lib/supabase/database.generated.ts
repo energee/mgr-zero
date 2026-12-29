@@ -6688,7 +6688,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_id": string,"p_name": string,"p_request_id": string,"p_uses": (Database["public"]['Enums']["location_kind"])[] }; Returns: Json
                            },
 "update_packaging_run":
-{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_run": string,"p_started_at": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_require_unstarted"?: boolean,"p_run": string,"p_started_at": string }; Returns: Json
                            },
 "update_purchase_order":
 { Args: { "p_brewery": string,"p_expected_on": string,"p_lines": Json,"p_po": string,"p_request_id": string,"p_vendor": string }; Returns: Json

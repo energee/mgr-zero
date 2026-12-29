@@ -5,7 +5,7 @@
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on
 // that tank, and its batch links the batch for a role that can open Batches.
 // Schedule run is schedule-run-form.tsx → schedule_packaging_run, fed the
-// brands, open tanks and SKUs read here;
+// brands, open tanks, SKUs and unfinished runs read here;
 // Repack is repack-form.tsx → record_repack, a shape change unrelated to any
 // one run. Only load its inputs for members who can use the form.
 // Repack's parents come from list_repack_parents: each composed SKU with the

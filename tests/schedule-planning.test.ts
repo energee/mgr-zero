@@ -37,8 +37,18 @@ describe("packaging planning", () => {
     ] }, draft, "2026-12-29", "self");
     expect(model.alreadyPlanned).toEqual(["1.5 bbl (RUN-0003)"]);
     expect(model.leftInSource).toBe("−0.3 bbl");
-    expect(model.sourceWarning).toContain("more beer");
+    expect(model.sourceWarning).toBe("The runs planned from this tank need more beer than it holds. You can still save it.");
     expect(scheduleRunReason(model)).toBeNull();
+  });
+
+  it("explains an unavailable planned source without preventing a quantity-only edit", () => {
+    for (const occupancies of [[], [{ ...data.occupancies[0], brand_id: "stout" }]]) {
+      const model = toSchedulePackagingRunView({ ...data, occupancies }, draft, undefined, "self");
+      expect(model.sourceUnavailable).toContain("planned tank is no longer available");
+      expect(model.sourceOptions).toContainEqual({ value: "fv1", label: "Keep planned source (unavailable)" });
+      expect(model.leftInSource).toBeUndefined();
+      expect(scheduleRunReason(model)).toBeNull();
+    }
   });
 
   it("names unknown-volume runs without inventing a total or a remainder", () => {

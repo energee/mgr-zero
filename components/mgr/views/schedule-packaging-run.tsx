@@ -23,6 +23,7 @@ export function SchedulePackagingRunView({ model, controls = {}, messages, foote
       ? { text: "No brands yet. An admin or sales member can add a brand in Catalog." }
       : { text: "No brands yet.", label: "Add a brand in Catalog", href: catalogHref } })}
     {E.pick(editing && !model.sourceOptions.some(option => option.value === "") ? "Source tank" : "Source tank · optional", model.occupancyId, model.sourceOptions, { id: "schedule-run-source", onChange: controls.source, displayValue: model.source || undefined, empty: { text: "No occupied tanks yet. Leave the source blank and pick it before starting the run." } })}
+    {model.sourceUnavailable ? E.note(model.sourceUnavailable) : null}
     {model.sourceDetail ? E.fld("In the tank", model.sourceDetail) : null}
     {model.alreadyPlanned?.map((load, i) => <div key={i}>{E.fld("Already planned", load)}</div>)}
     {E.ttl("Planned outputs")}

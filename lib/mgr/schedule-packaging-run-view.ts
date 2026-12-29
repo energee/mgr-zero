@@ -1,6 +1,5 @@
-// lib/mgr/schedule-packaging-run-view.ts — the Schedule packaging run sheet's
-// model, and the pure adapter that builds it from the packaging page's reads
-// (list_brands, list_occupancies, list_skus) plus the form's draft.
+// Schedule and edit packaging plans from brands, packaging tanks, SKUs,
+// unfinished packaging runs and the form's draft.
 import { nameWithAlias } from "./labels";
 import { batNo, runNo, NO_BRAND } from "@/lib/mgr/doc-no";
 import { formatVolume } from "@/lib/volume";
@@ -25,7 +24,7 @@ export type SchedulePackagingRunViewModel = {
   /** One row per package of the chosen brand. `listed` is absent where the
    *  wholesale-list flag cannot be saved (schedule_packaging_run takes none). */
   outputs: { key: string; title: string; detail: string; qty: string; whole?: boolean; listed?: boolean }[];
-  /** Absent with no source, or when a planned package's volume is unknown. */
+  /** Absent without an available source or when this or another run's volume is unknown. */
   leftLabel?: string;
   leftInSource?: string;
   /** Current material requirement projection for the draft outputs. */
@@ -33,6 +32,7 @@ export type SchedulePackagingRunViewModel = {
   materialsMessage?: string;
   warning?: string;
   sourceWarning?: string;
+  sourceUnavailable?: string;
   dateWarning?: string;
 };
 
@@ -103,8 +103,10 @@ export function scheduleRunSelection(data: ScheduleRunData, draft: ScheduleRunDr
 
 export function toSchedulePackagingRunView(data: ScheduleRunData, draft: ScheduleRunDraft, today?: string, editingRunId?: string): SchedulePackagingRunViewModel {
   const skus = data.skus.filter((sku) => sku.brand_id === draft.brandId);
-  const occupancy = data.occupancies.find((o) => o.occupancy_id === draft.occupancyId);
+  const occupancy = data.occupancies.find(o => o.occupancy_id === draft.occupancyId && (!draft.brandId || !o.brand_id || o.brand_id === draft.brandId));
+  const unavailable = Boolean(editingRunId && draft.occupancyId && !occupancy);
   const tank = (o: ScheduleRunData["occupancies"][number]) => `${o.vessel_name ?? "—"} · ${o.brand_name ?? NO_BRAND}`;
+  const unavailableLabel = unavailable ? "Keep planned source (unavailable)" : "";
   const rows = skus.map((sku) => ({ qty: plannedPackageQty(draft.qty[sku.id]), bblPerUnit: bblPerUnit(sku) }));
   const planned = rows.map(packageBbl);
   const drawn = plannedDrawBbl(rows);
@@ -112,13 +114,17 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
   const loads = otherRuns.map(run => run.planned ? packagedBbl(run.planned) : undefined);
   const reserved = loads.every(bbl => bbl !== undefined) ? loads.reduce<number>((sum, bbl) => sum + bbl!, 0) : undefined;
   const left = occupancy && drawn !== undefined && reserved !== undefined ? occupancy.bbl - reserved - drawn : undefined;
+  const shortageWarning = reserved && reserved > 0
+    ? "The runs planned from this tank need more beer than it holds. You can still save it."
+    : "This plan needs more beer than the tank holds. You can still save it.";
   return {
     plannedOn: draft.plannedOn,
     brandId: draft.brandId,
     brandOptions: data.brands.map((brand) => ({ value: brand.id, label: nameWithAlias(brand) })),
     occupancyId: draft.occupancyId,
-    sourceOptions: [{ value: "", label: "No source yet" }, ...data.occupancies.filter(o => !draft.brandId || !o.brand_id || o.brand_id === draft.brandId).map((o) => ({ value: o.occupancy_id, label: `${tank(o)} · ${formatVolume(o.bbl)}` }))],
-    source: occupancy ? tank(occupancy) : "",
+    sourceOptions: [{ value: "", label: "No source yet" }, ...data.occupancies.filter(o => !draft.brandId || !o.brand_id || o.brand_id === draft.brandId).map((o) => ({ value: o.occupancy_id, label: `${tank(o)} · ${formatVolume(o.bbl)}` })), ...(unavailable ? [{ value: draft.occupancyId, label: unavailableLabel }] : [])],
+    source: occupancy ? tank(occupancy) : unavailableLabel,
+    sourceUnavailable: unavailable ? "The planned tank is no longer available for this brand. You can change packages without changing the source, or choose another tank." : undefined,
     sourceDetail: occupancy ? `${batNo(occupancy.batch_no)} · ${formatVolume(occupancy.bbl)}` : "",
     alreadyPlanned: otherRuns.map((run, i) => loads[i] === undefined ? `${runNo(run.run_no)} · volume unknown` : `${formatVolume(loads[i]!, 3)} (${runNo(run.run_no)})`),
     outputs: skus.map((sku, i) => ({ key: sku.id, title: sku.name, detail: planned[i] ? formatVolume(planned[i], 3) : "", qty: draft.qty[sku.id] ?? "", ...(sku.formats?.package_type === "keg" ? { whole: true } : {}) })),
@@ -126,9 +132,7 @@ export function toSchedulePackagingRunView(data: ScheduleRunData, draft: Schedul
       ? { leftLabel: `Left in ${occupancy?.vessel_name ?? "the tank"}`, leftInSource: formatVolume(left, 3) }
       : {}),
     // Compared as shown, to three decimals: a format's rounded volume is not a shortage.
-    sourceWarning: left !== undefined && Number(left.toFixed(3)) < 0
-      ? "This plan needs more beer than the tank holds. You can still save it."
-      : undefined,
+    sourceWarning: left !== undefined && Number(left.toFixed(3)) < 0 ? shortageWarning : undefined,
     dateWarning: isPastDay(draft.plannedOn, today)
       ? "This date is in the past. Saving a plan does not record packaging."
       : undefined,

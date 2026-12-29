@@ -39,7 +39,7 @@ export function ScheduleRunForm({ catalogHref, today, sourceOccupancyId, edit, .
   const form = useCommandForm(edit ? "update_packaging_run" : "schedule_packaging_run", {
     target: edit?.runId,
     build: () => edit
-      ? { runId: edit.runId, occupancyId: draft.occupancyId || undefined, outputs }
+      ? { runId: edit.runId, requireUnstarted: true, ...(draft.occupancyId !== edit.draft.occupancyId ? { occupancyId: draft.occupancyId || undefined } : {}), outputs }
       : { brandId: draft.brandId, plannedOn: draft.plannedOn, occupancyId: draft.occupancyId || undefined, outputs },
     reset: () => setDraft(empty),
     defaultOpen: source !== undefined,
