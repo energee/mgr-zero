@@ -2250,6 +2250,8 @@ If MGR cannot read the complete stock list, reload before using its totals. A fa
 
 MGR previews a valid count a moment after you stop typing; select **Preview count** to run it again. It needs a location, a bin, and a counted quantity on at least one line, and every typed quantity must be zero or more. The line beside the button tells you what is missing.
 
+If you close a **Count sheet** with a quantity typed, MGR asks **Discard changes?** **Keep editing** returns to the sheet with every number in place. **Discard** closes it and clears them.
+
 The preview shows each line's lots and signed adjustments, always in base units. Only the variance posts as a count adjustment: a shortage comes off the earliest best-by lots first, an overage lands on the newest lot, and a shortage crossing lots writes an adjustment for each. Lot allocation cannot be edited manually.
 
 A count is refused for a material in the brew-day recipe of a turn with **Ingredients pending**. That brew's use has not come out of stock yet, so counting now would take it out twice. The message names the batch and turn. [Reconcile that turn](#after-the-brew) first, or leave the material blank on the Count sheet and count the rest. MGR can check only the recipe: if the brew used a material that is not on it, reconcile before counting that one too.

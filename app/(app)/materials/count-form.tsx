@@ -4,7 +4,7 @@
 // on the bin holding the most stock (countDefaultBin) of the materials listed
 // when it opens, previews every counted line by itself once the counts are
 // valid, then Record count sends the previewed revision with those same lines
-// (#1507).
+// (#1507). Closing the sheet over typed counts asks Discard changes? first (#2770).
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { DiscardChanges } from "@/components/mgr/discard-changes";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CycleCountView, CycleCountFooter } from "@/components/mgr/views/cycle-count";
 import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineView, countRecordedMessage, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
@@ -40,6 +41,8 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
   const expectedContext = useRef(useCommandContext());
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  /** Discard changes? is open. */
+  const [asking, setAsking] = useState(false);
   const [{ locationId, binId }, setPlace] = useState(() => countDefaultBin(onHand, locations, bins));
   const binsHere = bins.filter(bin => bin.location_id === locationId);
   const [counts, setCounts] = useState<Record<string, string>>({});
@@ -118,16 +121,25 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     ...countLineView(materials.find(material => material.id === line.materialId) ?? { id: line.materialId, name: `Material ${line.materialId}`, uom: "base units" }, String(line.qty), binQty(line.materialId), null),
     preview: "Saved request · quantity in base units",
   })) : listed.map(material => countLineView(material, counts[material.id] ?? "", binQty(material.id), plan, inPacks[material.id]));
-  return <CommandForm open={open} onOpenChange={next => {
-    if (action.busy || phase === "previewing") return;
+  function changeOpen(next: boolean) {
     setOpen(next);
     if (action.pending) return;
     // Search and filters change the list around this mounted form, so each opening picks its bin again.
     if (next) setPlace(countDefaultBin(onHand, locations, bins));
     setCounts({}); clearPreview();
+  }
+  // Only a sheet asks: a row's Count has one number to type again. A saved request keeps its own counts.
+  const losesCounts = sheet && !action.pending && Object.values(counts).some(count => count !== "");
+  return <CommandForm open={open} onOpenChange={next => {
+    if (action.busy || phase === "previewing") return;
+    if (!next && losesCounts) setAsking(true);
+    else changeOpen(next);
   }} title={sheet ? "Count sheet" : "Cycle count"}
     trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
-    footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
+    footer={<>
+      {E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}
+      <DiscardChanges open={asking} onKeep={() => setAsking(false)} onDiscard={() => { setAsking(false); changeOpen(false); }} />
+    </>}>
     <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={submit} className="flex flex-col gap-3">
       <CycleCountView footer={null} model={{
         locationId: shownLocation, binId: shownBin, locations, bins: pendingInput ? bins.filter(bin => bin.location_id === shownLocation) : binsHere,
