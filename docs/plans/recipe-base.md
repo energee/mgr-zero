@@ -35,7 +35,8 @@ recipe can be a base. "Is a base" is read from being pointed at, not stored.
    what lineage already says.
 2. **No combined figures on the final recipe's page** (base OG, ABV and cost plus the
    fruit). Cost is the easy follow-up: `recipeCostTable` for the base plus the
-   additions. ABV is not: fruit adds fermentable sugar and MGR has no figure for it.
+   additions. The brand page does include the base, because its cost suggests a
+   price group (#2772). ABV is not: fruit adds fermentable sugar and MGR has no figure for it.
 3. **An addition can be dated on an earlier day** (`addedOn`, #2010). It is refused in
    a filed period, before the tank held the beer, and on or before the day beer last
    left the tank. A backdated split

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
 import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
-import { recipeVersionCost, type RecipeVersionCost } from "./recipe-cost";
+import { beerCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
@@ -328,14 +328,15 @@ defineQuery({
 });
 
 // The cost a brand's recipe implies, for the price-group suggestion on Brand.
-// recipeVersionCost reads it (lib/commands/recipe-cost.ts): each ingredient at
+// beerCost reads it (lib/commands/recipe-cost.ts): each ingredient at
 // its last receipt cost, else the material's typed price; no cost while any
-// ingredient has neither. The brand's most recently brewed version speaks for
-// it; a never-brewed brand falls back to its newest.
+// ingredient has neither, and a recipe that starts from a base includes the
+// base. The brand's most recently brewed version speaks for it; a never-brewed
+// brand falls back to its newest.
 export type BrandRecipeCost = RecipeVersionCost & { recipeVersionId: string | null };
 
 defineQuery({
-  name: "get_brand_recipe_cost", description: "A brand's recipe cost per barrel from its last brewed (else newest) recipe version, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost",
+  name: "get_brand_recipe_cost", description: "A brand's recipe cost per barrel from its last brewed (else newest) recipe version, including the newest version of the base recipe it starts from, naming any ingredient with no price yet and any costed at a typed price because it has no receipt cost",
   roles: ["admin", "sales"],
   input: z.object({ brandId: z.string().uuid() }),
   handler: async (ctx, i): Promise<BrandRecipeCost> => {
@@ -347,7 +348,7 @@ defineQuery({
     ]);
     const versionId = brewed?.recipe_version_id ?? newest?.id ?? null;
     if (!versionId) return { recipeVersionId: null, costCentsPerBbl: null, uncosted: [], unreceived: [] };
-    return { recipeVersionId: versionId, ...await recipeVersionCost(ctx, versionId) };
+    return { recipeVersionId: versionId, ...await beerCost(ctx, versionId) };
   },
 });
 
