@@ -551,9 +551,9 @@ describe("Material lot trace (#817)", () => {
     expect(html).toContain("Ingredients pending · brewery-wide");
     expect(html).toContain("B-0042 · Turn 1");
     expect(html).toContain("Ingredients pending · brewed Aug 11, 2026");
-    expect(html).toContain("this lot may have reached more finished lots and recipients than are listed");
+    expect(html).toContain("this lot may have reached more tanks, finished lots and recipients than are listed");
     expect(html).toContain("No recorded consumption");
-    expect(html).toContain("No beer from this lot is in a tank");
+    expect(html).toContain("No recorded beer from this lot is in a tank");
     expect(html).toContain("No recorded finished lots");
     expect(html).toContain("No recorded shipments of these lots");
     expect(model).toMatchObject({ uses: [], tanks: [], lots: [], recipients: [] });
