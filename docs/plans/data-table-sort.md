@@ -14,6 +14,8 @@ Status: shipped 2026-10-22 (#1096). Code: `components/mgr/sort-head.tsx`, `lib/m
 
 A list may also sort in the query, as Catalog's `?sort=` does (`docs/plans/list-filters.md`). A header click reorders the rows that query returned.
 
+On phone cards, **Sort this page** shows the current order and offers the same sortable columns as the desktop headings (#2636).
+
 ## Known costs (accepted)
 
 1. **The default order paints first.** The server cannot read `localStorage`, so a saved sort applies after hydration: one reorder on load.
@@ -37,4 +39,4 @@ Pass `sortable={false}`, or `{ sortable: false }` to `E.tbl`, when the order is 
 - **Weekly count**'s saved receipt.
 - **Price groups** is a hand-drawn grid of inline editors in saved order, not a `RecordTable`.
 
-Not built: multi-column sort, header sort across all pages of a paged list, column filters or hiding, and a phone sort control.
+Not built: multi-column sort, sorting across all pages of a paged list, column filters or hiding.

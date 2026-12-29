@@ -14,7 +14,7 @@ import { Fragment, isValidElement, type ReactNode } from "react";
 import Link from "next/link";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
-import { SortHead, useSortedRows, type DefaultSort } from "@/components/mgr/sort-head";
+import { CardSort, SortHead, useSortedRows, type DefaultSort } from "@/components/mgr/sort-head";
 import { cellSortValue, PRINTED_DATE, unwrapLazy, type SortValue } from "@/lib/mgr/table-sort";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { cn } from "@/lib/utils";
@@ -134,6 +134,7 @@ export function RecordTable({ headers, align, rows: given, sortable = true, defa
           </TableBody>
         </Table>
       </div>
+      <CardSort columns={columns} />
       <ItemGroup className="gap-0 md:hidden">
         {rows.map((row, index) => (
           <Fragment key={row.key}>

@@ -26,7 +26,7 @@ type Entry<Row> = { row: Row; values: SortValue[] };
  *  when another tab saves, so there is nothing to subscribe to. */
 const noSubscribe = () => () => {};
 /** A sortable column's state for its header: its direction and the click. */
-type ColumnSortControl = { sorted: false | SortDirection; toggle: () => void };
+type ColumnSortControl = { label: string; sorted: false | SortDirection; toggle: () => void };
 /** The sort a table opens with when none is saved: a column index and direction. */
 export type DefaultSort = { column: number; desc: boolean };
 
@@ -83,13 +83,33 @@ export function useSortedRows<Row>(headers: ReactNode[], rows: Row[], sortValue:
     rows: table.getRowModel().rows.map((row) => row.original.row),
     columns: Array.from({ length: count }, (_, i): ColumnSortControl | undefined => {
       const column = table.getColumn(String(i));
-      return column?.getCanSort() ? { sorted: column.getIsSorted(), toggle: () => column.toggleSorting() } : undefined;
+      return column?.getCanSort() ? { label: texts[i], sorted: column.getIsSorted(), toggle: () => column.toggleSorting() } : undefined;
     }),
   };
 }
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const;
 const ARROW = { asc: ArrowUp, desc: ArrowDown };
+
+export function CardSort({ columns }: { columns: (ColumnSortControl | undefined)[] }) {
+  if (!columns.some(Boolean)) return null;
+  const active = columns.find(column => column?.sorted);
+  return (
+    <details className="text-sm md:hidden">
+      <summary className="min-h-8 cursor-pointer py-1.5 font-medium wrap-anywhere pointer-coarse:min-h-12">
+        <span aria-live="polite">Sort this page: {active?.sorted ? `${active.label} ${ARIA_SORT[active.sorted]}` : "Default order"}</span>
+      </summary>
+      <div className="flex flex-wrap gap-2 py-1">
+        {columns.map((column, index) => column && (
+          <Button key={index} type="button" variant={column.sorted ? "secondary" : "outline"} onClick={column.toggle}
+            className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere pointer-coarse:min-h-12">
+            {column.label}{column.sorted && ` ${ARIA_SORT[column.sorted]}`}
+          </Button>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 /** A header cell. With a sort control it is a ghost button whose arrow shows
  *  the direction; without one it draws exactly as a plain TableHead. */
