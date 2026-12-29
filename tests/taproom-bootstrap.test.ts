@@ -1,10 +1,13 @@
-import { beforeAll, expect, it, vi } from "vitest";
-import { admin, ins, insertFixture, makeBrewery, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
+import { admin, asUser, ins, insertFixture, makeBrewery, makeCustomerUser, makeStaffCtx, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { publicEnv } from "@/lib/env/public";
 import { createRequestAuthContext } from "@/lib/auth/request-context";
 import { runCommand, type PreTenantCtx, type StaffRole } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { issueChatLinkProof } from "@/lib/chat/linking";
 import { ctxForBearer } from "@/lib/commands/context";
+import type { Database } from "@/lib/supabase/database";
 
 let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
 beforeAll(async () => {
@@ -188,8 +191,8 @@ it("Beer reads only allowed taproom stock and never queries forbidden aggregates
   for (const location of [taproom, warehouse]) await ins("inventory_movements", { brewery_id: ctx.breweryId, sku_id: cat.skuId, location_id: location.id, bin_id: location.binId, qty: 7, type: "opening_balance", created_by: ctx.userId });
   const fetch = vi.spyOn(globalThis, "fetch");
   try {
-    expect(await runCommand("get_beer_overview", {}, ctx)).toEqual({ taproomStock: [{ skuId: cat.skuId, locationId: taproom.id, sku: "IPA case", location: "Taproom", qty: 7, par: null }] });
-    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/rest/v1/locations", "/rest/v1/on_hand", "/rest/v1/skus", "/rest/v1/taproom_pars"]);
+    expect(await runCommand("get_beer_overview", {}, ctx)).toEqual({ taproomStock: [{ skuId: cat.skuId, locationId: taproom.id, sku: "IPA case", location: "Taproom", qty: 7, par: null, onOrder: 0 }] });
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/rest/v1/locations", "/rest/v1/on_hand", "/rest/v1/rpc/taproom_on_order", "/rest/v1/skus", "/rest/v1/taproom_pars"]);
     expect((await ctx.db.from("inventory_movements").select("id")).data).toEqual([]);
     expect((await ctx.db.from("atp").select("sku_id")).data).toEqual([]);
     expect((await ctx.db.from("pos_sales").select("id")).data).toEqual([]);
@@ -277,11 +280,71 @@ it("shows Taproom the par beside stock for its own brewery's taprooms only (#252
   const { taproomStock } = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { sku: string }[] };
   const at = { locationId: taproom.id, location: "Taproom" };
   expect(taproomStock.toSorted((a, b) => a.sku.localeCompare(b.sku))).toEqual([
-    { ...at, skuId: gone, sku: "Gone", qty: 0, par: 3 },
-    { ...at, skuId: noPar, sku: "No par", qty: 5, par: null },
-    { ...at, skuId: stocked, sku: "Stocked", qty: 2, par: 8 },
+    { ...at, skuId: gone, sku: "Gone", qty: 0, par: 3, onOrder: 0 },
+    { ...at, skuId: noPar, sku: "No par", qty: 5, par: null, onOrder: 0 },
+    { ...at, skuId: stocked, sku: "Stocked", qty: 2, par: 8, onOrder: 0 },
   ]);
   await expect(runCommand("replenishment_suggestions", { locationId: taproom.id }, staff)).rejects.toMatchObject({ status: 403 });
+});
+
+describe("beer on its way to the taproom (#2525)", () => {
+  let brewery: { id: string }, owner: typeof ctx, staff: typeof ctx, outsider: typeof ctx;
+  let taproom: { id: string; binId: string }, stocked: string, incoming: string, customerId: string;
+  beforeAll(async () => {
+    const other = await makeBrewery();
+    brewery = await makeBrewery();
+    [owner, staff, outsider] = [await makeStaffCtx(brewery.id), await makeStaffCtx(brewery.id, "taproom"), await makeStaffCtx(other.id, "taproom")];
+    const warehouse = await seedLocation(brewery.id, { name: "Warehouse" });
+    taproom = await seedLocation(brewery.id, { name: "Taproom", uses: ["taproom"] });
+    const cellar = await seedLocation(brewery.id, { name: "Cold storage", uses: ["storage"] });
+    stocked = (await seedCatalog(brewery.id, { product: "Stocked", sku: "Stocked" })).skuId;
+    incoming = (await seedCatalog(brewery.id, { product: "Incoming", sku: "Incoming" })).skuId;
+    await ins("inventory_movements", { brewery_id: brewery.id, sku_id: stocked, location_id: taproom.id, bin_id: taproom.binId, qty: 2, type: "opening_balance", created_by: owner.userId });
+    const send = (toLocationId: string, skuId: string, qty: number) =>
+      runCommand("create_replenishment_order", { fromLocationId: warehouse.id, toLocationId, lines: [{ skuId, qty }] }, owner);
+    await send(taproom.id, stocked, 4);
+    await send(taproom.id, stocked, 2);
+    await send(taproom.id, incoming, 3);
+    await send(cellar.id, incoming, 9);
+    ({ customerId } = await seedCustomer(brewery.id));
+  });
+
+  it("adds it to the stock row, and lists beer with no stock and no par", async () => {
+    const { taproomStock } = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { sku: string }[] };
+    const at = { locationId: taproom.id, location: "Taproom", par: null };
+    expect(taproomStock.toSorted((a, b) => a.sku.localeCompare(b.sku))).toEqual([
+      { ...at, skuId: incoming, sku: "Incoming", qty: 0, onOrder: 3 },
+      { ...at, skuId: stocked, sku: "Stocked", qty: 2, onOrder: 6 },
+    ]);
+  });
+
+  it("tells Taproom a quantity per SKU and taproom, and still no orders, lines or customers", async () => {
+    const { data, error } = await staff.db.rpc("taproom_on_order", { p_brewery: brewery.id });
+    expect(error).toBeNull();
+    expect(data!.toSorted((a, b) => a.qty - b.qty)).toEqual([
+      { location_id: taproom.id, sku_id: incoming, qty: 3 },
+      { location_id: taproom.id, sku_id: stocked, qty: 6 },
+    ]);
+    for (const table of ["orders", "order_lines", "customers"] as const) {
+      expect((await owner.db.from(table).select("id").eq("brewery_id", brewery.id)).data, table).not.toEqual([]);
+      expect((await staff.db.from(table).select("id")).data, table).toEqual([]);
+    }
+  });
+
+  it("refuses customers, anonymous callers, other breweries' staff and the roles that read orders themselves", async () => {
+    const refused = {
+      customer: await asUser((await makeCustomerUser(customerId)).email),
+      anonymous: createClient<Database>(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey),
+      "another brewery's taproom": outsider.db,
+      admin: owner.db,
+      brewer: (await makeStaffCtx(brewery.id, "brewer")).db,
+    };
+    for (const [who, db] of Object.entries(refused)) {
+      const { data, error } = await db.rpc("taproom_on_order", { p_brewery: brewery.id });
+      expect(error?.code, who).toBe("42501");
+      expect(data, who).toBeNull();
+    }
+  });
 });
 
 it("loads complete Taproom stock and names SKUs beyond the catalog response cap", async () => {
@@ -303,7 +366,7 @@ it("loads complete Taproom stock and names SKUs beyond the catalog response cap"
     bin_id: location.binId, qty: 7, type: "opening_balance", created_by: staff.userId });
   await ins("inventory_movements", movement(outside.id));
   expect.soft(await runCommand("get_beer_overview", {}, staff)).toEqual({ taproomStock: [
-    { skuId: outside.id, locationId: location.id, sku: outside.name, location: location.name, qty: 7, par: null },
+    { skuId: outside.id, locationId: location.id, sku: outside.name, location: location.name, qty: 7, par: null, onOrder: 0 },
   ] });
   expect(() => insertFixture("inventory_movements", skus.filter(s => s.id !== outside.id).map(s => movement(s.id)))).not.toThrow();
   const result = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { skuId: string; sku: string; qty: number }[] };

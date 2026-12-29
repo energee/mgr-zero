@@ -6637,6 +6637,11 @@ isOneToOne: false
               "brewery_id": string,"location_id": string,"qty": number,"sku_id": string
             }[]
                            },
+"taproom_on_order":
+{ Args: { "p_brewery": string }; Returns: {
+              "location_id": string,"qty": number,"sku_id": string
+            }[]
+                           },
 "today_live_reasons":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },

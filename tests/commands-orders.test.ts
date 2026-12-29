@@ -331,8 +331,12 @@ describe("taproom pars", () => {
     const tap = await seedLocation(b.id, { name: "Tap restock", uses: ["taproom"] });
     const other = await seedLocation(b.id, { name: "Other tap", uses: ["taproom"] });
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 6 }, adminCtx);
+    const taproomCtx = await makeStaffCtx(b.id, "taproom");
     const suggestion = async () => {
       const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onOrder: number; suggested: number }[];
+      // Taproom cannot read orders, so taproom_on_order counts them for its Beer page. Both must always give one figure (#2525).
+      const { taproomStock } = await runCommand("get_beer_overview", {}, taproomCtx) as { taproomStock: { skuId: string; locationId: string; onOrder: number }[] };
+      expect(taproomStock.find(beer => beer.skuId === skuId && beer.locationId === tap.id)?.onOrder, "on the way for Taproom").toBe(row.onOrder);
       return [row.onOrder, row.suggested];
     };
     const replenish = async (toLocationId: string, qty: number) => (await runCommand("create_replenishment_order",
@@ -360,6 +364,12 @@ describe("taproom pars", () => {
     expect(await suggestion()).toEqual([14, 0]);
     await runCommand("cancel_order", { orderId: draft, reason: "Not needed" }, adminCtx);
     expect(await suggestion()).toEqual([5, 1]);
+
+    // Whether or not a stock transfer counts, it must count the same for both.
+    const source = await seedLocation(b.id, { name: "Transfer source" });
+    await runCommand("record_movement", { skuId, locationId: source.id, binId: source.binId, qty: 2, type: "opening_balance" }, adminCtx);
+    await runCommand("create_stock_transfer", { fromLocationId: source.id, toLocationId: tap.id, lines: [{ skuId, qty: 2, fromBinId: source.binId, toBinId: tap.binId }] }, adminCtx);
+    await suggestion();
   });
 });
 
