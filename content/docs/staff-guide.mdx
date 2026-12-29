@@ -2228,6 +2228,12 @@ If the turn cannot be reconciled because stock shows less than the brew used, fi
 
 For example, stock shows 8 lb, the brew used 10 lb and 1 lb is left. Reconcile 8 lb, count 3 lb, then correct the turn to 10 lb.
 
+A count is also refused for a material used by a [packaging run](#packaging) that is started and not closed, such as its cans, lids, trays or labels. Their use comes out of stock when the run closes. The message names the run. Close it first, or cancel it if it was started by mistake. A run that is only planned does not stop a count.
+
+If the run cannot be closed because stock shows less than it used, first receive any delivery that is missing. Otherwise close it with the amount stock does show, count the material as what is left on the shelf plus the amount you could not enter, then use **Correct material actuals** on the closed run to enter the full amount used.
+
+MGR can check only the packages planned on the run. If the run also filled another package, close it before counting that package's materials. A tank under [**Pending packaging reconciliation**](#packaging) may have no run, so reconcile its packaging before counting the materials it used.
+
 Changing a quantity, bin or count unit clears the whole preview. If stock or lot details change, preview again before recording. A busy stock message means another inventory operation is active; retry the preview. **Record count** records all counted lines together, even when there is no variance, and confirms **Count recorded**, or **Count recorded for 3 materials** after a Count sheet.
 
 If recording receives no trustworthy response, the quantity and allocation freeze. Use **Retry unchanged count** to recover the original result. If you closed the form, reopen it with the same account and brewery to retry the saved bin, quantities and preview together. Check material history before discarding the request or entering a replacement.
