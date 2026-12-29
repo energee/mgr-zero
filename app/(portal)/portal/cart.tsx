@@ -30,7 +30,7 @@ export type ShipToOption = { id: string; label: string; country: string; is_defa
 type CartProps = {
   items: CatalogItem[];
   /** portal_brands: the buyer's brands, for each heading's label and reference sheet. */
-  brands?: ShopSnapshot["brands"]; /** portal_schedule: planned batches, for the Pre-order page. */ planned?: ShopSnapshot["planned"]; /** "pre-order" draws the Pre-order page; absent draws Order. The cart is the same on both. */ section?: "pre-order";
+  brands?: ShopSnapshot["brands"]; /** Unreleased brand-weeks for this buyer. */ planned?: ShopSnapshot["planned"]; /** "pre-order" draws the Pre-order page; absent draws Order. The cart is the same on both. */ section?: "pre-order";
   /** portal_release_share and portal_suggested_order: the buyer's limit and usual quantities, for the Pre-order page. */
   share?: ShopSnapshot["share"]; suggested?: ShopSnapshot["suggested"]; /** get_portal_account palletRules, for the pallet line and Fill the pallet. */ palletRules?: ShopSnapshot["palletRules"];
   /** The digest's "Review and submit" link: open with the suggested quantities filled in. */
