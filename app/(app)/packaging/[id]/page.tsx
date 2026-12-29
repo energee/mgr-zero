@@ -19,7 +19,7 @@ import { buildContext } from "@/lib/commands/context";
 import { breweryToday, canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
-import { formatDate } from "@/lib/date-format";
+import { breweryDate, formatDate } from "@/lib/date-format";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { runNo } from "@/lib/mgr/doc-no";
 import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
@@ -28,6 +28,8 @@ import { CountCorrection } from "./count-correction";
 import { MaterialCorrection } from "./material-correction";
 import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
 import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
+import { ScheduleRunForm } from "../schedule-run-form";
+import type { ScheduleRunData } from "@/lib/mgr/schedule-packaging-run-view";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -71,12 +73,13 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   </>;
   const phase = packagingPhase(run, Boolean(run.occupancy_id));
   const picking = phase === "needs_source";
+  const editing = phase === "planned" || phase === "needs_source";
   const closing = phase === "started";
   const needsMaterials = closing || phase === "closed";
   // Only someone who may complete the batch is asked to; warehouse closes runs but cannot complete.
   const askHeel = phase === "closed" && !!run.occupancy_id && canRun(ctx, "complete_batch");
   const [tanks, locations, bins, today, closePlan, packages, materialHistory, countHistory] = (await Promise.all([
-    picking || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
+    editing || askHeel ? runCommand("get_packaging_tanks", {}, ctx) : { occupancies: [], planned: [] },
     needsMaterials ? runCommand("list_locations", {}, ctx) : [],
     needsMaterials ? runCommand("list_bins", {}, ctx) : [],
     closing ? breweryToday(ctx) : "",
@@ -84,8 +87,19 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     closing ? runCommand("list_skus", { active: true, brandId: run.brand_id }, ctx) : [],
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
     data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
+  ])) as [{ occupancies: (HeelOccupancy & ScheduleRunData["occupancies"][number])[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
   const { occupancies, planned } = tanks;
+  const editData = editing ? await Promise.all([
+    runCommand("list_skus", { brandId: run.brand_id }, ctx),
+    runCommand("list_packaging_runs", {}, ctx),
+  ]) as [ScheduleRunData["skus"], ScheduleRunData["runs"]] : null;
+  const editPlan = editData ? <ScheduleRunForm
+    key={`${run.occupancy_id}:${outputs.map(output => output.id).join(",")}`}
+    edit={{ runId: id, draft: { brandId: run.brand_id, occupancyId: run.occupancy_id ?? "", plannedOn: run.planned_on, qty: Object.fromEntries(outputs.map(output => [output.sku_id, String(output.qty_planned)])) } }}
+    brands={[{ id: run.brand_id, name: run.brand_name ?? "—" }]}
+    occupancies={occupancies} skus={editData[0]} runs={editData[1]}
+    today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null}
+  /> : null;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
   const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
@@ -127,7 +141,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
         plannedOn: run.planned_on, cancelled: !!run.cancelled_at, startedOn: run.started_at ? formatDate(run.started_at, brewery.timeZone) : undefined, source: run.vessel_name ?? "No source yet",
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
-      planActions={phase === "planned" || phase === "needs_source" ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : null}
+      planActions={editing ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} edit={editPlan} /> : null}
       action={action}
     />
   );

@@ -35,7 +35,7 @@ import { numberedHistoryPage, pageNumber, pageSize, type NumberedHistoryPage, ty
 
 export const metadata = { title: navTitle("/packaging") };
 
-type Run = PackagingRunSnapshot;
+type Run = PackagingRunSnapshot & { occupancy_id: string | null };
 type Brand = { id: string; name: string };
 type Occupancy = ScheduleRunData["occupancies"][number];
 type Location = { id: string; name: string };
@@ -65,6 +65,6 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
     labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} title={row.title} late={row.late} />}
     ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}
     workHrefs={workHrefsFor(brewery.roles)}
-    actions={<div className="flex gap-2"><ScheduleRunForm key={schedule} sourceOccupancyId={schedule} brands={brands} occupancies={occupancies} skus={skus} today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null} />{canRepack ? <RepackForm autoOpen={repack === "1"} locations={locations} bins={bins} parents={parents} formatsHref={canRun(ctx, "create_composed_format") ? "/catalog" : null} /> : null}</div>}
+    actions={<div className="flex gap-2"><ScheduleRunForm key={schedule} sourceOccupancyId={schedule} runs={runs} brands={brands} occupancies={occupancies} skus={skus} today={breweryDate(brewery.timeZone)} catalogHref={canRun(ctx, "create_sku") ? "/catalog" : null} />{canRepack ? <RepackForm autoOpen={repack === "1"} locations={locations} bins={bins} parents={parents} formatsHref={canRun(ctx, "create_composed_format") ? "/catalog" : null} /> : null}</div>}
   />;
 }

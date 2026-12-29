@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -24,13 +24,14 @@ export function CancelStartedRun({ busy = false, error, onCancel }: { busy?: boo
 }
 
 /** Date changes and cancellation share the same controls for batch and packaging plans. */
-export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCancel }: {
-  plannedOn: string; busy?: boolean; error?: string | null;
+export function PlanActions({ plannedOn, busy = false, error, onReschedule, onCancel, edit }: {
+  plannedOn: string; busy?: boolean; error?: string | null; edit?: ReactNode;
   onReschedule?: (date: string) => void; onCancel?: () => Promise<boolean>;
 }) {
   const [date, setDate] = useState(plannedOn);
   return <section className="flex flex-col gap-3" aria-label="Change plan">
     {E.ttl("Change plan")}
+    {edit}
     {E.edit("Planned date", date, "date", undefined, { onChange: setDate, disabled: busy, required: true })}
     <CommandFormMessage error={error} />
     {/* Cancel plan stays small beside Reschedule: a destructive verb is never the page's biggest control (#995). */}

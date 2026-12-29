@@ -3,6 +3,7 @@ import { CancelStartedRun, PlanActions } from "@/components/mgr/views/plan-actio
 import { toast } from "sonner";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { formatDate } from "@/lib/date-format";
+import type { ReactNode } from "react";
 
 // Binds the shared PlanActions to the reschedule/cancel commands of one plan kind.
 // A saved reschedule toasts its new date: the button goes back to asking for a
@@ -13,10 +14,10 @@ const COMMANDS = {
   packaging_run: { reschedule: "reschedule_packaging_run", cancel: "cancel_packaging_run", idKey: "runId" },
 } as const;
 
-export function ChangePlan({ kind, id, plannedOn }: { kind: keyof typeof COMMANDS; id: string; plannedOn: string }) {
+export function ChangePlan({ kind, id, plannedOn, edit }: { kind: keyof typeof COMMANDS; id: string; plannedOn: string; edit?: ReactNode }) {
   const { busy, error, run } = useCommandAction();
   const { reschedule, cancel, idKey } = COMMANDS[kind];
-  return <PlanActions plannedOn={plannedOn} busy={busy} error={error}
+  return <PlanActions plannedOn={plannedOn} busy={busy} error={error} edit={kind === "packaging_run" ? edit : undefined}
     onReschedule={date => { void run(reschedule, { [idKey]: id, plannedOn: date }, () => toast.success(`Rescheduled to ${formatDate(date)}`)); }}
     onCancel={() => run(cancel, { [idKey]: id })} />;
 }
