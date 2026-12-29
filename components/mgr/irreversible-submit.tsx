@@ -3,7 +3,7 @@
 // for the irreversible treatment, so every footer is a one-line wrapper naming
 // its verb. It is a SubmitButton, so a `reason` prints why it is withheld, and
 // `type="button"` with `onClick` serves a verb that is not a form submit.
-// Its form takes `onKeyDown={stopEnterSubmit}`, so only the button submits.
+// A form with a typed box takes `onKeyDown={stopEnterSubmit}`, so only the button submits.
 import type { KeyboardEvent } from "react";
 import { SubmitButton, type SubmitButtonProps } from "@/components/mgr/submit-button";
 import { cn } from "@/lib/utils";
