@@ -127,7 +127,8 @@ it.each([0, 1])("shows outstanding refusals even with %s accepted units left to 
   expect(model.lines[0].maxReturning).toBe(remaining);
   const markup = renderToStaticMarkup(createElement(ReturnCreditView, { model }));
   expect(markup).toContain("Refused beer to return and credit");
-  expect(markup).toContain("1 units");
+  expect(markup).toContain("1 unit");
+  expect(markup).not.toContain("1 units");
   expect(markup).toContain('href="/invoices/invoice/return?refusedDeliveryId=actual-stop"');
   expect(markup).not.toContain("No quantities remaining to return or refund");
 });

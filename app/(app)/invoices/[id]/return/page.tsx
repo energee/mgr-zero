@@ -84,7 +84,7 @@ export default async function ReturnPage({ params, searchParams }: Props) {
   const deliveryId = invoice.shipments?.deliveries[0]?.id;
   const refusedHref = deliveryId && returnLines.some(line => line.kind === "sku" && (line.qtyRefused ?? 0) > 0)
     ? `/invoices/${invoice.id}/return?refusedDeliveryId=${deliveryId}` : undefined;
-  return <CreditMemoForm refusedDeliveryId={refusedDeliveryId} refusedHref={refusedHref}
+  return <CreditMemoForm key={refusedDeliveryId ?? "ordinary"} refusedDeliveryId={refusedDeliveryId} refusedHref={refusedHref}
     invoiceId={invoice.id} invoiceNo={invoice.invoice_no} shipmentId={invoice.shipment_id}
     lines={returnLines} locations={locations} sources={sources} bins={bins} />;
 }

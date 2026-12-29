@@ -337,7 +337,6 @@
     "tests/request-auth.test.ts": 5186,
     "tests/request-context-binding.test.ts": 5126,
     "tests/request-hardening.test.ts": 983,
-    "tests/return-entry-parity.test.ts": 1944,
     "tests/rls-command-boundary.test.ts": 9773,
     "tests/rls-integration-secrets.test.ts": 1524,
     "tests/rls-ledger.test.ts": 2773,
