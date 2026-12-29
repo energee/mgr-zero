@@ -48,6 +48,7 @@ const AUTHENTICATED_RPCS = [
   "set_brewery_books_opened_on(uuid,date,uuid)",
   "correct_reporting_basis(uuid,date,date,text,uuid)",
   "list_compliance_active_months(uuid,date,date)",
+  "list_compliance_transactions(uuid,text,date,date)",
   "set_brewery_ai_model(uuid,text,uuid)",
 
   "begin_csv_import(uuid,text,jsonb,uuid)",

@@ -438,7 +438,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     retire_pos_location_mapping: [B,"L1",R()], reorder_refused_delivery: [f.order.id,R()],
     set_personal_quiet_hours: [B,"22:00","07:00","America/New_York",R()], snooze_notification: [B,delivery,new Date(Date.now()+3600000).toISOString(),R()],
     generate_compliance_report: [B,"TTB",day,day], get_chat_integration_health: [B], list_chat_user_links: [B],
-    get_square_connected: [B], list_compliance_active_months: [B,day,day],
+    get_square_connected: [B], list_compliance_active_months: [B,day,day], list_compliance_transactions: [B,"TTB",day,day],
     update_bin: [B,emptyBin,name,R()], update_location: [B,W,name,["warehouse"],R()], set_taproom_bin: [B,W,null,R()], update_sku: [B,SKU,true,null,R(),null,false,0.5,false,null,true], release_sku: [B,null,null,null,[{sku_id:SKU,qty:1}],R(),null], update_release: [B,R(),1,null,R(),null], withdraw_release: [B,R(),R()], raise_invoice_question: [B,f.invoice.id,"Fixture question",R()],
     update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R()], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null,null],
     upsert_material_contract: [B,contract,VENDOR,MAT,100,100,day,null,name,R()], upsert_vendor: [B,VENDOR,"Vendor",null,null,1,"net30",true,R()], upsert_vessel: [B,emptyVessel.id,name,"fermenter",10,R()], delete_vessel: [B,emptyVessel.id,R()],
@@ -459,6 +459,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
+  // An Admin's download of the transactions behind a report (#2527).
+  readNames.push("list_compliance_transactions");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
   readNames.push("list_pending_invitations");
   // A customer's open buyer invitations return no rows to a caller without Admin or Sales.
@@ -498,6 +500,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("get_keg_report_aging(uuid)");
   readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
+  readSignatures.push("list_compliance_transactions(uuid,text,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
   readSignatures.push("list_customer_invitations(uuid,uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");

@@ -65,9 +65,11 @@ const FORM_FIGURES: { key: FormFigure; title: string; detail: string }[] = [
   { key: "openingStock", title: "Opening stock entered", detail: "Adds opening balances. Included in In." },
   { key: "countShortage", title: "Count shortage", detail: "Adds adjustments that removed stock. Included in Out." },
 ];
-const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
+export const CLASS_LABEL = { keg: "Kegs", can: "Cans", bottle: "Bottles" } as const;
 const removalBbl = (key: string, value: number) => key === "loss" ? bblExact(value, 8) : bblFixed(value);
 const label = (value: string) => REMOVAL_LABEL[value] ?? sentenceCase(value);
+/** A report line's title on this page, from its key in the report's figures: Packaged, Count overage, Taxpaid removals. */
+export const reportLineTitle = (key: string) => FORM_FIGURES.find((figure) => figure.key === key)?.title ?? label(key);
 
 function toComplianceFigures(figures: Report["figures"]): ComplianceFiguresViewModel {
   return {
