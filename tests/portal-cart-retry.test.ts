@@ -527,6 +527,42 @@ describe("unsaved edits to an opened draft (#2515)", () => {
     expect(says("has closed for IPA.")).toBeTruthy();
   });
 
+  it("take back a beer that left the catalog and returned, at the draft's quantity and release", async () => {
+    const without = { ...props, items: [items[0]], initial: { ...props.initial!, fields: { ...fields, lines: [fields.lines[0]] }, removed: ["IPA"] } };
+    render(without).shop.props.controls!.po!("PO-8");
+    render(without);
+    expect(reload().shop.props).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, model: { po: "PO-8" } });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls[0][2].lines).toEqual(fields.lines);
+  });
+
+  it.each([["0", "0"], ["", "3"]])("reopen a line left at %j as %j", (left, reopened) => {
+    render().shop.props.controls!.quantity!(laterId, left);
+    render();
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: reopened });
+  });
+
+  it("keep a line on packaged stock when the draft had it on a release", async () => {
+    const inStock = { ...props, items: items.map(item => ({ ...item, badge: "in" })) };
+    render(inStock).shop.props.controls!.offer!(laterId, "");
+    render(inStock);
+    reload(inStock);
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render(inStock).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls[0][2].lines).toEqual([{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3 }]);
+  });
+
+  it("do not name a closed release for a beer taken out of the draft", () => {
+    const closed = { ...props, initial: { ...props.initial!, releasesClosed: ["Pils", "IPA"] } };
+    render(closed).shop.props.controls!.quantity!(laterId, "0");
+    render(closed);
+    const notice = find(reload(closed).tree, p => typeof p.children === "string" && p.children.includes("has closed for"));
+    expect(notice?.props.children).toBe("The release you chose has closed for Pils. Check where each now orders from and the requested date.");
+  });
+
   it("never take in the lines of another order's pending request", async () => {
     session.setItem(portalAttemptKey(scope), JSON.stringify({
       scope, fields: { ...fields, lines: [{ skuId: stockId, qty: 7 }] }, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),

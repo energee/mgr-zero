@@ -98,8 +98,10 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   // Opened from Reorder, it has the old order added.
   const [opening] = useState(() => {
     const fields: PortalFields = { shipToId: defaultShipToId(shipTos), poNumber: "", note: "", requestedShipDate: null, lines: [], ...initialFields, ...working?.fields };
-    const qty = working?.qty ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, String(l.qty)]));
-    const offers = working?.offers ?? Object.fromEntries((initialFields?.lines ?? []).map(l => [l.skuId, l.releaseId ?? ""]));
+    // A draft line its kept edits do not hold, such as beer that was off the catalog then, opens as saved.
+    const asSaved = (initialFields?.lines ?? []).filter(l => working?.qty[l.skuId] === undefined);
+    const qty = { ...working?.qty, ...Object.fromEntries(asSaved.map(l => [l.skuId, String(l.qty)])) };
+    const offers = { ...working?.offers, ...Object.fromEntries(asSaved.map(l => [l.skuId, l.releaseId ?? ""])) };
     const removed = either(initial?.removed, working?.removed);
     if (reorder && !recovery.attempt) {
       const cart = addReorder({ qty, offers }, reorder.lines);
@@ -118,8 +120,9 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const [quantityEdit, setQuantityEdit] = useState<{ id: string; value: string } | null>(null);
   // The offer each line orders from: a release id, or "" for packaged stock.
   const [offers, setOffers] = useState<Record<string, string>>(opening.offers);
-  // A draft and a kept cart both drop a release that has closed; the buyer is told which lines changed.
-  const releasesClosed = either(initial?.releasesClosed, working?.releasesClosed);
+  // A draft and a kept cart both drop a release that has closed; the buyer is told which lines changed, unless they already took them out.
+  const ordered = items.filter(i => Number(opening.qty[i.skuId]) > 0).map(i => i.name);
+  const releasesClosed = either(initial?.releasesClosed.filter(name => ordered.includes(name)), working?.releasesClosed);
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
