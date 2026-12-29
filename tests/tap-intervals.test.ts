@@ -245,10 +245,10 @@ it("rejects invalid new tap numbers at the RPC boundary without partial swap or 
   }
 });
 
-it("lists taps in number order, then an old text label, then kegs with no number (#2789)", async () => {
+it("lists taps in number order, then old text labels, then kegs with no number (#2789)", async () => {
   const f = await fixture();
   // A new tap needs a whole number, so the old label is written the way it was first stored.
-  for (const [name, tap] of [["Ten", "'10'"], ["None", "null"], ["Two", "'2'"], ["Old", "'abc'"], ["Second on two", "'2'"], ["One", "'1'"]]) {
+  for (const [name, tap] of [["Ten", "'10'"], ["None", "null"], ["Two", "'2'"], ["Old", "'abc'"], ["Old four", "'#4'"], ["Second on two", "'2'"], ["One", "'1'"]]) {
     sql(`begin;
       set local session_replication_role = replica;
       insert into public.tap_intervals(brewery_id,location_id,label,nominal_bbl,tap_number,opening_fill,not_in_inventory,opened_by)
@@ -256,7 +256,7 @@ it("lists taps in number order, then an old text label, then kegs with no number
       commit;`, true);
   }
   const rows = await runCommand("list_open_taps", { locationId: f.location.id }, f.ctx) as { label: string }[];
-  expect(rows.map(row => row.label)).toEqual(["One", "Two", "Second on two", "Ten", "Old", "None"]);
+  expect(rows.map(row => row.label)).toEqual(["One", "Two", "Second on two", "Ten", "Old four", "Old", "None"]);
 });
 
 it("keeps historical invalid tap labels readable, kickable, and command replays recoverable", async () => {
