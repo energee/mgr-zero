@@ -194,6 +194,8 @@ describe("request context headers", () => {
     const ownToday = await scopedB.rpc("get_today_items", { p_brewery: breweryB, p_now: "2099-01-01T00:00:00Z" });
     await admin.from("orders").update({ status: "draft" }).eq("id", orderId);
     expect(wrongTeam.data).toEqual([]);
+    expect((await scopedA.rpc("has_joined_staff", { p_brewery: breweryB })).data).toBe(false);
+    expect((await scopedB.rpc("has_joined_staff", { p_brewery: breweryB })).data).toBe(true);
     expect(wrongToday.data).toEqual([]);
     expect(ownTeam.data?.length).toBeGreaterThan(0);
     expect((ownToday.data as { subject_id: string }[] | null)?.some(row => row.subject_id === orderId)).toBe(true);

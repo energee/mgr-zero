@@ -1,5 +1,13 @@
 // lib/mgr/keg-balance-view.ts — view-model for Customer keg balance.
 import type { EmptyState } from "./empty-state";
+import type { KegDepositRow } from "../keg-deposits";
+
+/** A row's kegs out, with its kegs on deposit when the two differ or the row is flagged. A difference does not mean a
+ *  refund is due: a lost keg keeps its deposit (#577). */
+export function kegCounts({ kegs_out, kegs_on_deposit, mismatch }: Pick<KegDepositRow, "kegs_out" | "kegs_on_deposit" | "mismatch">): string {
+  return mismatch || kegs_out !== kegs_on_deposit ? `${kegs_out} out · ${kegs_on_deposit} on deposit` : `${kegs_out} out`;
+}
+
 export type KegBalanceRowView = {
   key: string;
   title: string;
