@@ -174,18 +174,20 @@ export function BrandView({
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
-              {model.sells.packages.map((row) => (
-                <div key={row.formatId}>{E.row(nameAndFacts(row.name, [row.prices, row.on && row.warning].filter(Boolean).join(" · ")), "", (
+              {model.sells.packages.map((row) => {
+                const missing = row.on && row.prices === "Unpriced";
+                const price = missing && linkRows ? E.link(row.prices, model.sells.priceGroupHref) : row.prices;
+                return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
                   </span>
-                ), row.on && row.warning ? "w" : "")}
+                ), missing || (row.on && row.warning) ? "w" : "")}
                 {/* A release's detail ends with its order-by date, so the row's two-line clamp is lifted. */}
                 {row.releases.map((release) => <div key={release.key} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(release.title, release.detail,
                   releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</div>)}
-                </div>
-              ))}
+                </div>;
+              })}
               {sellsMessages}
               {model.sells.contents.map((line) => <div key={line.key}>{E.row(nameAndFacts(line.label, line.prices))}</div>)}
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}

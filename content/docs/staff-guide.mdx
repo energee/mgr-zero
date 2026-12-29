@@ -335,6 +335,8 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
 
 **Read the brand list.** **Not set** means no style or ABV is saved; a saved ABV of zero reads **0%**. **SKUs** counts saved packaged SKUs, active or inactive, not eligible formats or pours. It is not a stock or orderable count. Admin and Sales select a brand to open it; for other roles the name is plain text.
 
+**Find missing prices.** Admin and Sales see **Price group** in Catalog. Select that heading on a desk to group the yellow **Unpriced** entries together. A brand is unpriced if it has no group or any switched-on package lacks a price on every sale channel. Switched-off packages don't count.
+
 **Read a brand's COLA.** Every staff role that reads Catalog sees the **COLA** column.
 
 - A green check means an approved COLA. Rest the pointer on it for the approval date, or select it to open that COLA's record on TTB in a new tab. With several, it opens the most recently approved one.
@@ -440,6 +442,8 @@ Water profiles cannot currently be deleted or archived. Use **Edit** to correct 
 ### Choose what a beer sells as
 
 A saved brand's page has **Sells as** at the top of its right column. It lists every packaged format with a switch and its price on each sale channel for the beer's price group, such as *DTC $22.00 · Wholesale $18.00*. A row reads **Unpriced** when no channel has a price for it, and every row does when the brand has no price group. Admin and Sales can flip the switches.
+
+With a price group selected and saved, a yellow count such as **1 of 3 packages unpriced** takes you to **Sells as**. A yellow dot marks an active package with no price. Select **Unpriced** in that row to open **Price groups**. Once each active package has a price on at least one channel, the count disappears.
 
 1. Open the brand from **Catalog**.
 2. Under **Sells as**, turn on the switch for a format, such as **Case**. The first time, MGR creates the SKU, named *Brand · Format*, with no UPC and no keg pool. The SKU is then available in inventory, pricing, and order forms.
