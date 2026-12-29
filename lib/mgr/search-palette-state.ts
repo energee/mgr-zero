@@ -1,4 +1,4 @@
-import { STAFF_NAV, UNLISTED_NAV, navFor, shippedNav } from "@/lib/mgr/nav";
+import { STAFF_NAV, UNLISTED_NAV, navFor, shippedNav, type NavItem } from "@/lib/mgr/nav";
 import type { StaffRole } from "@/lib/commands/registry";
 
 export function searchCacheKey(breweryId: string, term: string) {
@@ -12,8 +12,14 @@ export function searchLoading(term: string, answeredTerm: string, status: string
 export function searchDestinations(roles: readonly StaffRole[], term: string) {
   const query = term.trim().toLowerCase();
   if (!query) return [];
-  return [...navFor(shippedNav(STAFF_NAV), roles).flatMap(item => [item, ...(item.children ?? [])]), ...navFor(UNLISTED_NAV, roles)]
-    .filter(item => item.label.toLowerCase().includes(query));
+  const pages = [...navFor(shippedNav(STAFF_NAV), roles).flatMap(item => [item, ...(item.children ?? [])]), ...navFor(UNLISTED_NAV, roles)];
+  const titles: NavItem[] = [];
+  const descriptions: NavItem[] = [];
+  for (const page of pages) {
+    if (page.label.toLowerCase().includes(query)) titles.push(page);
+    else if (page.about?.toLowerCase().includes(query) || page.searchWords?.some(word => word.includes(query))) descriptions.push(page);
+  }
+  return titles.concat(descriptions);
 }
 
 /** Where the palette's record search stands for the current term. */

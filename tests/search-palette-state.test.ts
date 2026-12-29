@@ -69,6 +69,18 @@ it("finds role-visible pages independently of record matches", () => {
   expect(searchDestinations(["admin"], "nothing matches")).toEqual([]);
 });
 
+it("matches job descriptions after titles, without adding pages the role cannot open", () => {
+  expect(searchDestinations(["warehouse"], "locations").map(p => p.label)).toEqual(["Locations", "Transfers"]);
+  expect(searchDestinations(["warehouse"], "receive").map(p => p.href)).toContain("/purchase-orders");
+  expect(searchDestinations(["sales"], "receive").map(p => p.href)).not.toContain("/purchase-orders");
+  expect(searchDestinations(["sales"], "Supplies").map(p => p.href)).toContain("/beer");
+  expect(searchDestinations(["brewer"], "notifications").map(p => p.href)).toContain("/settings/chat");
+  for (const term of ["loss", "movement", "sample"]) {
+    expect(searchDestinations(["sales"], term).map(p => p.href)).toContain("/inventory");
+    expect(searchDestinations(["brewer"], term).map(p => p.href)).not.toContain("/inventory");
+  }
+});
+
 it("hints before the first term and reports a finished empty page and record search (#1106)", () => {
   expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, or a document number.");
   expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, or a document number.");

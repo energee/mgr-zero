@@ -3,7 +3,7 @@
 // exactly and sorts first; names and aliases match at word starts after prefix
 // matches; a customer role is refused.
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { asUser, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku } from "./helpers";
+import { asUser, channelId, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedMaterial } from "./helpers";
 import { runCommand, type Ctx as CommandCtx } from "@/lib/commands/registry";
 import { SEARCH_KINDS, type SearchHit } from "@/lib/commands/search";
 import "@/lib/commands/all";
@@ -24,7 +24,7 @@ beforeAll(async () => {
   customerId = (await ins("customers", { brewery_id: b.id, name: "Ridgeline Tap Room", type: "retailer", state: "PA", sale_channel_id: wholesale })).id;
   await priceSku(b.id, { saleChannelId: wholesale, brandId: brand.id, formatId: format.id, cents: 12000 });
   const shipTo = await ins("ship_tos", { brewery_id: b.id, customer_id: customerId, label: "m", address1: "1", city: "P", state: "PA", zip: "19100" });
-  orderId = ((await runCommand("create_order", { kind: "wholesale", customerId, shipToId: shipTo.id, fromLocationId: wh.id, lines: [{ skuId, qty: 1 }] }, adminCtx)) as { order_id: string }).order_id;
+  orderId = ((await runCommand("create_order", { kind: "wholesale", customerId, shipToId: shipTo.id, fromLocationId: wh.id, poNumber: "PO-1A", lines: [{ skuId, qty: 1 }] }, adminCtx)) as { order_id: string }).order_id;
 });
 
 const search = (q: string, ctx: CommandCtx = adminCtx, kinds?: string[]) => runCommand("search_entities", { q, kinds }, ctx) as Promise<SearchHit[]>;
@@ -153,8 +153,37 @@ describe("search_entities", () => {
     expect(hits).toEqual([expect.objectContaining({ kind: "batch", id: batch.id, href: `/batches/${batch.id}` })]);
     expect(hits[0].label).toContain("Batch Brand");
   });
-  it("status and kind details read in sentence case (#1473)", async () => {
-    expect((await search("ORD-0001", adminCtx, ["order"]))[0].detail).toBe("Draft");
+  it("opens an order from a customer PO prefix, without treating it as the MGR number", async () => {
+    expect(await search("po-1", salesCtx)).toContainEqual(expect.objectContaining({
+      id: orderId, exact: false, detail: "Draft · PO PO-1A", href: `/orders/${orderId}`,
+    }));
+    expect(await search("1A", salesCtx, ["order"])).toEqual([]);
+    expect((await search("ORD-0001", adminCtx, ["order"]))[0]).toMatchObject({ exact: true, detail: "Draft · PO PO-1A" });
+    expect(await search("po-1", await makeStaffCtx(b.id, "brewer"), ["order"])).toEqual([]);
+  });
+  it("lists the newest 25 matching batches by brand or alias, with no hits for Sales", async () => {
+    const brand = await ins("brands", { brewery_id: b.id, name: "Harbor Pale", alias: "Local Beacon" });
+    const brewer = await makeStaffCtx(b.id, "brewer");
+    const batches = await Promise.all(Array.from({ length: 26 }, () =>
+      ins<{ id: string; batch_no: number }>("batches", { brewery_id: b.id, intended_brand_id: brand.id, planned_on: "2026-11-01", planned_bbl: 10, created_by: brewer.userId })));
+    const ids = batches.sort((a, b) => b.batch_no - a.batch_no).slice(0, 25).map(batch => batch.id);
+    for (const q of ["harbor", "Beacon", "pale"]) expect((await search(q, brewer, ["batch"])).map(h => h.id)).toEqual(ids);
+    expect(await search("Harbor", salesCtx, ["batch"])).toEqual([]);
+  });
+  it("matches a recipe name only when the batch has no intended brand", async () => {
+    const recipe = await ins("recipes", { brewery_id: b.id, name: "Daybreak Porter" });
+    const materialId = await seedMaterial(b.id, { name: "Porter malt", category: "malt" });
+    const version = await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.8,
+      ingredients: [{ materialId, perBblQty: 40, stage: "mash" }],
+    }, adminCtx) as { id: string };
+    const brand = await ins("brands", { brewery_id: b.id, name: "Evening Stout" });
+    const plan = { plannedOn: "2026-12-01", plannedBbl: 10, recipeVersionId: version.id };
+    const batch = await runCommand("schedule_batch", plan, adminCtx) as { id: string };
+    await runCommand("schedule_batch", { ...plan, intendedBrandId: brand.id }, adminCtx);
+    expect(await search("Porter", adminCtx, ["batch"])).toEqual([
+      expect.objectContaining({ id: batch.id, label: expect.stringContaining("Daybreak Porter"), wordMatch: true }),
+    ]);
   });
   it("every record kind is found by name and links to its page (#1473)", async () => {
     const location = await ins("locations", { brewery_id: b.id, name: "Zest Cellar", uses: ["warehouse"] });
