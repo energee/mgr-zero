@@ -3,11 +3,20 @@ import { assert } from "vitest";
 // locations (spec 2026-09-06 Decision 3), never a third order kind; a move
 // inside one location is move_stock_bin and writes no document.
 import { afterEach, describe, it, expect } from "vitest";
-import { ins, admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, seedCustomer, seedLocation, seedCatalog, sql, staffSession } from "./helpers";
+import { ins, admin, closePgSessions, insertFixture, makeBrewery, makeStaffCtx, priceSku, seedCustomer, seedLocation, seedCatalog, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 afterEach(closePgSessions);
+
+/** Picks a one-line order in full and ships it from the given sources. */
+async function shipOrder(ctx: Awaited<ReturnType<typeof makeStaffCtx>>, orderId: string, sources: { binId: string; lotId: string | null; qty: number; toBinId?: string }[]) {
+  const line = (await admin.from("order_lines").select("id, qty_ordered").eq("order_id", orderId).single().throwOnError()).data;
+  const qty = Number(line.qty_ordered);
+  if ((await admin.from("orders").select("status").eq("id", orderId).single().throwOnError()).data.status === "submitted") await runCommand("confirm_order", { orderId }, ctx);
+  await runCommand("record_pick", { orderId, picks: [{ lineId: line.id, qty }] }, ctx);
+  return runCommand("ship_order", { orderId, ship: [{ lineId: line.id, qty, sources }] }, ctx);
+}
 
 describe("stock_transfers schema", () => {
   it("rejects a transfer whose from and to location are equal", async () => {
@@ -304,6 +313,127 @@ describe("receive_stock_transfer", () => {
     expect(hdr!.status).toBe("received");
     expect(hdr!.received_at).not.toBeNull();
     await expect(runCommand("receive_stock_transfer", { transferId, lines: [] }, ctx)).rejects.toThrow(/received/);
+  });
+});
+
+// The brewery's own keg shells follow the beer between its locations (#2705).
+describe("full returnable kegs take their shells along", () => {
+  async function setup() {
+    const b = await makeBrewery();
+    const ctx = await makeStaffCtx(b.id, "admin");
+    const from = await seedLocation(b.id, { name: "Warehouse" });
+    const to = await seedLocation(b.id, { name: "Taproom", uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const pool = await ins("keg_pools", { brewery_id: b.id, name: "Owned", kind: "owned" });
+    await admin.from("skus").update({ container_source: "owned_fleet", keg_pool_id: pool.id }).eq("id", skuId).throwOnError();
+    await runCommand("record_movement", { skuId, locationId: from.id, binId: from.binId, qty: 5, type: "opening_balance" }, ctx);
+    const acquire = (qty: number, binId = from.binId) => runCommand("record_keg_event", { poolId: pool.id, kegSize: "half_bbl", qty, reason: "acquired", locationId: from.id, binId }, ctx);
+    /** Creates, picks and receives a transfer; `received` holds what arrived on each line. */
+    const move = async (lines: Record<string, unknown>[], received = lines.map(line => Number(line.qty))) => {
+      const { transferId } = await runCommand("create_stock_transfer", {
+        fromLocationId: from.id, toLocationId: to.id, lines: lines.map(line => ({ fromBinId: from.binId, toBinId: to.binId, ...line })),
+      }, ctx) as { transferId: string };
+      const read = async () => (await runCommand("get_stock_transfer", { transferId }, ctx) as { lines: { id: string; qty: number; qty_received?: number }[] }).lines;
+      const saved = await read();
+      await runCommand("record_stock_transfer_pick", { transferId, picks: saved.map(line => ({ lineId: line.id, qty: Number(line.qty) })) }, ctx);
+      await runCommand("receive_stock_transfer", { transferId, lines: saved.map((line, index) => ({ lineId: line.id, qty: received[index] })) }, ctx);
+      return (await read()).map(line => line.qty_received);
+    };
+    const fleet = () => runCommand("get_keg_fleet", {}, ctx) as Promise<{ rows: { location_id: string; bin_id: string; qty: number }[]; shortages: { location: string; short: number }[] }>;
+    /** Shells at [the source, the destination], over every bin there. */
+    const shells = async () => {
+      const { rows } = await fleet();
+      return [from, to].map(at => rows.filter(row => row.location_id === at.id).reduce((sum, row) => sum + row.qty, 0));
+    };
+    const fleetTotal = () => sql(`select qty from keg_fleet_totals where pool_id = '${pool.id}'`);
+    return { b, ctx, from, to, skuId, poolId: pool.id, acquire, move, fleet, shells, fleetTotal };
+  }
+  type Fixture = Awaited<ReturnType<typeof setup>>;
+  const empties = (f: Fixture, qty: number) => ({ kegPoolId: f.poolId, kegSize: "half_bbl", qty });
+
+  it("a received stock transfer moves the shells, and those kegs then ship without a shortage", async () => {
+    const f = await setup();
+    await f.acquire(20);
+    await f.move([{ skuId: f.skuId, qty: 3 }]);
+    expect(await f.shells()).toEqual([17, 3]);
+
+    const { customerId, shipToId, saleChannelId } = await seedCustomer(f.b.id);
+    await admin.from("skus").select("brand_id, format_id").eq("id", f.skuId).single().throwOnError()
+      .then(({ data }) => priceSku(f.b.id, { saleChannelId, brandId: data.brand_id, formatId: data.format_id, cents: 9000 }));
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: f.to.id, lines: [{ skuId: f.skuId, qty: 3 }],
+    }, f.ctx) as { order_id: string };
+    await runCommand("submit_order", { orderId }, f.ctx);
+    expect(await shipOrder(f.ctx, orderId, [{ binId: f.to.binId, lotId: null, qty: 3 }])).toMatchObject({ warnings: [] });
+    expect(await f.shells()).toEqual([17, 0]);
+    expect(f.fleetTotal()).toEqual(["20"]);
+  });
+
+  it("a taproom transfer order moves the shells into each destination bin", async () => {
+    const f = await setup();
+    const cooler = await ins("bins", { brewery_id: f.b.id, location_id: f.to.id, name: "Cooler" });
+    const rack = await ins("bins", { brewery_id: f.b.id, location_id: f.from.id, name: "Rack" });
+    // Cold covers only the first destination's shells, so the second has to take Rack's.
+    await f.acquire(2);
+    await f.acquire(18, rack.id);
+    const { order_id: orderId } = await runCommand("create_replenishment_order", {
+      fromLocationId: f.from.id, toLocationId: f.to.id, lines: [{ skuId: f.skuId, qty: 3 }],
+    }, f.ctx) as { order_id: string };
+    await runCommand("record_movement", { skuId: f.skuId, locationId: f.from.id, binId: rack.id, qty: 1, type: "opening_balance" }, f.ctx);
+    await shipOrder(f.ctx, orderId, [
+      { binId: f.from.binId, lotId: null, qty: 2, toBinId: f.to.binId },
+      { binId: rack.id, lotId: null, qty: 1, toBinId: cooler.id },
+    ]);
+    expect(await f.shells()).toEqual([17, 3]);
+    const { rows } = await f.fleet();
+    expect([f.from.binId, rack.id, f.to.binId, cooler.id].map(id => rows.find(row => row.bin_id === id)?.qty)).toEqual([0, 17, 2, 1]);
+    expect(f.fleetTotal()).toEqual(["20"]);
+    const { order_no } = (await admin.from("orders").select("order_no").eq("id", orderId).single().throwOnError()).data;
+    const notes = (await admin.from("keg_events").select("note").eq("pool_id", f.poolId).in("reason", ["transferred_in", "transferred_out"]).throwOnError()).data;
+    expect(new Set(notes.map(row => row.note))).toEqual(new Set([`ORD-${String(order_no).padStart(4, "0")}`]));
+  });
+
+  it("a short receipt moves only the shells received", async () => {
+    const f = await setup();
+    await f.acquire(20);
+    expect(await f.move([{ skuId: f.skuId, qty: 3 }], [1])).toEqual([1]);
+    expect(await f.shells()).toEqual([19, 1]);
+  });
+
+  it("refuses part of a keg", async () => {
+    const f = await setup();
+    await f.acquire(20);
+    await expect(f.move([{ skuId: f.skuId, qty: 1.5 }])).rejects.toThrow(/whole kegs/);
+    expect(await f.shells()).toEqual([20, 0]);
+  });
+
+  it("one-way kegs and cases write no keg event", async () => {
+    const f = await setup();
+    await admin.from("skus").update({ container_source: null, keg_pool_id: null }).eq("id", f.skuId).throwOnError();
+    const { skuId: caseId } = await seedCatalog(f.b.id, { product: "Lager" });
+    await runCommand("record_movement", { skuId: caseId, locationId: f.from.id, binId: f.from.binId, qty: 5, type: "opening_balance" }, f.ctx);
+    await f.move([{ skuId: f.skuId, qty: 1 }, { skuId: caseId, qty: 2 }]);
+    expect(sql(`select count(*) from keg_events where brewery_id = '${f.b.id}'`)).toEqual(["0"]);
+  });
+
+  it("moves the beer even when too few shells are recorded, and Keg fleet flags the source", async () => {
+    const f = await setup();
+    await f.acquire(1);
+    await f.move([{ skuId: f.skuId, qty: 3 }]);
+    expect(await f.shells()).toEqual([-2, 3]);
+    expect((await f.fleet()).shortages).toEqual([expect.objectContaining({ location: "Warehouse", short: 2 })]);
+  });
+
+  it("carries empties and full kegs in one transfer, and reports what each line received", async () => {
+    const f = await setup();
+    // The empties are counted in one bin and the full kegs in another. Beer drains bins by name, so it must not take the empties' shells first.
+    const rack = await ins("bins", { brewery_id: f.b.id, location_id: f.from.id, name: "Rack" });
+    await f.acquire(2);
+    await f.acquire(3, rack.id);
+    expect(await f.move([{ skuId: f.skuId, qty: 3 }, empties(f, 2)])).toEqual([3, 2]);
+    expect(await f.shells()).toEqual([0, 5]);
+    // Empties still cannot be sent beyond what the bin holds.
+    await expect(f.move([empties(f, 1)])).rejects.toThrow(/Not enough stock/);
   });
 });
 

@@ -11,7 +11,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { draftLineErrors, orderFormReadiness, orderLineError, orderLineErrors } from "@/lib/order-form-rules";
 import { scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 import { newPoReason, poLineErrors } from "@/lib/mgr/new-po-view";
-import { newTransferReason, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
+import { emptyKegOptions, heldKegs, newTransferReason, transferLineError, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
 import { withoutLine } from "@/lib/mgr/touched-lines";
 import { PrintButton } from "@/app/(app)/pick/print-button";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
@@ -119,6 +119,25 @@ describe("per-form reasons", () => {
       { skuId: "s", qty: 2, fromBinId: "a1", toBinId: "b1" },
       { skuId: "t", qty: -2, fromBinId: "a1", toBinId: "b1" },
     ]);
+  });
+
+  it("a transfer line can be empty kegs the From location holds, up to what the From bin has (#2705)", () => {
+    const kegs = { pool_id: "p", pool_name: "Owned", keg_size: "half_bbl", location_id: "tap", bin_id: "cooler", bin_name: "Cooler", qty: 12 };
+    const stock = [kegs, { ...kegs, bin_id: "dry", bin_name: "Dry", qty: 3 }, { ...kegs, bin_id: "wh", location_id: "warehouse", qty: 20 }, { ...kegs, keg_size: "sixth_bbl", qty: 0 }];
+    const [option, ...others] = emptyKegOptions(stock, "tap");
+    expect(option.label).toBe("Empty kegs · Owned ½ bbl · 12 in Cooler, 3 in Dry");
+    expect(others).toEqual([]);
+    expect(transferPayloadLines([{ skuId: option.value, qty: "3" }], "dry", "b1")).toEqual([{ kegPoolId: "p", kegSize: "half_bbl", qty: 3, fromBinId: "dry", toBinId: "b1" }]);
+
+    const line = (qty: string, bin = "dry") => ({ skuId: option.value, qty, heldKegs: heldKegs(option.value, stock, bin) });
+    expect(heldKegs("sku-id", stock, "dry")).toBeUndefined();
+    expect(transferLineError(line("3"), 0, 1)).toEqual({});
+    expect(transferLineError(line("1.5"), 0, 1)).toEqual({ qty: "Line 1: Enter whole kegs." });
+    expect(transferLineError(line("4"), 0, 1)).toEqual({ qty: "Line 1: the From bin holds 3 of these kegs. Enter fewer, or choose another From bin." });
+    expect(transferLineError(line("1", "walk-in"), 0, 1).qty).toContain("holds 0 of these kegs");
+    const ends = { fromId: "tap", toId: "warehouse", fromBinId: "dry", toBinId: "b1" };
+    expect(newTransferReason({ ...ends, lines: [line("3")] })).toBeNull();
+    for (const qty of ["4", "1.5"]) expect(newTransferReason({ ...ends, lines: [line(qty)] })).toBe("Still needed: whole empty kegs, no more than the From bin holds.");
   });
 
   it("each order or transfer line marks the field that is wrong: the SKU, the quantity, or both", () => {

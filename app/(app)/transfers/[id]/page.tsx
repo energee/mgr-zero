@@ -9,6 +9,7 @@ import "@/lib/commands/all";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { TransferActions } from "./transfer-actions";
 import { trfNo } from "@/lib/mgr/doc-no";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -39,7 +40,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const what = (line: Detail["lines"][number]) => {
     if (line.skus) return { name: line.skus.name, unit: "units" };
     if (line.materials) return { name: line.materials.name, unit: line.materials.base_uom };
-    return { name: line.keg_pools ? `${line.keg_pools.name} · ${line.keg_size?.replace("_", " ")}` : "Line", unit: "kegs" };
+    return { name: line.keg_pools ? `${line.keg_pools.name} · ${SIZE_LABEL[line.keg_size!]}` : "Line", unit: "kegs" };
   };
   return (
     <TransferActions
