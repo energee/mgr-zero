@@ -381,6 +381,17 @@ describe("A swap refused because the board changed", () => {
     }
   });
 
+  it("still says who closed the keg when the retry of an unanswered save is refused", async () => {
+    await refusedSwap(async () => [closed]);
+    const sent = { kind: "unknown", requestId: "frozen", payload: { openIntervalId: interval!.id, closeFill: 0, reason: "Kicked empty" } };
+    live.values[0] = { snapshot: tapBoard.snapshot, sheet: { ...swapKeg, attempt: sent } };
+    await drawBoard().props.onSubmit!({ preventDefault() {} } as React.FormEvent<HTMLFormElement>);
+    const html = renderToStaticMarkup(drawBoard());
+    expect(html).toContain("Your change was not saved.");
+    expect(html.match(/was already closed Sep 8, 2026, 10:00 AM by Dana\./g)).toHaveLength(1);
+    expect(html).toMatch(/type="submit"[^>]*>Retry unchanged</);
+  });
+
   it("keeps Retry unchanged for an unanswered save, though history lists the keg as closed", () => {
     const payload = { openIntervalId: interval!.id, closeFill: 0 as const, reason: "Kicked empty" };
     const html = sheetOver({ ...swapKeg, attempt: { kind: "unknown", requestId: "frozen", payload } });

@@ -50,7 +50,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
   const sheet = onEdit ? controlledSheet : internalSheet;
   const locked = sheet.attempt.kind === "submitting" || sheet.attempt.kind === "unknown";
   const edit = (patch: Partial<TapSheetFields>) => { if (!locked) { if (onEdit) onEdit(patch); else setInternalSheet(current => ({ ...current, fields: { ...current.fields, ...patch } })); } };
-  // An unanswered save may itself be what closed the keg, so it keeps its retry.
+  // An unanswered save may itself be what closed the keg, so it keeps its retry, with the fact above the button.
   const alreadyClosed = !locked && Boolean(closedFact);
   const needs = tapSheetNeeds(sheet);
   const stockNote = alreadyClosed ? null : tapStockNote(sheet);
@@ -88,6 +88,7 @@ export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin,
     {sheet.kind !== "tap" && E.info("A closed keg’s entry cannot be edited or deleted.")}
     {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. Retry unchanged to recover the original result.</CommandFormMessage>}
     {(sheet.attempt.kind === "error" || sheet.attempt.kind === "unknown") && <CommandFormMessage error={sheet.attempt.message} />}
+    {sheet.attempt.kind === "unknown" && <CommandFormMessage tone="warning">{closedFact}</CommandFormMessage>}
     {alreadyClosed
       ? <CommandFormFooter><CommandFormMessage tone="warning" className="md:self-center">{closedFact}</CommandFormMessage><Button type="button" onClick={onBack}>Back to the tap board</Button></CommandFormFooter>
       : <CommandFormFooter>{sheet.kind === "swap" ? <IrreversibleSubmit label={label} {...submit} /> : E.submit(label, { ...submit, variant: sheet.kind === "kick" ? "destructive" : "default" })}</CommandFormFooter>}
