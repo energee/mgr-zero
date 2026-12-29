@@ -15,6 +15,8 @@ const ERRORS: Record<string, string> = {
   email: "Enter a valid email address.",
   // Readings queued offline outlive the session (lib/composer/outbox.ts).
   expired: "Your session expired. Sign in again. Queued readings are still on this device: sign in as the original user and brewery to retry them.",
+  // app/(auth)/auth/confirm sends an emailed sign-in link that no longer works here.
+  link: "This sign-in link was used, has timed out, or was opened in a different browser. Enter your email and select Email me a link, then open the new link in this browser.",
 }
 
 export default async function LoginPage({
