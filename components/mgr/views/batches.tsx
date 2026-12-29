@@ -3,7 +3,7 @@
 // md up and an unboxed list on the phone. Adapters supply the rows and every
 // destination; a fixture row has no href, so its name is an inert tap.
 // A group with a batch a portal release can draw on adds Ordering: Release for
-// ordering (live passes releaseAction, the form), or Released.
+// ordering (live passes releaseAction, the form), Released, or Ordering closed.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";

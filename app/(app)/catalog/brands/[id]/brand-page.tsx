@@ -7,7 +7,7 @@
 // and puts it back if the command fails; a row with a SKU slots SkuEditForm.
 // A role without create_sku gets disabled switches and no SKU sheet.
 // An active SKU also gets Release (release-form.tsx, portal releases), and each
-// open release under it Edit and Withdraw.
+// open or expired batch release under it Edit and Withdraw.
 // The Labels row's Track labels (track-labels-button.tsx) shows only for a role
 // that may run track_brand_labels.
 // The brand form is always writable: page.tsx admits Admin and Sales only.

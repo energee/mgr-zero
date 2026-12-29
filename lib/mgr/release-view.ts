@@ -67,8 +67,8 @@ export type ReleaseLine = { skuId: string; name: string; qty: string; include: b
 export type ReleaseForm = {
   key: string; batchId?: string; source: string; shipsFrom: string; ordersCloseOn: string; lines: ReleaseLine[];
   wholesaleBbl?: string; plannedBbl?: number;
-  /** The brewery's current day; absent only in the inert screen inventory. */
-  today?: string;
+  /** The brewery's current day. Live callers supply it; only test snapshots leave it undefined. */
+  today: string | undefined;
 };
 
 const batchSource = (row: ReleaseBatchRow) => `${batNo(row.batch_no)} · ready ${formatDate(row.needed_by)}`;

@@ -10,7 +10,7 @@
 // badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
 // count. Until its first save, a new brand's right column is one note.
 // A switched-on SKU also offers Release (portal releases), and each of its
-// open releases is a row under it with Edit and Withdraw. Under Sells as, a
+// open or expired batch releases is a row under it with Edit and Withdraw. Under Sells as, a
 // Labels row gives the beer's label stock and opens it on Materials, or says
 // it is not tracked and offers Track labels; it is not drawn otherwise.
 // Style is typed against the brewery's own styles as suggestions: an
@@ -101,7 +101,7 @@ export function BrandView({
   onSellsAs?: (row: SellsAsRow, on: boolean) => void;
   /** SKU sheet and Release controls for a row with a SKU. */
   sellsDetails?: (row: SellsAsRow) => ReactNode;
-  /** Edit and Withdraw for one open release, keyed by release id. */
+  /** Edit and Withdraw for one open or expired batch release, keyed by release id. */
   releaseActions?: (releaseKey: string) => ReactNode;
   /** Live: no permission to switch, or a switch is saving. */
   sellsDisabled?: boolean;
