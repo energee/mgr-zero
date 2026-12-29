@@ -36,7 +36,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, type PortalFields } from "@/lib/portal-cart";
+import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -112,6 +112,126 @@ function submitWithLostResponse() {
     throw new Error("response lost");
   });
 }
+
+describe("shared working cart", () => {
+  const input = { ...props, initial: undefined };
+  function otherTab(qty: string) {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: qty } }, items);
+  }
+
+  it.each(["actorId", "customerId", "breweryId"] as const)("ignores storage changes for a different %s", key => {
+    const events = new EventTarget();
+    vi.stubGlobal("window", events);
+    otherTab("2");
+    render(input);
+    const other = { ...scope, [key]: crypto.randomUUID() };
+    saveWorkingCart(() => local, other, { fields, qty: { [stockId]: "7" } }, items);
+    events.dispatchEvent(Object.assign(new Event("storage"), { key: workingCartKey(other) }));
+    render(input).shop.props.controls!.po!("Mine");
+    render(input);
+    expect(working()).toMatchObject({ fields: { poNumber: "Mine" }, qty: { [stockId]: "2" } });
+    expect(restoreWorkingCart(() => local, other, items, shipTos, Date.now())?.qty).toEqual({ [stockId]: "7" });
+  });
+
+  it("keeps a conflicting PO visible without overwriting newer quantities before the storage event", () => {
+    otherTab("2");
+    const tab = render(input);
+    otherTab("7");
+    tab.shop.props.controls!.po!("PO-NEW");
+    render(input);
+    const stale = render(input);
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+    expect(stale.shop.props.locked).toBe(true);
+    expect(find(stale.tree, p => p.children === "Load latest cart")).toBeDefined();
+  });
+
+  it.each(["review", "saveDraft"] as const)("blocks stale %s without clearing the new cart", action => {
+    otherTab("2");
+    const tab = render(input);
+    otherTab("7");
+    tab.shop.props.controls![action]!();
+    expect(transport.send).not.toHaveBeenCalled();
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+  });
+
+  it("discards a quote if another tab saves and clears the cart during Review", async () => {
+    otherTab("2");
+    transport.send.mockImplementation(async () => {
+      local.removeItem(workingCartKey(scope));
+      return quote({ lines: [fields.lines[0]] });
+    });
+    render(input).shop.props.controls!.review!();
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    expect(render(input).dialog.props.open).toBe(false);
+    render(input).shop.props.controls!.po!("PO-late");
+    render(input);
+    expect(working()).toBeNull();
+  });
+
+  it("refuses to place a stale quote before a storage event arrives", async () => {
+    otherTab("2");
+    transport.send.mockResolvedValueOnce(quote({ lines: [fields.lines[0]] }));
+    render(input).shop.props.controls!.review!();
+    await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
+    const footer = find(render(input).tree, p => typeof p.onPlace === "function")!;
+    otherTab("7");
+    (footer.props.onPlace as () => void)();
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    expect(render(input).dialog.props.open).toBe(false);
+    expect(transport.send).toHaveBeenCalledTimes(1);
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+  });
+
+  it("does not restore a refused request over the next cart", async () => {
+    otherTab("2");
+    transport.send.mockImplementationOnce(async () => {
+      otherTab("7");
+      throw new CommandResponseError("Offer changed", 409, "quote_changed");
+    });
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(render(input).shop.props.locked).toBe(true);
+  });
+
+  it("stops before sending a split remainder edited by another tab", async () => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    transport.send.mockImplementation(async (_, name, payload) => {
+      if (name === "portal_quote_order") return quote(payload);
+      otherTab("7");
+      return { order_id: orderId };
+    });
+    await place(input);
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    expect(transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")).toHaveLength(1);
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(render(input).shop.props.quantities).toEqual({ [laterId]: "3" });
+  });
+
+  it("retries the original request without clearing a newer cart", async () => {
+    otherTab("2");
+    transport.send.mockRejectedValueOnce(new Error("response lost"));
+    render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    otherTab("7");
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry(input);
+    expect(transport.send.mock.calls[1]).toEqual(transport.send.mock.calls[0]);
+    expect(working()?.qty).toEqual({ [stockId]: "7" });
+  });
+
+  it("still reviews in-memory edits when local storage is blocked", async () => {
+    vi.stubGlobal("localStorage", { getItem() { throw new Error("blocked"); } });
+    render(input).shop.props.controls!.quantity!(stockId, "7");
+    transport.send.mockImplementation(async (_, __, payload) => quote(payload));
+    render(input).shop.props.controls!.review!();
+    await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
+    expect(transport.send.mock.calls[0][2].lines).toEqual([{ skuId: stockId, qty: 7 }]);
+  });
+});
 
 describe("weekly suggested cart navigation", () => {
   const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
