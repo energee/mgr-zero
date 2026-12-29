@@ -22,7 +22,7 @@ export type Contract = {
 type Option = { id: string; name: string };
 
 /** `rowTitle` is the contract row's own title, which names its Edit. */
-export function ContractForm({ contract, rowTitle, vendors, materials }: { contract?: Contract; rowTitle?: string; vendors: Option[]; materials: Option[] }) {
+export function ContractForm({ contract, rowTitle, vendors, materials }: { contract?: Contract; rowTitle?: string; vendors: Option[]; materials: (Option & { purchase_uom?: string })[] }) {
   const initialCost = dollarsInput(contract?.unit_cost_cents);
   const initialVendorId = initialContractVendor(contract, vendors);
   const [vendorId, setVendorId] = useState(initialVendorId);
@@ -39,8 +39,6 @@ export function ContractForm({ contract, rowTitle, vendors, materials }: { contr
       startsOn: startsOn || undefined, endsOn: endsOn || undefined, contractNo: contractNo || undefined,
     }),
     reset: () => { setVendorId(initialVendorId); setMaterialId(contract?.material_id ?? ""); setQty(contract?.qty_committed?.toString() ?? ""); setCost(initialCost); setStartsOn(contract?.starts_on ?? ""); setEndsOn(contract?.ends_on ?? ""); setContractNo(contract?.contract_no ?? ""); },
-    // The contract row shows the vendor, the material or contract number and the quantities, so a changed
-    // unit cost or date leaves the list looking the same.
     onSuccess: () => toast.success("Contract saved"),
     target: contract?.id,
   });
@@ -48,6 +46,8 @@ export function ContractForm({ contract, rowTitle, vendors, materials }: { contr
     vendorId,
     vendorOptions: vendors.map(({ id, name }) => ({ id, label: name })),
     materialId,
+    purchaseUom: materials.find(material => material.id === materialId)?.purchase_uom
+      ?? (materialId === contract?.material_id ? contract.purchase_uom : undefined),
     materialOptions: contractMaterialOptions(contract, materials),
     quantity: qty,
     ...contractBalanceFields(contract),

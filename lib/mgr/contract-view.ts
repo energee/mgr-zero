@@ -7,6 +7,7 @@ export type ContractViewModel = {
   vendorId: string;
   vendorOptions: { id: string; label: string }[];
   materialId: string;
+  purchaseUom?: string | null;
   materialOptions: { id: string; label: string }[];
   quantity: string;
   received: string;

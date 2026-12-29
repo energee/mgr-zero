@@ -143,13 +143,13 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
         title,
         detail: [
           overdue ? "overdue" : undefined,
-          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
-          row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
-          row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
-          // The group heading names the vendor; a row keeps only its timing.
-          vendorId ? leadText(row) : undefined,
           row.out_of_reach ? "past the buy-by date" : undefined,
           row.out_of_reach && !row.drafts?.length ? "left off the purchase order" : undefined,
+          row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
+          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
+          row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
+          // The group heading names the vendor; a row keeps only its timing.
+          vendorId ? leadText(row) : undefined,
           row.label ? "order from the packaging schedule" : undefined,
         ].filter(Boolean).join(" · "),
         quantity: `${fmt(row.purchase_units_short)} ${row.purchase_uom ?? ""}`.trim(),

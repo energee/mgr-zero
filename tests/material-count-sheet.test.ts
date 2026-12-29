@@ -58,9 +58,9 @@ describe("counting in packs", () => {
   it("says what the packs come to and takes the variance in base units", () => {
     const line = countLineView(kief, "3", 520, null, true);
     expect(line.unitIndex).toBe(1);
-    expect(line.preview).toBe("3 bottles = 780 ml · system 520 · variance +260 · preview before recording");
-    expect(countLineView(kief, "1", 0, null, true).preview).toBe("1 bottle = 260 ml · system 0 · variance +260 · preview before recording");
-    expect(countLineView(kief, "", 520, null, true).preview).toBe("system 520 · not counted");
+    expect(line.preview).toBe("3 bottles = 780 ml · system 520 ml · variance +260 ml · preview before recording");
+    expect(countLineView(kief, "1", 0, null, true).preview).toBe("1 bottle = 260 ml · system 0 ml · variance +260 ml · preview before recording");
+    expect(countLineView(kief, "", 520, null, true).preview).toBe("system 520 ml");
   });
 });
 
@@ -70,16 +70,16 @@ describe("countLineView", () => {
     adjustments: [{ lot_id: "lot-1", lot_code: "L-0774", qty_expected: 3100, qty_counted: 3050, delta: -50 }],
   }] };
   it("names an uncounted line's system quantity only", () => {
-    expect(countLineView(lids, "", 40, plan)).toEqual({ key: "lids", material: "Lids · 202", qty: "", units: ["each"], unitIndex: 0, preview: "system 40 · not counted", adjustments: undefined });
+    expect(countLineView(lids, "", 40, plan)).toEqual({ key: "lids", material: "Lids · 202", qty: "", units: ["each"], unitIndex: 0, preview: "system 40 each", adjustments: undefined });
   });
   it("asks for a preview until the count is previewed", () => {
-    expect(countLineView(cans, "3050", 3100, null).preview).toBe("system 3,100 · variance -50 · preview before recording");
-    expect(countLineView(cans, "3150.5", 3100, null).preview).toBe("system 3,100 · variance +50.5 · preview before recording");
+    expect(countLineView(cans, "3050", 3100, null).preview).toBe("system 3,100 each · variance -50 each · preview before recording");
+    expect(countLineView(cans, "3150.5", 3100, null).preview).toBe("system 3,100 each · variance +50.5 each · preview before recording");
   });
   it("shows the previewed system quantity and each lot's signed adjustment", () => {
     expect(countLineView(cans, "3050", 9, plan)).toEqual({
       key: "cans", material: "Cans · 16 oz", qty: "3050", units: ["each"], unitIndex: 0,
-      preview: "system 3,100 · variance -50 · reviewed against current stock",
+      preview: "system 3,100 each · variance -50 each · reviewed against current stock",
       adjustments: [{ key: "lot-1", lot: "L-0774", expected: 3100, counted: 3050, delta: -50, unit: "each" }],
     });
   });

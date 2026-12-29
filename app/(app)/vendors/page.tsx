@@ -28,7 +28,7 @@ type VendorRow = Vendor & {
   observed: Observed[];
   contracts: (Contract & { qty_received: number; qty_on_order: number; qty_available: number })[];
 };
-type Material = { id: string; name: string };
+type Material = { id: string; name: string; purchase_uom: string };
 
 const vendorsParams = z.object({ q: searchQuery });
 

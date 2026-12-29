@@ -37,7 +37,7 @@ export function PlanningView({ model, groupAction, releaseAction }: {
         {model.empty.links.map((link) => <Fragment key={link.title}>{E.nav(link.title, link.detail, "", undefined, link.href)}</Fragment>)}
       </div>
     )) : null}
-    {model.groups.map((group) => <section key={group.key} aria-label={group.vendor ?? "No vendor"} className="flex flex-col gap-1">
+    {model.groups.map((group) => <section key={group.key} aria-label={group.vendor ?? "No vendor"} className="flex flex-col gap-1 [&_[data-slot=item-description]]:line-clamp-none">
       {E.ttl(group.vendor ?? "No vendor")}
       {group.rows.map((row) => <Fragment key={row.key}>{E.row(row.title, row.detail,
         group.vendor === null && row.setVendorHref !== null
