@@ -1427,6 +1427,24 @@ Saved snapshots retain their own export. Older snapshots saved without these
 transactions say so. State tax calculations and filing forms remain external.
 When there are no state transactions, the page says **No transactions in this period. Nothing to export.** and disables **Export state transactions**. It does not download an empty CSV.
 
+**Export report transactions** (Admin), next to the state export, downloads one CSV of every transaction in the period with the report line it belongs to. Use it to check a figure before you file.
+
+| Column | What it holds |
+| --- | --- |
+| **counts_on** | The day the transaction counts on, which can be earlier than the day it was entered. |
+| **report_line** | The figure it belongs to, by its name on the page, such as **Packaged**, **Taxpaid removals** or **Losses**. A move between locations, a taproom transfer or a repack reads **Not on the report**: it changes no figure. |
+| **class** and **in_or_out** | Its cell in the package-class table. A removal straight from a tank reads **Cellar**: it is part of its removal line, but not of that table. |
+| **movement**, **beer**, **package** | What happened, and to which beer. |
+| **quantity** and **barrels** | Beer going out is positive, as on the report. A reversal is negative. |
+| **state** | The US state recorded on a sale, sample or festival removal. |
+| **document** and **customer** | The order, credit memo, packaging run, transfer, taproom count or batch it came from, and who it was for. An entry made by hand has neither. |
+
+- **To check a figure**, add up **barrels** for its **report_line**. For an **In** or **Out** cell, add up one **class** and **in_or_out**.
+- **Rounding.** The page prints two decimals, and the file keeps eight. Rows at the end named **Rounding on the report** make up each difference, so every sum is the figure on the page. **Class table** on such a row means it belongs to an **In** or **Out** cell.
+- **Taxpaid to a state** is the **Sale removal** rows on **Taxpaid removals** with that **state**, rounded to two decimals.
+- **Not in the file:** **Begin** (the **End** of the period before), **Beer in process**, **Beer produced**, **Sales** and **Credits**. **End** is **Begin** plus **In** less **Out**.
+- **A filed period.** The rows are read when you select the button, not stored with the snapshot, and they add up to the filed figures. If the records, or the way MGR rounds, changed after you filed, a row named **Differs from the filed report** gives the amount for each figure. A period that starts before a corrected **Books opened on** date cannot be exported.
+
 The first brew day and every additional turn must be dated after the last filed period. For example, once October is filed, MGR refuses any new turn dated October 31 or earlier, even in an unfiled September. A refusal uses no ingredients and leaves the tank and filing unchanged. If you missed a brew, keep its true date and ask your compliance owner about a correction.
 
 If MGR saved the turn before filing but you missed the confirmation, retrying the same request unchanged returns the original result. It does not record a second turn or use more stock.
