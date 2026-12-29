@@ -165,7 +165,8 @@ defineQuery({
   handler: async (ctx) => {
     const [sales, coverage] = await Promise.all([
       unwrap(ctx.db.from("pos_sales").select(POS_SALE_COLUMNS)
-        .eq("brewery_id", ctx.breweryId).order("ingested_at", { ascending: false }).order("id").limit(100)),
+        .eq("brewery_id", ctx.breweryId).order("ingested_at", { ascending: false })
+        .order("sold_at", { ascending: false }).order("id").limit(100)),
       unwrap(ctx.db.from("pos_sales_coverage").select("external_location_id,location_id,starts_at,ends_at,complete,observed_at")
         .eq("brewery_id", ctx.breweryId).order("ends_at", { ascending: false }).limit(100)),
     ]);
