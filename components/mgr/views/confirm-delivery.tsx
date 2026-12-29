@@ -27,7 +27,7 @@ export type DeliveryReadout =
 function correctionHelp(billedAtShip: boolean): string {
   const refusedByMistake = billedAtShip
     ? "the invoice already charges for it, so it needs no new order or credit."
-    : "Admin or Sales opens the order and selects Reorder refused beer to order it again.";
+    : "Admin or Sales opens the order, selects Reorder refused beer and removes anything the customer really refused.";
   return `A recorded outcome cannot be changed. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, ${refusedByMistake}`;
 }
 

@@ -40,7 +40,7 @@ it("explains behind an ⓘ on a finished customer stop how a mistake is correcte
   const help = (transfer: boolean, billedAtShip: boolean) => helpTexts(createElement(DeliveryReadoutView, {
     state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, billedAtShip, invoice: "INV-0007", refused: false },
   }))["Correct a mistake"];
-  expect(help(false, false)).toContain("Admin or Sales opens the order and selects Reorder refused beer");
+  expect(help(false, false)).toContain("Admin or Sales opens the order, selects Reorder refused beer and removes anything the customer really refused.");
   // The invoice raised at ship already bills the refused beer: a new order would charge for it twice.
   expect(help(false, true)).toContain("the invoice already charges for it");
   expect(help(false, true)).not.toContain("Reorder refused beer");
