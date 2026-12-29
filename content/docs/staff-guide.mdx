@@ -412,10 +412,10 @@ A format's page opens with the line **Shared format** and its beer per package, 
 
 **Build from other packages** is for a package made of smaller packages. Expand it and enable calculated volume. Under **Package contents**, choose smaller formats and their quantities (0.000001 is the smallest), and enter the required format name. **Create format** saves the definition and contents together; if creation fails, neither is saved and your entries remain.
 
-- The volume is always calculated from the contents, never stored.
+- The volume and the number of cans or bottles are always calculated from the contents. Six Four Packs count as 24 cans. The number stays unknown when a smaller package has none.
 - Only packages with their own volume are eligible; already-composed packages cannot be nested.
 - Complete an unfinished format through **Edit format → Package contents → Save contents**. A format with a typed volume, a poured format, or a format already used inside another cannot have its contents replaced.
-- Once a SKU or packaging materials uses the format, replacement contents must keep exactly the same total beer volume, and clearing them is refused with **format is in use**. A different volume needs a different format.
+- Once a SKU or packaging materials uses the format, replacement contents must keep exactly the same total beer volume and number of cans or bottles, and clearing them is refused with **format is in use**. A different volume needs a different format.
 - Contents of an unused format without packaging materials may change or be cleared. Without contents it has no volume and cannot hold stock.
 
 Four fields in **New format** and **Edit format**, shown only to Admin, describe loading. A format built from other packages gets them through **Edit format** after creation. Leave any of them blank to skip it.
@@ -2093,7 +2093,7 @@ A sent order counts only from its expected delivery date. An order expected afte
 - *PO-0003 draft, not sent*: a draft holds the date's labels. It adds *was due Wed, Dec 16* once the order-by date has passed. Send the draft from its page.
 - *PO-0003 draft has 3,168 for Bird #3 · needs 3,264*: the draft holds fewer labels than the beer needs now. Edit the beer's line on the draft, or add a line for the beer when the draft has none (*has 0*). It adds *was due Wed, Dec 16* once the order-by date has passed.
 - *PO-0003 sent, not received*: a sent order covers the date.
-- *Bird #3: cans per case not set*: a can format of the beer has no cans-per-case number, so its labels cannot be counted. Its labels are not ordered for that date or any later one. Set the number on the format in Catalog.
+- *Bird #3: cans per case not set*: a can format of the beer has no cans-per-case number, so its labels cannot be counted. Its labels are not ordered for that date or any later one. A case built from other packages takes its count from them, so the missing number is on a smaller package. A format in use cannot take the number later: create one with **Containers per package** set and plan the beer in that.
 
 **Create label order** drafts one purchase order to the label vendor for that date's labels and opens it. It reads *Creating…* while it works. A row for a draft, or for a sent order that covers the date, shows the order's number on the right instead. Select it to open the order. If the order is refused, the reason shows in the row: no label vendor set, a label order already drafted for that date, nothing to order for that date, or a label bought in packs. Admin and Warehouse can create a label order. Brewer sees the Labels rows with no button and no order link, and a row with labels still to order, a short draft included, ends *an admin or warehouse member orders labels*.
 
