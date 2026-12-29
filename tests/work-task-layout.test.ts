@@ -20,11 +20,10 @@ const replenishment = {
 };
 
 describe("Work task layout (#1259)", () => {
-  it("tells only a role that can enter quantities that it still can when stock meets the pars", () => {
+  it("says quantities can still be entered when stock meets the pars", () => {
     const met = { ...replenishmentDemo, suggestions: replenishmentDemo.suggestions.map(suggestion => ({ ...suggestion, suggested: 0 })) };
-    const html = (canEdit: boolean) => renderToStaticMarkup(createElement(ReplenishmentView, { model: { ...met, canEdit }, fromLocationId: "lantern-warehouse", qtys: {} }));
-    expect(html(true)).toContain("You can still enter transfer quantities.");
-    expect(html(false)).not.toContain("You can still enter transfer quantities.");
+    const html = renderToStaticMarkup(createElement(ReplenishmentView, { model: met, fromLocationId: "lantern-warehouse", qtys: {} }));
+    expect(html).toContain("You can still enter transfer quantities.");
   });
 
   it.each(["Pick", "Replenishment"])("uses the sidebar heading, Work back link, and selected navigation on %s", (title) => {

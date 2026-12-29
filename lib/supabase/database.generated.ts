@@ -5914,6 +5914,9 @@ isOneToOne: false
 "has_active_canonical_chat_installation":
 { Args: { "p_external_installation_id": string }; Returns: boolean
                            },
+"has_joined_staff":
+{ Args: { "p_brewery": string }; Returns: boolean
+                           },
 "has_qbo_credit_push":
 { Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.has_qbo_credit_push with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
                            },
@@ -6000,6 +6003,9 @@ isOneToOne: false
 "list_compliance_active_months":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: (string)[]
                            },
+"list_compliance_transactions":
+{ Args: { "p_brewery": string,"p_end": string,"p_jurisdiction": string,"p_start": string }; Returns: Json
+                           },
 "list_customer_invitations":
 { Args: { "p_brewery": string,"p_customer": string }; Returns: {
               "email": string,"expired": boolean,"invite_id": string,"sent_at": string,"user_id": string
@@ -6012,6 +6018,11 @@ isOneToOne: false
                            },
 "list_late_packaging_sources":
 { Args: { "p_batch"?: string,"p_brewery": string }; Returns: Json
+                           },
+"list_my_agent_breweries":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "agents_enabled": boolean,"id": string,"name": string,"timezone": string
+            }[]
                            },
 "list_my_invitations":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -6463,6 +6474,9 @@ isOneToOne: false
 "set_batch_recipe":
 { Args: { "p_batch": string,"p_brewery": string,"p_recipe_version": string,"p_request_id": string }; Returns: Json
                            },
+"set_brand_price_group":
+{ Args: { "p_brand": string,"p_brewery": string,"p_price_group": string,"p_request_id": string }; Returns: Json
+                           },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
                            },
@@ -6489,6 +6503,9 @@ isOneToOne: false
                            },
 "set_channel_price":
 { Args: { "p_brewery": string,"p_format": string,"p_price_group": string,"p_request_id": string,"p_sale_channel": string,"p_unit_price_cents": number }; Returns: Json
+                           },
+"set_customer_sale_channel":
+{ Args: { "p_brewery": string,"p_customer": string,"p_request_id": string,"p_sale_channel": string }; Returns: Json
                            },
 "set_fractional_order_quantities":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
@@ -6706,7 +6723,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_request_id": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_user": string }; Returns: Json
                            },
 "upsert_brand":
-{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_hops": string,"p_id": string,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
+{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_hops": string,"p_id": string,"p_keep_price_group"?: boolean,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
                            },
 "upsert_brand_approval":
 { Args: { "p_approved_on": string,"p_brand": string,"p_brewery": string,"p_clear"?: (string)[],"p_expires_on": string,"p_id": string,"p_image_url"?: string,"p_kind": Database["public"]['Enums']["approval_kind"],"p_note": string,"p_request_id": string,"p_serial_number"?: string,"p_ttb_id": string }; Returns: Json
@@ -6761,7 +6778,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "allocation_source": "order_line"|"taproom_standing","allocation_status": "open"|"fulfilled"|"released","approval_kind": "cola"|"formula","cellar_removal_class": "loss"|"sample"|"taproom"|"destruction","customer_type": "distributor"|"retailer"|"brewery"|"other","format_basis": "packaged"|"poured","format_material_disposition": "consumed"|"return_to_stock","ingredient_stage": "mash"|"boil"|"whirlpool"|"fermentation"|"dry_hop"|"packaging"|"other","invoice_kind": "invoice"|"credit_memo","invoice_line_kind": "sku"|"keg_deposit"|"keg_deposit_refund"|"adjustment"|"one_way_keg_fee","keg_container_source": "owned_fleet"|"per_fill_rental"|"one_way_material","keg_event_reason": "acquired"|"retired"|"shipped"|"returned"|"lost"|"found"|"transferred_out"|"transferred_in","keg_pool_kind": "owned"|"leased"|"pay_per_fill","keg_size": "half_bbl"|"quarter_bbl"|"sixth_bbl"|"fifty_l"|"thirty_l"|"twenty_l","location_kind": "warehouse"|"taproom"|"storage","material_category": "malt"|"hop"|"yeast"|"adjunct"|"chemical"|"packaging"|"other","material_movement_type": "opening_balance"|"receipt"|"consumption"|"return_to_stock"|"loss"|"adjustment"|"count_adjustment"|"transfer_out"|"transfer_in","movement_type": "opening_balance"|"production_in"|"adjustment"|"sale_removal"|"taproom_transfer"|"depletion"|"return_in"|"destruction"|"loss"|"sample"|"festival_removal"|"location_transfer"|"repack","order_kind": "wholesale"|"taproom_transfer","order_status": "draft"|"submitted"|"confirmed"|"picked"|"shipped"|"cancelled","package_type": "keg"|"can"|"bottle","po_status": "draft"|"sent"|"partially_received"|"received"|"cancelled","qbo_remote_state": "live"|"voided"|"deleted","qbo_sync_status": "pending"|"pushed"|"push_failed"|"not_synced","staff_role": "admin"|"sales"|"warehouse"|"brewer"|"taproom","stock_transfer_status": "draft"|"submitted"|"picked"|"in_transit"|"received"|"cancelled","tax_treatment": "taxable"|"export"|"vessel_supplies"|"research"|"transfer_in_bond","uom": "lb"|"kg"|"oz"|"g"|"each"|"l"|"gal"|"ml","vessel_kind": "fermenter"|"brite"|"barrel"|"kettle"|"other","volume_adjustment_reason": "loss"|"dump"|"gain"|"measurement"
+            "allocation_source": "order_line"|"taproom_standing","allocation_status": "open"|"fulfilled"|"released","approval_kind": "cola"|"formula","cellar_removal_class": "loss"|"sample"|"taproom"|"destruction","customer_type": "distributor"|"retailer"|"brewery"|"other","format_basis": "packaged"|"poured","format_material_disposition": "consumed"|"return_to_stock","ingredient_stage": "mash"|"boil"|"whirlpool"|"fermentation"|"dry_hop"|"packaging"|"other","invoice_kind": "invoice"|"credit_memo","invoice_line_kind": "sku"|"keg_deposit"|"keg_deposit_refund"|"adjustment"|"one_way_keg_fee","keg_container_source": "owned_fleet"|"per_fill_rental"|"one_way_material","keg_event_reason": "acquired"|"retired"|"shipped"|"returned"|"lost"|"found"|"transferred_out"|"transferred_in","keg_pool_kind": "owned"|"leased"|"pay_per_fill","keg_size": "half_bbl"|"quarter_bbl"|"sixth_bbl"|"fifty_l"|"thirty_l"|"twenty_l","location_kind": "warehouse"|"taproom"|"storage","material_category": "malt"|"hop"|"yeast"|"adjunct"|"chemical"|"packaging"|"other","material_movement_type": "opening_balance"|"receipt"|"consumption"|"return_to_stock"|"loss"|"adjustment"|"count_adjustment"|"transfer_out"|"transfer_in","movement_type": "opening_balance"|"production_in"|"adjustment"|"sale_removal"|"taproom_transfer"|"depletion"|"return_in"|"destruction"|"loss"|"sample"|"festival_removal"|"location_transfer"|"repack","order_kind": "wholesale"|"taproom_transfer","order_status": "draft"|"submitted"|"confirmed"|"picked"|"shipped"|"cancelled","package_type": "keg"|"can"|"bottle","po_status": "draft"|"sent"|"partially_received"|"received"|"cancelled","qbo_remote_state": "live"|"voided"|"deleted","qbo_sync_status": "pending"|"pushed"|"push_failed"|"not_synced","staff_role": "admin"|"sales"|"warehouse"|"brewer"|"taproom"|"pricing_manager","stock_transfer_status": "draft"|"submitted"|"picked"|"in_transit"|"received"|"cancelled","tax_treatment": "taxable"|"export"|"vessel_supplies"|"research"|"transfer_in_bond","uom": "lb"|"kg"|"oz"|"g"|"each"|"l"|"gal"|"ml","vessel_kind": "fermenter"|"brite"|"barrel"|"kettle"|"other","volume_adjustment_reason": "loss"|"dump"|"gain"|"measurement"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -6877,7 +6894,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "allocation_source": ["order_line", "taproom_standing"],"allocation_status": ["open", "fulfilled", "released"],"approval_kind": ["cola", "formula"],"cellar_removal_class": ["loss", "sample", "taproom", "destruction"],"customer_type": ["distributor", "retailer", "brewery", "other"],"format_basis": ["packaged", "poured"],"format_material_disposition": ["consumed", "return_to_stock"],"ingredient_stage": ["mash", "boil", "whirlpool", "fermentation", "dry_hop", "packaging", "other"],"invoice_kind": ["invoice", "credit_memo"],"invoice_line_kind": ["sku", "keg_deposit", "keg_deposit_refund", "adjustment", "one_way_keg_fee"],"keg_container_source": ["owned_fleet", "per_fill_rental", "one_way_material"],"keg_event_reason": ["acquired", "retired", "shipped", "returned", "lost", "found", "transferred_out", "transferred_in"],"keg_pool_kind": ["owned", "leased", "pay_per_fill"],"keg_size": ["half_bbl", "quarter_bbl", "sixth_bbl", "fifty_l", "thirty_l", "twenty_l"],"location_kind": ["warehouse", "taproom", "storage"],"material_category": ["malt", "hop", "yeast", "adjunct", "chemical", "packaging", "other"],"material_movement_type": ["opening_balance", "receipt", "consumption", "return_to_stock", "loss", "adjustment", "count_adjustment", "transfer_out", "transfer_in"],"movement_type": ["opening_balance", "production_in", "adjustment", "sale_removal", "taproom_transfer", "depletion", "return_in", "destruction", "loss", "sample", "festival_removal", "location_transfer", "repack"],"order_kind": ["wholesale", "taproom_transfer"],"order_status": ["draft", "submitted", "confirmed", "picked", "shipped", "cancelled"],"package_type": ["keg", "can", "bottle"],"po_status": ["draft", "sent", "partially_received", "received", "cancelled"],"qbo_remote_state": ["live", "voided", "deleted"],"qbo_sync_status": ["pending", "pushed", "push_failed", "not_synced"],"staff_role": ["admin", "sales", "warehouse", "brewer", "taproom"],"stock_transfer_status": ["draft", "submitted", "picked", "in_transit", "received", "cancelled"],"tax_treatment": ["taxable", "export", "vessel_supplies", "research", "transfer_in_bond"],"uom": ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"],"vessel_kind": ["fermenter", "brite", "barrel", "kettle", "other"],"volume_adjustment_reason": ["loss", "dump", "gain", "measurement"]
+            "allocation_source": ["order_line", "taproom_standing"],"allocation_status": ["open", "fulfilled", "released"],"approval_kind": ["cola", "formula"],"cellar_removal_class": ["loss", "sample", "taproom", "destruction"],"customer_type": ["distributor", "retailer", "brewery", "other"],"format_basis": ["packaged", "poured"],"format_material_disposition": ["consumed", "return_to_stock"],"ingredient_stage": ["mash", "boil", "whirlpool", "fermentation", "dry_hop", "packaging", "other"],"invoice_kind": ["invoice", "credit_memo"],"invoice_line_kind": ["sku", "keg_deposit", "keg_deposit_refund", "adjustment", "one_way_keg_fee"],"keg_container_source": ["owned_fleet", "per_fill_rental", "one_way_material"],"keg_event_reason": ["acquired", "retired", "shipped", "returned", "lost", "found", "transferred_out", "transferred_in"],"keg_pool_kind": ["owned", "leased", "pay_per_fill"],"keg_size": ["half_bbl", "quarter_bbl", "sixth_bbl", "fifty_l", "thirty_l", "twenty_l"],"location_kind": ["warehouse", "taproom", "storage"],"material_category": ["malt", "hop", "yeast", "adjunct", "chemical", "packaging", "other"],"material_movement_type": ["opening_balance", "receipt", "consumption", "return_to_stock", "loss", "adjustment", "count_adjustment", "transfer_out", "transfer_in"],"movement_type": ["opening_balance", "production_in", "adjustment", "sale_removal", "taproom_transfer", "depletion", "return_in", "destruction", "loss", "sample", "festival_removal", "location_transfer", "repack"],"order_kind": ["wholesale", "taproom_transfer"],"order_status": ["draft", "submitted", "confirmed", "picked", "shipped", "cancelled"],"package_type": ["keg", "can", "bottle"],"po_status": ["draft", "sent", "partially_received", "received", "cancelled"],"qbo_remote_state": ["live", "voided", "deleted"],"qbo_sync_status": ["pending", "pushed", "push_failed", "not_synced"],"staff_role": ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"],"stock_transfer_status": ["draft", "submitted", "picked", "in_transit", "received", "cancelled"],"tax_treatment": ["taxable", "export", "vessel_supplies", "research", "transfer_in_bond"],"uom": ["lb", "kg", "oz", "g", "each", "l", "gal", "ml"],"vessel_kind": ["fermenter", "brite", "barrel", "kettle", "other"],"volume_adjustment_reason": ["loss", "dump", "gain", "measurement"]
           }
         }
 } as const

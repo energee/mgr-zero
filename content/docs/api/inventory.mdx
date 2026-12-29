@@ -272,7 +272,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_bins [#list_bins]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Bins of one location (or all), alphabetical; `for_taproom` marks the one that holds a taproom's beer (set_taproom_bin)
 
@@ -289,7 +289,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## list_locations [#list_locations]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Locations and what each is used for, alphabetical; `use` keeps only the places put to that use (a place with several uses answers to each of them)
 

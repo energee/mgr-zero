@@ -14,6 +14,7 @@ export type ReplenishmentViewModel = {
   suggestions: ReplenishmentSuggestion[];
   allocations: ReplenishmentAllocation[];
   shortfalls: ReplenishmentShortfall[];
+  /** May set pars and set or release standing allocations. Every role that opens the page can create the order. */
   canEdit: boolean;
   skuFilter?: string;
   locationsHref?: string;
