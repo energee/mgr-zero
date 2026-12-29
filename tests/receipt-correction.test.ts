@@ -7,7 +7,7 @@ import "@/lib/commands/all";
 afterEach(closePgSessions);
 const receiptResult = z.object({ receipt_id: z.string().uuid() });
 
-async function received(qty = 10) {
+async function received(qty = 10, cropYear?: number) {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, "warehouse");
   const location = await seedLocation(brewery.id);
@@ -23,7 +23,7 @@ async function received(qty = 10) {
   const lineId = detail.lines[0].id;
   const receipt = await runCommand("receive_purchase_order", {
     poId: po.id, locationId: location.id, binId: location.binId, receivedOn: "2026-09-20",
-    lines: [{ poLineId: lineId, qtyCounted: qty, lotCode: "ORIGINAL", bestBy: "2027-01-01" }],
+    lines: [{ poLineId: lineId, qtyCounted: qty, lotCode: "ORIGINAL", bestBy: "2027-01-01", cropYear }],
   }, ctx) as { receipt_id: string };
   return { brewery, ctx, location, material, po, lineId, receiptId: receipt.receipt_id };
 }
@@ -119,6 +119,23 @@ describe("immutable receipt correction", () => {
     expect(denied.error?.message).toMatch(/receiving bin in this brewery/i);
     expect((await admin.from("receipts").select("id").eq("po_id", f.po.id)).data).toHaveLength(2);
     expect(sql(`select sum(qty) from public.material_movements where material_id='${f.material.id}'`)).toEqual(["49.0000"]);
+  });
+
+  it("carries the crop year to a corrected lot code, and never changes an existing lot's", async () => {
+    const correctTo = async (f: Awaited<ReturnType<typeof received>>, lotCode: string) => {
+      await runCommand("correct_purchase_receipt", { receiptId: f.receiptId, reason: "Mistyped lot code",
+        lines: [{ poLineId: f.lineId, qtyCounted: 4, lotCode, bestBy: "2027-01-01" }] }, f.ctx);
+      return sql(`select lot_code, crop_year from public.material_lots where material_id='${f.material.id}' order by lot_code`);
+    };
+    expect(await correctTo(await received(4, 2026), "ACTUAL")).toEqual(["ACTUAL|2026", "ORIGINAL|2026"]);
+    expect(await correctTo(await received(4), "ACTUAL")).toEqual(["ACTUAL|", "ORIGINAL|"]);
+
+    for (const recorded of [2025, undefined]) {
+      const f = await received(4, 2026);
+      await runCommand("receive_purchase_order", { poId: f.po.id, locationId: f.location.id, binId: f.location.binId,
+        lines: [{ poLineId: f.lineId, qtyCounted: 1, lotCode: "EXISTING", bestBy: "2027-01-01", cropYear: recorded }] }, f.ctx);
+      expect(await correctTo(f, "EXISTING")).toEqual([`EXISTING|${recorded ?? ""}`, "ORIGINAL|2026"]);
+    }
   });
 
   it("retains another receipt's contribution and permits a zero-count replacement", async () => {
