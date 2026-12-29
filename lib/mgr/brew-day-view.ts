@@ -190,6 +190,7 @@ export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessel
 /** The same missing facts gate submission and explain a withheld turn or correction beside its button. */
 export function brewDayReason(model: BrewDayViewModel): string | null {
   const needs: string[] = [];
+  const bblNeed = knockoutBblNeed(model.initialBbl);
   if (model.recorded) needs.push("an unrecorded turn or a correction");
   if (model.cancelled) needs.push("a batch that is not cancelled");
   if (Object.keys(processErrors(model.process ?? {})).length) needs.push("process readings in range");
@@ -197,7 +198,6 @@ export function brewDayReason(model: BrewDayViewModel): string | null {
   if (model.correctionRecordId) {
     if (!model.correctionReason?.trim()) needs.push("a correction reason");
     if (model.ingredientsPending) needs.push("confirmed ingredients for the correction");
-    const bblNeed = knockoutBblNeed(model.initialBbl);
     if (bblNeed) needs.push(bblNeed);
     if (!isoDate.safeParse(model.brewedOn).success) needs.push("a brew date");
   } else {
@@ -222,7 +222,8 @@ export function brewDayReason(model: BrewDayViewModel): string | null {
     if (!source) { needs.push(`a source for ${name}`); ingredientsReady = false; }
     const qty = actualQty(model, row);
     if (!isNumber(qty) || Number(qty) <= 0) {
-      needs.push(`a quantity above zero for ${name}`);
+      // Untouched recipe quantities follow valid knockout barrels; asking for each now would break that link.
+      if (row.qty !== undefined || !bblNeed) needs.push(`a quantity above zero for ${name}`);
       ingredientsReady = false;
     }
     draws.push({ source: row.source, qty: Number(qty) });

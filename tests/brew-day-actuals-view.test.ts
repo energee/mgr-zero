@@ -64,6 +64,36 @@ describe("brew actual confirmation", () => {
     expect(brewDayReason({ ...correction, correctionReason: "Checked brew sheet" })).toBeNull();
   });
 
+  it("asks for knockout barrels, not untouched quantities that will follow those barrels", () => {
+    const model: BrewDayViewModel = {
+      title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }],
+      initialBbl: "", brewedOn: "2026-10-01", sources: [source], addingTurn: true,
+      plan: { ingredients: [{ id: "malt", material_id: "m", materialName: "Malt", unit: "lb", stage: "mash", per_bbl_qty: 60 }] },
+      actuals: [{ key: "malt", recipeIngredientId: "malt", source: "m/l/b/lot", stage: "mash" }],
+    };
+    expect(brewDayReason(model)).toBe("Still needed: knockout barrels above zero.");
+    expect(canRecordBrewDay(model)).toBe(false);
+    expect(brewDayReason({ ...model, initialBbl: "2" })).toBeNull();
+    expect(brewDayReason({ ...model, actuals: [{ ...model.actuals![0], qty: "0" }] }))
+      .toContain("a quantity above zero for Malt");
+    expect(brewDayReason({ ...model, initialBbl: "2", actuals: [{ ...model.actuals![0], qty: "" }] }))
+      .toBe("Still needed: a quantity above zero for Malt.");
+  });
+
+  it("keeps the save verb while recovery locks the form, and shows saving only in flight", () => {
+    const model: BrewDayViewModel = {
+      title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }],
+      initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [], confirmEmpty: true,
+    };
+    const locked = renderToStaticMarkup(createElement(BrewDayView, { model, disabled: true }));
+    expect(locked).toMatch(/<button[^>]*disabled[^>]*>Record brew turn<\/button>/);
+    expect(locked).not.toContain("Saving");
+    expect(locked).toMatch(/<input(?=[^>]*aria-label="Knockout barrels")(?=[^>]*\sdisabled="")[^>]*>/);
+    const inFlight = renderToStaticMarkup(createElement(BrewDayView, { model, busy: true }));
+    expect(inFlight).toContain("Saving…");
+    expect(inFlight).not.toContain(">Record brew turn</button>");
+  });
+
   it("accepts exact four-decimal source splits without floating point overspend", () => {
     const model: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }], initialBbl: "2", brewedOn: "2026-10-01", sources: [{ ...source, qty: 0.3 }], actuals: [
       { key: "1", source: "m/l/b/lot", stage: "mash", qty: "0.1" }, { key: "2", source: "m/l/b/lot", stage: "boil", qty: "0.2" },

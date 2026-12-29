@@ -340,6 +340,15 @@ describe("waterAdditionRows", () => {
     expect(plan.waterAdditions[0].qty).toBe(120);
   });
 
+  it("marks an unscaled water plan on Prep and its printed page without blocking pulls", () => {
+    const model: BrewPrepViewModel = { ...prep, unscaledWater: true, waterAdditions: waterAdditionRows(water, [], 10).planned };
+    const html = renderToStaticMarkup(createElement(BrewPrepView, { model }));
+    expect(html).toContain("No recipe batch size: water, salts and pre-boil volume are not scaled.");
+    expect(html).toContain("40 g planned");
+    expect(prepReason(model)).toBeNull();
+    expect(brewPullsPayload(model)).toEqual(brewPullsPayload(prep));
+  });
+
   it("makes each planned addition a confirmable row in its base unit, under the stage that takes it (#1508)", () => {
     const { rows } = waterAdditionRows(water, [gypsum], 10);
     expect(rows.map(r => [r.key, r.name, r.stage, r.plan, r.unit, r.packs, r.loose, r.water, r.confirmed])).toEqual([

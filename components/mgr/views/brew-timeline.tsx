@@ -25,7 +25,7 @@ import { DatePicker } from "@/components/mgr/date-picker";
 import { FieldGroup } from "@/components/ui/field";
 import { Icon } from "@/components/mgr/icon";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { UNSCALED_WATER, anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, sourceChoices, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { gravityPlaceholder, gravityUnitShort, INVALID_GRAVITY, parseGravity } from "@/lib/mgr/gravity-unit";
 import { packs } from "@/lib/mgr/pack-qty";
@@ -82,7 +82,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={1} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
-    {model.unscaledWater && E.note("No recipe batch size: water, salts and pre-boil volume are not scaled.")}
+    {model.unscaledWater && E.note(UNSCALED_WATER)}
     {brand}
     <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
       <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>

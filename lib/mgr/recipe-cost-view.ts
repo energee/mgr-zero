@@ -28,14 +28,16 @@ export const toMaterialCosts = (rows: readonly { material_id: string; unit_cost_
 /** The sheet's ingredient cost: what the Ingredient cost section on the recipe page draws. */
 export type RecipeCostTable = {
   /** The fold line: the cost per barrel and for the batch, then the ingredients on a typed price and those not in
-   *  stock. While an ingredient has no price the cost is the priced part, said as "at least". */
+   *  stock. While an ingredient has no price the cost is the priced part, said as "at least".
+   *  A recipe with water additions also says its salts are not counted. */
   summary: string;
   /** What Amount and Cost are for: "for 22 bbl", or "per bbl" when the recipe has no batch size. */
   basis: string;
   /** One row per ingredient, in the sheet's order. `price` is "" and `cost` reads "No price" when the material has
    *  neither a receipt cost nor a typed price. `note` says "typed price" and "none in stock" when they apply. */
   rows: { key: string; name: string; amount: string; price: string; cost: string; note: string }[];
-  /** The priced rows' cost, the same amount the summary gives. `totalNote` says how many ingredients it leaves out, or "". */
+  /** The priced rows' cost, the same amount the summary gives. `totalNote` names unpriced ingredients left out and
+   *  discloses excluded water salts; empty when neither applies. */
   total: string;
   totalNote: string;
 };

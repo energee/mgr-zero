@@ -134,7 +134,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const version = plan.plan.version;
     const unscaledWater = !version?.batch_bbl && Boolean(plan.plan.waterAdditions?.length || version?.mash_water_gal || version?.sparge_water_gal || version?.pre_boil_bbl);
     // One component for both tabs: a tab switch then keeps what was typed on each.
-    return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} prep={{ ...shared, waterAdditions: water.planned }} brewDay={{
+    return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={brand} prep={{ ...shared, waterAdditions: water.planned, unscaledWater }} brewDay={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan, plannedBbl), waterAdditions: water.reminders, unscaledWater, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
       startingGravity: { text: "", unit: gravityUnit.effective },
     }} />;

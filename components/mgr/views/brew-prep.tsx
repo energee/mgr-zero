@@ -10,7 +10,7 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { TabBar } from "@/components/mgr/qty";
 import { Button } from "@/components/ui/button";
-import { CHANGE_PLAN_ID, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, showsPacks, sourceChoices, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
+import { CHANGE_PLAN_ID, UNSCALED_WATER, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, showsPacks, sourceChoices, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
 import { vesselOptions } from "@/lib/mgr/brew-day-view";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { sentenceCase } from "@/lib/mgr/labels";
@@ -126,6 +126,7 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={0} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {model.unscaledWater && E.note(UNSCALED_WATER)}
     {brand}
     <form className="contents" onSubmit={event => { event.preventDefault(); if (!submitting && !reason) onSave?.(); }}>
       <div className="md:max-w-sm">{E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), placeholder: "Choose vessel" })}</div>

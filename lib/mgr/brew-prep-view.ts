@@ -22,6 +22,8 @@ export type BrewDayStage = (typeof BREW_DAY_STAGES)[number];
 /** The id of a planned batch's Reschedule or cancel fold; an overdue row on Batches links to it (#1582). */
 export const CHANGE_PLAN_ID = "change-plan";
 
+export const UNSCALED_WATER = "No recipe batch size: water, salts and pre-boil volume are not scaled.";
+
 /** One brew-day ingredient: the recipe's plan in base units and what was pulled. */
 export type BrewIngredient = {
   key: string;
@@ -57,6 +59,7 @@ export type BrewPrepViewModel = {
   ingredients: BrewIngredient[];
   /** Planned salts and acids in recipe units, for pulling only; sources are confirmed on Brew day. */
   waterAdditions?: BrewWaterAddition[];
+  unscaledWater?: boolean;
   /** Stock a line without its exact source can be pulled from (get_brew_day_plan sources). Absent (the inventory), Choose lot is a plain verb; given, it opens an inline pick, or is disabled when none of it is that material. */
   sources?: BrewMaterialSource[];
   /** What happens after knockout, totalled for the planned barrels (cellarPlanRows). */
