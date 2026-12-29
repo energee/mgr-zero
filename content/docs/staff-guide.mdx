@@ -888,6 +888,8 @@ When a save on **Pick**, **Ship** or **Complete transfer** is refused because so
 - **Pick** or its **Short** sheet says **This order was changed after you opened it. Check the current lines and counts before saving again.** Each changed line shows its new **Ordered** amount and its count starts again there, so count that line again. Your counts on the other lines stay.
 - **Ship** starts over from the order's current lines and counts, and says so.
 
+An order with nothing on it cannot ship. When every line is at 0, **Ship** and **Complete transfer** say **Nothing to ship. Ask Sales or Admin to cancel this order.** Cancelling records why, and sends any beer already picked to **Put back**.
+
 Your working counts on Pick stay in this tab until you save the pick or select **Start over**.
 
 **Short line** also lowers the order's keg-deposit quantity to the count, keeping its original per-keg deposit price. Refusal counts at delivery accept non-keg fractions to two decimal places, including a complete refusal of a half case. Kegs must still be whole. A complete refusal needs a reason but no **Received by**, and an **On delivery** shipment with nothing accepted creates no invoice.

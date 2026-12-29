@@ -88,6 +88,13 @@ export function shippedLines(lines: ShippingSnapshot["lines"], ship: ReturnType<
   return lines.map((line, i) => ({ ...line, qty_shipped: ship[i].qty, short_reason: ship[i].shortReason ?? line.short_reason ?? null }));
 }
 
+/** Every line typed as 0, which ship_order refuses. A cleared quantity is not a 0. */
+function shipsNothing(lines: ShippingSnapshot["lines"], qtys: Record<string, string>): boolean {
+  return lines.every(line => qtys[line.id].trim() !== "" && Number(qtys[line.id]) === 0);
+}
+
+/** Matches ship_order's refusal. The pickers who ship cannot cancel, so it names who can. */
+const NOTHING_TO_SHIP = "Nothing to ship. Ask Sales or Admin to cancel this order.";
 const RESTORED = "Restored what you had entered. Check it before you ship.";
 const CHANGED = "This order's lines, pick, stock or bins changed since you entered bins and lots, so the page starts over.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
@@ -183,7 +190,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   ];
   // Picking the chosen day again in the calendar clears it.
   if (pickedDay === "") needs.unshift("a shipped date");
-  const reason = submitReason(needs);
+  const reason = shipsNothing(snapshot.lines, qtys) ? NOTHING_TO_SHIP : submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
   const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
   const messages = <CommandFormMessage error={error} />;

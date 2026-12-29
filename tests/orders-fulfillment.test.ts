@@ -226,20 +226,32 @@ describe("pick and ship", () => {
     expect((await admin.from("shipments").select("id").eq("order_id", id)).data).toHaveLength(1);
     expect((await admin.from("inventory_movements").select("id").eq("ref", id)).data).toHaveLength(1);
   });
-  it("ship with all lines qty_shipped 0 creates no invoice and releases allocations", async () => {
+  it("refuses to ship an order with nothing on it, and leaves it to be cancelled with nothing to put back (#2784)", async () => {
     const id = await confirmedOrder(4);
     const line = await lineOf(id);
-    await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() });
-    const { data, error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
-    expect(error).toBeNull();
-    expect((data as { invoice_id: string | null }).invoice_id).toBeNull();
-    const { data: shipment } = await admin.from("shipments").select().eq("order_id", id).single();
-    const { data: invs } = await admin.from("invoices").select().eq("shipment_id", shipment!.id);
-    expect(invs!.length).toBe(0);
-    const { data: o } = await admin.from("orders").select().eq("id", id).single();
-    expect(o!.status).toBe("shipped");
-    const { data: alloc } = await admin.from("allocations").select().eq("ref", line.id).single();
-    expect(alloc!.status).toBe("released");
+    await staffDb.rpc("record_pick", { p_order: id, p_picks: [{ line_id: line.id, qty_picked: 0 }], p_request_id: crypto.randomUUID() }).throwOnError();
+    const { error } = await staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 0, short_reason: "none on hand" }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+    expect(error?.message).toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
+    expect((await admin.from("shipments").select("id").eq("order_id", id).throwOnError()).data).toEqual([]);
+    expect((await admin.from("orders").select("status").eq("id", id).single().throwOnError()).data).toEqual({ status: "picked" });
+    expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "open" });
+
+    await staffDb.rpc("cancel_order", { p_order: id, p_reason: "none on hand", p_request_id: crypto.randomUUID() }).throwOnError();
+    expect((await admin.from("orders").select("status,needs_restock").eq("id", id).single().throwOnError()).data).toEqual({ status: "cancelled", needs_restock: false });
+    expect((await admin.from("allocations").select("status").eq("ref", line.id).single().throwOnError()).data).toEqual({ status: "released" });
+    expect((await admin.from("inventory_movements").select("id").eq("ref", id).throwOnError()).data).toEqual([]);
+  });
+  it("still ships an order with one line at 0 and another above it (#2784)", async () => {
+    const id = await confirmedOrder(4);
+    const other = await seedCatalog(b.id, { product: "Porter", sku: "Porter 1/2bbl #2784", packageType: "keg", bblPerUnit: 0.5, format: "Porter keg #2784" });
+    await priceSku(b.id, { saleChannelId, brandId: other.brandId, formatId: other.formatId, cents: 11000 });
+    await staffDb.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: 4 }, { sku_id: other.skuId, qty: 2 }], p_reason_code: "customer_request", p_reason: "add", p_request_id: crypto.randomUUID() }).throwOnError();
+    const { data: lines } = await admin.from("order_lines").select("id,sku_id").eq("order_id", id).throwOnError();
+    const counted = lines.map(line => ({ line_id: line.id, qty: line.sku_id === skuId ? 1 : 0 }));
+    await staffDb.rpc("record_pick", { p_order: id, p_picks: counted.map(line => ({ line_id: line.line_id, qty_picked: line.qty })), p_request_id: crypto.randomUUID() }).throwOnError();
+    const { data } = await staffDb.rpc("ship_order", { p_order: id, p_ship: counted.map(line => ({ line_id: line.line_id, qty_shipped: line.qty, short_reason: "none on hand" })), p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() }).throwOnError();
+    expect((await admin.from("invoice_lines").select("sku_id,qty").eq("invoice_id", (data as { invoice_id: string }).invoice_id).eq("kind", "sku").throwOnError()).data).toEqual([{ sku_id: skuId, qty: 1 }]);
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -1 }]);
   });
   it("refuses a pick above the ordered quantity and leaves the order untouched (#471)", async () => {
     const id = await confirmedOrder(10);

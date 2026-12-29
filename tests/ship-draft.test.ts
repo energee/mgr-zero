@@ -34,6 +34,7 @@ const available: ShipSources = { bins: [{ id: "bin", name: "Cold", location_id: 
 type View = {
   quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
   onQuantity: (id: string, value: string) => void; onReason: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
+  reason: string | null;
   sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
 };
 let tab: Map<string, string>;
@@ -211,4 +212,18 @@ it("starts over from the order's current lines when they changed while Ship was 
   const view = draw(repicked);
   expect(view).toMatchObject({ quantities: { a: "8", b: "2" }, carrier: "" });
   expect(notice(view)).toContain("changed since");
+});
+
+it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and sends the worker to cancellation (#2784)", kind => {
+  const current = { ...snapshot, order: { ...order, kind }, lines: [line, { ...line, id: "b", qty_picked: 0 }] } as ShippingSnapshot;
+  load(current).onQuantity("a", "0");
+  const view = draw(current);
+  expect(view.reason).toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
+  view.submit();
+  expect(harness.run).not.toHaveBeenCalled();
+  // A cleared quantity is not a 0: the field itself asks for it. One line that ships brings back the usual needs.
+  draw(current).onQuantity("a", "");
+  expect(draw(current).reason).not.toBe("Nothing to ship. Ask Sales or Admin to cancel this order.");
+  draw(current).onQuantity("a", "1");
+  expect(draw(current).reason).toMatch(/^Still needed: /);
 });
