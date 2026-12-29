@@ -28,6 +28,11 @@ export type ResetState = LoginState & { sent?: boolean };
 /** The brewery and customer selection cookies share these options. */
 const SELECTION_COOKIE = { path: "/", sameSite: "lax" } as const;
 
+// Supabase reports network failures as status 0 and service failures as 5xx.
+function authUnreachable(error: { status?: number }) {
+  return error.status === 0 || (error.status ?? 0) >= 500;
+}
+
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
   if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
@@ -37,11 +42,8 @@ export async function login(_previous: LoginState, form: FormData): Promise<Logi
     email,
     password: String(form.get("password")),
   });
-  // supabase-js reports an unreachable Auth as status 0, and Auth without its database
-  // answers 5xx; neither says anything about the credentials.
   if (error) {
-    const unreachable = error.status === 0 || (error.status ?? 0) >= 500;
-    return unreachable ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
+    return authUnreachable(error) ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
   }
   const auth = createRequestAuthContext(() => Promise.resolve(db));
   const identity = await auth.getIdentity();
@@ -60,10 +62,12 @@ export async function emailLogin(form: FormData) {
   if (!email.success) redirect(`/login?error=email${returnQuery}`);
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
-  await db.auth.signInWithOtp({
+  const { error } = await db.auth.signInWithOtp({
     email: email.data,
     options: { shouldCreateUser: false, emailRedirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next: destination })}` },
   });
+  // Other errors can reveal whether the address has an account.
+  if (error && authUnreachable(error)) redirect(`/login?error=send${returnQuery}`);
   redirect(`/login?sent=1${returnQuery}`);
 }
 

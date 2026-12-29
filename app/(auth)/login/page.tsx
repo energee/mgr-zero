@@ -1,7 +1,5 @@
 /**
- * Staff sign-in page. Renders the shadcn-based LoginForm. Arrives with
- * `?error=email` for an invalid passwordless email, or `?error=expired` from
- * lib/commands/client.ts when a command answered 401 (the session ended mid-work).
+ * Staff sign-in page. Maps passwordless errors and expired sessions to plain messages.
  */
 import { LoginForm } from "@/components/login-form"
 import { redirect } from "next/navigation"
@@ -13,6 +11,7 @@ export const metadata = { title: "Sign in" };
 const ERRORS: Record<string, string> = {
   "1": "Incorrect email or password.",
   email: "Enter a valid email address.",
+  send: "The sign-in link could not be sent. Try again in a few minutes.",
   // Readings queued offline outlive the session (lib/composer/outbox.ts).
   expired: "Your session expired. Sign in again. Queued readings are still on this device: sign in as the original user and brewery to retry them.",
 }
