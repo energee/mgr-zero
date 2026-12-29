@@ -235,9 +235,9 @@ export function orderLineCents(qty: number, unitCents: number): number {
  *  for a transfer. A total needs every charge collection; an undefined
  *  deposits list or line fee means it was not supplied, which is not the same
  *  as none. */
-function orderSummary(
-  order: OrderSnapshot["order"],
-  lines: OrderSnapshot["lines"],
+export function orderSummary(
+  order: Pick<OrderSnapshot["order"], "kind" | "status">,
+  lines: Pick<OrderSnapshot["lines"][number], "qty_ordered" | "unit_price_cents" | "one_way_fee_cents">[],
   deposits: OrderSnapshot["deposits"],
   events: OrderSnapshot["events"],
 ): PriceSummaryModel {

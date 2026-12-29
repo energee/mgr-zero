@@ -95,9 +95,9 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: orderSubmittedRidgeline.lines[0].sku_id, qty: 0 }],
     });
     expect(model.lines[0].qty).toBe(4);
-    expect(model.lines[0].detail).toBe("0 at Warehouse · 5 available");
+    expect(model.lines[0].detail).toContain("0 at Warehouse · 5 available, all locations");
     expect(model.lines[0].tone).toBe("w");
-    expect(model.shortageNote).toMatch(/Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
@@ -110,7 +110,7 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: sku.sku_id, qty: 3 }],
     });
     expect(model.lines[0].detail).toMatch(/3 at Warehouse/);
-    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
@@ -125,7 +125,7 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: sku.sku_id, qty: 10 }],
     });
     expect(model.lines[0].tone).toBe("w");
-    expect(model.lines[0].detail).toMatch(/5 available · leaves −5$/);
+    expect(model.lines[0].detail).toContain("5 available, all locations · leaves −5");
     expect(model.shortageNote).toMatch(/^Confirming promises more than is available for .*; that stays your call\.$/);
   });
 
@@ -149,7 +149,7 @@ describe("Confirm order view loop", () => {
       atp: [],
       sourceOnHand: [],
     });
-    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
