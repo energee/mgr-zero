@@ -5,6 +5,7 @@ import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { discardRecovery, inFlightRequests, readRecoveries, RECOVERY_CHANGED, type RecoveryAttempt } from "@/lib/commands/recovery";
 import { CommandRecoveryView } from "./views/command-recovery";
+import { brandDraftKey, clearSavedBrand } from "@/lib/mgr/brand-draft";
 
 export function CommandRecovery() {
   const context = useCommandContext();
@@ -29,7 +30,13 @@ export function CommandRecovery() {
     // run resumes the saved attempt (same key and request id) and clears it on
     // success. The original form's callback may be gone, so reload to drop its
     // stale field state too.
-    await run(attempt.name, attempt.input, () => location.reload(), { requestId: attempt.requestId, target: attempt.target, provenance: attempt.provenance, refresh: false });
+    await run(attempt.name, attempt.input, () => {
+      if (attempt.name === "upsert_brand" && !attempt.target) {
+        try { clearSavedBrand(sessionStorage, brandDraftKey(context), attempt.input); }
+        catch { setError("The brand was saved, but this tab could not clear its draft. Reload and check the brand before starting over."); return; }
+      }
+      location.reload();
+    }, { requestId: attempt.requestId, target: attempt.target, provenance: attempt.provenance, refresh: false });
   }
   // Discard only after the user has checked the result: nothing is sent, and
   // the same record accepts a new submit again. The request may have run, so

@@ -118,10 +118,10 @@ export function toFormatViewProps({
   };
 }
 
-/** Eight-decimal barrel storage can leave a fraction of a millionth of a gallon. */
+/** A composed case multiplies the rounding error in each container's eight-decimal barrels. */
 export function packageVolume(bbl: number | string, packageType: string | null) {
   if (packageType === "can" || packageType === "bottle") {
-    const gallons = Number((Number(bbl) * GALLONS_PER_BBL).toFixed(6));
+    const gallons = Number((Number(bbl) * GALLONS_PER_BBL).toFixed(4));
     if (gallons >= 1) return `${gallons} gal`;
   }
   return formatVolume(bbl);

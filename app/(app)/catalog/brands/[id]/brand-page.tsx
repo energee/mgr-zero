@@ -17,7 +17,7 @@ import { useSimilarNames } from "@/components/mgr/similar-names";
 import { useEffect, useState } from "react";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useCommandContext } from "@/lib/brewery-provider";
-import { brandDraftKey, readBrandDraft } from "@/lib/mgr/brand-draft";
+import { brandDraftKey, brandInput, readBrandDraft } from "@/lib/mgr/brand-draft";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CommandFormMessage } from "@/components/mgr/command-form";
@@ -80,13 +80,13 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }));
   const [f, setFields] = useState(initial);
   const [notice, setNotice] = useState<string | null>(null);
-  const [openingGroups] = useState(priceGroups);
+  const [opening] = useState(() => ({ priceGroups, categories }));
   // A refresh after editing a category must not replay the draft over newer typing.
   useEffect(() => {
     function restore() {
       if (!key) return;
       try {
-        const kept = readBrandDraft(sessionStorage.getItem(key), openingGroups);
+        const kept = readBrandDraft(sessionStorage.getItem(key), opening.priceGroups, opening.categories);
         if (kept) {
           setFields(kept);
           setNotice(RESTORED);
@@ -94,7 +94,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       } catch { setNotice("The brand could not be restored. Enter it again."); }
     }
     restore();
-  }, [key, openingGroups]);
+  }, [key, opening]);
   const set = (field: keyof typeof f) => (value: string) => {
     const next = { ...f, [field]: value };
     setFields(next);
@@ -161,10 +161,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     e.preventDefault();
     setValidationAttempted(true);
     if (busy || !ready) return;
-    await run("upsert_brand", {
-      id: brand?.id, name: f.name, alias: f.alias.trim() || undefined, style: f.style || undefined, abv: f.abv ? Number(f.abv) : undefined,
-      description: f.description || undefined, category: f.category || undefined, priceGroupId: f.priceGroupId || undefined, hops: f.hops || undefined,
-    }, (row) => {
+    await run("upsert_brand", { id: brand?.id, ...brandInput(f) }, (row) => {
       toast.success("Brand saved");
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (key) {
@@ -172,7 +169,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
         catch { toast.error("The brand was saved, but this tab could not clear its draft."); }
         router.replace(`/catalog/brands/${(row as BrandRow).id}`);
       }
-    }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
+    }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; a new brand replaces the form.
   }
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-4">

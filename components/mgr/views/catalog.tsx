@@ -8,7 +8,7 @@
 // and pours) lives under its Sells as.
 // Price groups and Water profiles rows follow, then Formats under the
 // #formats anchor that Brand's Manage formats opens.
-// Rows the viewer may not open are plain text.
+// Water profiles is hidden without access; other unavailable links become plain text.
 import { Fragment, type ReactNode } from "react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -80,7 +80,7 @@ export function CatalogView({
   images?: Record<string, ReactNode>;
   /** Each saved label at full size, keyed by brand, for the thumbnail's hover card; without it the thumbnail stands alone. */
   previews?: Record<string, ReactNode>;
-  /** Live: which rows are links, each only for a role its page lets in; the rest draw plain. */
+  /** Live: which pages this role can open. Only readers see Water profiles. */
   links?: { brands: boolean; priceGroups: boolean; waterProfiles: boolean };
   formats?: FormatsViewModel;
   formatAction?: ReactNode;

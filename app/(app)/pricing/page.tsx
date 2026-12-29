@@ -9,7 +9,7 @@
 // a pour column on a group without that pour opens PourForm
 // with the name filled in, and each group name opens GroupForm, which also
 // creates. ?from=catalog sends the back link to Catalog (pricingBack), and the
-// channel tabs keep it.
+// channel tabs keep it. ?group=<id> opens that group's editor for Edit pours.
 import { PriceGroupsView, addPourTrigger } from "@/components/mgr/views/price-groups";
 import { pricingBack, toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
 import { toPriceGroupViewProps } from "@/lib/mgr/price-group-view";

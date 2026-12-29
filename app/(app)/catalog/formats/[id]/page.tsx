@@ -68,7 +68,7 @@ export default async function FormatPage({ params }: { params: Promise<{ id: str
       contents={composable ? <section className="pt-3"><h3 className="text-sm font-medium">Package contents</h3><div className="pt-3"><FormatRowsForm key={JSON.stringify(components)} formatId={id} kind="components" initial={components} options={children} /></div></section> : undefined}
     /> : undefined, "/catalog")}
     <p className="text-sm text-muted-foreground">Shared format · {volume == null ? "No beer volume yet — add package contents" : `${packageVolume(volume, data.format.package_type)} of beer per package`}</p>
-    {writable && !data.hasActiveSku && E.polite(<>No beer sells in this yet. Switch it on under Sells as on a {E.link("brand", "/catalog")}.</>)}
+    {writable && !data.usedAsChild && !data.hasActiveSku && E.polite(<>No beer sells in this yet. Switch it on under Sells as on a {E.link("brand", "/catalog")}.</>)}
     {composable || components.length > 0 ? <section className="flex flex-col gap-3 border-t pt-5">
       {E.group("Package contents", E.help("Smaller packages inside this one, such as six four-packs in a case. Change them in Edit format.", "About Package contents"))}
       {components.length ? E.tbl(["Package", "Quantity"], components.map((c) => [data.formats.find((f) => f.id === c.id)?.name ?? c.id, c.qty]), ["l", "r"]) : E.blank("Add the packages inside to calculate the total volume")}

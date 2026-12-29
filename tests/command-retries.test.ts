@@ -11,6 +11,7 @@ vi.mock("@/lib/brewery-provider", () => ({
 }));
 import { useCommandAction, useCommandForm, type CommandAction } from "@/lib/commands/use-command-form";
 import { CommandRecovery } from "@/components/mgr/command-recovery";
+import { brandDraftKey } from "@/lib/mgr/brand-draft";
 import { beginRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
 import { useExactCommand } from "@/components/mgr/views/pos-controls";
 import { readFileSync } from "node:fs";
@@ -261,6 +262,20 @@ it("does not replay a request while the original response is still pending", asy
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
 });
+it.each(["Moonrise", "Newer beer"])("clears only the matching new-brand draft after a successful retry, with %s in this tab", async name => {
+  const key = brandDraftKey(renderedContext);
+  const draft = JSON.stringify({ name, alias: "", style: "", abv: "5.00", description: "", category: "", priceGroupId: "", hops: "" });
+  sessionStorage.setItem(key, draft);
+  const saved = beginRecovery(sessionStorage, renderedContext, "/catalog/brands/new", "upsert_brand", { name: "Moonrise", abv: 5 }).attempt;
+  const reload = vi.fn();
+  vi.stubGlobal("location", { pathname: "/catalog", reload });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, data: { id: "saved-brand" } }) })));
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(saved.requestId);
+  expect(reload).toHaveBeenCalledOnce();
+  expect(sessionStorage.getItem(key)).toBe(name === "Moonrise" ? null : draft);
+});
+
 it("reloads after global recovery so mounted forms cannot resubmit stale fields", async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };
