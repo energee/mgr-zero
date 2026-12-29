@@ -11,7 +11,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ ope
 vi.mock("@/components/mgr/command-form", async (original) => {
   const real = await original<typeof import("@/components/mgr/command-form")>();
   return { ...real, CommandForm: (props: { title: string; trigger: unknown; children: unknown; footer: unknown }) =>
-    createElement("div", null, ...(props.title === "Emptied — packaging pending" ? [props.children as never, props.footer as never] : [props.trigger as never])) };
+    createElement("div", null, ...((props.title === "Emptied — packaging pending" || props.title === "Free tank") ? [props.children as never, props.footer as never] : [props.trigger as never])) };
 });
 import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import { CellarAdditionForm } from "@/app/(app)/cellar/cellar-addition-form";
@@ -28,19 +28,19 @@ describe("cellar action triggers (#1115)", () => {
     expect(renderToStaticMarkup(createElement(CellarTransferForm, { occupancies, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, disabled: false }))).not.toMatch(off("Transfer"));
   });
 
-  it("offers tank actions before any transfer, but not for an empty tank", () => {
+  it("offers tank release actions before any transfer, including at exactly zero", () => {
     const render = (fromId?: string, rows = occupancies) => renderToStaticMarkup(createElement(CellarTransferForm, {
       occupancies: rows, vessels, plannedBatches: [], brands: [], recipes: [], today: "2026-09-08", addVesselHref: null, fromId,
     }));
     expect(render()).toContain("More transfer actions");
     expect(render(occupancies[0].occupancy_id)).toContain("More transfer actions");
     expect(render(occupancies[2].occupancy_id)).toContain("More transfer actions");
-    expect(render(undefined, [{ ...occupancies[0], bbl: 0 }])).not.toContain("More transfer actions");
+    expect(render(undefined, [{ ...occupancies[0], bbl: 0 }])).toContain("More transfer actions");
   });
 
   it("requires confirmation of the exact released balance and explains the pending work", () => {
     const markup = renderToStaticMarkup(createElement(CellarReleaseForm, {
-      source: { ...occupancies[2], bbl: 10.125, has_transfer_out: false },
+      source: { ...occupancies[2], bbl: 10.125 },
       today: "2026-09-08", onClose() {},
     }));
     expect(markup).toContain("10.125 bbl");
@@ -51,6 +51,16 @@ describe("cellar action triggers (#1115)", () => {
     expect(markup).toContain("Emptied on");
     expect(markup).toContain('value="2026-09-08"');
     expect(markup).toMatch(off("Release tank — packaging pending"));
+  });
+
+  it("warns about count corrections without asking to reconcile an already-counted empty tank", () => {
+    const markup = renderToStaticMarkup(createElement(CellarReleaseForm, {
+      source: { ...occupancies[0], bbl: 0 }, today: "2026-09-08", onClose() {},
+    }));
+    expect(markup).toContain("Check the counts first. Barrels drawn cannot be lowered after the tank is freed.");
+    expect(markup).toContain("No packaging reconciliation is pending");
+    expect(markup).not.toContain('href="/packaging#pending-reconciliation"');
+    expect(markup).toMatch(off("Free tank"));
   });
 
   it("turns Addition off when the map says no tank holds beer", () => {
