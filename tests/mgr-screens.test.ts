@@ -656,16 +656,17 @@ describe("Product views and shared controls", () => {
     const model = toBatchesViewProps(batchesFromQuery([batch, { ...batch, id: "planned", batch_no: 2, cancelled_at: null }], { batch: id => `/batches/${id}` }));
     expect(model.cancelled?.[0]).toMatchObject({ brand: null, recipe: null });
     const html = renderToStaticMarkup(createElement(BatchesView, { model }));
-    const history = html.match(/<details\b[^>]*>[\s\S]*?<\/details>/)?.[0];
-    expect(history).toBeDefined();
-    expect(history).not.toMatch(/<details[^>]*\bopen/);
+    const start = html.indexOf('<details id="cancelled"');
+    expect(start).toBeGreaterThan(-1);
+    const history = html.slice(start, html.lastIndexOf("</details>"));
+    expect(history).not.toMatch(/^<details[^>]*\bopen/);
     expect(history).toContain("Cancelled (1)");
     expect(history).toContain('href="/batches/cancelled"');
     expect(history).toContain("No brand yet");
     expect(history).toContain("No recipe");
     expect(history).not.toContain('href="/batches/planned"');
     expect(history).not.toMatch(/>Brew</);
-    expect(html.slice(0, html.indexOf("<details"))).toContain('href="/batches/planned"');
+    expect(html.slice(0, start)).toContain('href="/batches/planned"');
     const cancelledOnly = renderToStaticMarkup(createElement(BatchesView, { model: { ...model, planned: [] } }));
     expect(cancelledOnly).toContain("Cancelled (1)");
     expect(cancelledOnly).not.toContain("No batches yet");
@@ -823,7 +824,7 @@ describe("Product views and shared controls", () => {
     const formats = markup(createElement(FormatsView, { model: toFormatsViewProps(formatsInventory) }));
     expect(formats).not.toContain("min-w-max");
     expect(formats).toContain('role="listitem"');
-    const menu = markup(createElement(PosMenuView, { model: {
+    const menu = markup(createElement(PosMenuView, { roles: ["admin"], model: {
       locations: [], selectedLocationId: "", locationName: "Taproom", items: [], excluded: [], externalItems: [],
     } }));
     const pos = markup(createElement(PointOfSaleView, { model: {
