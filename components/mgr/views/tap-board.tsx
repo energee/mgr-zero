@@ -41,7 +41,7 @@ const kegSkuEmptyState = (skusHref: string | null | undefined): PickEmpty => sku
 
 /** `timeZone` is the brewery's: the server renders this client view first, so both sides must format in one zone (#442).
  *  `taproomBin` names the bin a tapped keg of ours moves to (TapBoardNavigation).
- *  `closedFact` says who already closed this keg and when. Nothing here can save then, so the sheet offers only `onBack`. */
+ *  `closedFact` says who already closed this keg and when. The sheet then offers only `onBack`, unless its own save is still uncertain: that keeps **Retry unchanged**. */
 export function TapKegView({ sheet: controlledSheet, skus, skusHref, taproomBin, timeZone, onEdit, closedFact, onBack }: { sheet: TapBoardSheet; skus: TapSku[]; skusHref?: string | null; taproomBin?: string; timeZone: string; onEdit?: (fields: Partial<TapSheetFields>) => void; closedFact?: string | null; onBack?: () => void }) {
   const idPrefix = useId();
   const [internalSheet, setInternalSheet] = useState(controlledSheet);
