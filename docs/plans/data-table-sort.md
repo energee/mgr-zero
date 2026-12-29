@@ -14,7 +14,7 @@ Status: shipped 2026-10-22 (#1096). Code: `components/mgr/sort-head.tsx`, `lib/m
 
 A list may also sort in the query, as Catalog's `?sort=` does (`docs/plans/list-filters.md`). A header click reorders the rows that query returned.
 
-On phone cards, **Sort this page** shows the current order and offers the same sortable columns as the desktop headings (#2636).
+On phone cards, **Sort this list** shows the current order and offers the same sortable columns as the desktop headings (#2636). On screens with several lists, each control names its list.
 
 ## Known costs (accepted)
 

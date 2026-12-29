@@ -95,6 +95,7 @@ export function ReplenishmentView({
           },
         })}</div>
         {suggestions.length ? <RecordTable
+          sortLabel="suggestions"
           headers={["SKU", "Par", "On hand", "On order", "Suggested", "Transfer qty"]}
           align={["l", "r", "r", "r", "r", "r"]}
           rows={suggestions.map((suggestion) => {
@@ -118,6 +119,7 @@ export function ReplenishmentView({
 
       {E.ttl("Standing allocations", "standing-allocations")}
       {allocations.length ? <RecordTable
+        sortLabel="standing allocations"
         headers={["SKU", "Reserved", <span key="release" className="sr-only">Release</span>]}
         align={["l", "r", "r"]}
         rows={allocations.map((allocation) => ({
@@ -133,6 +135,7 @@ export function ReplenishmentView({
     <p className="text-sm text-muted-foreground">Inventory and reservations across all locations, independent of the selected taproom.</p>
     {model.skuFilter && model.allShortfallsHref && <Link href={model.allShortfallsHref} className="text-sm text-muted-foreground underline">All shortfalls</Link>}
     {stockWorkflow.state === "stock_shortfalls" ? <RecordTable
+      sortLabel="shortfalls"
       headers={["SKU", "On hand", "Reserved", "Available", <span key="detail" className="sr-only">Reservations</span>]}
       align={["l", "r", "r", "r", "l"]}
       rows={shortfalls.map((shortfall) => ({

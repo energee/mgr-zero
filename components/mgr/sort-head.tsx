@@ -1,7 +1,7 @@
 // components/mgr/sort-head.tsx — header sorting shared by RecordTable and
 // E.tbl (docs/plans/data-table-sort.md). useSortedRows orders a table's rows
 // with TanStack Table and remembers the last sort in this browser; SortHead
-// draws a sortable header as the shadcn Data Table button with an arrow.
+// draws a header button with an arrow and CardSort offers the same toggles on phones.
 "use client";
 
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -25,7 +25,7 @@ type Entry<Row> = { row: Row; values: SortValue[] };
 /** The saved sort is read once per render; this table never needs a push
  *  when another tab saves, so there is nothing to subscribe to. */
 const noSubscribe = () => () => {};
-/** A sortable column's state for its header: its direction and the click. */
+/** A column's label, direction and toggle for the table and cards. */
 type ColumnSortControl = { label: string; sorted: false | SortDirection; toggle: () => void };
 /** The sort a table opens with when none is saved: a column index and direction. */
 export type DefaultSort = { column: number; desc: boolean };
@@ -91,14 +91,15 @@ export function useSortedRows<Row>(headers: ReactNode[], rows: Row[], sortValue:
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const;
 const ARROW = { asc: ArrowUp, desc: ArrowDown };
 
-export function CardSort({ columns }: { columns: (ColumnSortControl | undefined)[] }) {
+export function CardSort({ columns, label = "this list" }: { columns: (ColumnSortControl | undefined)[]; label?: string }) {
   if (!columns.some(Boolean)) return null;
   const active = columns.find(column => column?.sorted);
   return (
     <details className="text-sm md:hidden">
       <summary className="min-h-8 cursor-pointer py-1.5 font-medium wrap-anywhere pointer-coarse:min-h-12">
-        <span aria-live="polite">Sort this page: {active?.sorted ? `${active.label} ${ARIA_SORT[active.sorted]}` : "Default order"}</span>
+        <span aria-live="polite">Sort {label}: {active?.sorted ? `${active.label} ${ARIA_SORT[active.sorted]}` : "Default order"}</span>
       </summary>
+      <p className="text-muted-foreground">Only the rows shown here.</p>
       <div className="flex flex-wrap gap-2 py-1">
         {columns.map((column, index) => column && (
           <Button key={index} type="button" variant={column.sorted ? "secondary" : "outline"} onClick={column.toggle}
