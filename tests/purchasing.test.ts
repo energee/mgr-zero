@@ -3,7 +3,7 @@
 // Lead time lives on the vendor (spec 2026-09-07 §3); a PO status is derived
 // from counted receipts and an empty PO never looks received (§2).
 import { beforeAll, describe, expect, it } from "vitest";
-import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
+import { admin, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
 import { BUSINESS_DAY_CASES } from "./business-day-cases";
@@ -752,6 +752,113 @@ describe("material units lock once a stored quantity depends on them", () => {
 });
 
 describe("planning: draft purchase orders from material gaps", () => {
+  async function shortageFixture(onHand: number, onOrder = 0) {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const vendor = await runCommand("upsert_vendor", { name: "Shortage date supplier", leadTimeDays: 10 }, owner) as { id: string };
+    const material = await runCommand("upsert_material", {
+      name: "Shortage date malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 50, defaultVendorId: vendor.id,
+    }, owner) as { id: string };
+    const recipe = await runCommand("create_recipe", { name: "Shortage date ale" }, owner) as { id: string };
+    const version = await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: material.id, perBblQty: 50, stage: "mash" }],
+    }, owner) as { id: string };
+    const location = await seedLocation(brewery.id);
+    if (onHand > 0) await seedMovement(brewery.id, { materialId: material.id, locationId: location.id, binId: location.binId, qty: onHand, createdBy: owner.userId });
+    if (onOrder > 0) {
+      const po = await runCommand("create_purchase_order", { vendorId: vendor.id, lines: [{ materialId: material.id, qtyOrdered: onOrder / 50 }] }, owner) as { id: string };
+      await runCommand("send_purchase_order", { poId: po.id, sentVia: "external" }, owner);
+    }
+    const day = (offset: number) => sql(`select ((now() at time zone 'America/New_York')::date + ${offset})::text`, true)[0];
+    const schedule = (offset: number, barrels: number) => runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: day(offset), plannedBbl: barrels }, owner) as Promise<{ id: string }>;
+    const requirement = async () => {
+      const rows = await runCommand("get_material_requirements", {}, owner) as {
+        material_id: string; required: number; projected: number; on_hand: number; on_order: number; short: number;
+        purchase_units_short: number; needed_by: string | null; buy_by: string | null; out_of_reach: boolean;
+      }[];
+      return rows.find(row => row.material_id === material.id)!;
+    };
+    return { owner, material, location, day, schedule, requirement };
+  }
+
+  it.each([
+    { name: "stock covers a near batch and the far shortage drafts", near: 3, stock: 5000, ordered: 0 },
+    { name: "a covered past batch does not make the far shortage overdue", near: -30, stock: 5000, ordered: 0 },
+    { name: "supply exactly covering the near batch dates the shortage from the far batch", near: 3, stock: 500, ordered: 0 },
+    { name: "sent purchase orders help cover the near batch before dating the shortage", near: 3, stock: 100, ordered: 400 },
+  ])("$name", async ({ near, stock, ordered }) => {
+    const f = await shortageFixture(stock, ordered);
+    await f.schedule(near, 10);
+    await f.schedule(90, 120);
+    const short = 6500 - stock - ordered;
+    expect(await f.requirement()).toMatchObject({
+      required: 6500, projected: 0, on_hand: stock, on_order: ordered, short, purchase_units_short: short / 50,
+      needed_by: f.day(90), buy_by: sql(`select public.add_business_days('${f.day(90)}', -10)`, true)[0], out_of_reach: false,
+    });
+    const drafted = await runCommand("draft_purchase_order_from_requirements", { materialIds: [f.material.id] }, f.owner) as { purchaseOrderIds: string[]; skipped: unknown[] };
+    expect(drafted.skipped).toEqual([]);
+    expect(drafted.purchaseOrderIds).toHaveLength(1);
+    expect(await runCommand("get_purchase_order", { poId: drafted.purchaseOrderIds[0] }, f.owner)).toMatchObject({
+      lines: [{ material_id: f.material.id, qty_ordered: short / 50 }],
+    });
+  });
+
+  it("an uncovered near batch stays out of reach and is skipped", async () => {
+    const f = await shortageFixture(499);
+    await f.schedule(3, 10);
+    await f.schedule(90, 120);
+    expect(await f.requirement()).toMatchObject({ required: 6500, short: 6001, needed_by: f.day(3), out_of_reach: true, purchase_units_short: 121 });
+    expect(await runCommand("draft_purchase_order_from_requirements", { materialIds: [f.material.id] }, f.owner)).toEqual({
+      purchaseOrderIds: [], skipped: [{ materialId: f.material.id, reason: "out_of_reach" }],
+    });
+  });
+
+  it("packaging dates use the first uncovered run and keep counted rounding per line", async () => {
+    const f = await shortageFixture(0);
+    const material = await runCommand("upsert_material", {
+      name: "Shortage date carriers", category: "packaging", baseUom: "each", purchaseUom: "each",
+    }, f.owner) as { id: string };
+    const catalog = await seedCatalog(f.owner.breweryId);
+    await runCommand("replace_format_bom", { formatId: catalog.formatId, lines: [{ materialId: material.id, qtyPerUnit: 0.25 }] }, f.owner);
+    await seedMovement(f.owner.breweryId, { materialId: material.id, locationId: f.location.id, binId: f.location.binId, qty: 2, createdBy: f.owner.userId });
+    // Two same-day lines each round 0.25 up to one. Supply covers that whole day.
+    for (const [offset, units] of [[3, 1], [3, 1], [90, 5]]) {
+      await runCommand("schedule_packaging_run", {
+        brandId: catalog.brandId, plannedOn: f.day(offset), outputs: [{ skuId: catalog.skuId, qtyPlanned: units }],
+      }, f.owner);
+    }
+    expect((await f.owner.db.from("material_requirements").select("*").eq("material_id", material.id).single().throwOnError()).data).toMatchObject({
+      required: 4, projected: 0, on_hand: 2, short: 2, purchase_units_short: 2, needed_by: f.day(90),
+    });
+  });
+
+  it("a material with no shortage keeps its first need date", async () => {
+    const f = await shortageFixture(6500);
+    await f.schedule(3, 10);
+    await f.schedule(90, 120);
+    expect(await f.requirement()).toMatchObject({ required: 6500, short: 0, purchase_units_short: 0, needed_by: f.day(3) });
+  });
+
+  it("ingredients pending alone have no needed-by date and still draft; pending use takes supply before future work", async () => {
+    const f = await shortageFixture(100);
+    const batch = await f.schedule(-30, 10);
+    const vessel = await runCommand("upsert_vessel", { name: "Pending date FV", kind: "fermenter", capacityBbl: 20 }, f.owner) as { id: string };
+    await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, brewedOn: f.day(-30), initialBbl: 10, ingredientsPending: true }, f.owner);
+    expect(await f.requirement()).toMatchObject({ required: 500, short: 400, needed_by: null, buy_by: null, out_of_reach: false });
+    expect(await runCommand("draft_purchase_order_from_requirements", { materialIds: [f.material.id] }, f.owner)).toMatchObject({
+      purchaseOrderIds: [expect.any(String)], skipped: [],
+    });
+
+    // Cover the pending turn and the near batch exactly; only the far batch runs short.
+    await seedMovement(f.owner.breweryId, { materialId: f.material.id, locationId: f.location.id, binId: f.location.binId, qty: 900, createdBy: f.owner.userId });
+    await f.schedule(3, 10);
+    await f.schedule(90, 120);
+    expect(await f.requirement()).toMatchObject({
+      required: 7000, on_hand: 1000, short: 6000, needed_by: f.day(90), out_of_reach: false,
+    });
+  });
+
   it("one draft per resolved vendor, gap rounded up to the purchase unit; a material with no vendor is skipped", async () => {
     // Dates well ahead of either UTC or the brewery day, so buy-by stays in reach.
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
