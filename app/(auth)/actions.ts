@@ -66,7 +66,8 @@ export async function emailLogin(form: FormData) {
     email: email.data,
     options: { shouldCreateUser: false, emailRedirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next: destination })}` },
   });
-  // Other errors can reveal whether the address has an account.
+  // Hide unknown addresses and rate limits. During a mail outage only a real
+  // account may get a 5xx: #2794 accepts that distinction to explain the failure.
   if (error && authUnreachable(error)) redirect(`/login?error=send${returnQuery}`);
   redirect(`/login?sent=1${returnQuery}`);
 }
