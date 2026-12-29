@@ -268,7 +268,7 @@ const AUTHENTICATED_RPCS = [
   "set_personal_quiet_hours(uuid,time without time zone,time without time zone,text,uuid)",
   "snooze_notification(uuid,uuid,timestamp with time zone,uuid)",
   "update_bin(uuid,uuid,text,uuid)",
-  "update_draft_order(uuid,uuid,date,text,text,jsonb,uuid,boolean,uuid,uuid,boolean)",
+  "update_draft_order(uuid,uuid,date,text,text,jsonb,uuid,boolean,uuid,uuid,boolean,jsonb)",
   "set_taproom_bin(uuid,uuid,uuid,uuid)",
   "update_location(uuid,uuid,text,location_kind[],uuid)",
   "update_purchase_order(uuid,uuid,uuid,date,jsonb,uuid)",

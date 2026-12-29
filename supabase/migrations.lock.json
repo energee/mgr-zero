@@ -411,5 +411,6 @@
   "20261229110105_portal_closed_release_schedule.sql": "1b6a4253e6f5097ba93df5dd55018c2c46d3aaa1c9417de39e1aa1554fb7064f",
   "20261229112000_warehouse_creates_replenishment.sql": "8dbafce57cc77ad891cba7a694b9e57187e4deaa7495a6c663a30aab162053f6",
   "20261230010000_refuse_outdated_brand_save.sql": "3a82b16207d755dddbcf0054e16f3521c726bc87e84c3f2484bbfe1d2646eb40",
-  "20261230010010_refuse_outdated_customer_save.sql": "3289b72696951350df591b0593f9184ca06567a54bf2ecc05c9aa8345de8979a"
+  "20261230010010_refuse_outdated_customer_save.sql": "3289b72696951350df591b0593f9184ca06567a54bf2ecc05c9aa8345de8979a",
+  "20261230010020_refuse_outdated_draft_save.sql": "d54a10cb1f87d2016828ad84cd13caf2a2875550236d3cd04163cc84f4420f73"
 }

@@ -17,6 +17,8 @@ import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAG
 const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
   .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
+/** An order's line IDs and ordered quantities as the caller last read them. */
+const expectedLines = z.record(z.string().uuid(), z.number().positive());
 const readRoles = ["admin", "sales", "warehouse"] as const;
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -51,12 +53,13 @@ defineCommand({
     requestedShipDate: isoDate.nullable().optional(), poNumber: z.string().optional(), note: z.string().optional(),
     // Omitted keeps the saved pickup flag.
     pickup: z.boolean().optional(),
+    expectedLines: expectedLines.optional().describe("The draft's order-line ID to ordered quantity map from get_order; the save is refused if the draft was saved again since; omit to save without the check"),
     lines,
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_draft_order", {
     p_order: i.orderId, p_ship_to: i.shipToId ?? null, p_requested: i.requestedShipDate ?? null,
     p_po: i.poNumber ?? null, p_note: i.note ?? null, p_lines: toLines(i.lines), p_request_id: execution.requestId,
-    p_clear_requested: i.requestedShipDate === null, p_pickup: i.pickup ?? null,
+    p_clear_requested: i.requestedShipDate === null, p_pickup: i.pickup ?? null, p_expected_lines: i.expectedLines,
   })),
 });
 
@@ -101,7 +104,7 @@ defineCommand({
   // The RPC owns which one the order's status needs; here a caller only learns it sent neither.
   input: z.object({
     orderId: z.string().uuid(),
-    expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
+    expectedLines: expectedLines.optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
     lines,

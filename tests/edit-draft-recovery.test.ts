@@ -7,9 +7,9 @@ import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { editDraftOrder } from "./fixtures/edit-draft-order";
 it("mounts the shared editor and scopes its command recovery to the saved order", () => {
-  const node = EditDraftForm({ orderId: "saved-order", model: editDraftOrder });
+  const node = EditDraftForm({ orderId: "saved-order", expectedLines: { line: 3 }, model: editDraftOrder });
   expect(node.type).toBe(EditDraftOrderView);
   const changes = { requestedShipDate: null, poNumber: "PO", lines: [{ skuId: "pils", qty: 2 }] };
   node.props.onSave(changes);
-  expect(run).toHaveBeenCalledWith("update_draft_order", { orderId: "saved-order", ...changes }, expect.any(Function), { target: "saved-order" });
+  expect(run).toHaveBeenCalledWith("update_draft_order", { orderId: "saved-order", expectedLines: { line: 3 }, ...changes }, expect.any(Function), { target: "saved-order" });
 });
