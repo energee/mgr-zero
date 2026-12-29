@@ -16,21 +16,15 @@ export function ReplenishForm({ model, skus, workHrefs }: {
   skus: { id: string; name: string }[];
   workHrefs: Record<string, string>;
 }) {
-  const initialQtys = () => Object.fromEntries(model.suggestions.map(s => [s.skuId, String(s.suggested)]));
   const [fromLocationId, setFromLocationId] = useState(model.sources[0]?.id ?? "");
-  const [qtys, setQtys] = useState<Record<string, string>>(initialQtys);
-  // An order just created, or new stock, changes the suggestions: refill the quantities and keep the chosen source.
-  const suggested = JSON.stringify(model.suggestions);
-  const [filledFrom, setFilledFrom] = useState(suggested);
-  if (filledFrom !== suggested) {
-    setFilledFrom(suggested);
-    setQtys(initialQtys());
-  }
+  const [qtys, setQtys] = useState<Record<string, string>>({});
+  // Only untouched rows follow refreshed suggestions. Blank and zero are deliberate edits.
+  const quantities = Object.fromEntries(model.suggestions.map(s => [s.skuId, qtys[s.skuId] ?? String(s.suggested)]));
   const router = useRouter();
-  const lines = replenishmentLines(model.suggestions, qtys);
+  const lines = replenishmentLines(model.suggestions, quantities);
   const form = useCommandForm("create_replenishment_order", {
     build: () => ({ fromLocationId, toLocationId: model.locationId, lines }),
-    reset: () => setQtys(initialQtys()),
+    reset: () => setQtys({}),
     onSuccess: data => toast.success("Replenishment order created", {
       description: "Confirmed and ready to pick.",
       action: { label: "Open order", onClick: () => router.push(`/orders/${(data as { order_id: string }).order_id}`) },
@@ -43,7 +37,7 @@ export function ReplenishForm({ model, skus, workHrefs }: {
     model={model}
     workHrefs={workHrefs}
     fromLocationId={fromLocationId}
-    qtys={qtys}
+    qtys={quantities}
     onSource={setFromLocationId}
     onQuantity={(skuId, qty) => setQtys(prev => ({ ...prev, [skuId]: qty }))}
     onSubmit={event => {
