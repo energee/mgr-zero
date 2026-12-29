@@ -2,6 +2,7 @@
 
 // Customer detail shares inline account and trading-term edits. Live supplies
 // persisted values, permission, command callbacks, and authorized activity slots.
+// Save customer is pinned to the bottom of the page or sheet (SaveBar).
 import { useState, useId, type ReactNode } from "react";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { PAYMENT_TERMS } from "@/lib/mgr/enums";
@@ -14,6 +15,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
 import { DeleteCustomerControl } from "./delete-customer";
 import { DeleteSection } from "./confirm-delete";
+import { SaveBar } from "./brew-prep";
 import { RevokePortalUserControl } from "./revoke-portal-user";
 
 const TERMS_OPTIONS = PAYMENT_TERMS.map(value => ({ value, label: PAYMENT_TERM_LABEL[value] }));
@@ -83,20 +85,19 @@ export type CustomerDetailSlot = {
 
 export function CustomerView({
   model,
-  footer,
   detail,
   deleteAction,
   canWrite = true, busy = false, error = null, onSave, onNameBlur, nameNote,
 }: {
   model: CustomerViewModel;
-  footer?: ReactNode;
   /** Live activity and access controls around the shared edit fields. */
   detail?: CustomerDetailSlot;
   deleteAction?: ReactNode;
   canWrite?: boolean;
   busy?: boolean;
   error?: string | null;
-  onSave?: (values: CustomerEditValues) => void;
+  /** Resolves true once saved; the fields then have nothing unsaved. */
+  onSave?: (values: CustomerEditValues) => Promise<boolean>;
   /** Leaving Customer name, with the typed name; the live page checks for a near-duplicate then. */
   onNameBlur?: (name: string) => void;
   /** The near-duplicate warning under Customer name. */
@@ -104,6 +105,7 @@ export function CustomerView({
 }) {
   const formId = useId();
   const [values, setValues] = useState(model.editValues);
+  const [saved, setSaved] = useState(values);
   const touched = useTouchedLines(!onSave);
   const nameError = customerNameError(values.name);
   const controls = (key: keyof CustomerEditValues) => ({ id: `${formId}-${key}`, form: formId, disabled: !canWrite || busy, onChange: (value: string) => setValues(current => ({ ...current, [key]: value })) });
@@ -112,11 +114,13 @@ export function CustomerView({
   const delayError = releaseDelayError(values.releaseDelayDays ?? "0");
   const shareError = releaseShareError(values.releaseSharePct ?? "");
   return (
-    <div className="@container flex min-w-0 flex-col gap-6">
+    // data-unsaved: the customer sheet asks before it closes over a change (order-sheet-link.tsx).
+    <div data-unsaved={JSON.stringify(values) !== JSON.stringify(saved) || undefined} className="@container flex min-w-0 flex-col gap-6">
       <header className="min-w-0 [overflow-wrap:anywhere]">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
-      <div className="grid items-start gap-6 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {/* scroll-mb: a control reached with Tab stops above the Save customer bar, not under it. */}
+      <div className="grid items-start gap-6 **:scroll-mb-20 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex min-w-0 flex-col gap-6">
           <section aria-label="Account details" className="flex flex-col gap-3">
             {E.group("Account details")}
@@ -179,15 +183,15 @@ export function CustomerView({
           </section>
         </div>
       </div>
-      <form id={formId} onSubmit={event => {
+      {/* contents: the bar sticks within the whole record, not within a form as tall as itself. */}
+      <form id={formId} className="contents" onSubmit={async event => {
         event.preventDefault();
         touched.touch(0);
         touched.touch(1);
         touched.touch(2);
-        if (canWrite && !busy && !nameError && !stateReason && !delayError && !shareError) onSave?.(values);
+        if (canWrite && !busy && !nameError && !stateReason && !delayError && !shareError && await onSave?.(values)) setSaved(values);
       }}>
-        <CommandFormMessage error={error} />
-        {footer !== undefined ? footer : canWrite ? <div className="flex justify-end">{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</div> : null}
+        {canWrite ? <SaveBar><CommandFormMessage error={error} />{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</SaveBar> : null}
       </form>
       {removal && <DeleteSection title="Delete customer" rule="Only unused accounts can be deleted. Customer history stays protected.">{removal}</DeleteSection>}
     </div>

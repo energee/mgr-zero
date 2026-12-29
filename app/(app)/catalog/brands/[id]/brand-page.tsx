@@ -70,6 +70,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     name: brand?.name ?? "", alias: brand?.alias ?? "", style: brand?.styles?.name ?? "", abv: brand?.abv == null ? "" : String(brand.abv),
     description: brand?.description ?? "", category: brand?.category ?? "", priceGroupId: brand?.price_group_id ?? "", hops: brand?.hops ?? "",
   });
+  const [saved, setSaved] = useState(f);
   const ready = Boolean(f.name.trim()) && !brandAbvError(f.abv);
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
@@ -121,12 +122,14 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       description: f.description || undefined, category: f.category || undefined, priceGroupId: f.priceGroupId || undefined, hops: f.hops || undefined,
     }, (row) => {
       toast.success("Brand saved");
+      setSaved(f);
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (!brand) router.push(`/catalog/brands/${(row as BrandRow).id}`);
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
   }
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    // data-unsaved: the brand sheet asks before it closes over a change (order-sheet-link.tsx).
+    <form noValidate onSubmit={submit} data-unsaved={JSON.stringify(f) !== JSON.stringify(saved) || undefined} className="flex flex-col gap-4">
       <BrandView
         model={model}
         controls={controls}
@@ -138,6 +141,8 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
           onSave={(name, previousName) => categoryAction.run("save_catalog_category", { name, previousName }, () => {
             // Only a rename follows into the form; Add never changes the brand's selection (#1495).
             if (previousName && f.category === previousName) set("category")(name);
+            // The rename is saved on every brand, this one included, so it is not an unsaved change.
+            setSaved(current => current.category === previousName ? { ...current, category: name } : current);
           }, { target: previousName })}
           onDelete={name => categoryAction.run("delete_catalog_category", { name }, () => {
             if (f.category === name) set("category")("");
