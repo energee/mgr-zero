@@ -1,5 +1,6 @@
 // app/(app)/locations/bin-count-form.tsx — CommandForm for record_bin_count on a bin's row in Location detail:
 // every beer and lot the bin holds, each with a field for the whole packages counted (toBinCount).
+// Counts typed but not saved are kept in the tab (bin-count-draft.ts) and come back when the sheet opens (#2747).
 "use client";
 
 import { useEffect, useState } from "react";
@@ -7,15 +8,28 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
+import { DraftNotice } from "@/components/mgr/draft-notice";
 import { E } from "@/components/mgr/e";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { readRecoveries } from "@/lib/commands/recovery";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { BinMoveStock } from "@/lib/commands/inventory";
 import { breweryDate } from "@/lib/date-format";
+import { binCountDraftKey, hasCounts, readBinCountDraft, writeBinCountDraft, type BinCountEntries } from "@/lib/mgr/bin-count-draft";
 import { binCountSaved, toBinCount } from "@/lib/mgr/bin-count-view";
 
+const RESTORED = "Restored the count you had not saved. Any beer whose stock has changed since is blank.";
+const NOT_RESTORED = "The count you had not saved could not be restored. Count again.";
+const NOT_KEPT = "This count could not be kept in this tab. It is lost if you leave the page before saving.";
+const BLANK: BinCountEntries = { counts: {} };
+
 export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name: string }; stock: BinMoveStock[]; timeZone: string }) {
-  const [counts, setCounts] = useState<Record<string, string>>({});
-  const [pickedDay, setPickedDay] = useState<string>();
+  const context = useCommandContext();
+  const key = binCountDraftKey(context, bin.id);
+  const target = `count:${bin.id}`;
+  const [entries, setEntries] = useState(BLANK);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { counts, pickedDay } = entries;
   const today = breweryDate(timeZone);
   const day = pickedDay ?? today;
   const count = toBinCount(stock, bin.id, counts, day);
@@ -24,25 +38,64 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
     // Closing by accident must not lose a long count, so only a saved one clears the fields.
     reset: () => {},
     onSuccess: saved => {
-      setCounts({}); setPickedDay(undefined);
+      clear();
       toast.success(binCountSaved(saved as { counted: number; adjusted: number }));
     },
-    target: `count:${bin.id}`,
+    target,
   });
+  /** Whether a count sent from this bin still has no answer. */
+  const unanswered = () => readRecoveries(sessionStorage, context).some(attempt => attempt.target === target);
+  /** Keeps the count in the tab and on screen. `sending` marks it as sent just before it goes. */
+  function keep(next: BinCountEntries, sending = false) {
+    setEntries(next);
+    try {
+      const sent = sending || unanswered();
+      // Cleared first: a write that fails must not leave an older count to come back.
+      sessionStorage.removeItem(key);
+      if (hasCounts(next)) writeBinCountDraft(sessionStorage, key, { ...next, sent });
+    } catch { setNotice(NOT_KEPT); }
+  }
+  function clear() {
+    setEntries(BLANK); setNotice(null);
+    try { sessionStorage.removeItem(key); } catch { /* No storage, so nothing was kept. */ }
+  }
+  /** Opens the sheet on the count kept in the tab, unless this page still holds one. A count that was sent
+   *  goes once its request is settled, because it may be saved. */
+  function changeOpen(next: boolean) {
+    form.setOpen(next);
+    if (!next) return setNotice(null);
+    if (hasCounts(entries)) return;
+    try {
+      const kept = readBinCountDraft(sessionStorage.getItem(key));
+      if (!kept) return;
+      if (kept.sent && !unanswered()) return clear();
+      setEntries({ counts: kept.counts, pickedDay: kept.pickedDay }); setNotice(RESTORED);
+    } catch { setNotice(NOT_RESTORED); }
+  }
+  /** A refused count was not saved, so its sent mark comes off again. */
+  async function submit(event: React.FormEvent) {
+    keep(entries, true);
+    await form.submit(event);
+    try {
+      const kept = readBinCountDraft(sessionStorage.getItem(key));
+      if (kept?.sent && !unanswered()) writeBinCountDraft(sessionStorage, key, { ...kept, sent: false });
+    } catch { setNotice(NOT_KEPT); }
+  }
   // A refusal can mean stock moved: read it again, which blanks only the rows that changed (toBinCount).
   const router = useRouter();
   useEffect(() => { if (form.failure) router.refresh(); }, [form.failure, router]);
-  return <CommandForm open={form.open} onOpenChange={form.setOpen} title={`Count · ${bin.name}`}
+  return <CommandForm open={form.open} onOpenChange={changeOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
-    <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void form.submit(event); }}>
-      {E.edit("Counted on", day, "date", undefined, { onChange: setPickedDay, max: today, required: true })}
+    <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
+      {notice && <DraftNotice onStartOver={notice === RESTORED ? () => { clear(); form.setError(null); } : undefined}>{notice}</DraftNotice>}
+      {E.edit("Counted on", day, "date", undefined, { onChange: value => keep({ ...entries, pickedDay: value }), max: today, required: true })}
       {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.
         {day < today && " Leave a beer blank if any of it moved after you counted, even later that same day."}</>)}
       <div>{E.ttl("Beer in this bin", undefined, E.help("Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. A beer left blank keeps its stock.", "About counting"))}{count.lines.map(line => <div key={line.key}>
         {E.row(line.name, line.detail, E.edit("Counted", line.typed, "number", undefined, {
           "aria-label": `Counted · ${line.name} · ${line.detail.split(" · ")[0]}`, min: 0, step: "1", inputMode: "numeric", placeholder: "Blank",
           // The first count typed fixes the day, so a sheet left open past midnight keeps the day it was counted.
-          onChange: value => { setCounts(current => ({ ...current, [line.key]: value })); setPickedDay(day); },
+          onChange: value => keep({ counts: { ...counts, [line.key]: value }, pickedDay: day }),
         }))}
       </div>)}</div>
       <CommandFormMessage error={form.error} />
