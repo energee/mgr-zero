@@ -23,10 +23,9 @@ import { ColaImage } from "../../cola-image";
 type Brand = { id: string; name: string };
 
 export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand; approval?: Approval; approvals?: Approval[] }) {
-  // The expiry and note stay omitted, so saving visible fields keeps them.
   const { v, set, patch, reset } = useFields({
     kind: approval?.kind ?? "cola", ttbId: approval?.ttb_id ?? "", serialNumber: approval?.serial_number ?? "",
-    approvedOn: approval?.approved_on ?? "", imageUrl: approval?.image_url ?? "",
+    approvedOn: approval?.approved_on ?? "", imageUrl: approval?.image_url ?? "", note: approval?.note ?? "",
   });
   const search = useCommandAction();
   const [colas, setColas] = useState<ColaSearch>();
@@ -71,13 +70,13 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
     brand: brand.name, kind: v.kind, kindOptions: APPROVAL_KINDS,
     number: v.ttbId, serialNumber: v.serialNumber, approvedOn: v.approvedOn,
     searching: search.busy && !loadingCola, colas, colaDetails: details,
-    imageUrl: v.imageUrl, loadingCola, busy,
+    imageUrl: v.imageUrl, note: v.note, loadingCola, busy,
     existingColaIds: approvals.filter(row => row.kind === "cola").map(row => row.ttb_id),
     updatesExisting: !approval && Boolean(savedCola),
   };
   const controls = {
     kind: (kind: string) => { set("kind")(kind); set("imageUrl")(""); setDetails(undefined); search.setError(null); },
-    number: changeNumber, serialNumber: set("serialNumber"),
+    number: changeNumber, serialNumber: set("serialNumber"), note: set("note"),
     approvedOn: (value: string) => {
       set("approvedOn")(value);
       if (!value) { set("imageUrl")(""); setDetails(undefined); }

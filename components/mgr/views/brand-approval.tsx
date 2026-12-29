@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ColaLabelChoices } from "@/components/mgr/views/cola-label-choices";
 import { ColaLabelImageView } from "@/components/mgr/views/cola-label-image";
 
-type Controls = Partial<Record<"kind" | "number" | "serialNumber" | "approvedOn", (value: string) => void>> & {
+type Controls = Partial<Record<"kind" | "number" | "serialNumber" | "approvedOn" | "note", (value: string) => void>> & {
   /** Runs search_colas for the brand. */
   findCola?: () => void;
   /** Copies a found COLA's TTB ID, serial and approval date into the sheet (colaChoice). */
@@ -77,6 +77,7 @@ export function BrandApprovalView({ model, controls = {}, messages, footer, imag
         {colaSearchResults(model, controls)}
       </>}
       <RegistryDate label="Date approved · optional" value={model.approvedOn ?? ""} onChange={controls.approvedOn} />
+      <RegistryInput label="Note · optional" value={model.note ?? ""} onChange={controls.note} />
       {messages}
       {footer !== undefined ? footer : E.pin(<>
         <Button type="button" variant="outline">Cancel</Button>
