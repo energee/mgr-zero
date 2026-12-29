@@ -171,8 +171,7 @@ describe("POS UI truth", () => {
     expect(pos).not.toContain("QuickBooks is not a POS provider");
     expect(existsSync("app/(app)/settings/pos/connector/page.tsx")).toBe(false);
     const connect = renderToStaticMarkup(createElement(ConnectSquareView, { configured: false }));
-    expect(connect).toContain("Square isn’t turned on in MGR yet.");
-    expect(connect).not.toContain("support");
+    expect(connect).toContain("Square isn’t available for your brewery yet. Ask MGR support to turn it on.");
     expect(connect).not.toContain("server connection values");
   });
 

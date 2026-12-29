@@ -37,6 +37,17 @@ describe("agent grants", () => {
     expect(nameOf("revoked")).toBe("Your agent");
   });
 
+  it("offers the connector and setup guide only when the current brewery permits agents", () => {
+    const render = (connectorUrl?: string) => renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: [], connectorUrl }));
+    const enabled = render("https://brewery.example/api/mcp");
+    expect(enabled).toContain("https://brewery.example/api/mcp");
+    expect(enabled).toContain('href="/docs/staff-guide#agents"');
+    expect(enabled).toContain("How to connect an agent");
+    const disabled = render();
+    expect(disabled).toContain("An Admin can turn on outside agents");
+    expect(disabled).not.toContain("/api/mcp");
+  });
+
   it("says agent access is not available on Agents and Changes to approve", () => {
     const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: null }));
     expect(agents).toContain("Agent access isn&#x27;t available");

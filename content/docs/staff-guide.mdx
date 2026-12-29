@@ -1068,7 +1068,7 @@ Switching QuickBooks companies clears the previous balance and cash breakdown. I
 
 While QuickBooks is connected, **Invoices** shows the last successful sync and who ran it, by full name, or by email when no name is set. The latest attempt appears only when it did not finish or was superseded. The latest recorded failure stays visible, even after a successful retry.
 
-While QuickBooks is not connected, the sync is hidden and the QuickBooks row says **Not connected** or **Reconnect required**. Admin chooses **Connect** there to open the connection page; Sales sees **Admin must connect**. A brewery that was connected before is warned that payment status may be stale until QuickBooks is reconnected and synced. If QuickBooks is not turned on in MGR, **Invoices** hides **Connect**, **Accounting** disables **Connect QuickBooks**, and both say **QuickBooks isn’t turned on in MGR yet.**
+While QuickBooks is not connected, the sync is hidden and the QuickBooks row says **Not connected** or **Reconnect required**. Admin chooses **Connect** there to open the connection page; Sales sees **Admin must connect**. A brewery that was connected before is warned that payment status may be stale until QuickBooks is reconnected and synced. If QuickBooks is unavailable for your brewery, **Invoices** hides **Connect** and **Accounting** disables **Connect QuickBooks**. Ask MGR support to turn it on.
 
 A sync re-reads every open and part-paid invoice. It also re-reads an invoice for 90 days after a sync first sees it paid in full, voided, or deleted. After those 90 days, MGR stops reading that invoice, so a later QuickBooks edit, reversed payment, or reopening of it does not reach MGR. An invoice closed by credit alone (**Settled**) is re-read on every sync.
 
@@ -2356,6 +2356,8 @@ A draft that already holds one of the vendor's short materials is listed under i
 
 ## Team [#team]
 
+**Settings** counts only people who have joined. To invite someone, select **Invite staff** beside the **Team** heading. After sending, check the message under the heading. Invitations stay under **Pending invitations** until the person joins or you cancel.
+
 **Invite staff** chooses one **Role**, including Taproom, with one sentence under it on what that role can do. The **ⓘ** beside **Email** says how new and existing accounts join, as described below. Buyer invitations stay fixed to **Buyer**. **Team member** has a **Roles** chooser: select one or more roles, then **Save roles**. Saving is available only after the selection changes and at least one role is selected. An empty selection shows **Choose at least one role.** Both saving and removal lock the controls until that request finishes. Real roster rows use initials when no photo is supplied, never an explorer fixture photo.
 
 Admin opens **Team** from **Settings**; other staff who open its address get **No access**. Each member shows their saved name and account email, or the email alone when no name is saved, with their roles beneath in this order: Admin, Sales, Warehouse, Brewer, Taproom. Your own row is marked **you**. Open another member's row to change their roles, or **Remove** them and confirm, which ends their membership at this brewery and leaves their sign-in account alone. MGR keeps at least one Admin: the last admin cannot be removed or lose the Admin role, even if they keep another role. Nobody can remove themselves.
@@ -2669,7 +2671,7 @@ Square requests stop waiting after 20 seconds. A timed-out send may still have s
 
 *Admin only. Anyone else who opens this address goes to their own notification preferences.* Open **Settings → Chat**. Personal reminders and linking are in [Link your Slack account](#slack).
 
-The **MGR channel bot** at the top of Chat settings is separate from Slack notifications. To connect it, change its channel, or disconnect it, see [MGR in a Slack channel](#mgr-in-a-slack-channel) and the [MGR Slack Assistant guide](/docs/slack-assistant).
+**Slack notifications** comes first. The separate **MGR channel bot** follows it, above **My notification preferences**. If the bot is unavailable, ask MGR support to turn it on. To connect it, change its channel, or disconnect it, see [MGR in a Slack channel](#mgr-in-a-slack-channel) and the [MGR Slack Assistant guide](/docs/slack-assistant).
 
 To set up Slack notifications:
 
@@ -2727,7 +2729,7 @@ If no Square location is mapped, **Menu** says why. Only an Admin sees the setup
 
 - **Square isn’t connected** or **No Square locations yet**: select **Set up Square**.
 - **No Square location mapped**: select **Map Square locations**.
-- **Square isn’t turned on in MGR yet.** There’s no setup button, even for an Admin.
+- **Square isn’t available for your brewery yet.** Ask MGR support to turn it on. Menu has no setup button and **Connect Square** is disabled on **Point of sale**.
 
 Once locations are mapped, **Menu** opens the first mapped location by default. An item link that names a removed or unmapped Square location shows **Not found**.
 
@@ -2974,7 +2976,9 @@ To connect one, add your MGR address followed by `/api/mcp` to the agent as an M
 
 **Deny** sends you back to the agent without connecting it. If none of your breweries allow agents, or you have only a customer login, the page says so and only **Deny** is offered. If your last eligible brewery turns off agents while the page is open, **Connect** returns you to this page without approving the request. If you wait too long, the page says the request has expired, so start again from your agent.
 
-To see your connected agents, open **Me → Agents**. **Remove** asks you to confirm, then stops the agent at once. To use it again, connect it again. With none connected, the page reads **No agents connected.** If a removal fails, the page says **That agent could not be removed. Try again.** and the agent stays listed.
+To see your connected agents, open **Me → Agents**. With none connected, the page shows the full connector address and **How to connect an agent** if your brewery allows agents. Otherwise it tells you where an Admin can turn them on.
+
+**Remove** asks you to confirm, then stops the agent at once. To use it again, connect it again. If a removal fails, the page says **That agent could not be removed. Try again.** and the agent stays listed.
 
 If agent access is turned off for your MGR, **Agents** and **Changes to approve** say so. You can still decide changes already waiting. Ask MGR support to turn it on.
 
