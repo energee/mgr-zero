@@ -2,7 +2,8 @@
 // DeliveredForm. Both outcome
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
 // A recorded outcome is final (#2516): a refusal says so above its button, and
-// a finished stop's Outcome says behind an ⓘ how to correct a mistake.
+// a finished stop's Outcome says behind an ⓘ how to correct a mistake. A
+// finished customer stop links to that customer's keg balance for empties (#2529).
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
@@ -20,7 +21,7 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" | "no_permission" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; billedAtShip: boolean; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; billedAtShip: boolean; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null; emptiesHref?: string };
 
 /** How a mistake on a finished stop is corrected. An invoice raised at ship already bills beer marked
  *  refused, so ordering that beer again would charge the customer twice. */
@@ -45,6 +46,7 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
       {state.refused && !state.transfer && state.checkInHref !== null && E.btn("Check in refused beer", "p", state.checkInHref)}
       {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
       {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
+      {state.emptiesHref && E.nav("Record empties", "Kegs collected from this customer", "", undefined, state.emptiesHref)}
     </>}
   </>;
 }

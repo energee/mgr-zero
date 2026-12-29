@@ -7,6 +7,7 @@
 import { ConfirmDeliveryView, type DeliveryReadout } from "@/components/mgr/views/confirm-delivery";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { recordEmptiesHref } from "@/lib/mgr/record-empties-link";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
@@ -28,7 +29,7 @@ type Stop = {
   delivery: {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
-    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
+    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { id: string; name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
   };
   /** name is "Brand · Format" for an order line, alias its brand's alias (get_delivery_stop). */
@@ -62,6 +63,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
       checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
+      emptiesHref: recordEmptiesHref(ctx, order?.customers?.id, `/work/deliveries/${delivery.id}`),
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };

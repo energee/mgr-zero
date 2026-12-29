@@ -34,10 +34,10 @@ defineCommand({
   })),
 });
 
-type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: { label: string } | null; order_lines?: { id: string }[] } | null };
+type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { id: string; name: string } | null; ship_tos: { label: string } | null; order_lines?: { id: string }[] } | null };
 type TransferRow = { id: string; transfer_no: number | null; to_location: { name: string } | null };
 type RouteRow = { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; vehicle: string | null; note: string | null; departed_at: string | null; returned_at: string | null };
-export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
+export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null; customer_id?: string | null };
 /** A document a stop can deliver, with its one line of copy: "ORD-0012 · Ridgeline · Dock" / "TRF-0003 · Storage".
  *  not_invoiced: an On delivery shipment that shipped something, whose invoice confirm_delivery raises at its stop. */
 export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"; not_invoiced?: boolean };
@@ -45,7 +45,7 @@ export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"
 /** A stop with the document it delivers embedded, so its label never depends on a brewery-wide read. */
 type StopRow = DeliveryRow & { shipments: ShipmentRow | null; stock_transfers: TransferRow | null };
 // Inner-joined (every shipment has one order) so the unrouted read can filter on orders.pickup and orders.kind.
-const ORDER_LABEL = "order_no, customers(name), ship_tos(label)";
+const ORDER_LABEL = "order_no, customers(id, name), ship_tos(label)";
 const SHIPMENT_LABEL = `orders!inner(${ORDER_LABEL})`;
 const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)";
 
@@ -101,7 +101,7 @@ defineQuery({
         ...r,
         driver_email: r.driver_user_id ? emails.get(r.driver_user_id) ?? null : null,
         stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => ({
-          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, invoice_timing: sh?.invoice_timing ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
+          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, invoice_timing: sh?.invoice_timing ?? null, customer_id: sh?.orders?.customers?.id ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
         })),
       })),
       anyReturned: returnedRoutes.length > 0,
@@ -119,7 +119,7 @@ defineQuery({
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to read") }),
   handler: async (ctx, i) => {
     const delivery = await unwrap(ctx.db.from("deliveries")
-      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, note, ship_to_id, customers(name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, status, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
+      .select("id, stop_no, delivered_at, signed_by, outcome, refusal_reason, refusal_note, routes(id, name, delivery_date, driver_user_id, departed_at), shipments(id, invoice_timing, orders(id, order_no, note, ship_to_id, customers(id, name), ship_tos(label, country, address1, address2, city, state, zip))), stock_transfers(id, transfer_no, status, to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name))")
       .eq("id", i.deliveryId).single());
     // to-one embeds come back as objects; without generated types supabase-js says array
     const { shipments, stock_transfers } = delivery as unknown as { shipments: { id: string; orders: { id: string; ship_to_id: string | null } } | null; stock_transfers: { id: string } | null };

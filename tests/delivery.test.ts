@@ -131,7 +131,7 @@ describe("save_route and list_routes", () => {
     expect(saved.routeId).toMatch(/^[0-9a-f-]{36}$/i);
 
     const listed = await runCommand("list_routes", { date: "2026-09-11" }, warehouse) as {
-      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; invoice_timing: string | null; label: string }[] }[];
+      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; invoice_timing: string | null; customer_id: string | null; label: string }[] }[];
       unassigned: { id: string; kind: string }[];
       drivers: { user_id: string; roles: StaffRole[] }[];
     };
@@ -139,6 +139,7 @@ describe("save_route and list_routes", () => {
     expect(route.name).toBe("Route A");
     expect(route.stops.map((s) => s.stop_no)).toEqual([1, 2, 3]);
     expect(route.stops.map((s) => s.invoice_timing)).toEqual(["now", null, "now"]);
+    expect(route.stops.map((s) => s.customer_id)).toEqual([customerId, null, customerId]);
     expect(route.stops[1].stock_transfer_id).toBe(tr);
     expect(route.stops[1].label).toMatch(/TRF-\d{4}/);
     expect(route.stops[0].label).toMatch(/ORD-\d{4}/);
@@ -296,6 +297,31 @@ describe("depart, confirm, and return a route", () => {
     const returned = (await readInvoice()).lines;
     expect(returned.find(line => line.kind === "sku")).toMatchObject({ qty_returnable: 0, qty_creditable: 0 });
     expect(returned.find(line => line.kind === "keg_deposit")).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
+  });
+
+  it("#2529 the driver records empties from a finished stop at its customer's keg balance", async () => {
+    const [driver, sales] = [await makeStaffCtx(b.id, "warehouse"), await makeStaffCtx(b.id, "sales")];
+    const shop = await seedCustomer(b.id, { name: "Hollow Oak" });
+    type Balance = { rows: { pool_id: string }[]; kegs_out: number };
+    const balance = (ctx: typeof driver) => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, ctx) as Promise<Balance>;
+    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route.
+    await runCommand("get_customer", { customerId: shop.customerId }, driver);
+    expect(await balance(driver)).toEqual({ rows: [], kegs_out: 0, deposit_cents: 0 });
+    await expect(balance(sales)).rejects.toThrow(/permission/i);
+
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-09-15", driverUserId: driver.userId, stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }],
+    }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, driver);
+    const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single()).data!.id;
+    await runCommand("confirm_delivery", { deliveryId, signedBy: "Pat" }, driver);
+    const stop = await runCommand("get_delivery_stop", { deliveryId }, driver) as { delivery: { shipments: { orders: { customers: { id: string } } } } };
+    expect(stop.delivery.shipments.orders.customers.id).toBe(shop.customerId);
+
+    const { rows: [{ pool_id: poolId }], kegs_out: before } = await balance(driver);
+    expect(before).toBe(2);
+    await runCommand("record_keg_event", { poolId, kegSize: "half_bbl", qty: 1, reason: "returned", customerId: shop.customerId, locationId: whId, binId: whBinId }, driver);
+    expect((await balance(driver)).kegs_out).toBe(1);
   });
 
   it("walks a mixed route: the driver departs, Today names the next stop, a transfer stop confirms without an invoice, return waits for the last stop", async () => {

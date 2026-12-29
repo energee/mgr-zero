@@ -4,8 +4,10 @@
 // A row whose kegs on deposit disagree with its kegs out is flagged (#577).
 // Each row's Record return opens Record keg event prefilled with its pool,
 // size, Returned and this customer (#1507); the count and bin stay to choose.
-// Reachable from Keg fleet; history filtered to this customer is one tap. The
-// customer is read with get_customer (getCustomerPageData), like its own page.
+// Reachable from Keg fleet, and from Record empties on a finished delivery stop
+// or its route row, where the back link then returns (?from=, #2529). History
+// filtered to this customer is one tap. The customer is read with get_customer
+// (getCustomerPageData), like its own page.
 import { E } from "@/components/mgr/e";
 import { KegBalanceView } from "@/components/mgr/views/keg-balance";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -16,6 +18,7 @@ import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { plural } from "@/lib/mgr/plural";
 import type { KegSize } from "@/lib/mgr/keg-fleet-view";
 import { canReturnKegs, KEG_RETURN_POOL_RECOVERY } from "@/lib/mgr/supply-workflow";
+import { kegBalanceBack } from "@/lib/mgr/record-empties-link";
 import { KegEventForm } from "../../event-form";
 import { getCustomerPageData } from "../../../customers/customer-data";
 
@@ -37,8 +40,8 @@ type Balance = {
   kegs_out: number; deposit_cents: number;
 };
 
-export default async function CustomerKegBalancePage({ params }: { params: Promise<{ customerId: string }> }) {
-  const { customerId } = await params;
+export default async function CustomerKegBalancePage({ params, searchParams }: { params: Promise<{ customerId: string }>; searchParams: Promise<{ from?: string | string[] }> }) {
+  const [{ customerId }, { from }] = await Promise.all([params, searchParams]);
   const { ctx, customer } = await getCustomerData(customerId);
   const [balance, locations, bins, fleet] = (await Promise.all([
     runCommand("get_customer_keg_balance", { customerId }, ctx),
@@ -51,7 +54,7 @@ export default async function CustomerKegBalancePage({ params }: { params: Promi
   return (
     <KegBalanceView
       model={toKegBalanceViewProps({
-        backHref: "/kegs",
+        ...kegBalanceBack(from),
         customer: customer.name,
         kegs: plural(balance.kegs_out, "keg"),
         deposits: `${money(balance.deposit_cents)} deposits held`,

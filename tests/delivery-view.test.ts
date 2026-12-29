@@ -264,6 +264,22 @@ describe("Route", () => {
     expect(page.props.readout.billedAtShip).toBe(billed);
   });
 
+  it.each([
+    ["customer", { invoice_timing: "now", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } }, null, "/kegs/customers/c1?from=/work/deliveries/s1"],
+    ["transfer", null, { id: "t1", transfer_no: 4, status: "in_transit", to_location: { name: "Storage" } }, undefined],
+  ])("#2529 a finished %s stop links to its customer's keg balance, if it has a customer", async (kind, shipments, stock_transfers, href) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "delivered", shipments, stock_transfers,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+      },
+      lines: [], invoice: null, signers: [],
+    });
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `empties-${kind}` }) }));
+    expect(html.includes("Record empties")).toBe(Boolean(href));
+    if (href) expect(html).toContain(`href="${href}"`);
+  });
+
   it("wraps a long unbroken note, such as a pasted map link, inside its row", () => {
     expect(htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, note: "https://maps.example/long" } })))
       .toContain('<span class="wrap-anywhere">https://maps.example/long</span>');

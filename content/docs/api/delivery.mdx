@@ -15,8 +15,9 @@ depends on the invoice timing:
 - On an invoice issued at shipment, `return_shipment` with `refusedDeliveryId`
   credits it.
 
-Each `list_routes` stop includes its `outstanding_qty`, for both timings, and
-`invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
+Each `list_routes` stop includes its `outstanding_qty`, for both timings,
+`invoice_timing` (`now` or `on_delivery`) and `customer_id`. The last two are
+`null` for a stock transfer.
 
 Refusal counts for non-keg beer take up to two decimal places and cannot exceed
 the shipped quantity. A check-in can split a non-keg refusal across shipped
