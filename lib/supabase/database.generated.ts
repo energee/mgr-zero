@@ -3757,14 +3757,14 @@ isOneToOne: false
                   ]
                 },"taproom_count_lines": {
                   Row: {
-                    "bin_id": string,"brewery_id": string,"corrects_line_id": string | null,"count_id": string,"id": string,"location_id": string,"lot_id": string | null,"movement_id": string | null,"qty_before": number,"qty_counted": number,"sku_id": string
+                    "bin_id": string,"brewery_id": string,"corrects_line_id": string | null,"count_id": string,"excess_counted": number | null,"id": string,"location_id": string,"lot_id": string | null,"movement_id": string | null,"qty_before": number,"qty_counted": number,"sku_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bin_id": string,"brewery_id": string,"corrects_line_id"?: string | null,"count_id": string,"id"?: string,"location_id": string,"lot_id"?: string | null,"movement_id"?: string | null,"qty_before": number,"qty_counted": number,"sku_id": string
+                    "bin_id": string,"brewery_id": string,"corrects_line_id"?: string | null,"count_id": string,"excess_counted"?: number | null,"id"?: string,"location_id": string,"lot_id"?: string | null,"movement_id"?: string | null,"qty_before": number,"qty_counted": number,"sku_id": string
                   }
                   Update: {
-                    "bin_id"?: string,"brewery_id"?: string,"corrects_line_id"?: string | null,"count_id"?: string,"id"?: string,"location_id"?: string,"lot_id"?: string | null,"movement_id"?: string | null,"qty_before"?: number,"qty_counted"?: number,"sku_id"?: string
+                    "bin_id"?: string,"brewery_id"?: string,"corrects_line_id"?: string | null,"count_id"?: string,"excess_counted"?: number | null,"id"?: string,"location_id"?: string,"lot_id"?: string | null,"movement_id"?: string | null,"qty_before"?: number,"qty_counted"?: number,"sku_id"?: string
                   }
                   Relationships: [
                     {
@@ -5884,6 +5884,11 @@ isOneToOne: false
 "get_taproom_draft_projection":
 { Args: { "p_brewery": string,"p_location": string }; Returns: Json
                            },
+"get_taproom_excesses":
+{ Args: { "p_brewery": string }; Returns: {
+              "bin_name": string,"brand_name": string,"count_id": string,"counted": number,"counted_on": string,"line_id": string,"location_id": string,"location_name": string,"lot_code": string,"recorded": number,"sku_name": string
+            }[]
+                           },
 "get_taproom_print_labels":
 { Args: { "p_brewery": string,"p_location": string,"p_revision": string }; Returns: Json
                            },
@@ -6238,6 +6243,9 @@ isOneToOne: false
                            },
 "record_batch_addition":
 { Args: { "p_brewery": string,"p_lot": string,"p_material": string,"p_note": string,"p_occupancy": string,"p_on"?: string,"p_qty": number,"p_request_id": string,"p_stage": Database["public"]['Enums']["ingredient_stage"] }; Returns: Json
+                           },
+"record_bin_count":
+{ Args: { "p_bin": string,"p_brewery": string,"p_counted_on": string,"p_lines": Json,"p_request_id": string }; Returns: Json
                            },
 "record_brew_day":
 { Args: { "p_actuals"?: Json,"p_batch": string,"p_brewed_on": string,"p_brewery": string,"p_confirm_empty"?: boolean,"p_ingredients_pending"?: boolean,"p_initial_bbl": number,"p_process"?: Json,"p_request_id": string,"p_vessel": string }; Returns: Json

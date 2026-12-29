@@ -9,7 +9,7 @@ salesperson that number before they promise stock. `get_atp` returns those kegs 
 `on_tap`. The [ledger is append-only](/docs/api#append-only), which is what makes the
 history admissible for excise reporting.
 
-`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
+`reverse_inventory_movement` accepts only a standalone adjustment, loss, depletion, destruction, sample or festival removal: one recorded with `record_movement`, `record_bin_count`, `kick_keg` or `swap_keg`, not by a document or a taproom count. It needs a note. It appends an exact linked opposite, with the original's package class and volume, in the original bin and lot. Insufficient stock prevents removing a positive adjustment. A taproom count's depletion and compound movements keep their own correction. A reversal posts in its own period and never rewrites filed snapshots.
 
 `record_movement` accepts `countedOn` for an `adjustment` only. The movement then counts on that day in reports, as `occurred_on`; `created_at` stays the time it was recorded. A future day, a day before the books opened, and a day on or before the end of a filed period are refused. A negative adjustment is also refused when the stock was not on hand that day and every day since. A request without `countedOn` keeps its earlier retry identity. A chat-origin preview of a dated count is refused with `400 bad_request`, so send a dated count with `origin` `ui`.
 
@@ -387,6 +387,25 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "receive_stock_transfer", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "transferId": "00000000-0000-0000-0000-000000000000", "lines": [ { "lineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ] } }'
 ```
 
+## record_bin_count [#record_bin_count]
+
+`command` · admin, warehouse
+
+Record one count of the beer in a warehouse bin: whole packages per SKU and lot, posting an adjustment for each line that differs and nothing for one that matches; refuses all of it when stock changed since qtyBefore was read or is a part package, a counted beer (any of its packages) is on a started packaging run, in unreconciled tank packaging, on an open transfer (unless its route has not departed), or refused at a delivery and not yet returned, or the bin holds the taproom's beer (record_taproom_count)
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `binId` | uuid | yes |
+| `lines` | array of object | yes |
+| `countedOn` | date (YYYY-MM-DD) | no |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "record_bin_count", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "binId": "00000000-0000-0000-0000-000000000000", "lines": [ { "skuId": "00000000-0000-0000-0000-000000000000", "lotId": "00000000-0000-0000-0000-000000000000", "qtyBefore": 1, "qty": 1 } ] } }'
+```
+
 ## record_movement [#record_movement]
 
 `command` · admin, warehouse
@@ -417,7 +436,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and counts keep their correction owner
+Reverse one standalone adjustment, loss, depletion, destruction, sample or festival removal with an exact linked opposite entry, which reports count on the day it is saved; compound movements and taproom counts keep their correction owner
 
 | Field | Type | Required |
 | --- | --- | --- |
