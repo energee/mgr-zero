@@ -94,6 +94,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     return { prefilled: fill.length > 0, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
   });
   const [qty, setQty] = useState<Record<string, string>>(opening.qty);
+  const [quantityEdit, setQuantityEdit] = useState<{ id: string; value: string } | null>(null);
   // The offer each line orders from: a release id, or "" for packaged stock.
   const [offers, setOffers] = useState<Record<string, string>>(opening.offers);
   const removed = initial?.removed ?? working?.removed ?? [];
@@ -117,7 +118,6 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [review, setReview] = useState(false);
-  const [quantityEdit, setQuantityEdit] = useState<{ id: string; value: string } | null>(null);
   // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
   const [detailsOpen, setDetailsOpen] = useState(false);
   // One quote per order the cart becomes (shipGroups), in ship order.
