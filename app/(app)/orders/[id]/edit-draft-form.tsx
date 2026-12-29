@@ -12,7 +12,8 @@ export function EditDraftForm({ orderId, expectedLines, model }: {
 }) {
   const router = useRouter();
   const action = useCommandAction();
-  return <EditDraftOrderView model={model} busy={action.busy} error={action.error}
+  // `busy` clears before the order page opens. Until then the lines here are the replaced ones, so a second save would be refused.
+  return <EditDraftOrderView model={model} busy={action.busy || action.succeeded !== null} error={action.error}
     onSave={changes => { void action.run("update_draft_order", { orderId, expectedLines, ...changes }, () => {
       router.push(`/orders/${orderId}`);
     }, { target: orderId }); }} />;

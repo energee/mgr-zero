@@ -52,7 +52,7 @@ export async function CustomerDetail({ id }: { id: string }) {
     canWrite ? runCommand("list_customer_invitations", { customerId: id }, ctx) : [],
     canWrite ? unpaidInvoices(id, ctx) : null,
   ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], InvoiceListRecord[] | null];
-  return <CustomerDetailForm key={JSON.stringify(customer)} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite}
+  return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite}
     model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid ? unpaidBalance(unpaid) : undefined, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
     deleteAction={isAdmin && !inUse ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
