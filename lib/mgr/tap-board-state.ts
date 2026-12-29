@@ -80,7 +80,8 @@ export type TapBoardState = { snapshot: TapBoardSnapshot; sheet: TapBoardSheet |
 export const TAP_BOARD_POLL_MS = 30_000;
 
 const KICKED_EMPTY = "Kicked empty";
-export const CLOSING_REASONS = [KICKED_EMPTY, "Flavor change", "Quality hold", "Tapped by mistake"];
+const TAPPED_BY_MISTAKE = "Tapped by mistake";
+export const CLOSING_REASONS = [KICKED_EMPTY, "Flavor change", "Quality hold", TAPPED_BY_MISTAKE];
 
 /** The fields a closing reason sets. A keg kicked empty has nothing left; any
  *  other keg may be part full, and Empty would record it as sold, so the
@@ -229,7 +230,12 @@ export function tapStockNote({ kind, interval, fields }: TapBoardSheet): string 
   if (kind === "tap") return null;
   if (!interval?.sku_id) return "A guest keg is not in stock, so nothing leaves stock.";
   if (fields.closeFill === null) return null;
-  if (fields.closeFill !== 0) return "Nothing leaves stock. The keg can be tapped again.";
+  if (fields.closeFill !== 0) {
+    if (fields.reason === TAPPED_BY_MISTAKE && !interval.not_in_inventory) {
+      return "Nothing leaves stock. If tapping moved this keg to the taproom bin, Warehouse can move it back with Move stock.";
+    }
+    return "Nothing leaves stock. The keg can be tapped again.";
+  }
   if (interval.not_in_inventory) return `One ${tapLabel(interval)} leaves stock only if one here is free: not picked, and not on another tap.`;
   return `One ${tapLabel(interval)} leaves stock as a taproom sale.`;
 }

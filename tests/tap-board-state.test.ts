@@ -99,6 +99,14 @@ describe("what closing a tap does to stock", () => {
     }
   });
 
+  it.each(["kick", "swap"] as const)("explains when Warehouse can move a mistakenly tapped keg back on %s", kind => {
+    const full = { reason: "Tapped by mistake", closeFill: 1 };
+    expect(tapStockNote(sheet(kind, own, full))).toContain("Warehouse can move it back");
+    expect(tapStockNote(sheet(kind, guest, full))).not.toContain("Warehouse");
+    expect(tapStockNote(sheet(kind, { ...own, not_in_inventory: true }, full))).not.toContain("Warehouse");
+    expect(tapStockNote(sheet(kind, own, { ...full, closeFill: 0 }))).toContain("leaves stock");
+  });
+
   it("says what each choice does to stock before it is saved", () => {
     expect(tapStockNote(sheet("tap", null))).toBeNull();
     expect(tapStockNote(sheet("kick", own))).toBe("One Porter leaves stock as a taproom sale.");
