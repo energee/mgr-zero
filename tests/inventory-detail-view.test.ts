@@ -61,6 +61,17 @@ it("#1517 links a movement to the document it came from, when that document has 
   expect(movementSourceHref({ ref: "x", ref_kind: null })).toBeUndefined();
   expect(movementSourceHref({ ref: null, ref_kind: null })).toBeUndefined();
 });
+it("gives no address for a packaging run to someone who cannot open one (#2816)", () => {
+  expect(movementSourceHref({ ref: "r1", ref_kind: "run" }, false)).toBeUndefined();
+  for (const [ref_kind, href] of [["order", "/orders/d"], ["transfer", "/transfers/d"], ["invoice", "/invoices/d"], ["delivery", "/work/deliveries/d"]]) {
+    expect(movementSourceHref({ ref: "d", ref_kind }, false)).toBe(href);
+  }
+  const run = { ...INVENTORY_DETAIL.movements[0], type: "production_in", ref: "r1", ref_kind: "run", ref_label: "RUN-0001" };
+  expect(opensSource(run, false)).toBe(false);
+  // No button names the run, so the meta line does.
+  const html = renderToStaticMarkup(createElement(InventoryDetailView, { model: { ...INVENTORY_DETAIL, movements: [run], canOpenRuns: false }, movementAction: () => "Not reversible here" }));
+  expect(html.replace(/<[^>]*>/g, "")).toContain("RUN-0001");
+});
 it("finds the saved count a depletion came from, where a wrong one is corrected", () => {
   const counted = { ref: "c1", ref_kind: "count", location_id: "taproom", locations: { name: "Taproom", uses: ["storage", "taproom"] } };
   expect(movementCountHref(counted)).toBe("/taproom?location=taproom&count=c1#saved-count");

@@ -19,11 +19,14 @@ export function canReverseMovement(m: Pick<InventoryMovement, "type" | "ref" | "
   return ["adjustment", "loss", "depletion", "destruction", "sample", "festival_removal"].includes(m.type) && !m.ref && !m.source_movement_id && !m.compensates_id && !m.reversed_by;
 }
 /** The staff page of the document a movement came from, by list_movements'
- *  ref_kind. A weekly count is not a document page: movementCountHref opens it. */
+ *  ref_kind. A weekly count is not a document page: movementCountHref opens it.
+ *  Sales reads these movements but cannot open a packaging run, so its number has no address then.
+ *  Everyone who reads movements can open the other documents. */
 const SOURCE_PATHS: Record<string, string> = {
   order: "/orders/", run: "/packaging/", transfer: "/transfers/", invoice: "/invoices/", delivery: "/work/deliveries/",
 };
-export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind">): string | undefined {
+export function movementSourceHref(m: Pick<InventoryMovement, "ref" | "ref_kind">, canOpenRuns = true): string | undefined {
+  if (m.ref_kind === "run" && !canOpenRuns) return undefined;
   const path = m.ref && m.ref_kind ? SOURCE_PATHS[m.ref_kind] : undefined;
   return path && path + m.ref;
 }
@@ -36,8 +39,8 @@ export function movementCountHref(m: Pick<InventoryMovement, "ref" | "ref_kind" 
 /** Whether SKU detail's action for this movement is the link to its source
  *  document. That link already names the ref, so the meta line leaves it out.
  *  A correction pair and a shipped sale link elsewhere first. */
-export function opensSource(m: Pick<InventoryMovement, "type" | "ref" | "ref_kind" | "compensates_id" | "reversed_by">): boolean {
-  return !m.compensates_id && !m.reversed_by && !(m.type === "sale_removal" && m.ref) && Boolean(movementSourceHref(m));
+export function opensSource(m: Pick<InventoryMovement, "type" | "ref" | "ref_kind" | "compensates_id" | "reversed_by">, canOpenRuns = true): boolean {
+  return !m.compensates_id && !m.reversed_by && !(m.type === "sale_removal" && m.ref) && Boolean(movementSourceHref(m, canOpenRuns));
 }
 /** A movement's type as Finished goods and SKU detail print it. A compensating
  *  entry (a reversal, or a packaging output correction) keeps the original's
@@ -56,6 +59,8 @@ export function toInventoryDetailViewProps(input: {
   atp: { qty: number; on_tap?: number }[]; movements: InventoryMovement[]; backHref?: string;
   /** breweries.timezone: movement times print in it (#442). */
   timeZone: string;
+  /** Whether this person can open a packaging run (movementSourceHref). */
+  canOpenRuns?: boolean;
 }) {
   const onHand = fromTicks(input.onHand.reduce((total, row) => total + toTicks(Number(row.qty)), 0));
   const atp = input.atp[0] ? Number(input.atp[0].qty) : onHand;
