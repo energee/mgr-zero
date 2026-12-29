@@ -53,7 +53,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
-    case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
+    case "list_vendors": case "get_material_on_hand": case "list_material_lots": case "get_bin_on_hand": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [

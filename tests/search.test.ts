@@ -91,6 +91,25 @@ describe("search_entities", () => {
     const other = await makeBrewery();
     expect(await search("Juniper", await makeStaffCtx(other.id, "admin"), ["customer"])).toEqual([]);
   });
+  it("keeps header name prefixes ahead of supplier-lot contains matches", async () => {
+    const material = await ins("materials", { brewery_id: b.id, name: "Demo Hoptide pellets", category: "hop", base_uom: "lb", purchase_uom: "lb" });
+    await Promise.all(Array.from({ length: 25 }, (_, index) => ins("material_lots", {
+      brewery_id: b.id, material_id: material.id, lot_code: `2026-${index}`, received_on: "2026-09-01",
+    })));
+    const customer = await ins("customers", { brewery_id: b.id, name: "Hoptide House", type: "retailer", state: "PA", sale_channel_id: await channelId(b.id, "Wholesale") });
+    const hits = await search("Hoptide");
+    expect(hits[0].id).toBe(customer.id);
+    expect(hits[0].wordMatch).toBeUndefined();
+    expect(hits.filter(hit => hit.kind === "material_lot")).toEqual(expect.arrayContaining([expect.objectContaining({ wordMatch: true })]));
+  });
+  it("keeps an older exact supplier code ahead of more recent prefix and material-name matches", async () => {
+    const material = await ins("materials", { brewery_id: b.id, name: "TRACE101 hops", category: "hop", base_uom: "lb", purchase_uom: "lb" });
+    const exact = await ins("material_lots", { brewery_id: b.id, material_id: material.id, lot_code: "TRACE101", received_on: "2026-01-01" });
+    await Promise.all(Array.from({ length: 26 }, (_, index) => ins("material_lots", {
+      brewery_id: b.id, material_id: material.id, lot_code: `TRACE101-${index}`, received_on: "2026-09-01",
+    })));
+    expect((await search("trace101", salesCtx, ["material_lot"]))[0]).toMatchObject({ id: exact.id, exact: true });
+  });
   it("keeps document numbers above name prefixes and later words", async () => {
     const channel = await channelId(b.id, "Wholesale");
     const word = await ins("customers", { brewery_id: b.id, name: "Demo ORD-0001 account", type: "retailer", state: "PA", sale_channel_id: channel });

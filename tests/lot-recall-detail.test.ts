@@ -132,5 +132,8 @@ describe("lot recall details", () => {
       expect(model.rows[0].lotDetails?.[0].href).toBeUndefined();
     }
     expect(toMaterialsOnHandViewProps({ rows, lots: [] }).rows[0].lots).toBe("Yes");
+    const legacy = toMaterialsOnHandViewProps({ rows: [{ ...rows[0], lotTracked: false }], lots });
+    expect(legacy.rows[0].lots).toBe("1 lot");
+    expect(renderToStaticMarkup(createElement(MaterialsOnHandView, { model: legacy }))).toContain(">1 lot</summary>");
   });
 });

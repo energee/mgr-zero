@@ -62,8 +62,8 @@ export type MaterialsOnHandSnapshot = {
 
 function toRow(m: MaterialsOnHandMaterial, lots: MaterialStockLot[], roles: readonly StaffRole[], live: boolean): MaterialsOnHandRowView {
   const unit = unitWord(m.unit, m.packName);
-  let lotLabel: string | null = null;
-  if (m.lotTracked) lotLabel = lots.length ? `${lots.length} ${lots.length === 1 ? "lot" : "lots"}` : "Yes";
+  let lotLabel: string | null = m.lotTracked ? "Yes" : null;
+  if (lots.length) lotLabel = `${lots.length} ${lots.length === 1 ? "lot" : "lots"}`;
   return {
     key: m.key,
     name: m.name,
