@@ -1,6 +1,6 @@
 // components/mgr/views/new-recipe.tsx — the recipe parent fields: what a
-// recipe is before its sheet is saved. The brand it brews, then its name and a
-// note, then Starts from when there are recipes it may start from (a final
+// recipe is before its sheet is saved. The brand it brews, then its name,
+// optional batch size and note, then Starts from when there are recipes it may start from (a final
 // recipe, with no brew day of its own). A recipe with a brand is titled by it (recipeTitle), so its name is
 // then an optional Description; without a brand the Name is required. The
 // brand's hint sits under its picker, with a "+ Add" button beside it when the
@@ -34,7 +34,7 @@ export const BLANK_RECIPE: NewRecipeValues = { name: "", brandId: "", note: "", 
 /** The recipe's own name field: a Description under a brand's title, else the required Name. */
 const nameLabel = (branded: boolean) => (branded ? "Description · optional" : "Name");
 
-export function NewRecipeFieldsView({ brands, bases = [], branded, values, onChange, batchBbl, onBatchBblChange, onNewBrand, busy = false }: {
+export function NewRecipeFieldsView({ brands, bases = [], branded, values, onChange, batchBbl, onBatchBblChange, onBatchBblBlur, onNewBrand, busy = false }: {
   /** The brands to pick from; omitted, there is no Brand field (the Recipe name sheet). */
   brands?: NewRecipeBrand[];
   /** The recipes the new one may start from (basePickOptions); with none there is no Starts from field. */
@@ -46,6 +46,7 @@ export function NewRecipeFieldsView({ brands, bases = [], branded, values, onCha
   /** Only New recipe shows the draft's optional batch size beside its name. */
   batchBbl?: string;
   onBatchBblChange?: (value: string) => void;
+  onBatchBblBlur?: () => void;
   /** Draws "+ Add" beside the Brand pick; pressing it calls this. Omitted when the person cannot create a brand. */
   onNewBrand?: () => void;
   busy?: boolean;
@@ -68,7 +69,7 @@ export function NewRecipeFieldsView({ brands, bases = [], branded, values, onCha
         </div>
       ) : null}
       {E.edit(nameLabel(hasBrand), v.name, "text", undefined, { onChange: (nextValue: string) => set({ name: nextValue }), id: `${id}-name`, disabled: busy, required: !hasBrand })}
-      {batchBbl !== undefined ? E.edit("Batch size bbl", batchBbl, "number", undefined, { ...BATCH_BBL_BOUNDS, onChange: onBatchBblChange, id: `${id}-batch`, disabled: busy }) : null}
+      {batchBbl !== undefined ? E.edit("Batch size bbl", batchBbl, "number", undefined, { ...BATCH_BBL_BOUNDS, onChange: onBatchBblChange, onBlur: onBatchBblBlur, id: `${id}-batch`, disabled: busy }) : null}
       {E.edit("Note · optional", v.note, "text", undefined, { onChange: (nextValue: string) => set({ note: nextValue }), id: `${id}-note`, disabled: busy })}
       {bases.length ? E.pick("Starts from · optional", v.baseId || NONE, [{ value: NONE, label: "No base recipe" }, ...bases], {
         onChange: (x) => set({ baseId: x === NONE ? "" : x }), disabled: busy,

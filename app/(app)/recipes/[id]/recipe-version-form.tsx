@@ -221,6 +221,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
     keep(draft, next);
   }
   function discard() {
+    resizeFrom.current = null;
     sessionStorage.removeItem(key);
     setDraft(start);
     setParent(BLANK_RECIPE);
@@ -386,7 +387,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       parentForm={creating ? <>
         {/* The row lays the parent fields out side by side; a notice takes a whole row of it. */}
         {newNotice && touched ? <div className="basis-full">{E.info(newNotice)}</div> : null}
-        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} batchBbl={batchBbl} onBatchBblChange={(value) => change({ batchBbl: value })} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked || sentId !== undefined} />
+        <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} batchBbl={batchBbl} onBatchBblChange={(value) => change({ batchBbl: value })} onBatchBblBlur={() => { resizeFrom.current = null; }} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked || sentId !== undefined} />
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
       </> : notice && dirty
         // The notice is about an unsaved change, so it goes once the sheet is back to what is saved.

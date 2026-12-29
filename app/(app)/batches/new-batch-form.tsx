@@ -2,8 +2,9 @@
 // date and planned barrels commit the slot; brand and recipe version are
 // both optional statements of intent (identity is required at packaging,
 // not here). Schedule batch names what it still needs (scheduleBatchReason).
-// The date starts on the brewery's today, and picking a recipe fills in its
-// brand while none is chosen (#1508). `recipeVersionId` (the Recipe page's
+// The date starts on the brewery's today. Picking a recipe fills in its brand
+// while none is chosen (#1508), and planned barrels follow its saved batch size
+// until the brewer types an amount. `recipeVersionId` (the Recipe page's
 // Schedule batch link, #1581) opens the sheet on mount with that version and
 // its brand chosen; closing or saving drops the link from the URL, so New batch
 // opens blank again and a reload does not reopen it.

@@ -197,6 +197,7 @@ const pureTests = [
   "tests/menu-item-not-found.test.ts",
   "tests/production-view.test.ts",
   "tests/recipe-authoring.test.ts",
+  "tests/new-recipe-draft.test.ts",
   "tests/recipe-outcomes-view.test.ts",
   "tests/recipe-day-view.test.ts",
   "tests/inventory-view.test.ts",

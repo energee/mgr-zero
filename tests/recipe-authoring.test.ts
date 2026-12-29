@@ -41,6 +41,7 @@ const materials = [
   { id: "malt", name: "Malt", category: "malt", unit: "lb" },
   { id: "hop", name: "Hop", category: "hop", unit: "lb" },
   { id: "yeast", name: "Yeast", category: "yeast", unit: "g" },
+  { id: "sugar", name: "Sugar", category: "adjunct", unit: "lb" },
 ];
 function ingredient(props: Partial<Parameters<typeof IngredientSheet>[0]> = {}) {
   const tree = draw(() => IngredientSheet({ materials, limits: { fermentationDays: 0 }, batchBbl: 30, cellarOnly: false, onSave: state.save, trigger: null, ...props }));
@@ -86,6 +87,20 @@ it("saves successive ingredients without closing and keeps the stage while clear
   expect(state.save).toHaveBeenLastCalledWith({ materialId: "hop", perBblQty: "1", timingMinutes: "", stage: "boil" });
   expect(ingredient().tree.props.open).toBe(false);
 });
+it.each(["mash", "fermentation"] as const)("keeps the retained stage and timing when a repeated %s entry picks an adjunct", stage => {
+  const props = { stage };
+  ingredient(props).view.onChange!({ materialId: "hop", perBblQty: "1" });
+  const retained = ingredient(props).view.fields.stage;
+  ingredient(props).view.onSaveAnother!();
+  ingredient(props).view.onChange!({ timing: "3" });
+  ingredient(props).view.onChange!({ materialId: "sugar", perBblQty: "2" });
+  expect(ingredient(props).view.fields).toMatchObject({ stage: retained, timing: "3", materialId: "sugar" });
+  ingredient(props).view.onSave!();
+  expect(state.save).toHaveBeenLastCalledWith({
+    materialId: "sugar", perBblQty: "2", stage: retained, timingMinutes: retained === "dry_hop" ? "4320" : "3",
+  });
+});
+
 it("offers no repeated-entry action for an existing line", () => {
   const { view } = ingredient({ line: { materialId: "hop", stage: "boil", perBblQty: "1", timingMinutes: "60" } });
   expect(view).not.toHaveProperty("onSaveAnother", expect.any(Function));

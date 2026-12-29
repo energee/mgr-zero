@@ -107,7 +107,7 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
       const next = { ...current, ...p };
       if (line || stageChosen || p.stage !== undefined || p.materialId === undefined) return next;
       const category = materials.find((m) => m.id === p.materialId)?.category;
-      let defaultStage = stage;
+      let defaultStage = current.stage;
       if (category === "yeast") defaultStage = "fermentation";
       if (category === "hop") defaultStage = isBrewDayStage(stage) && !cellarOnly ? "boil" : "dry_hop";
       return withIngredientStage(next, defaultStage);
