@@ -1,5 +1,5 @@
-// tests/delivery-refusal-note.test.ts — what Confirm delivery says once beer is refused, and that a refused
-// transfer, whose stock stays in transit, does not say it.
+// tests/delivery-refusal-note.test.ts — what Confirm delivery says once beer is refused, that a refused
+// transfer, whose stock stays in transit, does not say it, and what a finished stop says about a mistake.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 // Received by, refused quantities, reason, note, transfer refused: the form's own state, in order.
 const typed = vi.hoisted(() => ({ states: [] as unknown[] }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => [typed.states.length ? typed.states.shift() : initial, () => {}] }));
-import { DeliveryOutcomeForm } from "@/components/mgr/views/confirm-delivery";
+import { DeliveryOutcomeForm, DeliveryReadoutView } from "@/components/mgr/views/confirm-delivery";
 
 const NOTE = "Refused beer closes on this order. Stock returns only after it is checked in; redelivery needs a new order.";
 const form = (transfer: boolean, refused: Record<string, string>, transferRefused: boolean) => {
@@ -25,4 +25,21 @@ it("leaves it out of a refused transfer, which still asks why", () => {
   expect(html).toContain("Refusal reason");
   expect(html).toContain("Stock stays in transit");
   expect(html).not.toContain(NOTE);
+});
+
+it("warns that the outcome is final before a refusal is recorded, and only then (#2516)", () => {
+  const FINAL = "This cannot be changed after you record it.";
+  expect(form(false, { line: "1" }, false)).toContain(FINAL);
+  expect(form(true, {}, true)).toContain(FINAL);
+  expect(form(false, {}, false)).not.toContain(FINAL);
+  expect(form(true, {}, false)).not.toContain(FINAL);
+});
+
+it("explains behind an ⓘ on a finished customer stop how a mistake is corrected (#2516)", () => {
+  const stop = (transfer: boolean) => renderToStaticMarkup(createElement(DeliveryReadoutView, {
+    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007", refused: false },
+  }));
+  expect(stop(false)).toContain('aria-label="Correct a mistake"');
+  // A transfer stop links to its transfer, where the stock is received or cancelled.
+  expect(stop(true)).not.toContain("Correct a mistake");
 });

@@ -1,6 +1,8 @@
 // components/mgr/views/confirm-delivery.tsx — Confirm delivery. Live slots
 // DeliveredForm. Both outcome
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
+// A recorded outcome is final (#2516): a refusal says so above its button, and
+// a finished stop's Outcome says behind an ⓘ how to correct a mistake.
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
@@ -30,7 +32,7 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
     {state.kind === "no_permission" && E.status("Only Warehouse or Admin may confirm delivery stops", "w")}
     {state.kind === "delivered" && <>
       {E.fld("Received by", state.receivedBy)}
-      {E.fld("Outcome", state.outcome)}
+      {E.fld("Outcome", state.outcome, !state.transfer && E.help("A recorded outcome cannot be changed. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, Admin or Sales enters a new order for it.", "Correct a mistake"))}
       {state.refused && !state.transfer && state.checkInHref !== null && E.btn("Check in refused beer", "p", state.checkInHref)}
       {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
       {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
@@ -101,6 +103,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     </>}
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: setSignedBy, required: !fullRefusal })}
     {error && E.status(error, "w")}
+    {hasRefusal && E.note("This cannot be changed after you record it.")}
     <CommandFormFooter>
       {E.btn("Not delivered · leave for a later route", "g", undefined, onLeave)}
       {E.submit(fullRefusal ? "Record refusal" : hasRefusal ? "Record partial delivery" : "Delivered", {
