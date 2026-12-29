@@ -311,7 +311,7 @@ defineCommand({
 defineCommand({
   name: "create_replenishment_order", description: "Create a confirmed taproom transfer order from par-gap quantities",
   compensation: "Reverse with cancel_order.",
-  roles: [...salesRoles],
+  roles: ["admin", "sales", "warehouse"],
   input: z.object({ fromLocationId: z.string().uuid(), toLocationId: z.string().uuid(), lines }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_replenishment_order", {
     p_from: i.fromLocationId, p_to: i.toLocationId, p_lines: toLines(i.lines), p_request_id: execution.requestId,

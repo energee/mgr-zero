@@ -198,378 +198,381 @@ filter.
 ### Which role may call what [#matrix]
 
 {/* ops:roles */}
-| Operation | Area | admin | sales | warehouse | brewer | taproom | customer |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `accept_account_invitation` | Team & brewery settings |  |  |  |  |  |  |
-| `adjust_order_lines` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `append_chat_message` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `approve_agent_proposal` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `begin_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |
-| `begin_chat_reauthorization` | Today & notifications | ✓ |  |  |  |  |  |
-| `cancel_batch` | Production | ✓ |  |  | ✓ |  |  |
-| `cancel_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `cancel_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `cancel_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `cancel_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `check_in_refused_return` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `clear_channel_price` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `close_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `close_purchase_order_short` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `complete_batch` | Production | ✓ |  |  | ✓ |  |  |
-| `configure_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `confirm_delivery` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `confirm_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `confirm_restock` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `connect_qbo` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `connect_square` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `consume_chat_link_proof` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `correct_brew_record` | Production | ✓ |  |  | ✓ |  |  |
-| `correct_packaging_material_record` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `correct_packaging_run_outputs` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `correct_purchase_receipt` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `correct_reporting_basis` | Compliance | ✓ |  |  |  |  |  |
-| `correct_taproom_count` | Taproom & kegs | ✓ |  |  |  |  |  |
-| `count_customers_missing_portal_email` | Customers | ✓ | ✓ |  |  |  |  |
-| `create_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `create_chat_conversation` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `create_composed_format` | Packaging | ✓ | ✓ |  |  |  |  |
-| `create_credit_memo` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `create_keg_pool` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `create_location` | Inventory & locations | ✓ |  |  |  |  |  |
-| `create_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `create_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `create_recipe` | Production | ✓ |  |  | ✓ |  |  |
-| `create_recipe_version` | Production | ✓ |  |  | ✓ |  |  |
-| `create_replenishment_order` | Taproom & kegs | ✓ | ✓ |  |  |  |  |
-| `create_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `create_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `daily_pick_sheet` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `decline_agent_proposal` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `delete_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `delete_brewery_state_license` | Compliance | ✓ | ✓ |  |  |  |  |
-| `delete_catalog_category` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `delete_customer` | Customers | ✓ |  |  |  |  |  |
-| `delete_format` | Packaging | ✓ | ✓ |  |  |  |  |
-| `delete_material_contract` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `delete_price_group` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `delete_sale_channel` | Catalog & pricing | ✓ |  |  |  |  |  |
-| `delete_ship_to` | Customers | ✓ | ✓ |  |  |  |  |
-| `delete_vessel` | Production | ✓ |  |  |  |  |  |
-| `depart_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `disable_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |
-| `disconnect_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |
-| `disconnect_qbo` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `disconnect_square` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `draft_label_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `draft_purchase_order_from_requirements` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `file_compliance_report` | Compliance | ✓ | ✓ |  |  |  |  |
-| `find_similar_names` | Customers | ✓ | ✓ | ✓ | ✓ |  |  |
-| `generate_compliance_report` | Compliance | ✓ | ✓ |  |  |  |  |
-| `get_agent_session` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `get_atp` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_batch_completion_preview` | Production | ✓ |  |  | ✓ |  |  |
-| `get_beer_overview` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_bin_move_stock` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `get_bin_on_hand` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_brand_label` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `get_brand_recipe_cost` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `get_brew_day` | Production | ✓ |  |  | ✓ |  |  |
-| `get_brew_day_plan` | Production | ✓ |  |  | ✓ |  |  |
-| `get_brew_record` | Production | ✓ |  |  | ✓ |  |  |
-| `get_brewery` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ |  |  |
-| `get_brewery_ai_model` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_brewery_operating_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `get_brewery_suggestion_settings` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `get_chat_history` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_chat_integration_health` | Today & notifications | ✓ |  |  |  |  |  |
-| `get_chat_link_intent` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_chat_link_status` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_cola_details` | Compliance | ✓ | ✓ |  |  |  |  |
-| `get_cola_image` | Compliance | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_compliance_registry` | Compliance | ✓ | ✓ |  |  |  |  |
-| `get_customer` | Customers | ✓ | ✓ | ✓ |  |  |  |
-| `get_customer_keg_balance` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `get_delivery_stop` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |
-| `get_first_run_state` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_format_composition` | Packaging | ✓ | ✓ | ✓ |  |  |  |
-| `get_gravity_unit` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_inventory_lot` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_inventory_sku` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_inventory_value` | Inventory & locations | ✓ | ✓ |  |  |  |  |
-| `get_invoice` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `get_invoice_return_sources` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `get_keg_fleet` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `get_keg_report` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `get_late_packaging_plan` | Packaging | ✓ |  |  | ✓ |  |  |
-| `get_loss_review` | Compliance | ✓ | ✓ |  |  |  |  |
-| `get_material_count_preview` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `get_material_on_hand` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `get_material_requirements` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `get_notification_preferences` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_on_hand` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_order` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `get_order_cogs` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `get_order_email_status` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `get_order_ship_sources` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `get_packaging_close_plan` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_packaging_material_plan` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_packaging_material_record` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_packaging_output_corrections` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_packaging_tanks` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `get_portal_account` | Customer portal |  |  |  |  |  | ✓ |
-| `get_pos_integration_health` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `get_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `get_pos_menu_item` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `get_pos_sale` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `get_proposal_status` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `get_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `get_qbo_connection` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `get_qbo_invoice_tax` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `get_qbo_sync_status` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `get_recipe` | Production | ✓ |  |  | ✓ |  |  |
-| `get_recipe_outcomes` | Production | ✓ |  |  | ✓ |  |  |
-| `get_shortfalls` | Today & notifications | ✓ | ✓ | ✓ |  |  |  |
-| `get_slack_bot_settings` | Today & notifications | ✓ |  |  |  |  |  |
-| `get_square_connected` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `get_stock_transfer` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `get_taproom_count` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `get_taproom_count_snapshot` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `get_taproom_draft_projection` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `get_taproom_print_labels` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `get_taproom_variance` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `get_today` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `import_csv` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `invite_customer_user` | Customers | ✓ | ✓ |  |  |  |  |
-| `invite_staff` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `kick_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `leave_delivery_for_later` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `list_agent_proposals` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_agent_sessions` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `list_batch_additions` | Production | ✓ |  |  | ✓ |  |  |
-| `list_batch_history` | Production | ✓ |  |  | ✓ |  |  |
-| `list_batch_measurements` | Production | ✓ |  |  | ✓ |  |  |
-| `list_batch_packaging_runs` | Production | ✓ |  | ✓ | ✓ |  |  |
-| `list_batches` | Production | ✓ |  |  | ✓ |  |  |
-| `list_bins` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_brands` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_catalog_categories` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_channel_prices` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `list_chat_channels` | Today & notifications | ✓ |  |  |  |  |  |
-| `list_chat_conversations` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_chat_user_links` | Today & notifications | ✓ |  |  |  |  |  |
-| `list_compliance_active_periods` | Compliance | ✓ | ✓ |  |  |  |  |
-| `list_compliance_reports` | Compliance | ✓ | ✓ |  |  |  |  |
-| `list_customer_invitations` | Customers | ✓ | ✓ |  |  |  |  |
-| `list_customer_users` | Customers | ✓ | ✓ |  |  |  |  |
-| `list_customers` | Customers | ✓ | ✓ | ✓ |  |  |  |
-| `list_fermentation_readings` | Production | ✓ |  |  | ✓ |  |  |
-| `list_formats` | Packaging | ✓ | ✓ | ✓ |  | ✓ |  |
-| `list_invoice_questions` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `list_invoices` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `list_keg_events` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `list_keg_pools` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |
-| `list_label_needs` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `list_late_packaging_sources` | Packaging | ✓ |  |  | ✓ |  |  |
-| `list_locations` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_lots` | Compliance | ✓ | ✓ |  |  |  |  |
-| `list_material_costs` | Purchasing & materials | ✓ |  |  | ✓ |  |  |
-| `list_material_lots` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `list_materials` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `list_movements` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `list_my_agent_breweries` | Team & brewery settings |  |  |  |  |  |  |
-| `list_my_invitations` | Team & brewery settings |  |  |  |  |  |  |
-| `list_occupancies` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `list_open_taps` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `list_order_changes` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `list_orders` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `list_packaging_history` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `list_packaging_runs` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `list_pending_invitations` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `list_pos_locations` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `list_pos_sales` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `list_pos_variations` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `list_price_group_barcodes` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `list_price_groups` | Catalog & pricing | ✓ | ✓ | ✓ |  |  |  |
-| `list_purchase_orders` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `list_qbo_customers` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `list_qbo_items` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `list_recipes` | Production | ✓ |  |  | ✓ |  |  |
-| `list_refused_returns` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |
-| `list_release_batches` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ |  |  |
-| `list_release_shares` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `list_releases` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ |  |  |
-| `list_repack_parents` | Packaging | ✓ |  | ✓ |  |  |  |
-| `list_reporting_basis_corrections` | Compliance | ✓ | ✓ |  |  |  |  |
-| `list_routes` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |
-| `list_sale_channels` | Catalog & pricing | ✓ | ✓ | ✓ |  |  |  |
-| `list_skus` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `list_standing_allocations` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |
-| `list_stock_transfers` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |
-| `list_tap_history` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `list_taproom_counts` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `list_team_members` | Team & brewery settings | ✓ | ✓ | ✓ |  |  |  |
-| `list_vendors` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `list_vendors_and_contracts` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `list_vessels` | Production | ✓ |  |  | ✓ |  |  |
-| `list_water_profiles` | Production | ✓ |  |  | ✓ |  |  |
-| `list_work` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
-| `move_stock_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `portal_brands` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_catalog` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_cola_label_image` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_create_order` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_invoice` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_invoices` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_order` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_orders` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_quote_order` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_release_share` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_schedule` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_submit_order` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_submit_quote` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_suggested_order` | Customer portal |  |  |  |  |  | ✓ |
-| `portal_update_draft_order` | Customer portal |  |  |  |  |  | ✓ |
-| `post_receipt_bill` | Purchasing & materials | ✓ |  |  |  |  |  |
-| `preview_command` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `provision_brewery` | Team & brewery settings |  |  |  |  |  |  |
-| `publish_pos_item` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `publish_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `push_invoice_to_qbo` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `raise_invoice_question` | Orders & invoicing |  |  |  |  |  | ✓ |
-| `reattribute_loss` | Compliance | ✓ | ✓ |  |  |  |  |
-| `receive_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `receive_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `record_batch_addition` | Production | ✓ |  |  | ✓ |  |  |
-| `record_bin_count` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `record_brew_day` | Production | ✓ |  |  | ✓ |  |  |
-| `record_cellar_loss` | Production | ✓ |  |  | ✓ |  |  |
-| `record_cellar_transfer` | Production | ✓ |  |  | ✓ |  |  |
-| `record_fermentation_reading` | Production | ✓ |  |  | ✓ |  |  |
-| `record_historical_batch` | Production | ✓ |  |  |  |  |  |
-| `record_historical_order` | Orders & invoicing | ✓ |  |  |  |  |  |
-| `record_historical_packaging_run` | Packaging | ✓ |  |  |  |  |  |
-| `record_invoice_payment` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `record_keg_event` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `record_late_packaging` | Packaging | ✓ |  |  | ✓ |  |  |
-| `record_material_count` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `record_movement` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `record_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `record_repack` | Packaging | ✓ |  | ✓ |  |  |  |
-| `record_stock_transfer_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `record_taproom_count` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `release_allocation` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `release_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `release_tank_for_packaging` | Packaging | ✓ |  |  | ✓ |  |  |
-| `reorder_refused_delivery` | Delivery & routes | ✓ | ✓ |  |  |  |  |
-| `replace_format_bom` | Packaging | ✓ | ✓ |  |  |  |  |
-| `replace_format_components` | Packaging | ✓ | ✓ |  |  |  |  |
-| `replenishment_suggestions` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |
-| `reschedule_batch` | Production | ✓ |  |  | ✓ |  |  |
-| `reschedule_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `resend_account_invitation` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `resend_customer_invite` | Customers | ✓ |  |  |  |  |  |
-| `resend_staff_invite` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `resolve_invoice_question` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `resolve_pending_packaging` | Packaging | ✓ |  |  | ✓ |  |  |
-| `resolve_short_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `retire_pos_location_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `return_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `return_shipment` | Delivery & routes | ✓ | ✓ |  |  |  |  |
-| `reverse_inventory_movement` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `revoke_account_invitation` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `revoke_customer_user` | Customers | ✓ | ✓ |  |  |  |  |
-| `revoke_staff` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `save_batch_pulls` | Production | ✓ |  |  | ✓ |  |  |
-| `save_catalog_category` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `save_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |
-| `schedule_batch` | Production | ✓ |  |  | ✓ |  |  |
-| `schedule_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `search_colas` | Compliance | ✓ | ✓ |  |  |  |  |
-| `search_entities` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
-| `send_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `set_batch_brand` | Production | ✓ |  |  | ✓ |  |  |
-| `set_batch_recipe` | Production | ✓ |  |  | ✓ |  |  |
-| `set_books_opened_on` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_agents_enabled` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_ai_model` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_gravity_unit` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_operating_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_quiet_hours` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_suggestions_enabled` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_brewery_typesafe_key` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_channel_price` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `set_fractional_order_quantities` | Orders & invoicing | ✓ |  |  |  |  |  |
-| `set_my_gravity_unit` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `set_notification_destination` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `set_notification_preference` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `set_order_date_and_po` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `set_order_pickup` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `set_pallet_rules` | Catalog & pricing | ✓ |  |  |  |  |  |
-| `set_personal_quiet_hours` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
-| `set_portal_fulfillment_source` | Customers | ✓ |  |  |  |  |  |
-| `set_pos_item_mapping` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `set_pos_location_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_pos_price_override` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `set_pos_website_publication` | Team & brewery settings | ✓ |  | ✓ |  |  |  |
-| `set_price_group_barcode` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `set_qbo_beer_sales_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_qbo_customer_mapping` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `set_qbo_deposit_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_qbo_one_way_fee_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_qbo_purchase_account` | Purchasing & materials | ✓ |  |  |  |  |  |
-| `set_qbo_push_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `set_qbo_vendor_mapping` | Purchasing & materials | ✓ |  |  |  |  |  |
-| `set_recipe_base` | Production | ✓ |  |  | ✓ |  |  |
-| `set_recipe_brand` | Production | ✓ |  |  | ✓ |  |  |
-| `set_release_defaults` | Catalog & pricing | ✓ |  |  |  |  |  |
-| `set_slack_bot_settings` | Today & notifications | ✓ |  |  |  |  |  |
-| `set_standing_allocation` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `set_taproom_bin` | Taproom & kegs | ✓ |  |  |  |  |  |
-| `set_taproom_par` | Taproom & kegs | ✓ | ✓ |  |  |  |  |
-| `ship_order` | Orders & invoicing | ✓ |  | ✓ |  |  |  |
-| `snooze_notification` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |
-| `split_batch` | Production | ✓ |  |  | ✓ |  |  |
-| `submit_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `suggest_material_category` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `swap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `sync_qbo_payments` | Team & brewery settings | ✓ | ✓ |  |  |  |  |
-| `sync_square_catalog` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `sync_square_sales` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `tap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |
-| `trace_lot` | Compliance | ✓ | ✓ |  |  |  |  |
-| `trace_material_lot` | Compliance | ✓ | ✓ |  |  |  |  |
-| `track_brand_labels` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `unlink_chat_user` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ |  |
-| `update_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |
-| `update_brewery` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `update_draft_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `update_keg_pool` | Taproom & kegs | ✓ |  | ✓ |  |  |  |
-| `update_location` | Inventory & locations | ✓ |  |  |  |  |  |
-| `update_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |
-| `update_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |
-| `update_recipe` | Production | ✓ |  |  | ✓ |  |  |
-| `update_release` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `update_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `update_staff_role` | Team & brewery settings | ✓ |  |  |  |  |  |
-| `upsert_brand` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `upsert_brand_approval` | Compliance | ✓ | ✓ |  |  |  |  |
-| `upsert_brewery_state_license` | Compliance | ✓ | ✓ |  |  |  |  |
-| `upsert_customer` | Customers | ✓ | ✓ |  |  |  |  |
-| `upsert_format` | Packaging | ✓ | ✓ |  |  |  |  |
-| `upsert_material` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `upsert_material_contract` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `upsert_price_group` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `upsert_sale_channel` | Catalog & pricing | ✓ |  |  |  |  |  |
-| `upsert_ship_to` | Customers | ✓ | ✓ |  |  |  |  |
-| `upsert_state_registration` | Compliance | ✓ | ✓ |  |  |  |  |
-| `upsert_vendor` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |
-| `upsert_vessel` | Production | ✓ |  |  |  |  |  |
-| `upsert_water_profile` | Production | ✓ |  |  | ✓ |  |  |
-| `void_fermentation_reading` | Production | ✓ |  |  | ✓ |  |  |
-| `void_invoice_payment` | Orders & invoicing | ✓ | ✓ |  |  |  |  |
-| `withdraw_release` | Catalog & pricing | ✓ | ✓ |  |  |  |  |
-| `write_off_invoice` | Orders & invoicing | ✓ |  |  |  |  |  |
+| Operation | Area | admin | sales | warehouse | brewer | taproom | pricing_manager | customer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `accept_account_invitation` | Team & brewery settings |  |  |  |  |  |  |  |
+| `adjust_order_lines` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `append_chat_message` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `approve_agent_proposal` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `begin_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `begin_chat_reauthorization` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `cancel_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `cancel_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `cancel_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `cancel_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `cancel_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `check_in_refused_return` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `clear_channel_price` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `close_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `close_purchase_order_short` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `complete_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `configure_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `confirm_delivery` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `confirm_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `confirm_restock` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `connect_qbo` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `connect_square` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `consume_chat_link_proof` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `correct_brew_record` | Production | ✓ |  |  | ✓ |  |  |  |
+| `correct_packaging_material_record` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `correct_packaging_run_outputs` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `correct_purchase_receipt` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `correct_reporting_basis` | Compliance | ✓ |  |  |  |  |  |  |
+| `correct_taproom_count` | Taproom & kegs | ✓ |  |  |  |  |  |  |
+| `count_customers_missing_portal_email` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `create_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `create_chat_conversation` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `create_composed_format` | Packaging | ✓ | ✓ |  |  |  |  |  |
+| `create_credit_memo` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `create_keg_pool` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `create_location` | Inventory & locations | ✓ |  |  |  |  |  |  |
+| `create_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `create_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `create_recipe` | Production | ✓ |  |  | ✓ |  |  |  |
+| `create_recipe_version` | Production | ✓ |  |  | ✓ |  |  |  |
+| `create_replenishment_order` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |  |
+| `create_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `create_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `daily_pick_sheet` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `decline_agent_proposal` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `delete_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `delete_brewery_state_license` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `delete_catalog_category` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `delete_customer` | Customers | ✓ |  |  |  |  |  |  |
+| `delete_format` | Packaging | ✓ | ✓ |  |  |  |  |  |
+| `delete_material_contract` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `delete_price_group` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `delete_sale_channel` | Catalog & pricing | ✓ |  |  |  |  |  |  |
+| `delete_ship_to` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `delete_vessel` | Production | ✓ |  |  |  |  |  |  |
+| `depart_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `disable_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `disconnect_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `disconnect_qbo` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `disconnect_square` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `draft_label_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `draft_purchase_order_from_requirements` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `file_compliance_report` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `find_similar_names` | Customers | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| `generate_compliance_report` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `get_agent_session` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `get_atp` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_batch_completion_preview` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_beer_overview` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_bin_move_stock` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `get_bin_on_hand` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_brand_label` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_brand_recipe_cost` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `get_brew_day` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_brew_day_plan` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_brew_record` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_brewery` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `get_brewery_ai_model` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_brewery_operating_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `get_brewery_suggestion_settings` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `get_chat_history` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_chat_integration_health` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `get_chat_link_intent` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_chat_link_status` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_cola_details` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `get_cola_image` | Compliance | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_compliance_registry` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `get_customer` | Customers | ✓ | ✓ | ✓ |  |  | ✓ |  |
+| `get_customer_keg_balance` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `get_delivery_stop` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_first_run_state` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_format_composition` | Packaging | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_gravity_unit` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_inventory_lot` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_inventory_sku` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_inventory_value` | Inventory & locations | ✓ | ✓ |  |  |  |  |  |
+| `get_invoice` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_invoice_return_sources` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_keg_fleet` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `get_keg_report` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `get_late_packaging_plan` | Packaging | ✓ |  |  | ✓ |  |  |  |
+| `get_loss_review` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `get_material_count_preview` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_material_on_hand` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_material_requirements` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_notification_preferences` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_on_hand` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_order` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_order_cogs` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `get_order_email_status` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `get_order_ship_sources` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `get_packaging_close_plan` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_packaging_material_plan` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_packaging_material_record` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_packaging_output_corrections` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_packaging_tanks` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `get_portal_account` | Customer portal |  |  |  |  |  |  | ✓ |
+| `get_pos_integration_health` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `get_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  | ✓ |  |
+| `get_pos_menu_item` | Team & brewery settings | ✓ |  | ✓ |  |  | ✓ |  |
+| `get_pos_sale` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `get_proposal_status` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `get_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `get_qbo_connection` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `get_qbo_invoice_tax` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `get_qbo_sync_status` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `get_recipe` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_recipe_outcomes` | Production | ✓ |  |  | ✓ |  |  |  |
+| `get_shortfalls` | Today & notifications | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_slack_bot_settings` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `get_square_connected` | Team & brewery settings | ✓ |  | ✓ |  |  | ✓ |  |
+| `get_stock_transfer` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `get_taproom_count` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `get_taproom_count_snapshot` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `get_taproom_draft_projection` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `get_taproom_print_labels` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `get_taproom_variance` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `get_today` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `import_csv` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `invite_customer_user` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `invite_staff` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `kick_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `leave_delivery_for_later` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `list_agent_proposals` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_agent_sessions` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `list_batch_additions` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_batch_history` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_batch_measurements` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_batch_packaging_runs` | Production | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_batches` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_bins` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_brands` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_catalog_categories` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_channel_prices` | Catalog & pricing | ✓ | ✓ |  |  |  | ✓ |  |
+| `list_chat_channels` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `list_chat_conversations` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_chat_user_links` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `list_compliance_active_periods` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `list_compliance_reports` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `list_compliance_transactions` | Compliance | ✓ |  |  |  |  |  |  |
+| `list_customer_invitations` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `list_customer_users` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `list_customers` | Customers | ✓ | ✓ | ✓ |  |  | ✓ |  |
+| `list_fermentation_readings` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_formats` | Packaging | ✓ | ✓ | ✓ |  | ✓ | ✓ |  |
+| `list_invoice_questions` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `list_invoices` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_keg_events` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `list_keg_pools` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_label_needs` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_late_packaging_sources` | Packaging | ✓ |  |  | ✓ |  |  |  |
+| `list_locations` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_lots` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `list_material_costs` | Purchasing & materials | ✓ |  |  | ✓ |  |  |  |
+| `list_material_lots` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_materials` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_movements` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_my_agent_breweries` | Team & brewery settings |  |  |  |  |  |  |  |
+| `list_my_invitations` | Team & brewery settings |  |  |  |  |  |  |  |
+| `list_occupancies` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_open_taps` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `list_order_changes` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `list_orders` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_packaging_history` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_packaging_runs` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_pending_invitations` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `list_pos_locations` | Team & brewery settings | ✓ |  | ✓ |  |  | ✓ |  |
+| `list_pos_sales` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `list_pos_variations` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `list_price_group_barcodes` | Catalog & pricing | ✓ | ✓ |  |  |  | ✓ |  |
+| `list_price_groups` | Catalog & pricing | ✓ | ✓ | ✓ |  |  | ✓ |  |
+| `list_purchase_orders` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `list_qbo_customers` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `list_qbo_items` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `list_recipes` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_refused_returns` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_release_batches` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `list_release_shares` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `list_releases` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `list_repack_parents` | Packaging | ✓ |  | ✓ |  |  |  |  |
+| `list_reporting_basis_corrections` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `list_routes` | Delivery & routes | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_sale_channels` | Catalog & pricing | ✓ | ✓ | ✓ |  |  | ✓ |  |
+| `list_skus` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `list_standing_allocations` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_stock_transfers` | Inventory & locations | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_tap_history` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `list_taproom_counts` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `list_team_members` | Team & brewery settings | ✓ | ✓ | ✓ |  |  |  |  |
+| `list_vendors` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_vendors_and_contracts` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_vessels` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_water_profiles` | Production | ✓ |  |  | ✓ |  |  |  |
+| `list_work` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `move_stock_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `portal_brands` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_catalog` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_cola_label_image` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_create_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_invoice` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_invoices` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_orders` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_quote_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_release_share` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_schedule` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_submit_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_submit_quote` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_suggested_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `portal_update_draft_order` | Customer portal |  |  |  |  |  |  | ✓ |
+| `post_receipt_bill` | Purchasing & materials | ✓ |  |  |  |  |  |  |
+| `preview_command` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `provision_brewery` | Team & brewery settings |  |  |  |  |  |  |  |
+| `publish_pos_item` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `publish_pos_menu` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `push_invoice_to_qbo` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `raise_invoice_question` | Orders & invoicing |  |  |  |  |  |  | ✓ |
+| `reattribute_loss` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `receive_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `receive_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `record_batch_addition` | Production | ✓ |  |  | ✓ |  |  |  |
+| `record_bin_count` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `record_brew_day` | Production | ✓ |  |  | ✓ |  |  |  |
+| `record_cellar_loss` | Production | ✓ |  |  | ✓ |  |  |  |
+| `record_cellar_transfer` | Production | ✓ |  |  | ✓ |  |  |  |
+| `record_fermentation_reading` | Production | ✓ |  |  | ✓ |  |  |  |
+| `record_historical_batch` | Production | ✓ |  |  |  |  |  |  |
+| `record_historical_order` | Orders & invoicing | ✓ |  |  |  |  |  |  |
+| `record_historical_packaging_run` | Packaging | ✓ |  |  |  |  |  |  |
+| `record_invoice_payment` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `record_keg_event` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `record_late_packaging` | Packaging | ✓ |  |  | ✓ |  |  |  |
+| `record_material_count` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `record_movement` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `record_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `record_repack` | Packaging | ✓ |  | ✓ |  |  |  |  |
+| `record_stock_transfer_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `record_taproom_count` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `release_allocation` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `release_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `release_tank_for_packaging` | Packaging | ✓ |  |  | ✓ |  |  |  |
+| `reorder_refused_delivery` | Delivery & routes | ✓ | ✓ |  |  |  |  |  |
+| `replace_format_bom` | Packaging | ✓ | ✓ |  |  |  |  |  |
+| `replace_format_components` | Packaging | ✓ | ✓ |  |  |  |  |  |
+| `replenishment_suggestions` | Taproom & kegs | ✓ | ✓ | ✓ |  |  |  |  |
+| `reschedule_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `reschedule_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `resend_account_invitation` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `resend_customer_invite` | Customers | ✓ |  |  |  |  |  |  |
+| `resend_staff_invite` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `resolve_invoice_question` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `resolve_pending_packaging` | Packaging | ✓ |  |  | ✓ |  |  |  |
+| `resolve_short_pick` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `retire_pos_location_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `return_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `return_shipment` | Delivery & routes | ✓ | ✓ |  |  |  |  |  |
+| `reverse_inventory_movement` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `revoke_account_invitation` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `revoke_customer_user` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `revoke_staff` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `save_batch_pulls` | Production | ✓ |  |  | ✓ |  |  |  |
+| `save_catalog_category` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `save_route` | Delivery & routes | ✓ |  | ✓ |  |  |  |  |
+| `schedule_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `schedule_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `search_colas` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `search_entities` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |
+| `send_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `set_batch_brand` | Production | ✓ |  |  | ✓ |  |  |  |
+| `set_batch_recipe` | Production | ✓ |  |  | ✓ |  |  |  |
+| `set_books_opened_on` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brand_price_group` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `set_brewery_agents_enabled` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_ai_model` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_gravity_unit` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_operating_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_quiet_hours` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_suggestions_enabled` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_brewery_typesafe_key` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_channel_price` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `set_customer_sale_channel` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `set_fractional_order_quantities` | Orders & invoicing | ✓ |  |  |  |  |  |  |
+| `set_my_gravity_unit` | Team & brewery settings | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `set_notification_destination` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `set_notification_preference` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `set_order_date_and_po` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `set_order_pickup` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `set_pallet_rules` | Catalog & pricing | ✓ |  |  |  |  |  |  |
+| `set_personal_quiet_hours` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `set_portal_fulfillment_source` | Customers | ✓ |  |  |  |  |  |  |
+| `set_pos_item_mapping` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `set_pos_location_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_pos_price_override` | Team & brewery settings | ✓ |  |  |  |  | ✓ |  |
+| `set_pos_website_publication` | Team & brewery settings | ✓ |  | ✓ |  |  |  |  |
+| `set_price_group_barcode` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `set_qbo_beer_sales_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_qbo_customer_mapping` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `set_qbo_deposit_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_qbo_one_way_fee_mapping` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_qbo_purchase_account` | Purchasing & materials | ✓ |  |  |  |  |  |  |
+| `set_qbo_push_defaults` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `set_qbo_vendor_mapping` | Purchasing & materials | ✓ |  |  |  |  |  |  |
+| `set_recipe_base` | Production | ✓ |  |  | ✓ |  |  |  |
+| `set_recipe_brand` | Production | ✓ |  |  | ✓ |  |  |  |
+| `set_release_defaults` | Catalog & pricing | ✓ |  |  |  |  |  |  |
+| `set_slack_bot_settings` | Today & notifications | ✓ |  |  |  |  |  |  |
+| `set_standing_allocation` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `set_taproom_bin` | Taproom & kegs | ✓ |  |  |  |  |  |  |
+| `set_taproom_par` | Taproom & kegs | ✓ | ✓ |  |  |  |  |  |
+| `ship_order` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
+| `snooze_notification` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `split_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `submit_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `suggest_material_category` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `swap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `sync_qbo_payments` | Team & brewery settings | ✓ | ✓ |  |  |  |  |  |
+| `sync_square_catalog` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `sync_square_sales` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `tap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
+| `trace_lot` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `trace_material_lot` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `track_brand_labels` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `unlink_chat_user` | Today & notifications | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `update_bin` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
+| `update_brewery` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `update_draft_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `update_keg_pool` | Taproom & kegs | ✓ |  | ✓ |  |  |  |  |
+| `update_location` | Inventory & locations | ✓ |  |  |  |  |  |  |
+| `update_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
+| `update_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `update_recipe` | Production | ✓ |  |  | ✓ |  |  |  |
+| `update_release` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `update_sku` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `update_staff_role` | Team & brewery settings | ✓ |  |  |  |  |  |  |
+| `upsert_brand` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `upsert_brand_approval` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `upsert_brewery_state_license` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `upsert_customer` | Customers | ✓ | ✓ |  |  |  | ✓ |  |
+| `upsert_format` | Packaging | ✓ | ✓ |  |  |  |  |  |
+| `upsert_material` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `upsert_material_contract` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `upsert_price_group` | Catalog & pricing | ✓ |  |  |  |  | ✓ |  |
+| `upsert_sale_channel` | Catalog & pricing | ✓ |  |  |  |  |  |  |
+| `upsert_ship_to` | Customers | ✓ | ✓ |  |  |  |  |  |
+| `upsert_state_registration` | Compliance | ✓ | ✓ |  |  |  |  |  |
+| `upsert_vendor` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
+| `upsert_vessel` | Production | ✓ |  |  |  |  |  |  |
+| `upsert_water_profile` | Production | ✓ |  |  | ✓ |  |  |  |
+| `void_fermentation_reading` | Production | ✓ |  |  | ✓ |  |  |  |
+| `void_invoice_payment` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `withdraw_release` | Catalog & pricing | ✓ | ✓ |  |  |  |  |  |
+| `write_off_invoice` | Orders & invoicing | ✓ |  |  |  |  |  |  |
 {/* end ops:roles */}
 
 ## Idempotency & retries [#idempotency]

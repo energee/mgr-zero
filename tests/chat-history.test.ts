@@ -105,7 +105,7 @@ describe("scoped composer history and provenance", () => {
     expect(restored.data).toMatchObject({ conversation: { id: conversationId, title: "Before role change" } });
   });
 
-  it.each(["admin", "sales", "warehouse", "brewer", "taproom"] as const)("keeps direct conversation RPCs available to current %s staff", async (role) => {
+  it.each(["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"] as const)("keeps direct conversation RPCs available to current %s staff", async (role) => {
     const staff = role === "admin" ? owner : await makeStaffCtx(breweryId, role);
     const created = await staff.db.rpc("create_chat_conversation", {
       p_brewery: breweryId, p_title: `${role} conversation`, p_request_id: randomUUID(),

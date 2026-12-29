@@ -2,7 +2,7 @@
 import { isPastDay } from "@/lib/date-format";
 
 export type OrderOption = string | { id: string; label: string };
-export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
+export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; whole?: "units" | "kegs"; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
 
 export type NewOrderViewModel = {
   customers: OrderOption[];

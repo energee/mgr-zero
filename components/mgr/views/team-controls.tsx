@@ -13,7 +13,8 @@ import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 const ROLE_DESCRIPTIONS: Record<StaffRole, string> = {
   admin: "Can use every staff screen and action, including Team and Settings.",
-  sales: "Can manage the catalog, customers, pricing, orders, invoices and compliance reports.",
+  sales: "Can manage orders, including confirming their own, edit existing customers, and manage the catalog, invoices and compliance reports. Can view prices but not change them.",
+  pricing_manager: "Can set prices and Square overrides, manage price groups, assign brands, create customers and change their sale channels.",
   warehouse: "Can pick, ship and deliver orders, run packaging, place purchase orders, and receive, count and transfer stock and kegs.",
   brewer: "Can manage recipes, batches, cellar work and packaging runs.",
   taproom: "Can change taproom taps, record taproom counts, view variance and set personal preferences.",
