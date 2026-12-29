@@ -60,6 +60,7 @@ it("explains missing and invalid shipment sources before submitting (#1385)", ()
   expect(wrongTotal).toHaveLength(1);
   expect(wrongTotal[0]).toEqual(expect.stringContaining("2"));
   expect(wrongTotal[0]).toEqual(expect.stringContaining("3"));
+  expect(needs([{ key: "bin:", qty: "0.1", toBinId: "" }, { key: "bin:", qty: "0.2", toBinId: "" }])[0]).toContain("(currently 0.3)");
   expect(needs([{ key: "bin:", qty: "1", toBinId: "" }, { key: "bin:", qty: "1", toBinId: "" }])).toHaveLength(1);
   expect(needs([{ key: "bin:", qty: "2", toBinId: "" }], true)).toHaveLength(1);
   expect(submitReason(needs([{ key: "bin:", qty: "2", toBinId: "destination" }], true))).toBeNull();

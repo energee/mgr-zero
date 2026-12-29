@@ -20,6 +20,7 @@ import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/s
 import { toCompleteTransferViewProps } from "@/lib/mgr/complete-transfer-view";
 import type { KegShortage } from "@/lib/mgr/keg-fleet-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 
 export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & { kind: string; to_location_id: string | null } };
 
@@ -67,7 +68,7 @@ export function shipmentSourceNeeds(lines: ShippingSnapshot["lines"], qtys: Reco
     if (transfer && rows.some(row => !row.toBinId)) missing.push(`a destination bin for ${name}`);
     if (rows.length && validQuantities) {
       const total = rows.reduce((sum, row) => sum + Number(row.qty), 0);
-      if (Math.abs(total - quantity) > 1e-9) missing.push(`source quantities totaling ${quantity} for ${name} (currently ${total})`);
+      if (Math.abs(total - quantity) > 1e-9) missing.push(`source quantities totaling ${quantity} for ${name} (currently ${fromTicks(toTicks(total))})`);
     }
     const keys = rows.map(row => row.key).filter(Boolean);
     if (new Set(keys).size !== keys.length) missing.push(`each bin and lot chosen only once for ${name}`);
