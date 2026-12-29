@@ -11,7 +11,7 @@ export function PortalAccountView({ model, breweryName, breweryPhone }: {
   return (
     <>
       {E.hd(model.customer)}
-      {E.fld("Brewery", <>{breweryName}{breweryPhone && E.call(breweryPhone)}</>)}
+      {E.fld("Brewery", <>{breweryName}{breweryPhone && <>.{E.call(breweryPhone)}</>}</>)}
       {model.shipTos.map((s) => (
         <div key={s.key} className="[&_[data-slot=item-description]]:line-clamp-none [&_[data-slot=item-description]]:wrap-anywhere">{E.row(s.title, s.detail)}</div>
       ))}

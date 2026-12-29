@@ -6,7 +6,7 @@ import { z } from "zod";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { breweryDate } from "@/lib/date-format";
 import { integrationFailureCause } from "@/lib/integration-failure";
-import { isoDate, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, Ctx } from "./registry";
+import { isoDate, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, Ctx } from "./registry";
 import type { QboOAuthClient } from "@/lib/qbo";
 import type { Database } from "@/lib/supabase/database";
 
@@ -330,8 +330,9 @@ defineQuery({
     const [row, brewery, question] = await Promise.all([
       unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
       unwrap(ctx.db.from("portal_brewery").select("name, customer_phone, timezone").eq("id", ctx.breweryId).single()),
-      latestOf<{ created_at: string }>(ctx.db.from("invoice_questions").select("created_at")
-        .eq("invoice_id", i.invoiceId).eq("customer_id", customerId), "created_at"),
+      unwrap(ctx.db.from("invoice_questions").select("created_at")
+        .eq("invoice_id", i.invoiceId).eq("customer_id", customerId)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.
     const { invoice_lines: lines, shipment_id: shipmentId, ...invoice } = row!;

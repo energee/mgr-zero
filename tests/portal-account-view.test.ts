@@ -42,7 +42,7 @@ describe("Account view", () => {
     const model = toPortalAccountViewProps({ ...portalAccountRidgeline, shipTos });
     const html = htmlOf(createElement(PortalAccountView, { model, breweryName: "Demo Brewing", breweryPhone: "6105550142" }));
     expect(html).toContain("123 Bridge St, Unit 8 · Phoenixville, PA 19460");
-    expect(html).toContain("Demo Brewing");
+    expect(html).toContain("Demo Brewing. Call ");
     expect(html).toContain('href="tel:6105550142"');
   });
 
