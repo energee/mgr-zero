@@ -47,16 +47,15 @@ export type PlanningSnapshot = {
   roles?: readonly StaffRole[];
   /** list_release_batches: planned batches a release can draw on. */
   batches?: ReleaseBatchRow[];
-  /** list_releases({ open: true }) for those batches, to mark a batch Released. */
+  /** All releases of those unpackaged batches; withdrawal frees a package. */
   releases?: ReleaseRow[];
   /** The brewery's release defaults, which prefill each batch's form. */
   releaseDefaults?: ReleaseDefaults;
 };
 
-/** A planned batch's release row: Released once every package it projects has
- *  an open release; until then Release for ordering (`form`, the unreleased
- *  packages) for admin and sales. */
-export type PlanningReleaseView = { key: string; title: string; detail: string; released: boolean; canRelease: boolean; form: ReleaseForm;
+/** A batch with every package taken reads Released, or Ordering closed when none
+ *  is open; otherwise admin and sales can release the remaining packages. */
+export type PlanningReleaseView = { key: string; title: string; detail: string; released: boolean; orderingClosed: boolean; canRelease: boolean; form: ReleaseForm;
   /** Ready before the brewery's today: the detail leads with overdue. */
   warning: boolean;
   /** The batch's page, live only for a role that can open Batches. */
@@ -170,10 +169,10 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
   const canRelease = !roles || hasAnyRole(roles, ["admin", "sales"]);
   // Batches is Brewer's: a role that cannot open it gets the title as plain text.
   const linkBatches = roles !== undefined && canOpen(roles, "/batches");
-  const releaseBatches = snapshot.batches && batchReleaseForms(snapshot.batches, snapshot.releases, snapshot.releaseDefaults).map(({ title, detail, released, ...form }) => {
+  const releaseBatches = snapshot.batches && batchReleaseForms(snapshot.batches, snapshot.today, snapshot.releases, snapshot.releaseDefaults).map(({ title, detail, released, orderingClosed, ...form }) => {
     const overdue = isPastDay(form.shipsFrom, snapshot.today);
     return {
-      key: form.key, title, detail: overdue ? `overdue · ${detail}` : detail, released, canRelease, form, warning: overdue,
+      key: form.key, title, detail: overdue ? `overdue · ${detail}` : detail, released, orderingClosed, canRelease, form, warning: overdue,
       href: linkBatches ? `/batches/${form.batchId}` : undefined,
     };
   });

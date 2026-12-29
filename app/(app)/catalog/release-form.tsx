@@ -1,7 +1,7 @@
 // app/(app)/catalog/release-form.tsx — live portal release sheets (admin and
 // sales). ReleaseForm is Release for ordering (release_sku) on a Planning or
 // Batches batch row, or Release on a Brand page SKU row; EditReleaseForm
-// (update_release) and WithdrawRelease (withdraw_release) act on an open
+// (update_release) and WithdrawRelease (withdraw_release) act on an unwithdrawn
 // release's row under its SKU on the Brand page.
 // The drawings are components/mgr/views/release.tsx.
 "use client";
@@ -43,14 +43,14 @@ export function ReleaseForm({ title, forms, triggerLabel = "Release for ordering
   );
 }
 
-export function EditReleaseForm({ release }: { release: ReleaseRow }) {
+export function EditReleaseForm({ release, today }: { release: ReleaseRow; today: string }) {
   // A release with a pool edits the batch's barrels too; its quantity is blank when the package has no limit of its own.
   const saved = { qty: release.qty == null ? "" : String(release.qty), ordersCloseOn: release.orders_close_on ?? "", wholesaleBbl: release.pool_bbl == null ? undefined : bbl(release.pool_bbl) };
   const [qty, setQty] = useState(saved.qty);
   const [ordersCloseOn, setOrdersCloseOn] = useState(saved.ordersCloseOn);
   const [wholesaleBbl, setWholesaleBbl] = useState(saved.wholesaleBbl);
   const reset = () => { setQty(saved.qty); setOrdersCloseOn(saved.ordersCloseOn); setWholesaleBbl(saved.wholesaleBbl); };
-  const command = updateReleaseCommand(release, qty, ordersCloseOn, wholesaleBbl);
+  const command = updateReleaseCommand(release, qty, ordersCloseOn, today, wholesaleBbl);
   // Releases of one batch share its pool, so an unanswered edit of one holds the others. The prefix keeps this
   // apart from Record brew day, which locks on the bare batch id.
   const sheet = useCommandForm(command.name, { build: () => command.input, reset, target: release.batch_id ? `batch-releases:${release.batch_id}` : release.id });

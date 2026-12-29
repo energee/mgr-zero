@@ -3,7 +3,7 @@
 // source (a planned batch, or for one SKU a pick of packaged stock and its
 // planned batches), then for a batch the barrels open to wholesale and a switch
 // per package, or for stock each SKU's quantity, and the ships-from and
-// order-by dates. EditReleaseView is the Edit release sheet an open release's
+// order-by dates. EditReleaseView is the Edit release sheet an unwithdrawn release's
 // row opens on the SKU list.
 "use client";
 

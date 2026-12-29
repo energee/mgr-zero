@@ -100,6 +100,14 @@ describe("sellsAsCommand", () => {
 
 describe("Sells as releases (portal releases)", () => {
   const open = { id: "r1", batch_id: null, batch_no: null, sku_id: "s-case", sku_name: "Case", qty: 10, ships_from: "2026-11-18", orders_close_on: null, withdrawn_at: null, ready_on: null, open: true, cancelled: false, confirmed: 2, preordered: 1, remaining: 7 };
+  it("keeps an expired batch release visible but omits withdrawn releases", () => {
+    const closed = { ...open, batch_id: "b9", batch_no: 9, open: false, orders_close_on: "2026-11-17" };
+    const model = toBrandSellsModel({ brand: brand(), formats, prices, channels, releases: [closed, { ...closed, id: "withdrawn", withdrawn_at: "2026-11-18T12:00:00Z" }] });
+    const releases = model.packages.find((row) => row.skuId === "s-case")!.releases;
+    expect(releases.map((row) => row.key)).toEqual(["r1"]);
+    expect(releases[0].detail).toMatch(/^Ordering closed · /);
+  });
+
   it("lists each open release under its SKU's row", () => {
     const model = toBrandSellsModel({ brand: brand(), formats, prices, channels, releases: [open, { ...open, id: "r2", batch_id: "b9", batch_no: 9 }] });
     expect(model.packages.find((p) => p.skuId === "s-case")?.releases).toEqual([

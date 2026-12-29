@@ -105,7 +105,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   function releaseActions(key: string) {
     const release = sells?.releases?.find((r: ReleaseRow) => r.id === key);
-    return release && canSell ? <><EditReleaseForm release={release} /><WithdrawRelease release={release} /></> : null;
+    return release && canSell ? <><EditReleaseForm release={release} today={today} /><WithdrawRelease release={release} /></> : null;
   }
   const controls = {
     name: set("name"), alias: set("alias"), style: set("style"), abv: set("abv"), category: set("category"), description: set("description"), hops: set("hops"),

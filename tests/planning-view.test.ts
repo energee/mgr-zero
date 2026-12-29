@@ -222,6 +222,18 @@ describe("Planning release rows (portal releases)", () => {
   const released: ReleaseRow = { id: "r1", batch_id: "b1", batch_no: 12, sku_id: "b1-keg", sku_name: "Stout · ⅙ bbl keg", qty: 40, ships_from: "2026-12-04", orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 40 };
   const snapshot = { requirements: [], batches: [batch("b1", 12), batch("b2", 13)], releases: [released] };
 
+  it("shows Ordering closed without a release action when every package has an expired release", () => {
+    const twoPackages = [batch("b1", 12), { ...batch("b1", 12), sku_id: "b1-case" }];
+    const closed = { ...released, open: false, orders_close_on: "2026-11-27" };
+    const model = toPlanningViewProps({ requirements: [], batches: twoPackages, releases: [closed, { ...closed, id: "r2", sku_id: "b1-case" }], today: "2026-11-28" });
+    expect(model.releaseBatches![0].form.lines).toEqual([]);
+    const html = htmlOf(createElement(PlanningView, { model }));
+    expect(html).toContain("Ordering closed");
+    expect(html).not.toContain("Release for ordering");
+    const reopened = toPlanningViewProps({ requirements: [], batches: twoPackages, releases: [released, { ...closed, id: "r2", sku_id: "b1-case" }] });
+    expect(htmlOf(createElement(PlanningView, { model: reopened }))).toContain("Released");
+  });
+
   it("lists each planned batch once and marks one with an open release Released", () => {
     const model = toPlanningViewProps(snapshot);
     expect(model.releaseBatches?.map((b) => [b.title, b.released])).toEqual([["B-0012 · Stout", true], ["B-0013 · Stout", false]]);

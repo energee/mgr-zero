@@ -5,7 +5,7 @@
 // batch's ready date) or packaged stock (a unit quantity, shipping from today).
 // It also says how one list_releases row reads, and builds the release_sku /
 // update_release payloads.
-import { formatDate } from "@/lib/date-format";
+import { formatDate, isPastDay } from "@/lib/date-format";
 import { batchLabel, batNo } from "./doc-no";
 import { plural } from "./plural";
 import { submitReason } from "./submit-reason";
@@ -38,17 +38,23 @@ export const SHARE_FLOOR_PCT = 5;
 /** Barrels as text: at most two decimals, none when whole. */
 export const bbl = (value: number) => String(Math.round(value * 100) / 100);
 
-/** A batch form's pool fields: the batch's pool when it has one, else the default percent of its planned barrels, and ordering closed the default days before ship. */
-const poolFields = (row: ReleaseBatchRow, defaults: ReleaseDefaults) => ({
-  // Rounded down to the cent of a barrel, so the default at 100% never reads above what is planned.
-  wholesaleBbl: bbl(row.wholesale_bbl ?? Math.floor(row.planned_bbl * defaults.openPct + 1e-9) / 100), plannedBbl: row.planned_bbl,
-  ordersCloseOn: shiftDays(row.needed_by, -defaults.orderByDays),
-});
+/** The batch's pool and suggested cutoff; a suggested date already past stays blank (no cutoff). */
+const poolFields = (row: ReleaseBatchRow, defaults: ReleaseDefaults, today: string | undefined) => {
+  const orderBy = shiftDays(row.needed_by, -defaults.orderByDays);
+  return {
+    // Rounded down to the cent of a barrel, so the default at 100% never reads above what is planned.
+    wholesaleBbl: bbl(row.wholesale_bbl ?? Math.floor(row.planned_bbl * defaults.openPct + 1e-9) / 100), plannedBbl: row.planned_bbl,
+    ordersCloseOn: isPastDay(orderBy, today) ? "" : orderBy,
+  };
+};
 
-/** A batch and SKU that already have an open release (`releases` are list_releases({ open: true })). */
+/** A batch package stays taken until withdrawal, even after its cutoff passes. */
 const releasedKey = (batchId: string | null, skuId: string) => `${batchId}:${skuId}`;
 
-/** An open release's row under its SKU (Brand page Sells as). */
+/** Staff keep expired batch releases reachable; only withdrawal frees their package. */
+export const unwithdrawnReleases = (releases: ReleaseRow[]) => releases.filter((row) => row.withdrawn_at === null);
+
+/** A release's row under its SKU (Brand page Sells as). */
 export const releaseRowView = (row: ReleaseRow) => ({
   key: row.id, title: `Release · ${row.batch_no ? `Batch ${row.batch_no}` : "Packaged stock"}`, detail: releaseDetail(row),
 });
@@ -61,46 +67,46 @@ export type ReleaseLine = { skuId: string; name: string; qty: string; include: b
 export type ReleaseForm = {
   key: string; batchId?: string; source: string; shipsFrom: string; ordersCloseOn: string; lines: ReleaseLine[];
   wholesaleBbl?: string; plannedBbl?: number;
+  /** The brewery's current day; absent only in the inert screen inventory. */
+  today?: string;
 };
 
 const batchSource = (row: ReleaseBatchRow) => `${batNo(row.batch_no)} · ready ${formatDate(row.needed_by)}`;
 const skuName = (row: ReleaseBatchRow) => row.skus?.name ?? row.sku_id;
 
-/** One batch's release form with how its row reads: `title` names the batch, `detail` is its Planning line,
- *  and `released` says every package of it already has an open release. */
-export type BatchReleaseForm = ReleaseForm & { title: string; detail: string; released: boolean };
+/** One batch's release form and Planning row. `released` means every package is taken;
+ *  `orderingClosed` means none of those releases is open to buyers. */
+export type BatchReleaseForm = ReleaseForm & { title: string; detail: string; released: boolean; orderingClosed: boolean };
 
-/** One form per planned batch, every package not yet released ticked, with the
- *  batch's pool; `released` once every one of them has an open release.
- *  title and detail are the batch's Planning row. */
-export function batchReleaseForms(rows: ReleaseBatchRow[], releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): BatchReleaseForm[] {
-  const released = new Set(releases.map((r) => releasedKey(r.batch_id, r.sku_id)));
+/** One form per planned batch, offering only packages without an unwithdrawn release. */
+export function batchReleaseForms(rows: ReleaseBatchRow[], today: string | undefined, releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): BatchReleaseForm[] {
+  const released = new Map(unwithdrawnReleases(releases).map((row) => [releasedKey(row.batch_id, row.sku_id), row.open]));
   return [...Map.groupBy(rows, (row) => row.batch_id).values()].map((batch) => {
     const unreleased = batch.filter((row) => !released.has(releasedKey(row.batch_id, row.sku_id)));
     return {
-    key: batch[0].batch_id,
-    batchId: batch[0].batch_id,
-    title: batchLabel(batch[0].batch_no, batch[0].skus?.brands?.name ?? null),
-    detail: [`ready ${formatDate(batch[0].needed_by)}`, `${bbl(batch[0].planned_bbl)} bbl`, plural(batch.length, "package"),
-      unreleased.length && unreleased.length < batch.length ? `${batch.length - unreleased.length} released` : undefined].filter(Boolean).join(" · "),
-    source: batchSource(batch[0]),
-    shipsFrom: batch[0].needed_by,
-    ...poolFields(batch[0], defaults),
-    released: unreleased.length === 0,
-    lines: unreleased.map((row) => ({ skuId: row.sku_id, name: skuName(row), qty: "", include: true })),
+      key: batch[0].batch_id, today,
+      batchId: batch[0].batch_id,
+      title: batchLabel(batch[0].batch_no, batch[0].skus?.brands?.name ?? null),
+      detail: [`ready ${formatDate(batch[0].needed_by)}`, `${bbl(batch[0].planned_bbl)} bbl`, plural(batch.length, "package"),
+        unreleased.length && unreleased.length < batch.length ? `${batch.length - unreleased.length} released` : undefined].filter(Boolean).join(" · "),
+      source: batchSource(batch[0]),
+      shipsFrom: batch[0].needed_by,
+      ...poolFields(batch[0], defaults, today),
+      released: unreleased.length === 0,
+      orderingClosed: unreleased.length === 0 && !batch.some((row) => released.get(releasedKey(row.batch_id, row.sku_id))),
+      lines: unreleased.map((row) => ({ skuId: row.sku_id, name: skuName(row), qty: "", include: true })),
     };
   });
 }
 
 /** The forms one SKU can release from: packaged stock (ships today, quantity
- *  typed) and each planned batch of its brand that has no open release of it
- *  yet (with the batch's pool). */
+ *  typed) and each planned batch with no unwithdrawn release of that package. */
 export function skuReleaseForms(sku: { id: string; name: string }, rows: ReleaseBatchRow[], today: string, releases: ReleaseRow[] = [], defaults: ReleaseDefaults = DEFAULTS): ReleaseForm[] {
-  const released = new Set(releases.map((r) => releasedKey(r.batch_id, r.sku_id)));
+  const released = new Set(unwithdrawnReleases(releases).map((r) => releasedKey(r.batch_id, r.sku_id)));
   return [
-    { key: "stock", source: "Packaged stock", shipsFrom: today, ordersCloseOn: "", lines: [{ skuId: sku.id, name: sku.name, qty: "", include: true }] },
+    { key: "stock", today, source: "Packaged stock", shipsFrom: today, ordersCloseOn: "", lines: [{ skuId: sku.id, name: sku.name, qty: "", include: true }] },
     ...rows.filter((row) => row.sku_id === sku.id && !released.has(releasedKey(row.batch_id, sku.id))).map((row) => ({
-      key: row.batch_id, batchId: row.batch_id, source: batchSource(row), shipsFrom: row.needed_by, ...poolFields(row, defaults),
+      key: row.batch_id, today, batchId: row.batch_id, source: batchSource(row), shipsFrom: row.needed_by, ...poolFields(row, defaults, today),
       lines: [{ skuId: sku.id, name: sku.name, qty: "", include: true }],
     })),
   ];
@@ -135,14 +141,16 @@ export function releaseCommand(form: ReleaseForm) {
       ...(batch ? poolProblems(form.wholesaleBbl ?? "", form.plannedBbl) : []),
       ...(!batch && ticked.some((line) => !wholeUnits(line.qty)) ? [WHOLE] : []),
       ...(form.shipsFrom ? [] : ["a ships-from date"]),
+      ...(isPastDay(form.ordersCloseOn, form.today) ? ["an order-by date of today or later"] : []),
     ]),
   };
 }
 
 /** update_release for a new quantity and order-by date (blank clears it). On a
  *  release with a pool the quantity is the package's own limit and may be blank
- *  (none), and `wholesaleBbl` changes the batch's pool when it differs. */
-export function updateReleaseCommand(row: ReleaseRow, qty: string, ordersCloseOn: string, wholesaleBbl?: string) {
+ *  (none), and `wholesaleBbl` changes the batch's pool when it differs.
+ *  A changed cutoff must not be past; an unchanged expired date permits pool corrections. */
+export function updateReleaseCommand(row: ReleaseRow, qty: string, ordersCloseOn: string, today: string, wholesaleBbl?: string) {
   const pooled = row.pool_bbl != null;
   const noLimit = pooled && qty.trim() === "";
   const validQty = wholeUnits(qty);
@@ -154,6 +162,7 @@ export function updateReleaseCommand(row: ReleaseRow, qty: string, ordersCloseOn
       ...(noLimit || validQty ? [] : [WHOLE]),
       ...(!noLimit && validQty && Number(qty) < row.confirmed ? [`a quantity of at least ${row.confirmed} already confirmed`] : []),
       ...(poolChanged ? poolProblems(wholesaleBbl, row.planned_bbl) : []),
+      ...(ordersCloseOn !== (row.orders_close_on ?? "") && isPastDay(ordersCloseOn, today) ? ["an order-by date of today or later"] : []),
     ]),
   };
 }
