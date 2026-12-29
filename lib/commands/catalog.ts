@@ -108,12 +108,12 @@ defineCommand({
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. A composed format counts units_per_case from its contents: send that value back as unitsPerCase. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
-    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
+    unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
       if (message) issue.addIssue({ code: "custom", message });
