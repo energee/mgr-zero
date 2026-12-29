@@ -124,3 +124,17 @@ it("changes a plan's barrels with its date, and not while the batch has a releas
   // Its unchanged barrels do not stop a new date.
   expect(await runCommand("reschedule_batch", input, ctx)).toMatchObject({ planned_on: "2026-10-03" });
 });
+
+it("drops a withdrawn release's wholesale pool when the planned barrels change (#2729)", async () => {
+  const batch = await scheduleBatch();
+  const pool = async () => (await admin.from("batches").select("wholesale_bbl").eq("id", batch.id).single().throwOnError()).data!.wholesale_bbl;
+  const release = (input: object) => runCommand("release_sku", { batchId: batch.id, shipsFrom: "2026-11-01", ...input }, owner) as Promise<{ releases: { id: string }[] }>;
+  const { releases } = await release({ wholesaleBbl: 8, lines: [{ skuId: catalog.skuId }] });
+  await runCommand("withdraw_release", { releaseId: releases[0].id }, owner);
+  await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2026-10-04", plannedBbl: 10 }, ctx);
+  expect(await pool()).toBe(8);
+  await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2026-10-04", plannedBbl: 6 }, ctx);
+  expect(await pool()).toBeNull();
+  // Without a pool a release must state its own quantity: it no longer opens 8 bbl of 6.
+  await expect(release({ lines: [{ skuId: catalog.skuId }] })).rejects.toThrow("release quantities must be positive whole units");
+});

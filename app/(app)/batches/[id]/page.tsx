@@ -146,9 +146,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     const version = plan.plan.version;
     const unscaledWater = !version?.batch_bbl && Boolean(plan.plan.waterAdditions?.length || version?.mash_water_gal || version?.sparge_water_gal || version?.pre_boil_bbl);
     const identity = <>{brand}{recipePick ?? E.fld("Recipe", planRecipe(plan.plan) ?? "No recipe")}</>;
-    // One component for both tabs: a tab switch then keeps what was typed on each. Another recipe has other lines, so
-    // it starts Prep afresh; Brew day's entries come back from the browser tab.
-    return <PlannedBatchForms key={batch.recipe_version_id} tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={identity} prep={shared} brewDay={{
+    // One component for both tabs: a tab switch then keeps what was typed on each.
+    return <PlannedBatchForms tab={openBrewTab(tab, plan.pulls.length > 0)} batchId={batch.id} tabHrefs={tabHrefs} planActions={planActions} brand={identity} prep={shared} brewDay={{
       ...shared, ingredients: [...shared.ingredients, ...water.rows], targets: brewTargets(plan.plan, plannedBbl), waterAdditions: water.reminders, unscaledWater, process: {}, initialBbl: String(plannedBbl), brewedOn: today,
       startingGravity: { text: "", unit: gravityUnit.effective },
     }} />;

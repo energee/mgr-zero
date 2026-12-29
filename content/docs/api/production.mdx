@@ -46,7 +46,8 @@ brewed, completed or cancelled batch. A planned batch cannot take a recipe that 
 a planned batch's recipe changes, its saved Prep pulls are deleted.
 
 `reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
-batch has a release that is not withdrawn.
+batch has a release that is not withdrawn. New barrels clear the batch's `wholesale_bbl`, so the next
+`release_sku` must send `wholesaleBbl` or a quantity for each line.
 
 ### Brew days
 

@@ -34,10 +34,11 @@ export function PlanActions({ plannedOn, plannedBbl, busy = false, error, onResc
   const isBatch = plannedBbl !== undefined;
   const bblError = isBatch ? plannedBarrelsError(bbl) : undefined;
   const newBbl = isBatch && Number(bbl) !== plannedBbl ? Number(bbl) : undefined;
-  const unchanged = !date || (date === plannedOn && newBbl === undefined);
+  const unchanged = date === plannedOn && newBbl === undefined;
   const needs = [
+    ...(!date ? ["a planned date"] : []),
     ...(bblError ? ["planned barrels above zero"] : []),
-    ...(!bblError && unchanged ? [isBatch ? "a different planned date or barrels" : "a different planned date"] : []),
+    ...(date && !bblError && unchanged ? [isBatch ? "a different planned date or barrels" : "a different planned date"] : []),
   ];
   return <section className="flex flex-col gap-3" aria-label="Change plan">
     {E.ttl("Change plan")}

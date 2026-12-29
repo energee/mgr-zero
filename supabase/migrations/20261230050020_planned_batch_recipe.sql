@@ -2,7 +2,8 @@
 -- can change (#2729).
 --   * set_batch_recipe also takes an unbrewed batch. A changed recipe drops that
 --     batch's Prep pulls. Otherwise as in 20261215052200_recipe_base.sql.
---   * reschedule_batch takes optional planned barrels. Otherwise as in
+--   * reschedule_batch takes optional planned barrels, and new ones clear the
+--     batch's wholesale pool. Otherwise as in
 --     20260928220000_unstarted_plans_efficiency.sql.
 create or replace function public.set_batch_recipe(p_brewery uuid, p_batch uuid, p_recipe_version uuid, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -61,7 +62,9 @@ begin
     select 1 from public.releases where brewery_id = p_brewery and batch_id = p_batch and withdrawn_at is null) then
     raise exception 'this batch has a release; withdraw it before changing the planned barrels';
   end if;
-  update public.batches set planned_on = p_planned_on, planned_bbl = coalesce(p_planned_bbl, planned_bbl)
+  -- A withdrawn release leaves its pool on the batch, where the next release would take it unchecked.
+  update public.batches set planned_on = p_planned_on, planned_bbl = coalesce(p_planned_bbl, planned_bbl),
+    wholesale_bbl = case when p_planned_bbl <> planned_bbl then null else wholesale_bbl end
     where brewery_id = p_brewery and id = p_batch returning * into v_row;
   return private.complete_command_request(p_request_id, to_jsonb(v_row));
 end $$;

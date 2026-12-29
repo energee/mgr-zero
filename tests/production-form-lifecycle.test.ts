@@ -7,7 +7,7 @@ import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-fo
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
-import { CancelRun } from "@/app/(app)/plan-actions";
+import { CancelRun, ChangePlan } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
@@ -435,6 +435,13 @@ it("saves a reading only from its buttons: Enter in a box does nothing (#2736)",
   expect(press("Enter", "BUTTON")).toBe(false);
   expect(press("Enter", "SUMMARY")).toBe(false);
   expect(press("Tab", "INPUT")).toBe(false);
+});
+
+it("starts Change plan afresh when the plan changed elsewhere, so old barrels are not sent back (#2729)", () => {
+  const key = (plannedOn: string, plannedBbl: number) => render(() => ChangePlan({ kind: "batch", id: "b1", plannedOn, plannedBbl })).key;
+  expect(key("2026-12-15", 9)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-16", 6)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-15", 6)).toBe(key("2026-12-15", 6));
 });
 
 it("withholds a reading dated before the tank took the beer (#2735)", () => {

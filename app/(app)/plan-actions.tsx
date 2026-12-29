@@ -16,7 +16,8 @@ const COMMANDS = {
 export function ChangePlan({ kind, id, plannedOn, plannedBbl }: { kind: keyof typeof COMMANDS; id: string; plannedOn: string; plannedBbl?: number }) {
   const { busy, error, run } = useCommandAction();
   const { reschedule, cancel, idKey } = COMMANDS[kind];
-  return <PlanActions plannedOn={plannedOn} plannedBbl={plannedBbl} busy={busy} error={error}
+  // The plan in the key: when it changes, here or elsewhere, the fields start from the new one, so an old value is never sent back.
+  return <PlanActions key={`${plannedOn}:${plannedBbl}`} plannedOn={plannedOn} plannedBbl={plannedBbl} busy={busy} error={error}
     onReschedule={(date, bbl) => { void run(reschedule, { [idKey]: id, plannedOn: date, ...(bbl !== undefined && { plannedBbl: bbl }) },
       () => toast.success(bbl === undefined ? `Rescheduled to ${formatDate(date)}` : `Planned for ${formatDate(date)} · ${bbl} bbl`)); }}
     onCancel={() => run(cancel, { [idKey]: id })} />;
