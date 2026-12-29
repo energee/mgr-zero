@@ -1,5 +1,5 @@
-// lib/mgr/catalog-view.ts — view-model for Catalog. list_brands plus
-// list_price_groups paint the brand table and the Price groups row;
+// lib/mgr/catalog-view.ts — list_brands and list_price_groups supply Catalog.
+// Where permitted, list_channel_prices supplies package price coverage.
 // toCatalogScopes builds the Sort and Category picks above the table.
 import type { ListScope } from "@/components/mgr/list-controls";
 import type { Approval } from "@/lib/commands/compliance";

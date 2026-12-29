@@ -567,7 +567,7 @@ describe("Brand view", () => {
     const missing = { ...sells, prices: sells.prices.filter(p => p.format_id !== first!.format_id) };
     const model = toBrandViewProps({ ...brandHazy, sells: missing });
     expect(model.badges).toContainEqual({ key: "unpriced", label: "1 of 3 packages unpriced", tone: "w", href: "#sells-as" });
-    const links = (linkRows: boolean) => htmlOf(createElement(BrandView, { model, linkRows })).match(/href="\/pricing"[^>]*>Unpriced</g) ?? [];
+    const links = (linkRows: boolean) => htmlOf(createElement(BrandView, { model, linkRows, pricingHref: "/pricing" })).match(/href="\/pricing"[^>]*>Unpriced</g) ?? [];
     expect(links(true)).toHaveLength(1);
     expect(links(false)).toHaveLength(0);
     const paused = toBrandViewProps({ ...brandHazy, sells: missing, brand: { ...brandHazy.brand,

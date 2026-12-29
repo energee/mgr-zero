@@ -7,8 +7,9 @@
 // brand sells it: an active SKU), then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
-// badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
-// count. Until its first save, a new brand's right column is one note.
+// badges show COLA, price group, category, SKU count and missing package prices.
+// Missing COLA jumps to Compliance; missing prices jump to Sells as.
+// Until its first save, a new brand's right column is one note.
 // A switched-on SKU also offers Release (portal releases), and each of its
 // open releases is a row under it with Edit and Withdraw. Under Sells as, a
 // Labels row gives the beer's label stock and opens it on Materials, or says
@@ -176,7 +177,7 @@ export function BrandView({
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
               {model.sells.packages.map((row) => {
                 const missing = row.on && row.prices === "Unpriced";
-                const price = missing && linkRows ? E.link(row.prices, model.sells.priceGroupHref) : row.prices;
+                const price = missing && linkRows ? E.link(row.prices, pricingHref) : row.prices;
                 return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}

@@ -27,7 +27,7 @@ export type BrandViewModel = {
   title: string;
   /** Unsaved: no SKUs or compliance can hang off it yet. */
   isNew: boolean;
-  /** Missing COLA, price group (or Unpriced), category, active SKU count; none on a new brand. */
+  /** COLA, price group, category, active SKU count and any unpriced packages; none on a new brand. */
   badges: BrandBadge[];
   name: string;
   /** Informal name, such as a series number, shown to staff and to portal buyers; "" when none. */
