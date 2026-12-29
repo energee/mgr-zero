@@ -14,6 +14,12 @@ export function newShipmentSource(quantity: number, rows: ShipmentAllocation[]):
   return { key: "", qty: String(Math.max(0, Number(remaining.toFixed(2)))), toBinId: "" };
 }
 
+/** Only a complete single source starts collapsed; editing never closes its row. */
+function completeSourceLabel(line: ShipmentSourceLine, rows: ShipmentAllocation[], requiresDestination: boolean): string | undefined {
+  if (rows.length !== 1 || Number(rows[0].qty) !== line.qty || (requiresDestination && !rows[0].toBinId)) return undefined;
+  return line.options.find(option => option.key === rows[0].key)?.label;
+}
+
 export function ShipmentSourcesView({ lines, allocations, onChange, destinationBins = [], requiresDestination = false, disabled = false }: {
   lines: ShipmentSourceLine[]; allocations?: ShipmentAllocations;
   onChange?: (value: ShipmentAllocations) => void;
@@ -21,6 +27,9 @@ export function ShipmentSourcesView({ lines, allocations, onChange, destinationB
 }) {
   const [internal, setInternal] = useState<ShipmentAllocations>(allocations ?? {});
   const current = onChange ? allocations ?? {} : internal;
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => Object.fromEntries(
+    lines.map(line => [line.key, !completeSourceLabel(line, current[line.key] ?? [], requiresDestination)]),
+  ));
   const change = (value: ShipmentAllocations) => { setInternal(value); onChange?.(value); };
   const patch = (key: string, index: number, update: Partial<ShipmentAllocation>) =>
     change({ ...current, [key]: current[key].map((row, i) => i === index ? { ...row, ...update } : row) });
@@ -29,10 +38,12 @@ export function ShipmentSourcesView({ lines, allocations, onChange, destinationB
     {E.fld("Source quantities", "Every source sums to its shipped line")}
     {lines.filter(line => line.qty > 0).map(line => {
       const rows = current[line.key] ?? [];
-      const source = rows.length === 1 ? line.options.find(option => option.key === rows[0].key) : undefined;
-      const complete = Boolean(source && Number(rows[0].qty) === line.qty && (!requiresDestination || rows[0].toBinId));
-      return <details key={line.key} open={!complete} className="py-2">
-        <summary className="min-h-6 cursor-pointer text-sm font-medium pointer-coarse:min-h-12">{line.name}{complete && source && ` · ${source.label}`}</summary>
+      const sourceLabel = completeSourceLabel(line, rows, requiresDestination);
+      return <details key={line.key} open={expanded[line.key] ?? true} onToggle={event => {
+        const open = event.currentTarget.open;
+        setExpanded(previous => ({ ...previous, [line.key]: open }));
+      }} className="py-2">
+        <summary className="min-h-6 cursor-pointer text-sm font-medium pointer-coarse:min-h-12">{line.name}{sourceLabel && ` · ${sourceLabel}`}</summary>
         <div className="flex flex-col gap-2 pt-2">
           {rows.map((row, index) => <div key={index} className="flex flex-col gap-2">
             {E.pick("Source " + (index + 1), row.key, [{ value: "", label: "Choose bin and lot" }, ...(line.options.map(option => ({ value: option.key, label: option.label })))], { onChange: (nextValue: string) => patch(line.key, index, { key: nextValue }), required: true, "aria-label": `${line.name} source ${index + 1}` })}

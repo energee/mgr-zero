@@ -77,6 +77,12 @@ it("names held-back beer on the immediate and reopened confirmation, but not a f
   expect(transfer.tone).toBe("w");
 });
 
+it("keeps fractional staged quantities exact on Shipped and Complete transfer", () => {
+  const fractional = [{ ...lines[0], qty_ordered: 1, qty_picked: 0.3, qty_shipped: 0.1 }];
+  expect(toShipmentDoneViewProps({ order, lines: fractional, invoice: null }).restockNote).toBe("Put back 0.2 Exact can SKU. Picked but not shipped.");
+  expect(toCompleteTransferViewProps({ order, lines: fractional, locations: [] }).lines[0].detail).toBe("0.1 / 0.3 · 0.2 to put back");
+});
+
 it.each([
   [["warehouse"], false],
   [["admin"], true],

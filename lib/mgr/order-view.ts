@@ -11,7 +11,7 @@ import { shipToLine } from "./ship-to-view";
 import { orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
 import { canReorderRefused, orderNeedsRepick } from "./fulfillment-workflow";
 import { formatDate, formatDateTime } from "@/lib/date-format";
-import { stagedQty } from "./put-back-view";
+import { putBackNote, stagedQty } from "./put-back-view";
 import type { OrderCogs } from "@/lib/commands/orders";
 import type { PriceSummaryModel } from "@/components/mgr/views/price-summary";
 import { plural } from "./plural";
@@ -279,8 +279,7 @@ function restockNoteFor(order: OrderSnapshot["order"], lines: OrderSnapshot["lin
     const extra = stagedQty(order.status, l);
     return extra > 0 ? [`${extra} ${lineLabel(l.skus).name}`] : [];
   });
-  if (!bits.length) return "Picked beer still needs putting back.";
-  return `Put back ${bits.join(", ")}. Picked but not shipped.`;
+  return putBackNote(bits);
 }
 
 /** Cost, then margin; with uncosted units the margin is withheld and the gap named, so a partial cost never reads as a full one.

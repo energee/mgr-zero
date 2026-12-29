@@ -12,7 +12,7 @@ vi.mock("react", async importOriginal => ({
   useState: (initial: unknown) => {
     const slot = harness.next++;
     if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
-    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = value; }];
+    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
@@ -22,7 +22,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ b
 
 import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
 import type { ShipSources } from "@/lib/commands/orders";
-import type { ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+import { ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 
 const key = "mgr:ship:actor:brewery:order";
 const line = { id: "a", sku_id: "sku", qty_ordered: 6, qty_picked: 6, qty_shipped: null, skus: { name: "Hazy IPA case" } };
@@ -66,6 +66,32 @@ beforeEach(() => {
   harness.setError.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
+});
+
+it("keeps a source row open when its missing details become complete", () => {
+  const sourceLine = { key: "a", name: "Hazy IPA case", qty: 6, options: [{ key: "bin:one", label: "Cold · 10 available" }] };
+  const drawSources = (rows: ShipmentAllocations["a"], requiresDestination = false) => {
+    harness.next = 0;
+    const view = ShipmentSourcesView({ lines: [sourceLine], allocations: { a: rows }, onChange: () => {}, requiresDestination }) as ReactElement<{ children: [ReactNode, ReactNode, ReactElement<{ open: boolean; onToggle: (event: { currentTarget: { open: boolean } }) => void }>[]] }>;
+    return view.props.children[2][0].props;
+  };
+  harness.slots = [];
+  expect(drawSources([]).open).toBe(true);
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "" }]).open).toBe(true);
+
+  harness.slots = [];
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "" }], true).open).toBe(true);
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "dest" }], true).open).toBe(true);
+
+  harness.slots = [];
+  const complete = [{ key: "bin:one", qty: "6", toBinId: "" }];
+  const closed = drawSources(complete);
+  expect(closed.open).toBe(false);
+  closed.onToggle({ currentTarget: { open: true } });
+  expect(drawSources([{ ...complete[0], qty: "" }]).open).toBe(true);
+  expect(drawSources(complete).open).toBe(true);
+  drawSources(complete).onToggle({ currentTarget: { open: false } });
+  expect(drawSources(complete).open).toBe(false);
 });
 
 it.each(["wholesale", "taproom_transfer"])("keeps a single source in step with the %s quantity, but leaves split sources alone", kind => {

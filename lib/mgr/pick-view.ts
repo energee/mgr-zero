@@ -31,7 +31,7 @@ export type PickViewModel = {
   backTo: string;
   backHref?: string;
   title: string;
-  /** Who the pick is for, when it ships, and whether the customer collects it, under the title. */
+  /** Customer, ship-to town and state (or pickup), and requested ship day, under the title. */
   subtitle: string;
   /** The order's note, typed by staff or the buyer. */
   note?: string;
