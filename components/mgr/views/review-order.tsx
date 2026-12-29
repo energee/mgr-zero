@@ -20,7 +20,7 @@ export function ReviewOrderFooter({ label, onBack, onPlace, disabled = false, su
   </>;
 }
 
-/** `onChangeDetails` opens Delivery details: the PO, like the ship-to and date, is frozen in the quote, so changing it leaves Review. */
+/** `onChangeDetails` opens Delivery details; the caller replaces the frozen quote before returning to Review. */
 export function ReviewOrderView({ model, onQuantity, onChangeDetails, messages, locked = false }: {
   model: ReviewOrderViewModel; onQuantity?: (id: string, value: string) => void;
   onChangeDetails?: () => void; messages?: ReactNode; locked?: boolean;
@@ -50,7 +50,6 @@ export function ReviewOrderView({ model, onQuantity, onChangeDetails, messages, 
         {E.fld("Items subtotal", model.subtotal)}
         {model.deposits.map(deposit => <Fragment key={deposit.key}>{E.fld(deposit.name, `${deposit.detail} · ${deposit.amount}`)}</Fragment>)}
         {model.oneWayFees.map(fee => <Fragment key={fee.key}>{E.fld(fee.name, `${fee.detail} · ${fee.amount}`)}</Fragment>)}
-        {E.fld("Keg deposit", model.depositAmount)}
         {E.fld("Before tax", model.amountBeforeTax)}
         {E.fld("Tax", model.tax)}
         {model.estimatedTotal && E.fld("Estimated total", model.estimatedTotal)}

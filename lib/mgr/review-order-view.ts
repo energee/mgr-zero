@@ -29,7 +29,6 @@ export type ReviewOrderLineView = {
 
 export type ReviewOrderViewModel = {
   lines: ReviewOrderLineView[];
-  depositAmount: string;
   subtotal: string;
   amountBeforeTax: string;
   tax: string;
@@ -65,7 +64,6 @@ export function toQuotedReviewOrderViewProps(quote: PortalQuote, fields: { poNum
     })),
     deposits: quote.deposits.map((deposit, index) => ({ key: String(index), name: `${deposit.name} deposit`, detail: `Quantity ${deposit.qty} at ${money(deposit.unitPriceCents)}`, amount: money(deposit.amountCents) })),
     oneWayFees: (quote.oneWayFees ?? []).map((fee, index) => ({ key: String(index), name: "One-way keg fee", detail: `${fee.name} · quantity ${fee.qty} at ${money(fee.unitPriceCents)}`, amount: money(fee.amountCents) })),
-    depositAmount: money(quote.depositCents),
     subtotal: money(quote.subtotalCents),
     amountBeforeTax: money(quote.amountBeforeTaxCents),
     tax: calculated && quote.taxCents != null ? money(quote.taxCents) : "Tax pending",

@@ -117,8 +117,8 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [review, setReview] = useState(false);
-  // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Only delivery edits opened by Review return to a fresh quote when the sheet closes.
+  const [detailsFrom, setDetailsFrom] = useState<"shop" | "review" | null>(null);
   // One quote per order the cart becomes (shipGroups), in ship order.
   const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
@@ -296,7 +296,13 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
     : reviews?.[0].model.placeVerb ?? "";
   const placingLabel = splitTotals ? "Placing orders…" : "Placing order…";
   return <>
-    <ShopView model={shopModel} section={section} sharedCart={keepWorking} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
+    <ShopView model={shopModel} section={section} sharedCart={keepWorking} details={{
+      open: detailsFrom !== null,
+      onOpenChange: open => {
+        setDetailsFrom(open ? "shop" : null);
+        if (!open && detailsFrom === "review") void openReview();
+      },
+    }}
       brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),
@@ -334,7 +340,7 @@ function ReadyCart({ items, shipTos, scope, initial, fulfillmentSource, today, b
         {reviews.length > 1 ? E.group(title) : null}
         <ReviewOrderView model={model} locked={locked}
           onQuantity={(id, value) => { setQty(prev => ({ ...prev, [id]: value })); backToEdit(); }}
-          onChangeDetails={() => { backToEdit(); setDetailsOpen(true); }} messages={index === reviews.length - 1 ? feedback : undefined} />
+          onChangeDetails={() => { backToEdit(); setDetailsFrom("review"); }} messages={index === reviews.length - 1 ? feedback : undefined} />
       </Fragment>)}
       {splitTotals ? <section aria-label="Combined order totals" className="flex flex-col border-t py-3">
         {E.group(`Total for ${splitTotals.count} orders`)}
