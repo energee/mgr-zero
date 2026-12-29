@@ -38,7 +38,7 @@ describe("vendors, materials, contracts", () => {
     expect(renamed).toMatchObject({ name: "Fictional Hops Cooperative", payment_terms: "net15" });
 
     const citra = (await runCommand("upsert_material", {
-      name: "Citra", category: "hop", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 44, lotTracked: true, defaultVendorId: vendor.id,
+      name: "Citra", category: "hop", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 44, packName: "box", lotTracked: true, defaultVendorId: vendor.id,
     }, ctx)) as { id: string; default_vendor_id: string; purchase_uom_factor: number };
     expect(citra.default_vendor_id).toBe(vendor.id);
 
@@ -52,7 +52,7 @@ describe("vendors, materials, contracts", () => {
     }[];
     expect(vendors.map((v) => v.name)).toEqual(["Fictional Hops Cooperative"]);
     expect(vendors[0].contracts).toEqual([{
-      id: contract.id, vendor_id: vendor.id, material_id: citra.id, material_name: "Citra", purchase_uom: "each", contract_no: "Citra 2026", unit_cost_cents: 1250,
+      id: contract.id, vendor_id: vendor.id, material_id: citra.id, material_name: "Citra", purchase_uom: "each", pack_name: "box", contract_no: "Citra 2026", unit_cost_cents: 1250,
       starts_on: null, ends_on: null, qty_committed: 400, qty_received: 0, qty_on_order: 0, qty_available: 400,
     }]);
 

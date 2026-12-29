@@ -19,6 +19,7 @@ import { ContractForm, type Contract } from "./contract-form";
 import { ListControls } from "@/components/mgr/list-controls";
 import { listParams, searchQuery } from "@/lib/mgr/list-params";
 import { navTitle } from "@/lib/mgr/nav";
+import type { PackName } from "@/lib/mgr/enums";
 
 export const metadata = { title: navTitle("/vendors") };
 
@@ -28,7 +29,7 @@ type VendorRow = Vendor & {
   observed: Observed[];
   contracts: (Contract & { qty_received: number; qty_on_order: number; qty_available: number })[];
 };
-type Material = { id: string; name: string; purchase_uom: string };
+type Material = { id: string; name: string; purchase_uom: string; pack_name: PackName | null };
 
 const vendorsParams = z.object({ q: searchQuery });
 

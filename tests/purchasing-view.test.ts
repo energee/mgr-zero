@@ -876,6 +876,11 @@ describe("Vendors", () => {
     expect(contractRowView({ ...c, contract_no: null, material_name: null, qty_available: 0 }, "Fictional Hop Supply")).toMatchObject({ title: "Fictional Hop Supply · contract", warning: true });
   });
 
+  it("names contract balances and unit price by the purchase pack word", () => {
+    const row = contractRowView({ id: "boxes", material_name: "Citra", contract_no: "HOP-10", purchase_uom: "each", pack_name: "box", unit_cost_cents: 63800, qty_committed: 10, qty_received: 2, qty_on_order: 3, qty_available: 5 });
+    expect(row.detail).toBe("10 boxes committed · 2 boxes received · 3 boxes on order · 5 boxes available · $638.00/box");
+  });
+
   it("ContractsView draws no Edit for a row without a verb", () => {
     const model = toContractsViewProps({ rows: [{ key: "c", title: "Citra", detail: "1 committed" }] });
     const html = htmlOf(createElement(ContractsView, { model, header: E.group("Contracts") }));

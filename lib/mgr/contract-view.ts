@@ -2,6 +2,8 @@
 import { poLineErrors } from "@/lib/mgr/new-po-view";
 import { numberNotationError } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import type { PackName } from "./enums";
+import { unitWord } from "./pack-qty";
 
 export type ContractViewModel = {
   vendorId: string;
@@ -30,6 +32,18 @@ export function contractMaterialOptions(
   return options;
 }
 
+/** The chosen material's purchase unit, including a saved inactive material.
+ * A different selection must never inherit that saved material's unit. */
+export function contractPurchaseUnit(
+  materialId: string,
+  materials: readonly { id: string; purchase_uom?: string | null; pack_name?: PackName | null }[],
+  contract?: { material_id: string; purchase_uom?: string | null; pack_name?: PackName | null },
+): string | undefined {
+  const material = materials.find(material => material.id === materialId)
+    ?? (materialId === contract?.material_id ? contract : undefined);
+  return material?.purchase_uom ? unitWord(material.purchase_uom, material.pack_name) : undefined;
+}
+
 /** Keep an existing contract's vendor; a new contract can choose the sole available vendor. */
 export function initialContractVendor(contract: { vendor_id: string } | undefined, vendors: readonly { id: string }[]): string {
   if (contract) return contract.vendor_id;
@@ -43,9 +57,9 @@ export function initialContractVendor(contract: { vendor_id: string } | undefine
  * base unit (#465). A new contract (undefined) shows blanks.
  */
 export function contractBalanceFields(
-  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string | null } | undefined,
+  contract: { qty_received?: number; qty_on_order?: number; qty_available?: number; purchase_uom?: string | null; pack_name?: PackName | null } | undefined,
 ): Pick<ContractViewModel, "received" | "onOrder" | "available"> {
-  const unit = contract?.purchase_uom ? ` ${contract.purchase_uom}` : "";
+  const unit = contract?.purchase_uom ? ` ${unitWord(contract.purchase_uom, contract.pack_name)}` : "";
   return {
     received: contract?.qty_received == null ? "" : `${contract.qty_received}${unit} · read-only`,
     onOrder: contract?.qty_on_order == null ? "" : `${contract.qty_on_order}${unit} · read-only`,

@@ -111,7 +111,7 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
   const packed = inPacks && countsInPacks(material);
   const counted = baseQty(material, qty, packed);
   const noun = packNoun(material.packName ?? null);
-  const unit = unitWord(material.uom, material.packName);
+  const unit = countsInPacks(material) ? material.uom : unitWord(material.uom, material.packName);
   const status = qty === "" ? ""
     : ` · variance ${figure(counted - system, "exceptZero")} ${unit} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
   const comesTo = packed && qty !== "" ? `${plural(Number(qty), material.packName ?? "pack", noun)} = ${figure(counted)} ${material.uom} · ` : "";

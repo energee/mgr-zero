@@ -51,6 +51,15 @@ describe("counting in packs", () => {
     expect(countLineView(bottled, "3", 3, null).units).toEqual(["bottles"]);
     expect(countLines([bottled], { kief: "3" })).toEqual([{ materialId: "kief", qty: 3 }]);
   });
+  it("keeps system and variance in each when packs have a sold-by word", () => {
+    const labels = { id: "labels", name: "Labels", uom: "each", packSize: 1000, packName: "box" as const };
+    expect(countLineView(labels, "", 4000, null).preview).toBe("system 4,000 each");
+    const packed = countLineView(labels, "3", 4000, null, true);
+    expect(packed.units).toEqual(["each", "boxes"]);
+    expect(packed.preview).toBe("3 boxes = 3,000 each · system 4,000 each · variance -1,000 each · preview before recording");
+    expect(countLineView(labels, "3000", 4000, null).preview).toBe("system 4,000 each · variance -1,000 each · preview before recording");
+  });
+
   it("sends a count typed in packs as base units", () => {
     expect(countLines([kief, cans], { kief: "3", cans: "3" }, { kief: true })).toEqual([{ materialId: "kief", qty: 780 }, { materialId: "cans", qty: 3 }]);
     expect(countLines([kief], { kief: "0.5" }, { kief: true })).toEqual([{ materialId: "kief", qty: 130 }]);
