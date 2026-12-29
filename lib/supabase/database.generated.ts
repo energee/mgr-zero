@@ -6003,6 +6003,9 @@ isOneToOne: false
 "list_compliance_active_months":
 { Args: { "p_brewery": string,"p_end": string,"p_start": string }; Returns: (string)[]
                            },
+"list_compliance_transactions":
+{ Args: { "p_brewery": string,"p_end": string,"p_jurisdiction": string,"p_start": string }; Returns: Json
+                           },
 "list_customer_invitations":
 { Args: { "p_brewery": string,"p_customer": string }; Returns: {
               "email": string,"expired": boolean,"invite_id": string,"sent_at": string,"user_id": string
