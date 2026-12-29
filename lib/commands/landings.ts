@@ -45,8 +45,21 @@ export function defaultWorkKinds(roles: readonly (StaffRole | "customer")[]): Wo
 const count = async (q: PromiseLike<{ count: number | null; error: { message: string; code?: string; details?: string } | null }>) =>
   (await unwrap(q.then(({ count, error }) => ({ data: count, error })))) ?? 0;
 
+type TaproomStock = { sku_id: string; location_id: string; qty: number; par: number | null };
+
+/** Adds each beer's par to its stock row (null when none is set). A par whose beer has no stock row gets one of zero. */
+function stockWithPars(stock: Omit<TaproomStock, "par">[], pars: { sku_id: string; location_id: string; par_qty: number }[]): TaproomStock[] {
+  const key = (row: { sku_id: string; location_id: string }) => `${row.sku_id}:${row.location_id}`;
+  const rows = new Map<string, TaproomStock>(stock.map(row => [key(row), { ...row, par: null }]));
+  for (const { sku_id, location_id, par_qty } of pars) {
+    const id = key({ sku_id, location_id });
+    rows.set(id, { sku_id, location_id, qty: rows.get(id)?.qty ?? 0, par: par_qty });
+  }
+  return [...rows.values()];
+}
+
 export function labeledTaproomStock(
-  stock: { sku_id: string; location_id: string; qty: number }[],
+  stock: TaproomStock[],
   skuNames: Map<string, string>,
   locationNames: Map<string, string>,
 ) {
@@ -56,19 +69,25 @@ export function labeledTaproomStock(
     if (sku === undefined || location === undefined) {
       throw new CommandError("Stock changed while loading. Reload to review it.", 409, "conflict");
     }
-    return { skuId: row.sku_id, locationId: row.location_id, sku, location, qty: Number(row.qty) };
+    return { skuId: row.sku_id, locationId: row.location_id, sku, location, qty: Number(row.qty), par: row.par };
   });
 }
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers",
+  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock and par (null when none is set) for each SKU at each taproom",
   input: z.object({}), roles: STAFF_ROLES,
   handler: async (ctx) => {
     const b = ctx.breweryId;
     if (onlyRoles(ctx.roles, ["taproom"])) {
-      const stock = await completeRows("Stock", start => ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" })
-        .eq("brewery_id", b).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1));
+      const [onHand, pars] = await Promise.all([
+        completeRows("Stock", start => ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" })
+          .eq("brewery_id", b).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
+        // Setting a par to zero removes it; a zero saved before that rule is no par either.
+        completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty", { count: "exact" })
+          .eq("brewery_id", b).gt("par_qty", 0).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
+      ]);
+      const stock = stockWithPars(onHand, pars);
       // Resolve only referenced labels in bounded batches, through the same RLS boundary.
       async function names(table: "skus" | "locations", ids: string[]) {
         const rows = await inChunks(ids, async chunk => (await unwrap(ctx.db.from(table).select("id, name").eq("brewery_id", b).in("id", chunk))) ?? []);
