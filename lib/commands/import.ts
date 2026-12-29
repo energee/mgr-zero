@@ -18,12 +18,15 @@ defineCommand({
     await unwrap(ctx.db.rpc("begin_csv_import", { p_brewery: ctx.breweryId, p_kind: input.kind, p_rows: input.rows, p_request_id: execution.requestId }));
     const outcomes = new Array<ImportOutcome>(input.rows.length);
     const importRow = async (row: number) => {
+      const errors = validateImportRow(input.kind, input.rows[row]);
+      if (errors.length) {
+        outcomes[row] = { row: row + 1, status: "blocked", error: errors.join("; ") };
+        return;
+      }
       const outcome = await unwrap(ctx.db.rpc("import_csv_row", { p_brewery: ctx.breweryId, p_request_id: execution.requestId, p_row_n: row })) as ImportOutcome;
       outcomes[row] = { ...outcome, row: row + 1 };
       if (outcome.status !== "blocked") return;
-      const errors = validateImportRow(input.kind, input.rows[row]);
-      if (errors.length) outcomes[row].error = errors.join("; ");
-      else if (outcome.error?.startsWith("duplicate key value violates unique constraint")) {
+      if (outcome.error?.startsWith("duplicate key value violates unique constraint")) {
         // The RPC stores a per-row failure as data, so it never passes through rpcError.
         console.error("import_csv duplicate:", outcome.error);
         if (input.kind === "customers") outcomes[row].error = CUSTOMER_EXISTS;

@@ -100,6 +100,26 @@ describe("import_csv rows", () => {
     expect(await execute("opening_balances", [row], id)).toEqual(first);
     expect((await admin.from("inventory_movements").select("id").eq("sku_id", sku)).data).toHaveLength(1);
   });
+  it("blocks damaged spreadsheet values before creating a brand or ship-to, without blocking valid siblings", async () => {
+    const rows = [
+      { product: "Damaged barcode", formatId: format, upc: "8.50012E+11" },
+      { product: "Readable barcode", formatId: format, upc: "012345678901" },
+    ];
+    const id = crypto.randomUUID();
+    const first = await execute("products_skus", rows, id);
+    expect(first).toMatchObject({ committed: 1, blocked: 1, outcomes: [
+      { row: 1, status: "blocked", error: expect.stringMatching(/^UPC: .*digits/) }, { row: 2, status: "committed" },
+    ] });
+    expect(await execute("products_skus", rows, id)).toEqual(first);
+    const brands = await admin.from("brands").select("name").eq("brewery_id", ctx.breweryId).in("name", rows.map(row => row.product)).throwOnError();
+    expect(brands.data).toEqual([{ name: "Readable barcode" }]);
+    const buyer = await execute("customers", [{ name: "Excel imports", type: "retailer", state: "MA", saleChannelId: channel }]);
+    const customerId = buyer.outcomes[0].result!.id;
+    const addresses = await execute("ship_tos", [{ customerId, label: "Side door", state: "MA", zip: "1501" }]);
+    expect(addresses.outcomes).toMatchObject([{ status: "blocked", error: expect.stringMatching(/^ZIP \/ postal code:/) }]);
+    const stored = await admin.from("ship_tos").select("id").eq("customer_id", customerId).eq("label", "Side door").throwOnError();
+    expect(stored.data).toEqual([]);
+  });
   it("dependent SKU failure rolls back new brand/style", async () => {
     const result = await execute("products_skus", [{ product: "Rollback brand", style: "Rollback style", formatId: crypto.randomUUID() }]);
     expect(result.blocked).toBe(1);

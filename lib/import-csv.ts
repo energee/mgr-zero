@@ -4,6 +4,8 @@ import { z } from "zod";
 import { COUNTRY_CODES, CUSTOMER_TYPES, PAYMENT_TERMS, US_STATE_CODES } from "@/lib/mgr/enums";
 import { paymentTermLabel, sentenceCase } from "@/lib/mgr/labels";
 import { money } from "@/lib/mgr/money";
+import { shipToZipError } from "@/lib/mgr/ship-to-view";
+import { upcError } from "@/lib/mgr/upc";
 export const IMPORT_ROW_CAP = 5000;
 /** The row cap as operators read it ("5,000"), in the upload help and the over-cap error. */
 export const IMPORT_ROW_CAP_LABEL = IMPORT_ROW_CAP.toLocaleString("en-US");
@@ -174,7 +176,8 @@ export function importLookupItems(kind: ImportKind, lookup: string, lookups: Imp
 export function validateImportRow(kind: ImportKind, row: Record<string, string>, lookups?: ImportLookups): string[] {
   const errors: string[] = Object.keys(row).filter(key => !IMPORT_FIELDS[kind].some(f => f.name === key)).map(key => `unknown CSV field ${key}`);
   const references: Record<string, ImportLookups[string][number]> = {};
-  const us = (row.country?.trim() || "US") === "US";
+  const country = row.country?.trim() || "US";
+  const us = country === "US";
   for (const f of IMPORT_FIELDS[kind]) {
     const value = row[f.name]?.trim() ?? "", label = IMPORT_FIELD_LABELS[f.name];
     if (!value) { if (f.required || (f.type === "state" && us)) errors.push(`${label} is required`); continue; }
@@ -194,6 +197,14 @@ export function validateImportRow(kind: ImportKind, row: Record<string, string>,
     if (["number", "positive", "cents"].includes(f.type ?? "")) {
       if (!/^[+-]?[0-9]+(\.[0-9]+)?$/.test(value) || !Number.isFinite(Number(value)) || (f.type === "positive" && !openingQty.safeParse(Number(value)).success) || (f.type === "cents" && !isWholeCents(value))) errors.push(`${label} must be ${f.type === "positive" ? "a positive number with at most two decimal places" : f.type === "cents" ? "a whole number from 0 to 2,147,483,647 (100 cents = $1)" : "a decimal"}`);
     }
+  }
+  if (kind === "products_skus") {
+    const issue = upcError(row.upc ?? "");
+    if (issue) errors.push(`${IMPORT_FIELD_LABELS.upc}: ${issue}`);
+  }
+  if (kind === "ship_tos") {
+    const issue = shipToZipError({ country, zip: row.zip ?? "" });
+    if (issue) errors.push(`${IMPORT_FIELD_LABELS.zip}: ${issue}`);
   }
   if (kind === "opening_balances" && references.binId && references.locationId && references.binId.location_id?.toLowerCase() !== references.locationId.id.toLowerCase()) errors.push("Bin must belong to Location");
   return errors;
@@ -248,6 +259,15 @@ export function mapCsvRows(kind: ImportKind, rows: string[][], mapping: Record<s
     const choice = value.trim().toLowerCase();
     return [name, labels.get(choice) ?? choice];
   })));
+}
+
+/** Excel's plain CSV on Western Windows uses Windows-1252. Never replace an undecodable name with U+FFFD. */
+export function decodeCsv(bytes: ArrayBuffer): string {
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }
 
 export function parseCsv(input: string): { headers: string[]; rows: string[][] } {

@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, importColumnMapping, importCorrectionRows, importLookupItems, importRowKey, importRowSummary, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, decodeCsv, importColumnMapping, importCorrectionRows, importLookupItems, importRowKey, importRowSummary, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
+
+it("keeps Excel's Western European letters and fractions as well as UTF-8 with or without a BOM", () => {
+  const text = "name,format\r\nCafé Renée,½ bbl keg";
+  const windows = Uint8Array.from(text, c => c.charCodeAt(0));
+  const utf8 = new TextEncoder();
+  for (const bytes of [windows, utf8.encode(text), utf8.encode(`\uFEFF${text}`)]) {
+    expect(parseCsv(decodeCsv(bytes.buffer)).rows).toEqual([["Café Renée", "½ bbl keg"]]);
+  }
+  expect(() => parseCsv(decodeCsv(Uint8Array.of(0xe9, 0).buffer))).toThrow("This file is not a CSV");
+});
+
+it("catches spreadsheet damage without inventing lost UPC or US ZIP digits", () => {
+  const sku = { product: "Porter", formatId: "Keg" };
+  for (const upc of ["8.50012E+11", "12345"]) {
+    expect(validateImportRow("products_skus", { ...sku, upc })).toEqual([expect.stringMatching(/^UPC: .*8, 12, 13 or 14 digits/)]);
+  }
+  for (const upc of ["", "01234567", "012345678901", "0123456789012", "01234567890123"]) {
+    expect(validateImportRow("products_skus", { ...sku, upc })).toEqual([]);
+  }
+  const address = { customerId: "Corner Bar", label: "Dock", state: "MA" };
+  for (const country of ["", "US"]) {
+    expect(validateImportRow("ship_tos", { ...address, country, zip: "1501" })).toEqual([expect.stringMatching(/^ZIP \/ postal code: .*ZIP\+4/)]);
+  }
+  for (const zip of ["", "01501", "15201-1234"]) expect(validateImportRow("ship_tos", { ...address, zip })).toEqual([]);
+  expect(validateImportRow("ship_tos", { ...address, country: "CA", state: "", zip: "K1A 0B1" })).toEqual([]);
+});
 it("parses BOM, CRLF, quoted commas/newlines and escaped quotes", () => {
   expect(parseCsv('\uFEFFname,note\r\n"A, B","one\r\ntwo ""quoted"""\r\n')).toEqual({ headers: ["name", "note"], rows: [["A, B", 'one\r\ntwo "quoted"']] });
 });

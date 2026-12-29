@@ -7,7 +7,7 @@ import { discardRecovery, readRecoveries } from "@/lib/commands/recovery";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { useCommandContext } from "@/lib/brewery-provider";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
-import { IMPORT_KINDS, IMPORT_FIELDS, importColumnMapping, importCorrectionRows, mapCsvRows, parseCsv, readyImportRowNumbers, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportResult } from "@/lib/import-csv";
+import { IMPORT_KINDS, IMPORT_FIELDS, decodeCsv, importColumnMapping, importCorrectionRows, mapCsvRows, parseCsv, readyImportRowNumbers, readyImportRows, validateImportRows, type ImportKind, type ImportLookups, type ImportResult } from "@/lib/import-csv";
 
 /** Marks the import batch's saved request: this wizard recovers it (with its preview row numbers), not the shared panel. */
 const IMPORT_OWNER = "import";
@@ -86,7 +86,7 @@ function ImportSession({ lookups }: { lookups: ImportLookups }) {
       setCsv(null); setError(null);
       if (!file) return;
       setFileName(file.name);
-      try { stage(parseCsv(await file.text())); } catch (err) { setError(err instanceof Error ? err.message : "Could not read CSV"); }
+      try { stage(parseCsv(decodeCsv(await file.arrayBuffer()))); } catch (err) { setError(err instanceof Error ? err.message : "Could not read CSV"); }
     }}
     onEdit={(rowIndex, field, value) => {
       // Editing works for unmapped fields too: materialize the current map.

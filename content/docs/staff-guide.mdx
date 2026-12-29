@@ -2927,6 +2927,7 @@ These are the exact CSV column keys (optional fields follow the semicolon). The 
 
 - Customer `type` is distributor, retailer, brewery, or other. For **Payment terms**, use **Due on receipt**, **Net 15** or **Net 30**, or the codes `due_on_receipt`, `net15` or `net30`. Blank means **Net 30**. Both fields ignore capitals and spaces at either end.
 - `state` is two uppercase letters. `country` is a two-letter country code such as JP; leave it blank for a US row. A row outside the US has no state; as a ship-to, it needs only its customer and label.
+- Format UPC and ZIP columns as **Text** in Excel before saving the CSV. A UPC needs 8, 12, 13 or 14 digits. A US ZIP needs five digits or ZIP+4, such as `15201-1234`. Either can be blank. If Excel removed digits, check the original and use **Edit row** to put them back.
 - Prices are nonnegative whole cents. A channel price updates the existing price cell.
 - Opening quantity is a positive count of SKU units with at most two decimal places, and the bin must belong to the location.
 - Product imports use packaged formats only. An existing product is reused without changing its metadata. Duplicate customer or SKU creation is blocked.
