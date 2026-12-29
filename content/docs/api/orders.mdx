@@ -197,8 +197,11 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    by that ID.
 3. **Submit.** `submit_order` (Admin or Sales) with `orderId`. The order is
    `submitted` and holds no stock yet.
-4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. It creates
-   the allocations and returns `{ order_id, warnings }`. A warning means a
+4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. When a person
+   reviewed the lines, also send `expectedLines`, the map of line IDs to
+   `qty_ordered` they saw: a line changed since then returns `409 conflict`
+   and nothing is confirmed. It creates the allocations and returns
+   `{ order_id, warnings }`. A warning means a
    SKU on this order has negative available-to-promise stock. The order
    still confirms, so check the warnings before you pick.
 5. **Pick.** `record_pick` (Admin or Warehouse) with `orderId` and `picks` as
@@ -325,6 +328,7 @@ Confirm a submitted order; creates allocations and returns ATP soft warnings
 | Field | Type | Required |
 | --- | --- | --- |
 | `orderId` | uuid | yes |
+| `expectedLines` | record of number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

@@ -5546,7 +5546,7 @@ isOneToOne: false
 { Args: { "p_delivery": string,"p_note"?: string,"p_reason"?: string,"p_refused"?: Json,"p_request_id": string,"p_signed_by": string,"p_transfer_refused"?: boolean }; Returns: Json
                            },
 "confirm_order":
-{ Args: { "p_order": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_order": string,"p_request_id": string }; Returns: Json
                            },
 "confirm_portal_qbo_payment":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_customer": string,"p_expected_version": number,"p_granted_scopes": (string)[],"p_invoice": string,"p_realm_id": string,"p_remote_invoice_id": string }; Returns: boolean

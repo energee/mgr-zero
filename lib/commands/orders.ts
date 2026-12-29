@@ -17,6 +17,8 @@ import { cents, isoDate, completeRows, defineCommand, defineQuery, inChunks, PAG
 const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units of the SKU on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1)
   // order_lines holds one row per SKU. A uuid in two letter cases is one SKU, as the database compares them.
   .refine(ls => new Set(ls.map(l => l.skuId.toLowerCase())).size === ls.length, "Give each SKU one line");
+/** An order's line IDs and ordered quantities as the caller last read them. */
+const expectedLines = z.record(z.string().uuid(), z.number().positive());
 const readRoles = ["admin", "sales", "warehouse"] as const;
 /** The ordered quantity a pick was counted against, so a line changed since is not picked by an old count. */
 const reviewedOrdered = z.number().positive().optional().describe("The line's qty_ordered from get_order; the save is refused if it has changed since; omit to save without the check");
@@ -74,9 +76,12 @@ defineCommand({
   name: "confirm_order", description: "Confirm a submitted order; creates allocations and returns ATP soft warnings",
   compensation: "Cannot return to submitted; reverse with cancel_order, which releases its allocations.",
   roles: [...salesRoles],
-  input: z.object({ orderId: z.string().uuid() }),
+  input: z.object({
+    orderId: z.string().uuid(),
+    expectedLines: expectedLines.optional().describe("The reviewed order-line ID to ordered quantity map from get_order; the confirm is refused if a line has changed since; omit to confirm without the check"),
+  }),
   handler: async (ctx, i, execution) => {
-    const result = await unwrap(ctx.db.rpc("confirm_order", { p_order: i.orderId, p_request_id: execution.requestId }));
+    const result = await unwrap(ctx.db.rpc("confirm_order", { p_order: i.orderId, p_request_id: execution.requestId, p_expected_lines: i.expectedLines }));
     sendConfirmationEmailSoon();
     return result;
   },
@@ -103,7 +108,7 @@ defineCommand({
   // The RPC owns which one the order's status needs; here a caller only learns it sent neither.
   input: z.object({
     orderId: z.string().uuid(),
-    expectedLines: z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
+    expectedLines: expectedLines.optional().describe("The complete reviewed order-line ID to ordered quantity map from get_order; required for a new adjustment, omitted only to replay a completed legacy request"),
     reasonCode: z.enum(ORDER_CHANGE_REASONS).optional().describe("Why a confirmed or picked order changed; required after confirm, refused before it"),
     reason: z.string().optional().describe("Why the lines changed; with reasonCode, an optional note (required for other)"),
     lines,

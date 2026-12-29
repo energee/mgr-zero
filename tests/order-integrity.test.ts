@@ -47,6 +47,36 @@ describe("order integrity", () => {
     await expect(runCommand("adjust_order_lines", first, picker)).rejects.toMatchObject({ code: "permission_denied" });
   });
 
+  // #2755: Confirm reserves beer and emails the buyers, so it takes only the lines the seller reviewed.
+  it.each([60, 1])("refuses to confirm lines a coworker changed to %i, and confirms the current ones", async qty => {
+    const original = await order("submitted");
+    await runCommand("adjust_order_lines", { orderId: original.orderId, expectedLines: original.expectedLines, reason: "Buyer called", lines: [{ skuId, qty }] }, seller);
+    await expect(runCommand("confirm_order", { orderId: original.orderId, expectedLines: original.expectedLines }, seller))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This order was changed after you opened it. Reload the page, then review the lines before confirming." });
+    const saved = async () => ({
+      status: (await admin.from("orders").select("status").eq("id", original.orderId).single().throwOnError()).data?.status,
+      reserved: (await admin.from("allocations").select("qty").eq("ref", original.lines[0].id).throwOnError()).data,
+      events: (await admin.from("order_events").select("id").eq("order_id", original.orderId).eq("event", "confirmed").throwOnError()).data?.length,
+    });
+    expect(await saved()).toEqual({ status: "submitted", reserved: [], events: 0 });
+    await runCommand("confirm_order", { orderId: original.orderId, expectedLines: { [original.lines[0].id]: qty } }, seller);
+    expect(await saved()).toEqual({ status: "confirmed", reserved: [{ qty }], events: 1 });
+  });
+
+  it("refuses to confirm when a line was added or removed, and replays a confirm after the lines change", async () => {
+    const original = await order("submitted", true);
+    const [first] = original.lines;
+    await expect(runCommand("confirm_order", { orderId: original.orderId, expectedLines: { [first.id]: first.qty_ordered } }, seller)).rejects.toMatchObject({ code: "conflict" });
+    await expect(runCommand("confirm_order", { orderId: original.orderId, expectedLines: { ...original.expectedLines, [crypto.randomUUID()]: 1 } }, seller)).rejects.toMatchObject({ code: "conflict" });
+    for (const [confirmed, input] of [[original, { expectedLines: original.expectedLines }], [await order("submitted"), {}]] as const) {
+      const requestId = crypto.randomUUID();
+      const execution = { requestId, correlationId: requestId };
+      const saved = await runCommand("confirm_order", { orderId: confirmed.orderId, ...input }, seller, execution);
+      await runCommand("adjust_order_lines", { orderId: confirmed.orderId, expectedLines: confirmed.expectedLines, reasonCode: "customer_request", lines: [{ skuId, qty: 9 }] }, seller);
+      expect(await runCommand("confirm_order", { orderId: confirmed.orderId, ...input }, seller, execution)).toEqual(saved);
+    }
+  });
+
   // A beer switched off after the order was placed keeps the price it was ordered at, so it must not block the other lines.
   it.each(["submitted", "confirmed"] as const)("edits another line of a %s order that holds a switched-off beer, and still refuses to add one", async status => {
     const { orderId, lines, expectedLines } = await order(status, true);

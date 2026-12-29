@@ -128,7 +128,7 @@ const AUTHENTICATED_RPCS = [
   "complete_batch(uuid,uuid,uuid,numeric,date)",
   "confirm_delivery(uuid,text,uuid,jsonb,text,text,boolean)",
   "check_in_refused_return(uuid,uuid,jsonb,uuid)",
-  "confirm_order(uuid,uuid)",
+  "confirm_order(uuid,uuid,jsonb)",
   "get_order_email_status(uuid,uuid)",
   "confirm_restock(uuid,uuid)",
   "consume_chat_link_proof(uuid,text,uuid)",
