@@ -209,7 +209,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service
+Keg fleet utilization per pool and size, shell shortages by location, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service
 
 Takes no input.
 
@@ -458,7 +458,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
+Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions
 
 | Field | Type | Required |
 | --- | --- | --- |
