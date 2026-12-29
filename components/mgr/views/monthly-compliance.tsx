@@ -7,7 +7,7 @@ import type { LossReview } from "@/lib/commands/compliance";
 import type { BeforeBooksState, ComplianceFiguresViewModel, MonthlyComplianceViewModel } from "@/lib/mgr/monthly-compliance-view";
 import { formatDateTime } from "@/lib/date-format";
 
-function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: ComplianceFiguresViewModel; inProcessDetail: string; warnings?: string[] }) {
+function ComplianceFigures({ model, inProcessDetail, warnings = [], transactionsExport }: { model: ComplianceFiguresViewModel; inProcessDetail: string; warnings?: string[]; transactionsExport?: ReactNode }) {
   return <>
     {/* Unsorted, here and in the state totals: rows follow the TTB report's
         order, and staff copy them row by row onto the form. */}
@@ -30,15 +30,18 @@ function ComplianceFigures({ model, inProcessDetail, warnings = [] }: { model: C
       {E.info("Beer moves and beer sales count on their own dates. Net (bbl) is Removed less Returned, plus signed Adjustments. Net sales is Sales less Credits; keg deposits are excluded. The Unassigned row holds transactions with no recorded destination: shipments, returns, adjustments, invoices, or credits. These totals match the exported transactions. State taxes and state filing forms are done outside MGR.")}
       <DestinationStateExport {...model.stateExport} />
     </> : E.info("This snapshot was saved without the transactions behind its destination-state totals.")}
+    {transactionsExport}
     {model.byState.map((row) => <Fragment key={row.key}>{E.row(row.title, "Shows gross taxable shipments before returns.", row.bbl)}</Fragment>)}
   </>;
 }
 
-export function MonthlyComplianceView({ model, lossAction, fileAction }: {
+export function MonthlyComplianceView({ model, lossAction, fileAction, transactionsExport }: {
   model: MonthlyComplianceViewModel;
   lossAction?: (loss: LossReview) => ReactNode;
   /** FileButton, or null to hide Save. */
   fileAction?: ReactNode;
+  /** TransactionsButton, for a role that may download every transaction. */
+  transactionsExport?: ReactNode;
 }) {
   // Check filing status and period end before offering Save.
   let record: ReactNode;
@@ -78,7 +81,7 @@ export function MonthlyComplianceView({ model, lossAction, fileAction }: {
       : "A reattribution counts on the day of the loss, so the figures below change. If a report is already filed for a period ending on or after that day, it counts on the day you save it.") : null}
     {E.row(model.filing ? "2 · Review original filed figures" : "2 · Review generated figures", "", E.status(figuresStatus, model.balances ? "" : "w"))}
     {!model.filing ? E.info("Live figures are generated from the ledger now, not a saved filing. Past periods can change when transactions are recorded or corrected; a filed snapshot stays unchanged.") : null}
-    <ComplianceFigures model={model} warnings={model.warnings} inProcessDetail={model.filing ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />
+    <ComplianceFigures model={model} warnings={model.warnings} transactionsExport={transactionsExport} inProcessDetail={model.filing ? "Shows what was in tanks at filing, not at the end of the period." : "Shows what's in tanks now, not at the end of the period."} />
     {E.row("3 · Record the filing", "", model.filing && E.status(model.filing.state === "needs_amendment" ? "Needs amendment" : "Done", model.filing.state === "needs_amendment" ? "w" : "ok"))}
     {E.info(model.filing
       ? "MGR does not file with TTB or the state. This snapshot records the figures as filed."
