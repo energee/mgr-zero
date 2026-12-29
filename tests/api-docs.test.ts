@@ -258,7 +258,7 @@ describe("HTTP API reference", () => {
     for (const { name, scope } of listTools()) {
       const roles = getCommandDefinition(name)!.roles;
       const row = rows.find(line => line.startsWith(`| \u0060${name}\u0060 |`));
-      const allowed = ["admin", "sales", "warehouse", "brewer", "taproom", "customer"].map(role =>
+      const allowed = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager", "customer"].map(role =>
         scope === "tenant" && (roles === "any" || (roles === "customer" ? role === roles : roles.some(r => r === role))) ? "✓" : "");
       expect(row?.split("|").slice(3, -1).map(cell => cell.trim()), name).toEqual(allowed);
     }

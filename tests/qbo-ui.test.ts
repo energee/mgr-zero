@@ -109,11 +109,14 @@ describe("QuickBooks invoice presentation", () => {
     }
   });
 
-  it("offers no new push of a credit memo whose sale has an unvoided MGR payment", () => {
-    const memo = { kind: "credit_memo", roles: ["admin"], connected: true, localPaidCents: 0, creditedSalePaid: true } as const;
+  it.each([
+    ["has an unvoided MGR payment", { creditedSalePaid: true }, "Payments recorded in MGR for the credited sale · not sent to QuickBooks"],
+    ["was written off, voided or deleted", { creditedSaleClosed: true }, "The credited sale was written off, voided or deleted · not sent to QuickBooks"],
+  ] as const)("offers no new push of a credit memo whose sale %s", (_sale, block, detail) => {
+    const memo = { kind: "credit_memo", roles: ["admin"], connected: true, localPaidCents: 0, ...block } as const;
     for (const state of [{ syncStatus: "pending" }, { syncStatus: "pending", missingMappings: true }, { syncStatus: "push_failed" }, { syncStatus: "pushed", remoteState: "deleted" }] as const) {
       expect(qboInvoicePresentation({ ...memo, ...state }))
-        .toEqual({ detail: "Payments recorded in MGR for the credited sale · not sent to QuickBooks", actions: [] });
+        .toEqual({ detail, actions: [] });
     }
     // A pending push may already be in QuickBooks, so its exact retry stays; a memo already there reads as pushed.
     expect(qboInvoicePresentation({ ...memo, syncStatus: "pending", hasPendingPush: true }).actions).toEqual(["retry"]);
