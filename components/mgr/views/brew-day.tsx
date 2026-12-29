@@ -11,6 +11,7 @@ import { RecordTable } from "./record-table";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, brewDayReason, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
@@ -147,7 +148,7 @@ export function BrewDayView({ model, busy = false, disabled = false, error, onCh
         {currentRecords.map(record => <Fragment key={record.id}>{E.act(record.ingredients_pending ? `Reconcile ingredients · Turn ${record.turn}` : `Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), locked)}</Fragment>)}
         {!model.completion && model.vesselId ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), locked) : null}
       </>, "md:flex-wrap")}
-    </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!locked && ready) onRecord?.(); }}>
+    </> : <form className="flex flex-col gap-4" onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!locked && ready) onRecord?.(); }}>
       {reconciling && <>
         {E.ttl("Reconcile ingredients", undefined, E.help("Saving adds a new revision and keeps the recorded process. Packages already closed stay uncosted. If nothing was used, remove every line and confirm it.", "About reconciling ingredients"))}
         {E.note("These are the recipe's planned amounts, not what was used. Change them to match the brew sheet.")}
