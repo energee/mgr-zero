@@ -281,9 +281,13 @@ it.each(["wholesale", "taproom_transfer"].flatMap(kind => [
   expect(draw({ ...opened, lines: [...lines] } as ShippingSnapshot).quantities).toEqual(quantities);
 });
 
-it("sends the ordered quantity each shipped line was drawn with", () => {
-  load(snapshot, { ...available, stock: [lot("one", 9)] }).submit();
-  expect(harness.run.mock.calls[0][1].ship).toMatchObject([{ lineId: "a", qty: 6, ordered: 6 }]);
+it.each(["wholesale", "taproom_transfer"])("sends the reviewed %s pick and starts over after a recount", kind => {
+  const opened = { ...snapshot, order: { ...order, kind }, lines: [{ ...line, qty_ordered: 10, short_reason: "Four missing" }] } as ShippingSnapshot;
+  const stock = { ...available, stock: [lot("one", 10)], destinationBins: [{ id: "tap", name: "Tap", location_id: "t" }] };
+  load(opened, stock).submit();
+  expect(harness.run.mock.calls[0][1].ship).toMatchObject([{ lineId: "a", qty: 6, ordered: 10, picked: 6 }]);
+  const recounted = { ...opened, lines: [{ ...opened.lines[0], qty_picked: 10 }] };
+  expect(draw(recounted, stock).quantities).toEqual({ a: "10" });
 });
 
 it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and says who can cancel it (#2784)", kind => {
