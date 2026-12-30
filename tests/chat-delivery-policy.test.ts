@@ -1,14 +1,18 @@
 import { assert } from "vitest";
 // tests/chat-delivery-policy.test.ts — delivery policy: brewery/personal quiet
 // hours (incl. DST), 08:00/12:00 digest windows with missed-window recovery,
-// and bounded leasing with lease-token outcomes and crash recovery (live DB).
-import { beforeAll, describe, expect, it, vi } from "vitest";
-import { admin, channelId, ins, makeBrewery, makeStaffCtx, priceSku } from "./helpers";
+// bounded leasing with lease-token outcomes and crash recovery, and a new
+// message when resolved work comes back (live DB).
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { admin, channelId, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
+import { runChatDeliveryBatch } from "@/lib/chat/jobs";
+import type { ChatProviderTransport } from "@/lib/chat/provider";
 
 import * as slackAdapterModule from "@/lib/chat/slack-adapter";
 import type { SlackClientLike } from "@/lib/chat/slack-transport";
+vi.mock("@/lib/chat/pacing", () => ({ paced: async <T>(_key: string, call: () => Promise<T>) => call() }));
 // Stub only outgoing provider reads; destination proof and consumption use Postgres.
 beforeAll(() => {
   process.env.APP_URL = "https://mgr.test";
@@ -309,3 +313,201 @@ describe("multi-role notification union", () => {
     }, mixed)).rejects.toThrow(/permission/i);
   });
 });
+
+describe("work that comes back after it was finished", () => {
+  const linked: Ctx[] = [];
+  const dm = (ctx: Ctx) => `D-${ctx.userId.slice(0, 8)}`;
+  // What each person's Slack conversation shows: message id -> due or resolved.
+  const inbox = new Map<string, Map<string, "due" | "resolved">>();
+  // How Slack refuses every call, and what else happens while it answers the next one to the last person linked.
+  let refusal: { data: { error: string }; retryAfter?: number } | null = null;
+  let duringCall: (() => Promise<unknown>) | null = null;
+  const answer = () => { if (refusal) throw refusal; };
+  const meanwhile = async (destinationId: string) => {
+    if (destinationId !== dm(linked.at(-1)!)) return;
+    const during = duringCall;
+    duringCall = null;
+    await during?.();
+  };
+  const transport: ChatProviderTransport = {
+    validateDestination: async () => ({ ok: true }),
+    send: async ({ destinationId }) => {
+      answer();
+      const messages = inbox.get(destinationId) ?? new Map();
+      const messageId = `m${messages.size + 1}`;
+      inbox.set(destinationId, messages.set(messageId, "due"));
+      await meanwhile(destinationId);
+      return { conversationId: destinationId, messageId };
+    },
+    update: async ({ ref, resolved }) => {
+      answer();
+      inbox.get(ref.conversationId)!.set(ref.messageId, resolved ? "resolved" : "due");
+      await meanwhile(ref.conversationId);
+    },
+    publishHome: async () => { throw new Error("unexpected provider publish"); },
+  };
+  const messages = (ctx: Ctx) => [...inbox.get(dm(ctx)) ?? []].map(([id, state]) => `${id} ${state}`);
+  const ok = async (call: PromiseLike<{ error: unknown }>) => { expect((await call).error).toBeNull(); };
+
+  // Each job run is an hour after the last, so leases, retries and snoozes are over by the next one.
+  let clock = Date.parse("2036-09-05T14:00:00Z");
+  const nextRun = () => new Date(clock += 3_600_000);
+  const scanNow = () => scan(nextRun().toISOString());
+  const deliver = () => runChatDeliveryBatch({ now: nextRun(), transport, db: admin });
+  const tick = async () => { await scanNow(); await deliver(); };
+
+  const orderToPick = async () => {
+    const id = await submittedOrder();
+    await ok(adminCtx.db.rpc("confirm_order", { p_order: id, p_request_id: crypto.randomUUID() }));
+    return id;
+  };
+  const line = async (id: string) => (await admin.from("order_lines").select("id, qty_ordered").eq("order_id", id).single()).data!;
+  const pickAll = async (id: string) => {
+    const { id: lineId, qty_ordered } = await line(id);
+    await ok(adminCtx.db.rpc("record_pick", { p_order: id, p_picks: [{ line_id: lineId, qty_picked: qty_ordered }], p_request_id: crypto.randomUUID() }));
+  };
+  /** Adds one to a picked order, which sends it back to be picked. */
+  const raise = async (id: string) => {
+    const { qty_ordered } = await line(id);
+    await ok(adminCtx.db.rpc("adjust_order_lines", { p_order: id, p_expected_lines: orderLineBaseline(id), p_lines: [{ sku_id: skuId, qty: qty_ordered + 1 }], p_reason_code: "customer_request", p_reason: "customer raised", p_request_id: crypto.randomUUID() }));
+  };
+  const mute = (ctx: Ctx, muted: boolean) => runCommand("set_notification_preference", { reason: "pick_due", enabled: !muted }, ctx);
+  const unlink = (ctx: Ctx) => sql(`select private.unlink_chat_identity('${inst.id}','${ctx.userId}')`);
+  const relink = (ctx: Ctx) => ok(admin.from("chat_user_links").update({ state: "active" }).eq("user_id", ctx.userId));
+  const reconnect = () => { refusal = null; return ok(admin.from("chat_installations").update({ state: "active" }).eq("id", inst.id)); };
+  // Each test links people of its own, and starts with no work, message or other person waiting.
+  const linkedWarehouse = async () => { const ctx = await makeStaffCtx(b.id, "warehouse"); await linkWithDm(ctx); linked.push(ctx); return ctx; };
+  beforeEach(async () => {
+    refusal = null;
+    duringCall = null;
+    linked.splice(0).forEach(unlink);
+    await ok(admin.from("notification_deliveries").update({ state: "terminal" }).in("state", ["queued", "retrying", "leased"]));
+    await ok(admin.from("orders").update({ status: "cancelled" }).eq("brewery_id", b.id).in("status", ["submitted", "confirmed"]));
+  });
+
+  const RATE_LIMITED = { data: { error: "ratelimited" }, retryAfter: 60 };
+  const DISCONNECTED = { data: { error: "token_revoked" } };
+  type Story = { picker: Ctx; finish: () => Promise<void>; comeBack: () => Promise<void>; snooze: () => Promise<unknown> };
+  const mutedThenSnoozed = async (s: Story) => { await scanNow(); await mute(s.picker, true); await deliver(); await mute(s.picker, false); await s.snooze(); };
+  // Every state a delivery can be in when its work comes back: the row's state, whether it holds a
+  // message id and a resolved date, and what Slack shows. A message id means Slack shows a due message.
+  // A state not listed cannot be reached; the chat notifications design says why.
+  const STATES: { row: string; slack: "due" | "resolved" | "nothing"; how: string; reach: (s: Story) => Promise<unknown> }[] = [
+    { row: "queued, id, resolved", slack: "due", how: "the Resolved update is waiting", reach: async (s) => { await tick(); await s.finish(); await scanNow(); } },
+    { row: "queued, id, -", slack: "due", how: "it was snoozed", reach: async (s) => { await tick(); await s.snooze(); await s.finish(); await scanNow(); } },
+    { row: "queued, id, -", slack: "due", how: "it finished twice before the worker ran", reach: async (s) => { await tick(); await s.finish(); await scanNow(); await s.comeBack(); await scanNow(); await s.finish(); await scanNow(); } },
+    { row: "queued, id, resolved", slack: "due", how: "it was snoozed again after a mute", reach: async (s) => { await tick(); await s.snooze(); await mute(s.picker, true); await deliver(); await mute(s.picker, false); await s.snooze(); await deliver(); await s.finish(); await scanNow(); } },
+    { row: "queued, no id, -", slack: "nothing", how: "it finished and came back before the first send and between scans", reach: async (s) => { await scanNow(); await s.finish(); } },
+    { row: "queued, no id, resolved", slack: "nothing", how: "it was muted before the first send, then snoozed", reach: async (s) => { await mutedThenSnoozed(s); await s.finish(); } },
+    { row: "leased, id, resolved", slack: "due", how: "a worker died holding the Resolved update", reach: async (s) => { await tick(); await s.finish(); await scanNow(); await lease(100, 60, nextRun().toISOString()); } },
+    { row: "leased, id, -", slack: "due", how: "a worker died holding a snoozed one", reach: async (s) => { await tick(); await s.snooze(); await s.finish(); await scanNow(); await lease(100, 60, nextRun().toISOString()); } },
+    { row: "leased, no id, -", slack: "nothing", how: "a worker died before the first send", reach: async (s) => { await scanNow(); await lease(100, 60, nextRun().toISOString()); await s.finish(); await scanNow(); } },
+    { row: "leased, no id, resolved", slack: "nothing", how: "a worker died holding one that was muted, then snoozed", reach: async (s) => { await mutedThenSnoozed(s); await lease(100, 60, nextRun().toISOString()); await s.finish(); } },
+    { row: "retrying, id, resolved", slack: "due", how: "Slack was busy for the Resolved update", reach: async (s) => { await tick(); await s.finish(); refusal = RATE_LIMITED; await tick(); refusal = null; } },
+    { row: "retrying, id, -", slack: "due", how: "Slack was busy for a snoozed one", reach: async (s) => { await tick(); await s.snooze(); await s.finish(); refusal = RATE_LIMITED; await tick(); refusal = null; } },
+    { row: "retrying, no id, -", slack: "nothing", how: "Slack was busy for the first send, between scans", reach: async (s) => { refusal = RATE_LIMITED; await tick(); refusal = null; await s.finish(); } },
+    { row: "retrying, no id, resolved", slack: "nothing", how: "Slack was busy for one that was muted, then snoozed", reach: async (s) => { await mutedThenSnoozed(s); refusal = RATE_LIMITED; await deliver(); refusal = null; await s.finish(); } },
+    { row: "sent, id, -", slack: "due", how: "it finished and came back between scans", reach: async (s) => { await tick(); await s.finish(); } },
+    { row: "sent, id, -", slack: "due", how: "it finished while the first message was going out", reach: async (s) => { await scanNow(); duringCall = async () => { await s.finish(); await scanNow(); }; await deliver(); } },
+    { row: "updated, no id, resolved", slack: "resolved", how: "the Resolved update went out", reach: async (s) => { await tick(); await s.finish(); await tick(); } },
+    { row: "updated, no id, resolved", slack: "resolved", how: "a snoozed one was resolved", reach: async (s) => { await tick(); await s.snooze(); await s.finish(); await tick(); } },
+    { row: "updated, no id, resolved", slack: "resolved", how: "a snoozed one was resolved before any scan saw it finished", reach: async (s) => { await tick(); await s.snooze(); await s.finish(); await deliver(); } },
+    { row: "updated, no id, resolved", slack: "resolved", how: "it came back while the Resolved update was going out", reach: async (s) => { await tick(); await s.finish(); await scanNow(); duringCall = async () => { await s.comeBack(); await scanNow(); }; await deliver(); } },
+    { row: "updated, id, -", slack: "due", how: "a snoozed one was shown again, and it finished and came back between scans", reach: async (s) => { await tick(); await s.snooze(); await deliver(); await s.finish(); } },
+    { row: "updated, id, -", slack: "due", how: "it finished while a snoozed one was being shown again", reach: async (s) => { await tick(); await s.snooze(); duringCall = async () => { await s.finish(); await scanNow(); }; await deliver(); } },
+    { row: "suppressed, id, resolved", slack: "due", how: "the reason was muted meanwhile", reach: async (s) => { await tick(); await mute(s.picker, true); await s.finish(); await tick(); await mute(s.picker, false); } },
+    { row: "suppressed, id, -", slack: "due", how: "Slack was unlinked and linked again after a snooze", reach: async (s) => { await tick(); await s.snooze(); unlink(s.picker); await s.finish(); await tick(); await relink(s.picker); } },
+    { row: "suppressed, no id, resolved", slack: "nothing", how: "it finished before the first send", reach: async (s) => { await scanNow(); await s.finish(); await scanNow(); } },
+    { row: "suppressed, no id, resolved", slack: "nothing", how: "the worker found it finished before any scan did", reach: async (s) => { await scanNow(); await s.finish(); await deliver(); } },
+    { row: "suppressed, no id, -", slack: "nothing", how: "Slack was unlinked before the first send and linked again", reach: async (s) => { await scanNow(); unlink(s.picker); await s.finish(); await scanNow(); await relink(s.picker); } },
+    { row: "terminal, id, resolved", slack: "due", how: "Slack was disconnected for the Resolved update", reach: async (s) => { await tick(); await s.finish(); refusal = DISCONNECTED; await tick(); await reconnect(); } },
+    { row: "terminal, no id, resolved", slack: "nothing", how: "Slack was disconnected for the first send", reach: async (s) => { refusal = DISCONNECTED; await tick(); await reconnect(); await s.finish(); await scanNow(); } },
+  ];
+
+  it.each(STATES)("$row; Slack shows $slack because $how", async ({ row, slack, reach }) => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    const delivery = async () => (await admin.from("notification_deliveries")
+      .select("id, state, provider_message_id, resolved_at, notification_occurrences!inner(subject_id, reason), notification_destinations!inner(user_id)")
+      .eq("notification_occurrences.subject_id", id).eq("notification_occurrences.reason", "pick_due")
+      .eq("notification_destinations.user_id", picker.userId).single().throwOnError()).data;
+    const snooze = async () => runCommand("snooze_notification", { deliveryId: (await delivery()).id, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+    await reach({ picker, finish: () => pickAll(id), comeBack: () => raise(id), snooze });
+    const before = await delivery();
+    const shown = messages(picker);
+
+    if ((await admin.from("orders").select("status").eq("id", id).single()).data!.status === "picked") await raise(id);
+    await tick();
+    await tick();
+    expect(messages(picker)).toEqual(slack === "resolved" ? ["m1 resolved", "m2 due"] : ["m1 due"]);
+    await pickAll(id);
+    await tick();
+    await tick();
+    expect(messages(picker)).toEqual(slack === "resolved" ? ["m1 resolved", "m2 resolved"] : ["m1 resolved"]);
+
+    expect(shown).toEqual(slack === "nothing" ? [] : [`m1 ${slack}`]);
+    expect(`${before.state}, ${before.provider_message_id ? "id" : "no id"}, ${before.resolved_at ? "resolved" : "-"}`).toBe(row);
+  });
+
+  it("does not cut a snooze short when the work comes back", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const delivery = async () => (await admin.from("notification_deliveries").select("id, next_attempt_at, notification_destinations!inner(user_id)")
+      .eq("notification_destinations.user_id", picker.userId).single().throwOnError()).data;
+    await runCommand("snooze_notification", { deliveryId: (await delivery()).id, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+    const { next_attempt_at: snoozedUntil } = await delivery();
+    await pickAll(id);
+    await scan(new Date().toISOString());
+    await raise(id);
+    await scan(new Date().toISOString());
+    expect((await delivery()).next_attempt_at).toBe(snoozedUntil);
+  });
+
+  it("words the new message for the work as it is now", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    await pickAll(id);
+    await tick();
+    await raise(id);
+    const send = vi.spyOn(transport, "send");
+    await tick();
+    const sent = send.mock.calls.map(([message]) => message).filter((message) => message.destinationId === dm(picker));
+    send.mockRestore();
+    expect(sent.map((message) => message.notification.detail)).toEqual(["pick due · ships Sep 5, 2026 · changed after pick"]);
+  });
+  it("sends nothing new to a person who muted the reason or unlinked Slack since", async () => {
+    const [muted, unlinked] = [await linkedWarehouse(), await linkedWarehouse()];
+    const id = await orderToPick();
+    await tick();
+    await pickAll(id);
+    await tick();
+    await runCommand("set_notification_preference", { reason: "pick_due", enabled: false }, muted);
+    unlink(unlinked);
+    await raise(id);
+    await tick();
+    expect(messages(muted)).toEqual(["m1 resolved"]);
+    expect(messages(unlinked)).toEqual(["m1 resolved"]);
+  });
+  it("keeps one message for the first driver when a stop moves to another driver and back", async () => {
+    const [first, second] = [await linkedWarehouse(), await linkedWarehouse()];
+    const id = await orderToPick();
+    await pickAll(id);
+    const shipment = await ins("shipments", { brewery_id: b.id, order_id: id, created_by: adminCtx.userId });
+    const route = await ins("routes", { brewery_id: b.id, name: "Driver swap", delivery_date: "2026-09-05", driver_user_id: first.userId, departed_at: "2026-09-05T12:00:00Z" });
+    await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipment.id, stop_no: 1 });
+    const assign = (ctx: Ctx) => ok(admin.from("routes").update({ driver_user_id: ctx.userId }).eq("id", route.id));
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+    await assign(second);
+    await tick();
+    expect(messages(second)).toEqual(["m1 due"]);
+    // Slack still shows the first driver this stop as due, so it is that message that comes back to life.
+    await assign(first);
+    await tick();
+    expect(messages(first)).toEqual(["m1 due"]);
+    await ok(admin.from("routes").update({ returned_at: "2026-09-05T20:00:00Z" }).eq("id", route.id));
+    await tick();
+    expect(messages(first)).toEqual(["m1 resolved"]);
+  });});
