@@ -1,6 +1,7 @@
 // Return page: credit an invoice's beer lines (back to stock, or to loss when
 // damaged) and refund its keg deposit lines, in one return_shipment credit memo.
-// An invoice that takes no credit (invoiceIsCreditable) redirects to its page.
+// An invoice that takes no credit redirects to its page; a refusal link whose
+// invoice needs no credit redirects to stock-only check-in or role guidance.
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getActiveBrewery } from "@/lib/brewery";
@@ -31,12 +32,13 @@ const getReturnPageData = cache(async function getReturnPageData(id: string, ref
     orNotFound(runPageQuery("get_invoice_return_sources", { invoiceId: id }, ctx)) as Promise<ReturnSource[]>,
   ]);
   const { invoice, lines } = snapshot as { invoice: Invoice; lines: Line[] };
-  // The invoice page offers Return only where it may credit; an address typed by hand goes back the same way.
-  if (!invoiceIsCreditable(invoice)) redirect(`/invoices/${invoice.id}`);
   if (refusedDeliveryId) {
-    const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: refusedDeliveryId }, ctx)) as { invoice: { id: string } | null };
+    const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: refusedDeliveryId }, ctx)) as { invoice: { id: string } | null; delivery: { needs_credit: boolean } };
     if (stop.invoice?.id !== invoice.id) notFound();
+    if (!stop.delivery.needs_credit) redirect(`/work/deliveries/${refusedDeliveryId}/return`);
   }
+  // Ordinary returns still require a creditable invoice.
+  if (!invoiceIsCreditable(invoice)) redirect(`/invoices/${invoice.id}`);
   return { ctx, invoice, lines, sources };
 });
 

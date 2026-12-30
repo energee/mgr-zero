@@ -130,6 +130,7 @@ describe("keg deposit refund credit memo", () => {
     // Keg fleet reads the same location net, not the drained bin alone.
     const fleet = await runCommand("get_keg_fleet", {}, f.adminCtx) as { shortages: unknown[] };
     expect(fleet.shortages).toEqual([{ pool: "Returnable fleet", keg_size: "half_bbl", location: "Deposit warehouse", short: 4 }]);
+    expect(await runCommand("get_keg_report", {}, f.adminCtx)).toMatchObject({ shortages: fleet.shortages });
   });
 
   it("#815 drains shell bins by name, posts only the remainder below zero, and ignores later pool retirement", async () => {

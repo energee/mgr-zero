@@ -73,6 +73,12 @@ defineQuery({
   handler: (ctx) => listPools(ctx),
 });
 
+async function kegShortages(ctx: Ctx) {
+  const rows = await completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1));
+  return rows.map(r => ({ ...r, short: Number(r.short) }));
+}
+
 // The Keg fleet page: every pool, what each bin physically holds per pool ×
 // size, each pool/size/location netting below zero, and the customers holding kegs, in total and per pool × size. Zero rows are kept so a bin that
 // emptied still shows; a customer with nothing out is not listed. Page every
@@ -84,8 +90,7 @@ defineQuery({
       listPools(ctx),
       completeRows("Keg fleet", start => ctx.db.from("keg_bin_on_hand").select("pool_id, keg_size, location_id, bin_id, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1)),
+      kegShortages(ctx),
       completeRows("Keg fleet locations", start => ctx.db.from("locations").select("id, name", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Keg fleet bins", start => ctx.db.from("bins").select("id, name", { count: "exact" })
@@ -104,7 +109,7 @@ defineQuery({
     return {
       pools: pools ?? [],
       rows: (rows ?? []).map((r) => ({ ...r, qty: Number(r.qty), location_name: name(locations, r.location_id as string), bin_name: name(bins, r.bin_id as string) })),
-      shortages: (shortages ?? []).map((r) => ({ ...r, short: Number(r.short) })),
+      shortages,
       customers: [...kegsOut].filter(([, n]) => n !== 0).map(([customer_id, kegs_out]) => ({ customer_id, name: name(customers, customer_id), kegs_out }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       balances,
@@ -174,11 +179,12 @@ defineQuery({
 // kegs on deposit disagree with kegs out plus kegs lost (#577, kegDepositRows).
 const AGE_BUCKETS = ["0-30", "31-60", "61-90", "90+"] as const;
 defineQuery({
-  name: "get_keg_report", description: "Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
+  name: "get_keg_report", description: "Keg fleet utilization per pool and size, shell shortages by location, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
   input: z.object({}), roles: ROLES,
   handler: async (ctx) => {
-    const [pools, totals, aged, kegs, deposits] = await Promise.all([
+    const [pools, shortages, totals, aged, kegs, deposits] = await Promise.all([
       listPools(ctx),
+      kegShortages(ctx),
       completeRows("Keg report totals", start => ctx.db.from("keg_fleet_totals").select("pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.rpc("get_keg_report_aging", { p_brewery: ctx.breweryId })),
@@ -199,7 +205,7 @@ defineQuery({
     })).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
     const out = bySize.reduce((n, r) => n + r.out, 0), total = bySize.reduce((n, r) => n + r.total, 0);
     return {
-      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging,
+      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging, shortages,
       activePools: (pools ?? []).filter((p) => p.active).length,
       customers: aged.customers.sort((a, b) => b.over_90 - a.over_90 || a.name.localeCompare(b.name)),
       mismatches: kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], aged.lost)
