@@ -761,7 +761,9 @@ Admin and Sales can select **Remove access** beside a buyer and confirm. The buy
 
 ### Customers missing a portal login email
 
-Open **Settings** from **More**, then **Accounting**, and select **Review** on **Customers missing a portal login email**, or open `/customers?missingEmail=1` directly. When none are missing, Accounting says **All customers have a portal login email** and hides **Review**. Open a listed customer and select **Invite portal user** to add buyer access, or **Remove access** to replace an obsolete login. An empty list is a readiness check only: it does not prove that an invitation was delivered.
+Admin and Sales can open **Customers** and select **Missing a portal login email**. The list then shows only those customers, and a search looks only among them. Select **All customers** to go back.
+
+An Admin can also open the list from **Settings** → **Accounting**: select **Review** on **Customers missing a portal login email**. When none are missing, Accounting says **All customers have a portal login email** and hides **Review**. Open a listed customer and select **Invite portal user** to add buyer access, or **Remove access** to replace an obsolete login. An empty list is a readiness check only: it does not prove that an invitation was delivered.
 
 ## Price groups [#pricing]
 
@@ -2818,6 +2820,8 @@ Also on the page:
 - **My notification preferences** opens your own reminders.
 
 **Disconnect Slack** unlinks people and stops App Home, personal reminders, team digests and Slack actions. MGR work, assignments, preferences and history stay. The confirmation sheet stays open while MGR disconnects. If credential cleanup fails, delivery has already stopped. Select **Retry credential cleanup**; it does not restart sends, and it cannot remove a newer connection's credentials.
+
+Once Slack is disconnected, a saved link to this sheet says **Slack is not connected.** If credential cleanup failed, it still offers the retry.
 
 If you cancel Slack approval or it cannot finish, Chat settings says **Slack connection was cancelled or could not finish.** Your existing settings remain available; try connecting again. If another brewery already owns the workspace, a rejected connection leaves its setup intact. If saving new credentials fails, reauthorize from Chat settings.
 
