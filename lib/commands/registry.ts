@@ -191,6 +191,10 @@ z.config({
   },
 });
 
+/** `expected` for a command that replaces a whole record: its saved columns as the caller last read them.
+ *  The RPC refuses the save when one of them has changed since (private.refuse_outdated_save). */
+export const expectedColumns = (columns: readonly string[]) => z.partialRecord(z.enum(columns), z.union([z.string(), z.number()]).nullable());
+
 /** Whole cents stored in an int column: never negative, never past PG_INT_MAX. */
 export const cents = z.number().int().nonnegative().max(PG_INT_MAX);
 

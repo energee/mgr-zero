@@ -97,7 +97,7 @@ export default async function RecipePage({ params, searchParams }: Props) {
       page={{ description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis }}
       // What get_recipe predicted for the saved copy; the editor compares its live preview against these.
       savedFigures={version ? { ogPlato: snapshot.ogPlato, fgPlato: snapshot.fgPlato, abv: snapshot.abv, ibu: snapshot.ibu } : undefined}
-      initial={initial} baseVersionId={version?.id ?? null} loaded={loaded}
+      initial={initial} baseVersionId={version?.id ?? null} baseVersion={version?.version ?? 0} loaded={loaded}
       materials={materials.map(toRecipeMaterial)} profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}
     />
