@@ -59,7 +59,7 @@ the caller-supplied completion loss first sketched here.
   successful exact replay returns before that check.
 - An own keg is `{ skuId }`. A guest keg is `{ label, nominalBbl }`. A swap with no incoming
   keg repeats the outgoing own SKU. A guest swap must name the keg.
-- Opening fill is 0.25, 0.5, 0.6 or 1. Closing fill is 0, 0.25 or 0.5.
+- Opening fill is 0.25, 0.5, 0.6 or 1. Closing fill is 0, 0.25, 0.5, 0.75 or 1.
 - The server decides `not_in_inventory`.
 - `list_tap_history` returns the latest 50 closed intervals.
 

@@ -18,6 +18,7 @@ import {
   setTapBoardError,
   submitAndRefreshTapBoard,
   tapBoardCommand,
+  tapBoardSkus,
   TAP_BOARD_POLL_MS,
   type SavedTap,
   type TapBoardSnapshot,
@@ -25,10 +26,11 @@ import {
   type TapHistory,
   type TapInterval,
   type TapSheetFields,
+  type TapSku,
+  type TapSkuSource,
 } from "@/lib/mgr/tap-board-state";
 
-import { TapBoardView, type TapSku, type TapBoardNavigation } from "@/components/mgr/views/tap-board";
-export type { TapSku } from "@/components/mgr/views/tap-board";
+import { TapBoardView, type TapBoardNavigation } from "@/components/mgr/views/tap-board";
 
 /** `timeZone` is breweries.timezone, passed from the server page so SSR and hydration print the same times (#442). */
 export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navigation }: { breweryId: string; locationId: string; initial: TapBoardSnapshot; skus: TapSku[]; timeZone: string; navigation: TapBoardNavigation }) {
@@ -38,11 +40,13 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
   const refreshGuard = useRef(createTapBoardRefreshGuard());
 
   const load = useCallback(async () => {
-    const [open, history] = await Promise.all([
+    const [open, history, catalog, stock] = await Promise.all([
       command(breweryId, "list_open_taps", { locationId }) as Promise<TapInterval[]>,
       command(breweryId, "list_tap_history", { locationId }) as Promise<TapHistory[]>,
+      command(breweryId, "list_skus", { packageType: "keg" }) as Promise<TapSkuSource[]>,
+      command(breweryId, "get_beer_overview", { taproomLocationId: locationId }) as Promise<{ taproomStock: { skuId: string; qty: number }[] }>,
     ]);
-    return { open, history };
+    return { open, history, skus: tapBoardSkus(catalog, stock.taproomStock, open) };
   }, [breweryId, locationId]);
   const loadLatest = useCallback(() => refreshGuard.current.run(load), [load]);
 
@@ -125,6 +129,6 @@ export function TapBoard({ breweryId, locationId, initial, skus, timeZone, navig
     setPollError((current) => pollErrorAfterTapBoardSave(current, result));
   }
 
-  return <TapBoardView state={state} skus={skus} timeZone={timeZone} navigation={navigation} pollError={pollError}
+  return <TapBoardView state={state} skus={state.snapshot.skus ?? skus} timeZone={timeZone} navigation={navigation} pollError={pollError}
     onOpen={open} onClose={() => setState(current => ({ ...current, sheet: null }))} onEdit={edit} onSubmit={submit} onReload={refresh} />;
 }

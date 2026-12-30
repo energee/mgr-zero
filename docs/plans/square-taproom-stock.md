@@ -98,7 +98,7 @@ taproom. It names no bin, and all its stock counts as taproom stock.
 | Remaining | Stock |
 | --- | --- |
 | Empty | One whole keg of that beer and size leaves as a taproom sale. |
-| Quarter or Half | Nothing leaves. The keg is back in the cooler and can be tapped again. |
+| About 25%, 50%, 75% left, or Full | Nothing leaves. The keg is back in the cooler and can be tapped again. |
 
 - The keg comes from the taproom bin, oldest lot first. If that bin has none, it
   comes from another bin at the location, because someone forgot to log the
@@ -107,9 +107,9 @@ taproom. It names no bin, and all its stock counts as taproom stock.
 - If there is no such keg, the kick still closes the tap. It removes nothing and
   says so.
 - A guest keg never changes stock.
-- Remaining starts blank unless the reason is "Kicked empty". Today it starts at
-  Empty for every reason, which would record a pulled keg as sold.
-- A keg that is dumped is marked Quarter or Half, then recorded as destroyed.
+- Remaining starts at Empty for "Kicked empty". Changing to any other reason
+  clears it and requires an explicit observation before saving.
+- A keg that is dumped is closed with its truthful remaining fill, then recorded as destroyed.
 
 **A mistaken kick.** Admin or Warehouse uses Reverse movement, which already
 handles a hand-entered depletion. The kick is written the same way, with no
