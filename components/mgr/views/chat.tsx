@@ -50,9 +50,7 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
   const connected = chatInstallationAvailable(installation);
   const decision = chatConnectionDecision(health);
   return <>
-    {E.back("Settings", "Chat", undefined, backHref)}
-    {bot}
-    {!connected && E.info("Bring today’s assigned, due and overdue work into chat. Slack shows the work; MGR stays the record.")}
+    {E.back("Settings", "Chat", undefined, backHref, E.help("Bring today’s assigned, due and overdue work into chat. Slack shows the work; MGR stays the record."))}
     {oauthError && E.note("Slack connection was cancelled or could not finish. Try again; your existing settings remain available.", "alert")}
     {installed && E.info("Slack authorization completed. Choose a private operations channel below.")}
     {E.row(connected ? `Slack notifications · ${installation.workspace}` : "Slack notifications", connected ? connectionStateLabel(installation.state) : "Not connected", connected ? E.act("Disconnect", "destructive", disconnectHref) : "", connected && installation.state === "active" ? "ok" : "w", SlackMark)}
@@ -70,6 +68,7 @@ export function ChatSettingsView({ health, timezone, readingDueHours, configured
     </>}
     {connected && previewFixtures.length > 0 && <ChatPreviewGallery fixtures={previewFixtures} />}
     {connected && (delivery !== undefined ? delivery : <ChatDeliveryView enabled={installation.state === "active"} />)}
+    {bot}
     {E.nav("My notification preferences", "Personal reminders and quiet hours", "", undefined, preferencesHref)}
   </>;
 }

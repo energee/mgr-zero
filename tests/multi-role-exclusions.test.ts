@@ -19,6 +19,8 @@ import LocationsPage from "../app/(app)/locations/page";
 import ChatPreferencesPage from "../app/(app)/settings/chat/preferences/page";
 import TaproomPage from "../app/(app)/taproom/page";
 import TapBoardPage from "../app/(app)/taproom/board/page";
+import ReplenishmentPage from "../app/(app)/replenishment/page";
+import TransfersPage from "../app/(app)/transfers/page";
 import InvoiceDetailPage from "../app/(app)/invoices/[id]/page";
 import { RefreshOnReturn } from "../components/mgr/refresh-on-return";
 import { SearchSheet } from "../components/mgr/search-palette";
@@ -121,6 +123,11 @@ describe("live page exclusion decisions", () => {
     expect(includesElement(await AppLayout({ children: null }), SearchSheet)).toBe(false);
     pageState.roles = ["taproom", "brewer"];
     expect(includesElement(await AppLayout({ children: null }), SearchSheet)).toBe(true);
+  });
+
+  it("refuses Taproom on Replenishment and Transfers by their menu names (#2525)", async () => {
+    await expect(ReplenishmentPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/denied?for=Replenishment&") });
+    await expect(TransfersPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({ digest: expect.stringContaining("/denied?for=Transfers&") });
   });
 
   it("chooses taproom Today only for taproom-only staff", async () => {

@@ -8,6 +8,7 @@
 // grid hides it behind one switch, so a tab leads with the formats that
 // channel sells.
 import { dollarsInput, money, toCents } from "./money";
+import { defaultChannel } from "./sale-channels-view";
 
 export type PriceGroupsRowView = {
   id: string;
@@ -51,7 +52,7 @@ export const byPosition = (a: { position: number }, b: { position: number }) => 
 
 export type PriceGroupsSnapshot = {
   backHref?: string;
-  /** The channel to show; an unknown or missing id shows the first. */
+  /** A missing id opens Wholesale when available; an unknown id shows the first tab. */
   channelId?: string;
   /** Live: the link for a channel's tab. */
   channelHref?: (channelId: string) => string;
@@ -103,7 +104,8 @@ function pricingColumns(formats: PriceGroupsSnapshot["formats"]) {
 export function toPriceGroupsViewProps({ channels, groups, formats, cells, channelId, channelHref }: PriceGroupsSnapshot): PriceGroupsViewModel {
   const byKey = new Map(cells.map((c) => [cellKey(c.sale_channel_id, c.price_group_id, c.format_id), c.unit_price_cents]));
   const columns = pricingColumns(formats);
-  const tab = Math.max(0, channels.findIndex((c) => c.id === channelId));
+  const selected = channelId || defaultChannel(channels);
+  const tab = Math.max(0, channels.findIndex(c => c.id === selected));
   const channel = channels[tab];
   const rows = channel ? groups.map((group) => {
     const formatIds = columns.map((column) => column.formatId(group.id));

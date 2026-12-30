@@ -4,6 +4,7 @@ import { lineLabel, type BrandedSku } from "./brand-lines";
 import { saleVolume } from "@/lib/volume";
 import type { ShipSources } from "@/lib/commands/orders";
 import { stateOrCountry } from "./ship-to-view";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type ShipLineView = {
   key: string;
@@ -25,6 +26,7 @@ export type ShipViewModel = {
   title: string;
   fulfillmentSource: string;
   lines: ShipLineView[];
+  /** Every short line with the amount this shipment cancels, or absent when all of the order ships. */
   shortNote?: string;
   /** A pickup order is invoiced when it ships: ship_order refuses on_delivery for it. */
   pickup: boolean;
@@ -66,6 +68,9 @@ const shipOf = (l: ShipSnapshot["lines"][number]) => Number(l.qty_shipped ?? pic
 /** The quantity a line should ship: what was ordered, or the pick when an older line was picked above its order. */
 const dueOf = (l: ShipSnapshot["lines"][number]) => Math.max(Number(l.qty_ordered), pickedOf(l));
 
+/** a − b without a binary fraction such as 0.19999999999999996. */
+const minus = (a: number, b: number) => fromTicks(toTicks(a) - toTicks(b));
+
 /** A line shipping less than was ordered needs a reason, however it was picked; ship_order refuses it without one (#2528). */
 export const shipsShort = (l: ShipSnapshot["lines"][number], qty: number) => qty < dueOf(l);
 
@@ -75,7 +80,7 @@ export function toShipViewProps({ order, lines, locations, invoiceTiming: asked 
   const invoiceTiming = pickup ? "now" : asked;
   const source = locations.find((l) => l.id === order.from_location_id)?.name ?? "—";
   const dest = stateOrCountry(order.ship_tos);
-  const short = lines.find((l) => shipsShort(l, shipOf(l)));
+  const short = lines.filter((l) => shipsShort(l, shipOf(l)));
   const tape: [string, string][] = [];
   for (const l of lines) {
     const qty = shipOf(l);
@@ -84,13 +89,13 @@ export function toShipViewProps({ order, lines, locations, invoiceTiming: asked 
     tape.push([`−${qty} ${name} · removed for sale${dest ? ` · ships to ${dest}` : ""}`, saleVolume(qty, l.bbl_per_unit)]);
   }
   for (const line of lines) {
-    const released = pickedOf(line) - shipOf(line);
+    const released = minus(pickedOf(line), shipOf(line));
     if (released > 0) tape.push([`${released} ${lineLabel(line.skus).name} released · restock`, ""]);
   }
   tape.push(invoiceTiming === "on_delivery"
     ? ["invoice number", "deferred to delivery"]
     : ["invoice number", "assigned on commit"]);
-  const shortNameWord = (short ? lineLabel(short.skus).name : "line").split("·")[0]?.trim() ?? "line";
+  const cancelled = short.map((l) => `${minus(dueOf(l), shipOf(l))} ${lineLabel(l.skus).name}`);
   return {
     backTo: docNo("ORD", order.order_no, "Order"),
     backHref,
@@ -103,16 +108,14 @@ export function toShipViewProps({ order, lines, locations, invoiceTiming: asked 
       return {
         key: l.id,
         ...lineLabel(l.skus),
-        detail: short ? `ordered ${ordered} · picked ${picked}` : `picked ${picked}`,
+        detail: short.length ? `ordered ${ordered} · picked ${picked}` : `picked ${picked}`,
         qty,
         picked,
         tone: shipsShort(l, qty) ? "w" : "ok",
         shortReason: l.short_reason ?? undefined,
       };
     }),
-    shortNote: short
-      ? `Shipping ${shipOf(short)} of ${dueOf(short)} ${shortNameWord}: the remaining ${dueOf(short) - shipOf(short)} is cancelled and its allocation released. There is no backorder.`
-      : undefined,
+    shortNote: cancelled.length ? `Ships short. Cancelled, with no backorder: ${cancelled.join(", ")}.` : undefined,
     pickup,
     invoiceTiming,
     tape,

@@ -5,5 +5,7 @@ export type ReturnRouteStopView = {
   detail: string;
   returnHref?: string;
   outstanding?: number;
+  /** Customer keg balance, on a customer stop for a role that can open it (recordEmptiesHref). */
+  emptiesHref?: string;
 };
 

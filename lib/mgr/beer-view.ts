@@ -46,14 +46,17 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
   return { navs: navs.filter((n) => canOpen(s.roles, n.href)) };
 }
 
-export function taproomBeerView(stock: { skuId: string; locationId: string; sku: string; location: string; qty: number }[]): BeerViewModel {
+/** One beer at one taproom, as get_beer_overview returns it to Taproom. `par` is null when none is set. `onOrder` is 0 when none is on its way. */
+export type TaproomStockRow = { skuId: string; locationId: string; sku: string; location: string; qty: number; par: number | null; onOrder: number };
+
+export function taproomBeerView(stock: TaproomStockRow[]): BeerViewModel {
   return {
     navs: [
       { key: "count", title: "Weekly count", detail: navAbout("Weekly count"), href: "/taproom" },
       { key: "board", title: "Tap board", detail: navAbout("Tap board"), href: "/taproom/board" },
       { key: "variance", title: "Variance by brand", detail: navAbout("Variance by brand"), href: "/taproom/variance" },
     ],
-    stock: stock.toSorted((a, b) => a.location.localeCompare(b.location) || a.sku.localeCompare(b.sku)).map(row => ({ key: `${row.skuId}:${row.locationId}`, title: row.sku, detail: row.location, qty: String(row.qty) })),
+    stock: stock.toSorted((a, b) => a.location.localeCompare(b.location) || a.sku.localeCompare(b.sku)).map(row => ({ key: `${row.skuId}:${row.locationId}`, title: row.sku, detail: row.location, qty: [`${row.qty} on hand`, row.par !== null && `par ${row.par}`, row.onOrder > 0 && `${row.onOrder} on the way`].filter(Boolean).join(" · ") })),
     stockEmpty: "No taproom stock recorded",
   };
 }

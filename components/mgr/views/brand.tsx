@@ -4,7 +4,7 @@
 // the right is what saves on its own (Sells as, compliance sheets and saved
 // COLA labels, each a thumbnail that opens). Save brand is pinned under both
 // columns so it stays in view. Sells as is one switch per packaged format (on means the
-// brand sells it: an active SKU), then the packages inside the switched-on
+// brand sells it: an active SKU) and says whether portal buyers see it, then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
 // badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
@@ -58,6 +58,7 @@ function suggestionAction(suggestion: PriceGroupSuggestion, priceGroup?: (id: st
 export function BrandView({
   model,
   controls = {},
+  canAssignPriceGroup = true,
   createAction,
   validationAttempted = false,
   messages,
@@ -82,13 +83,14 @@ export function BrandView({
 }: {
   model: BrandViewModel;
   controls?: BrandControls;
+  canAssignPriceGroup?: boolean;
   createAction?: ReactNode;
   validationAttempted?: boolean;
   messages?: ReactNode;
   footer?: ReactNode;
   /** Live: true links to pricing; false hides the action for a denied role. */
   linkRows?: boolean;
-  /** Brand editing and price-group setup both require Admin or Sales. */
+  /** Authorized pricing-page link, including read-only access. */
   pricingHref?: string;
   /** Live: per-row Edit sheets keyed by compliance row; null suppresses the drawn verb. */
   actions?: Record<string, ReactNode>;
@@ -149,11 +151,13 @@ export function BrandView({
               {categoryAction}
             </div>
             <div className="flex flex-col gap-1">
-              <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
-              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link("Manage price groups", pricingHref)}</FieldDescription>
+              {canAssignPriceGroup
+                ? <RegistrySelect label="Price group" value={model.priceGroup} options={model.priceGroupOptions} onChange={controls.priceGroup} />
+                : E.fld("Price group", model.priceGroupOptions.find(option => option.value === model.priceGroup)?.label ?? "No price group")}
+              <FieldDescription>{model.priceGroupOptions.length === 1 && <>No price groups yet. </>}{E.link(canAssignPriceGroup ? "Manage price groups" : "View pricing", pricingHref)}</FieldDescription>
             </div>
           </div>
-          {model.suggestion && (model.suggestion.kind === "group"
+          {canAssignPriceGroup && model.suggestion && (model.suggestion.kind === "group"
             ? E.row(model.suggestion.title, model.suggestion.detail, suggestionAction(model.suggestion, controls.priceGroup))
             // Nothing to act on here, so the cost note is one quiet line under the price group it explains.
             : <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">{E.status(model.suggestion.title, model.suggestion.kind === "unknown" ? "w" : "")}{model.suggestion.detail}</p>)}
@@ -170,12 +174,12 @@ export function BrandView({
           {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.", "About Sells as"))}
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
               {model.sells.packages.map((row) => (
-                <div key={row.formatId}>{E.row(nameAndFacts(row.name, [row.prices, row.on && row.warning].filter(Boolean).join(" · ")), "", (
+                <div key={row.formatId}>{E.row(nameAndFacts(row.name, [row.prices, row.on && row.portal, row.on && row.warning].filter(Boolean).join(" · ")), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
@@ -191,10 +195,10 @@ export function BrandView({
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}
               {model.sells.pours.map((pour) => <div key={pour.key}>{E.row(nameAndFacts(pour.name, `${pour.size} · ${pour.prices}`), "", "Pour")}</div>)}
               {model.sells.unpriced
-                ? E.polite("Choose a price group and save to add pours or set prices.")
+                ? E.polite(canAssignPriceGroup ? "Choose a price group and save to add pours or set prices." : "An Admin or Pricing Manager can assign a price group to add pours or set prices.")
                 : <div className="flex items-center gap-1 text-sm text-muted-foreground">
                   {!model.sells.pours.length && "No pours on this price group yet."}
-                  {linkRows !== false && E.link("Edit pours", linkRows ? model.sells.priceGroupHref : undefined)}
+                  {linkRows !== false && E.link(canAssignPriceGroup ? "Edit pours" : "View pours", linkRows ? model.sells.priceGroupHref : undefined)}
                   {E.help("Pours are servings from the tap, not SKUs. Every brand on this price group shares them.", "About pours")}
                 </div>}
               {model.labels && (model.labels.href
