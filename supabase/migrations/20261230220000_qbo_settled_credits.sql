@@ -9,7 +9,8 @@ language plpgsql set search_path = '' as $$
 declare v_settled boolean := new.qbo_remote_state in ('voided','deleted')
   -- Nothing is left to collect on a credit memo, so it is settled once QuickBooks has it.
   or (new.kind = 'credit_memo' and new.qbo_invoice_id is not null)
-  -- An unknown balance is not a zero one: that invoice stays open.
+  -- Paid, closed by credit, or sent with a $0.00 total. An unknown balance is not a zero one: that
+  -- invoice stays open.
   or coalesce(new.qbo_balance_cents = 0, false);
 begin
   new.qbo_settled_at := case when not v_settled then null

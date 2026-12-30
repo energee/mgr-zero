@@ -122,13 +122,16 @@ What to do after a failed or changed push:
 `sync_qbo_payments` reads pushed invoices and credit memos from the current company and
 applies the whole batch atomically. It reads an open or part-paid invoice at every sync. It
 stops reading an invoice 90 days after MGR first saw it paid, closed by credit, voided or
-deleted, and a credit memo 90 days after its push. Later changes in QuickBooks do not reach MGR. An uncertain or malformed provider response leaves the
-request unresolved for exact retry. When QuickBooks refuses to return one document, the error
-is `502 upstream_unavailable` and its message names that document.
+deleted. It stops reading a credit memo, or an invoice sent with a $0.00 total, 90 days after
+its push. Later changes in QuickBooks do not reach MGR.
 
-A credit memo confirmed missing in QuickBooks while it is still read becomes deleted. Current state-report facts and
-exports then exclude its money, and a deleted deposit refund stops reducing the current
-keg-deposit balance. Original local amounts, physical return and keg-return events, and filed
+An uncertain or malformed provider response leaves the request unresolved for exact retry. When
+QuickBooks refuses to return one document, the error is `502 upstream_unavailable` and its
+message names that document.
+
+A credit memo confirmed missing in QuickBooks while it is still read becomes deleted. Current
+state-report facts and exports then exclude its money, and a deleted deposit refund stops
+reducing the current keg-deposit balance. Original local amounts, physical return and keg-return events, and filed
 snapshots do not change. Successfully recreating the memo makes its money count again.
 
 Credit balances never count as invoice cash and never prove payment or voiding.
