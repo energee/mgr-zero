@@ -5,6 +5,9 @@ import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { discardRecovery, inFlightRequests, readRecoveries, RECOVERY_CHANGED, type RecoveryAttempt } from "@/lib/commands/recovery";
 import { CommandRecoveryView } from "./views/command-recovery";
+import { brandDraftKey, clearSavedBrand } from "@/lib/mgr/brand-draft";
+import { deliveryDraftKey } from "@/lib/mgr/confirm-delivery-view";
+import { toast } from "sonner";
 
 export function CommandRecovery() {
   const context = useCommandContext();
@@ -29,7 +32,18 @@ export function CommandRecovery() {
     // run resumes the saved attempt (same key and request id) and clears it on
     // success. The original form's callback may be gone, so reload to drop its
     // stale field state too.
-    await run(attempt.name, attempt.input, () => location.reload(), { requestId: attempt.requestId, target: attempt.target, provenance: attempt.provenance, refresh: false });
+    const { name, input, target, provenance } = attempt;
+    await run(name, input, () => {
+      if (target && (name === "confirm_delivery" || name === "leave_delivery_for_later")) {
+        try { sessionStorage.removeItem(deliveryDraftKey(context, target)); }
+        catch { toast.error("The stop was saved, but this tab could not clear its entries."); }
+      }
+      if (name === "upsert_brand" && !target) {
+        try { clearSavedBrand(sessionStorage, brandDraftKey(context), input); }
+        catch { setError("The brand was saved, but this tab could not clear its draft. Reload and check the brand before starting over."); return; }
+      }
+      location.reload();
+    }, { requestId, target, provenance, refresh: false });
   }
   // Discard only after the user has checked the result: nothing is sent, and
   // the same record accepts a new submit again. The request may have run, so

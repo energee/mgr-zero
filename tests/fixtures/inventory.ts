@@ -3,7 +3,7 @@ import { movementBbl, type FinishedGoodsMovements, type FinishedGoodsSnapshot } 
 import type { RecordMovementViewModel } from "@/lib/mgr/record-movement-view";
 import type { ReverseMovementSnapshot } from "@/lib/mgr/reverse-movement-view";
 import { MOVEMENT_KIND_LABELS } from "@/lib/movement-form";
-import { formatVolume } from "@/lib/volume";
+import { bblFixed } from "@/lib/volume";
 import { formatDayHeader, formatTimeOfDay } from "@/lib/date-format";
 import { DEMO_TIME_ZONE } from "./settings";
 
@@ -32,7 +32,7 @@ export const recordMovementFestival: RecordMovementViewModel = {
   destState: "PA · where the beer is poured",
   destStateOptions: ["PA · where the beer is poured", "OH · where the beer is poured"],
   qty: "1",
-  preview: `Preview: −1 SKU unit · ${formatVolume(FESTIVAL_BBL)} · Festival removal · PA · amounts are entered positive`,
+  preview: `Preview: −1 SKU unit · ${bblFixed(Number(FESTIVAL_BBL))} · Festival removal · PA · amounts are entered positive`,
   lot: "No lot (untracked)",
   lotId: "",
   lotOptions: [{ value: "", label: "No lot (untracked)" }],
@@ -52,6 +52,7 @@ export const finishedGoodsMovements: FinishedGoodsMovements = {
   rows: [
     {
       key: "festival-removal",
+      href: `/inventory/${SKU_HAZY.sku_id}?movement=festival-removal`,
       title: `-${recordMovementFestival.qty} ${SKU_HAZY.name}`,
       detail: `Festival removal · ${recordMovementFestival.location} · ${recordMovementFestival.bin} · ${movementBbl(FESTIVAL_BBL)} · PA · ${recordMovementFestival.channel} · Community festival`,
       day: formatDayHeader("2026-09-10T14:00:00Z", DEMO_TIME_ZONE),
@@ -60,6 +61,7 @@ export const finishedGoodsMovements: FinishedGoodsMovements = {
     },
     {
       key: "standalone-adjustment",
+      href: `/inventory/${SKU_HAZY.sku_id}?movement=standalone-adjustment`,
       title: `+${reverseMovementAdjustment.qty} ${SKU_HAZY.name}`,
       detail: `Adjustment · ${reverseMovementAdjustment.location} · ${reverseMovementAdjustment.bin} · ${movementBbl(reverseMovementAdjustment.bbl)} · ${reverseMovementAdjustment.note}`,
       day: formatDayHeader("2026-09-10T13:00:00Z", DEMO_TIME_ZONE),

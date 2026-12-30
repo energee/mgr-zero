@@ -1,5 +1,6 @@
 // lib/mgr/new-order-view.ts — view-model for the New order sheet, with the
 // price, availability and items estimate a seller reads out before saving.
+// Edit draft and a line added on the Order page word those the same way.
 import { isPastDay } from "@/lib/date-format";
 import { isCompleteLine, type SkuOption } from "@/lib/order-form-rules";
 import { formatSigned } from "./confirm-order-view";
@@ -33,6 +34,8 @@ export type NewOrderViewModel = {
   backHref?: string;
   /** Where this member may create customers; absent without Admin or Pricing manager. */
   customersHref?: string;
+  /** The selected, authorized customer's ship-to editor. */
+  shipTosHref?: string;
   catalogHref?: string;
 };
 

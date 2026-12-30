@@ -2,15 +2,16 @@ import type { Database } from "@/lib/supabase/database";
 import { assert } from "vitest";
 // tests/orders-fulfillment.test.ts — pick → ship → movements + invoice; credit memo; replenishment; needs_restock.
 import { describe, it, expect, beforeAll } from "vitest";
-import { orderLineBaseline, admin, ins, makeBrewery, makeStaff, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers"
+import { orderLineBaseline, admin, ins, makeBrewery, makeStaff, makeStaffCtx, asUser, seedCatalog, seedLocation, seedCustomer, channelId, priceSku } from "./helpers"
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { runCommand } from "@/lib/commands/registry";
+import { canRun, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PutBackView } from "@/components/mgr/views/put-back";
 import { toPutBackViewProps } from "@/lib/mgr/put-back-view";
 import { toOrderViewProps, type OrderSnapshot } from "@/lib/mgr/order-view";
+import { toShipmentDoneViewProps, type ShipmentDoneSnapshot } from "@/lib/mgr/shipment-done-view";
 
 let b: { id: string }, staffDb: SupabaseClient<Database>, staffId: string, staffEmail: string;
 let customerId: string, shipToId: string, whId: string, whBinId: string, tapId: string, skuId: string, saleChannelId: string;
@@ -26,7 +27,8 @@ beforeAll(async () => {
   const cust = await seedCustomer(b.id);
   ({ customerId, shipToId, saleChannelId } = cust);
   await priceSku(b.id, { saleChannelId, brandId: cat.brandId, formatId: cat.formatId, cents: 12000 });
-  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 100, type: "opening_balance", created_by: staffId });
+  // All shipment cases draw from this bin. Shortfall tests use a separate SKU.
+  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 200, type: "opening_balance", created_by: staffId });
 });
 
 async function confirmedOrder(qty = 10, sku = skuId) {
@@ -48,6 +50,48 @@ async function lineOf(orderId: string) {
 }
 
 describe("pick and ship", () => {
+  it.each([3, 2])("shipping workflow confirmation names only the beer left staged after shipping %i of 3", async qty => {
+    const ctx = { db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin" as const] };
+    const id = await confirmedOrder(3);
+    const line = await lineOf(id);
+    await runCommand("record_pick", { orderId: id, picks: [{ lineId: line.id, qty: 3 }] }, ctx);
+    const shipped = await runCommand("ship_order", { orderId: id, ship: [{ lineId: line.id, qty, shortReason: qty < 3 ? "One keg held back" : undefined }] }, ctx) as { invoice_id: string };
+    const snapshot = await runCommand("get_order", { orderId: id }, ctx) as Pick<ShipmentDoneSnapshot, "order" | "lines">;
+    const model = toShipmentDoneViewProps({ ...snapshot, invoice: { invoice_no: null }, canReturn: canRun(ctx, "return_shipment") });
+    expect(model.restockHref).toBe(qty < 3 ? `/orders/${id}/restock` : undefined);
+    expect(model.restockNote).toBe(qty < 3 ? "Put back 1 IPA · keg 0.5 bbl. Picked but not shipped." : undefined);
+    expect((await admin.from("invoice_lines").select("qty").eq("invoice_id", shipped.invoice_id)).data).toEqual([{ qty }]);
+    if (qty < 3) {
+      await runCommand("confirm_restock", { orderId: id }, ctx);
+      const restocked = await runCommand("get_order", { orderId: id }, ctx) as Pick<ShipmentDoneSnapshot, "order" | "lines">;
+      expect(toShipmentDoneViewProps({ ...restocked, invoice: null }).restockNote).toBeUndefined();
+    }
+  });
+
+  it.each([
+    [["warehouse"], false],
+    [["admin"], true],
+    [["warehouse", "sales"], true],
+  ] as const)("shipping workflow confirmation follows actual return authorization for %j", async (roles, allowed) => {
+    const id = await confirmedOrder(1);
+    const line = await lineOf(id);
+    const ctx = { db: staffDb, userId: staffId, breweryId: b.id, roles: ["admin" as const] };
+    await runCommand("record_pick", { orderId: id, picks: [{ lineId: line.id, qty: 1 }] }, ctx);
+    const shipped = await runCommand("ship_order", { orderId: id, ship: [{ lineId: line.id, qty: 1 }] }, ctx) as { invoice_id: string };
+    const invoiceLine = (await admin.from("invoice_lines").select("id").eq("invoice_id", shipped.invoice_id).single()).data!;
+    const actor = await makeStaffCtx(b.id, [...roles]);
+    expect(canRun(actor, "return_shipment")).toBe(allowed);
+    const input = { invoiceId: shipped.invoice_id, locationId: whId, binId: whBinId, reason: "unsold", lines: [{ invoiceLineId: invoiceLine.id, qty: 1 }] };
+    if (allowed) {
+      await expect(runCommand("return_shipment", input, actor)).resolves.toHaveProperty("credit_memo_id");
+    } else {
+      await expect(runCommand("return_shipment", input, actor)).rejects.toThrow(/role|permission|allowed|forbidden/i);
+      const direct = await actor.db.rpc("return_shipment", { p_invoice: shipped.invoice_id, p_location: whId, p_bin: whBinId, p_reason: "unsold", p_lines: [{ invoice_line_id: invoiceLine.id, qty: 1 }], p_request_id: crypto.randomUUID() });
+      expect(direct.error).not.toBeNull();
+      expect((await admin.from("order_events").select("id").eq("order_id", id).eq("event", "credit_memo")).data).toEqual([]);
+    }
+  });
+
   it("connects ordered 10 → picked 6 → shipped 4 → put back 2 with six cancelled and demand released", async () => {
     const id = await confirmedOrder(10);
     const line = await lineOf(id);
@@ -447,7 +491,6 @@ describe("confirm_restock", () => {
 
   // #416: put back after an adjust-down must record what went back, so the
   // later ship of the adjusted quantity does not re-flag the same beer.
-  // Small quantities: this file shares a 100-unit opening balance (get_shortfalls).
   it("lowers picked to what the order keeps, so shipping the adjusted amount does not re-flag", async () => {
     const id = await confirmedOrder(3);
     const line = await lineOf(id);
