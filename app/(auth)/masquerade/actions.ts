@@ -1,9 +1,10 @@
 "use server";
 
 import { redirect, RedirectType } from "next/navigation";
+import { formAction } from "@/lib/auth/action-failure";
 import { beginMasquerade, stopMasquerade } from "@/lib/auth/masquerade";
 
-export async function startMasquerade(form: FormData): Promise<void> {
+export const startMasquerade = formAction(async (form: FormData): Promise<void> => {
   const userId = String(form.get("userId") ?? "");
   const breweryId = String(form.get("breweryId") ?? "") || null;
   const customerId = String(form.get("customerId") ?? "") || null;
@@ -12,9 +13,9 @@ export async function startMasquerade(form: FormData): Promise<void> {
   }
   if (customerId) redirect("/portal", RedirectType.replace);
   redirect(breweryId ? "/" : "/no-membership", RedirectType.replace);
-}
+});
 
-export async function endMasquerade(): Promise<void> {
+export const endMasquerade = formAction(async (): Promise<void> => {
   await stopMasquerade();
   redirect("/", RedirectType.replace);
-}
+});
