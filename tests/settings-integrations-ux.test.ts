@@ -34,7 +34,7 @@ vi.mock("@/lib/commands/all", () => ({}));
 vi.mock("@/lib/brewery", () => ({ requireAdminContext: async () => ({ ctx: {} }) }));
 const reads = vi.hoisted(() => ({
   get_square_connected: { connected: true }, list_pos_locations: [], list_locations: [],
-  get_chat_integration_health: { installation: { id: "installation", lastError: null } as object | null },
+  get_chat_integration_health: { installation: { id: "installation", state: "active", lastError: null } as object | null, destinations: [], queue: {} },
 }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: keyof typeof reads) => reads[name] }));
 // The last command form drawn, so a page test can press its Close.
@@ -210,6 +210,26 @@ describe("Square locations and Disconnect Slack sheets", () => {
     reads.get_chat_integration_health.installation = null;
     try { await pressClose(DisconnectChatPage, false); } finally { reads.get_chat_integration_health.installation = saved; }
     expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/chat");
+  });
+
+  // #2876: a disconnected installation keeps its record, so the record alone does not mean Slack is connected.
+  // Every other state needs the button: close_brewery refuses until the installation is disconnected.
+  it.each([
+    ["pending", null, "Disconnect Slack"],
+    ["active", null, "Disconnect Slack"],
+    ["disabled", null, "Disconnect Slack"],
+    ["needs_reauthorization", "token_revoked", "Disconnect Slack"],
+    ["disconnected", "credential_delete_failed", "Retry credential cleanup"],
+    ["disconnected", null, null],
+  ])("an installation that is %s with last error %s offers %s", async (state, lastError, button) => {
+    const saved = reads.get_chat_integration_health.installation;
+    reads.get_chat_integration_health.installation = { id: "installation", state, lastError };
+    try {
+      const page = await DisconnectChatPage() as ReactElement<{ children?: ReactElement }>;
+      const html = renderToStaticMarkup(page.type === ChatDisconnect ? capture(() => ChatDisconnect(page.props as Parameters<typeof ChatDisconnect>[0])).props.children : page.props.children);
+      expect(html.match(/<button[^>]*>([^<]*)<\/button>/)?.[1] ?? null).toBe(button);
+      expect(html.includes("Slack is not connected.")).toBe(button === null);
+    } finally { reads.get_chat_integration_health.installation = saved; }
   });
 });
 

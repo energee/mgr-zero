@@ -2,6 +2,7 @@
 // a withheld submit names what is missing (#1122, #1128), an empty picker says
 // where to add the record (#1123), and a bad value is marked at its field
 // (#1121). Pure reason builders first, then the shared controls' aria wiring.
+import { ReplenishmentQuantityView } from "@/components/mgr/views/replenishment-quantity";
 import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -42,7 +43,7 @@ import { defaultRefusedEntries, refusedReturnReason } from "@/components/mgr/vie
 import { vendorReason } from "@/lib/mgr/vendor-view";
 
 // The live forms render without a router or a command round trip.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({ busy: false, succeeded: null, error: null, fieldErrors: {}, run: () => {} }),
   useCommandForm: () => ({ open: true, setOpen: () => {}, submit: () => {}, submitting: false, error: null, fieldErrors: {} }),
@@ -234,7 +235,7 @@ describe("per-form reasons", () => {
     expect(timelineReason(timeline)).toBeNull();
     expect(timelineReason({ ...timeline, ingredients: [{ ...malt, confirmed: true }] })).toBe("Still needed: a source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [sourcedMalt] })).toBe("Still needed: every ingredient confirmed.");
-    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: pulls within the stock on hand.");
+    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: a smaller pull or another source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [] })).toBe("Still needed: a pulled ingredient or Confirm no ingredients used.");
     expect(timelineReason({ ...timeline, ingredients: [], confirmEmpty: true })).toBeNull();
     expect(timelineReason({ ...timeline, vesselId: "", initialBbl: "0", brewedOn: "" }))
@@ -485,6 +486,12 @@ describe("line errors in the views", () => {
     expect(other).not.toContain("Add a SKU");
   });
 
+  it("a par is only for active SKUs, so its empty picker does not claim there are none at all (#2878)", () => {
+    const sheet = (kind: "par" | "standing") => html(createElement(ReplenishmentQuantityView, { kind, location: "Lantern taproom", skus: [], skuId: "", qty: "", catalogHref: "/catalog" }));
+    expect(sheet("par")).toMatch(/No active SKUs yet\. <a [^>]*href="\/catalog"[^>]*>Add a SKU<\/a>/);
+    expect(sheet("standing")).toContain("No SKUs yet.");
+  });
+
   it("Add contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
     const markup = html(createElement(ContractView, { model: { ...contractEdit, vendorId: "", vendorOptions: [], materialId: "", materialOptions: [] } }));
     const vendorEmpty = markup.match(/<p[^>]*id="([^"]+-empty)"[^>]*>No vendors yet\. Close this form and choose Add vendor\.<\/p>/)?.[1];
@@ -560,7 +567,7 @@ describe("live forms withhold their submit with the reason", () => {
       skus: [],
       workHrefs: {},
     }));
-    expect(markup).toContain("No pars set for this taproom. Set a taproom par to get suggestions.");
+    expect(markup).toContain("No active SKU has a par at this taproom. Set a taproom par to get suggestions.");
     expect(markup).not.toMatch(/Create replenishment order|Still needed/);
   });
 });

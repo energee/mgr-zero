@@ -149,6 +149,42 @@ describe("ceiling on a batch released for two ship dates", () => {
   });
 });
 
+describe("planned barrels after a withdrawn release", () => {
+  it("cannot be cut below what is already confirmed on the batch (#2729)", async () => {
+    const b = await beer("Withdrawn Pils");
+    const r = await releasePool(b, 8);
+    const order = await submit(buyer, [{ skuId: b.kegId, qty: 13, releaseId: r.keg }, { skuId: b.caseId, qty: 5, releaseId: r.case }]);
+    await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
+    for (const releaseId of [r.keg, r.case]) await runCommand("withdraw_release", { releaseId }, salesCtx);
+    const cut = (plannedBbl: number) => runCommand("reschedule_batch", { batchId: b.batchId, plannedOn: "2030-01-02", plannedBbl }, adminCtx);
+    // 13 kegs and 5 cases are 7 bbl.
+    await expect(cut(6.999)).rejects.toThrow("cannot lower the planned barrels below the 7 bbl already confirmed");
+    expect(await cut(7)).toMatchObject({ planned_bbl: 7 });
+  });
+
+  it("names a confirmed total that both the pool and the plan then accept (#2729)", async () => {
+    // A sixtel is stored as 0.16666667 bbl, so 42 of them are 7.00000014.
+    const sixtel = await seedCatalog(breweryId, { product: "Sixtel Pils", sku: "Sixtel Pils keg", packageType: "keg", bblPerUnit: 0.16666667, format: "Pool sixtel" });
+    await priceSku(breweryId, { saleChannelId, brandId: sixtel.brandId, formatId: sixtel.formatId, cents: 5000 });
+    const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: sixtel.brandId, planned_on: "2030-01-02", planned_bbl: 10, created_by: adminCtx.userId });
+    const { releases: [release] } = await runCommand("release_sku", { batchId: batch.id, wholesaleBbl: 8, shipsFrom: "2030-01-16", lines: [{ skuId: sixtel.skuId }] }, salesCtx) as { releases: Release[] };
+    const order = await submit(buyer, [{ skuId: sixtel.skuId, qty: 42, releaseId: release.id }]);
+    await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
+
+    // The function itself: the command takes a pool in steps too coarse for 6.999.
+    const pool = async (wholesaleBbl: number) => (await salesCtx.db.rpc("update_release", { p_brewery: breweryId, p_release: release.id, p_qty: null as unknown as number,
+      p_orders_close_on: null as unknown as string, p_request_id: crypto.randomUUID(), p_wholesale_bbl: wholesaleBbl })).error?.message;
+    expect(await pool(6.999)).toBe("cannot lower the pool below the 7 bbl already confirmed");
+    expect(await pool(7)).toBeUndefined();
+    expect((await rows(batch.id)).get(release.id)).toMatchObject({ pool_bbl: 7 });
+
+    await runCommand("withdraw_release", { releaseId: release.id }, salesCtx);
+    const cut = (plannedBbl: number) => runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2030-01-02", plannedBbl }, adminCtx);
+    await expect(cut(6.999)).rejects.toThrow("cannot lower the planned barrels below the 7 bbl already confirmed");
+    expect(await cut(7)).toMatchObject({ planned_bbl: 7 });
+  });
+});
+
 describe("calculated share", () => {
   it("is each customer's part of recent purchases, counting stock barrels for more, up to the maximum", async () => {
     const other = (await makeBrewery()).id;
