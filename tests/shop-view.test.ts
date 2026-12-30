@@ -480,6 +480,51 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(html).toMatch(/Ships Dec 9, 2026[\s\S]*Capped Cream Ale[\s\S]*Sooner Saison[\s\S]*You can order 1\.5 bbl more[\s\S]*Ships Dec 16, 2026 · order by Dec 9, 2026[\s\S]*Later Lager/);
   });
 
+  describe("a beer with two batches open (#2787)", () => {
+    const half = (over = {}) => ({ palletFit: 8, palletFitMixed: 6, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5, ...over });
+    const feb = rel("r-feb", "2027-02-11", { ordersCloseOn: "2027-02-04", limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+    const mar = rel("r-mar", "2027-03-11", { ordersCloseOn: "2027-03-04", limitLeftBbl: 3, limitLiftsOn: "2027-02-25" });
+    const catalog = (cases: number, limits = {}) => [
+      item("keg", "Harbor Light", 0, half({ releases: [{ ...feb, ...limits }, { ...mar, ...limits }] })),
+      item("case", "Harbor Light", cases, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1,
+        releases: [{ ...mar, releaseId: "r-mar-case", bblPerUnit: 0.1, ...limits }], offer: "r-mar-case" }),
+      item("other", "Autumn Ale", 0, { releases: [rel("r-other", "2027-03-11")] }),
+    ];
+    const groupsOf = (model: ReturnType<typeof toShopViewProps>) => model.preOrder!.groups;
+
+    it("lists each ship date apart, with its own packages, amount and limit", () => {
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40) });
+      expect(groupsOf(model).map((g) => [g.product, g.ships, g.items.map((i) => [i.key, i.note]), g.total, g.limit, g.overLimit])).toEqual([
+        ["Harbor Light", "Ships Feb 11, 2027 · order by Feb 4, 2027", [["keg:r-feb", undefined]], undefined, "You can order 2 bbl more of this batch until Jan 28", undefined],
+        ["Autumn Ale", "Ships Mar 11, 2027", [["other:r-other", undefined]], undefined, undefined, undefined],
+        ["Harbor Light", "Ships Mar 11, 2027 · order by Mar 4, 2027", [["keg:r-mar", undefined], ["case:r-mar-case", undefined]], "$4,000.00", "Your order is 1 bbl over your limit on this batch until Feb 25", true],
+      ]);
+    });
+
+    it("gives every date with a suggestion or room on its pallets a heading and its buttons", () => {
+      const suggested = [{ releaseId: "r-feb", skuId: "keg", qty: 2 }, { releaseId: "r-mar", skuId: "keg", qty: 2 }];
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40, { limitLeftBbl: null }).slice(0, 2), suggested });
+      expect(model.preOrder).toMatchObject({ suggested: ["2027-02-11", "2027-03-11"], fillable: ["2027-03-11"] });
+      const html = htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null }));
+      expect(html).toMatch(/Ships Feb 11, 2027[\s\S]*Use suggested quantities[\s\S]*Ships Mar 11, 2027[\s\S]*Use suggested quantities[\s\S]*Fill the pallet/);
+    });
+
+    it("tells the two dates apart to a screen reader, and links a line in the order to its own date", () => {
+      const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40) });
+      const html = htmlOf(createElement(ShopView, { model, section: "pre-order" }));
+      for (const date of ["Feb 11, 2027", "Mar 11, 2027"]) expect(html.match(new RegExp(`aria-label="Harbor Light Half, ships ${date}"`, "g"))).toHaveLength(1);
+      expect(html.match(/id="brand-harbor-light-2027-02-11"/g)).toHaveLength(1);
+      expect(html.match(/id="brand-harbor-light-2027-03-11"/g)).toHaveLength(1);
+      expect(model.summary.lines[0].anchor).toBe("brand-harbor-light-2027-03-11");
+    });
+
+    it("keeps two releases that ship on one date together, and only the one with another order-by date names it", () => {
+      const [keg, cases] = catalog(0);
+      const model = toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, releases: [mar] }, { ...cases, releases: [{ ...cases.releases![0], ordersCloseOn: "2027-02-20" }] }] });
+      expect(groupsOf(model).map((g) => g.items.map((i) => i.note))).toEqual([[undefined, "From Mar 11, 2027 · order by Feb 20, 2027"]]);
+    });
+  });
+
   it("rounds a ship date's suggestion up to full layers when that is close, and says what it is based on", () => {
     const caseOf = (skuId: string, product: string, releaseId: string, shipsFrom: string): ShopCatalogItem =>
       item(skuId, product, 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, releases: [rel(releaseId, shipsFrom, { bblPerUnit: 0.1 })] });

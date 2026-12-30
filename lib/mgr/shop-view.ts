@@ -173,7 +173,7 @@ export type ShopGroupView = {
   facts?: string;
   /** The brand's amount in the cart; absent when none of its packages has a quantity. A card with one is marked as in the order. */
   total?: string;
-  /** Pre-order only: "Ships Dec 9, 2026 · order by Dec 2, 2026", the heading its ship date is listed under, and that date. */
+  /** Pre-order only: "Ships Dec 9, 2026 · order by Dec 2, 2026", the heading its ship date is listed under, and that date. A beer has one group for each. */
   ships?: string;
   shipsFrom?: string;
   /** Pre-order only: what the buyer's ceiling still allows of this batch after what the cart holds of it, when one applies. */
@@ -213,8 +213,9 @@ export type ShopViewModel = {
   };
 };
 
-/** The id a Shop brand heading carries, so a link can scroll to it. Slugs the name because the catalog groups by brand name. */
-export const brandAnchor = (product: string) => `brand-${product.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+/** The id a Shop brand heading carries, so a link can scroll to it. Slugs the name because the catalog groups by brand name.
+ *  Pre-order lists a beer once per ship date, so its headings add the date. */
+export const brandAnchor = (product: string, shipsFrom?: string) => `brand-${product.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}${shipsFrom ? `-${shipsFrom}` : ""}`;
 
 /** A cart line named brand first ("Hazy IPA · ½ bbl keg") from the SKU name, for a line with no format name. */
 function cartLineName(product: string, name: string): string {
@@ -411,7 +412,7 @@ function shopSummary(catalog: ShopCatalogItem[], floor: string, rules: PalletRul
       pack: i.formatName ?? packageName(i.product, i.name),
       qty: i.qty, each, detail: `${i.qty} ${each}`,
       amount: money(i.qty * i.unitPriceCents),
-      anchor: brandAnchor(i.product),
+      anchor: brandAnchor(i.product, ownShipDate(i)),
     };
   };
   // Beer can wait for any later pre-order date the cart holds; the choice sits in the order the beer is on.
@@ -507,39 +508,39 @@ export function toShopViewProps({
   shipWith = {},
 }: ShopSnapshot): ShopViewModel {
   const rank = new Map(catalog.map((i) => [i.skuId, packageRank(i)]));
-  type Entry = { item: ShopCatalogItem; row: ShopItemView };
-  /** One section's rows as brand groups: packages in one order under every brand, each brand with its amount in the cart. */
+  /** `release` is the planned-batch release a Pre-order row orders from. */
+  type Entry = { item: ShopCatalogItem; row: ShopItemView; release?: ShopRelease };
+  /** One section's rows as brand groups: packages in one order under every brand, each brand with its amount in the cart.
+   *  On Pre-order a brand has a group for each ship date, since each date is its own batch and its own order. */
   const toGroups = (entries: Entry[]): ShopGroupView[] => {
     const groups: ShopGroupView[] = [];
-    const cents = new Map<string, number>();
-    for (const { item, row } of entries) {
-      if (row.qty > 0) cents.set(item.product, (cents.get(item.product) ?? 0) + row.qty * item.unitPriceCents);
-      const group = groups.find((g) => g.product === item.product);
+    const cents = new Map<ShopGroupView, number>();
+    for (const { item, row, release } of entries) {
+      let group = groups.find((g) => g.product === item.product && g.shipsFrom === release?.shipsFrom);
       if (group) group.items.push(row);
       else {
         const brand = brands.find((b) => b.name === item.product);
         const facts = brand ? brandTagline(brand) : "";
-        groups.push({ product: item.product, ...(item.brandAlias ? { alias: item.brandAlias } : {}), ...(brand ? { brand } : {}), ...(facts ? { facts } : {}), items: [row] });
+        group = { product: item.product, ...(item.brandAlias ? { alias: item.brandAlias } : {}), ...(brand ? { brand } : {}), ...(facts ? { facts } : {}), ...(release ? { shipsFrom: release.shipsFrom } : {}), items: [row] };
+        groups.push(group);
       }
+      if (row.qty > 0) cents.set(group, (cents.get(group) ?? 0) + row.qty * item.unitPriceCents);
     }
     for (const group of groups) {
       // Same rank (a sixtel and its one-way twin) reads by name.
       group.items.sort((a, b) => rank.get(a.skuId)! - rank.get(b.skuId)! || a.name.localeCompare(b.name));
-      const total = cents.get(group.product);
+      const total = cents.get(group);
       if (total) group.total = money(total);
     }
     return groups;
   };
   // The catalog row carries the stock offer and stock releases; each planned-batch release is its own Pre-order row.
   const catalogRows: Entry[] = [];
-  const preOrderRows: Entry[] = [];
-  /** Each pre-order brand's soonest release: its ship date heads the brand and carries the buyer's limit on that batch. */
-  const soonest = new Map<string, ShopRelease>();
-  const releaseOf = new Map<string, ShopRelease>();
+  const preOrderRows: (Entry & { release: ShopRelease })[] = [];
   for (const item of catalog) {
     const chosen = chosenOffer(item);
     const offers = offersOf(item);
-    const fromBatch = new Set((item.releases ?? []).filter((r) => r.fromBatch).map((r) => r.releaseId));
+    const fromBatch = new Map((item.releases ?? []).filter((r) => r.fromBatch).map((r) => [r.releaseId, r]));
     const stock = offers.filter((o) => !fromBatch.has(o.value));
     const base = { skuId: item.skuId, name: item.formatName ?? packageName(item.product, item.name), price: money(item.unitPriceCents) };
     // A SKU with no offer at all still shows in the catalog, as it always has.
@@ -547,28 +548,25 @@ export function toShopViewProps({
       const active = !fromBatch.has(chosen);
       catalogRows.push({ item, row: { ...base, key: item.skuId, offers: stock, offer: active ? chosen : stock[0].value, active, qty: active ? item.qty : 0, ...(stock.length === 1 && stock[0].value ? { note: stock[0].label } : {}) } });
     }
-    for (const release of (item.releases ?? []).filter((r) => r.fromBatch)) {
-      const first = soonest.get(item.product);
-      if (!first || release.shipsFrom < first.shipsFrom) soonest.set(item.product, release);
-      releaseOf.set(release.releaseId, release);
-    }
-    for (const offer of offers.filter((o) => fromBatch.has(o.value))) {
+    for (const offer of offers) {
+      const release = fromBatch.get(offer.value);
+      if (!release) continue;
       const active = chosen === offer.value;
-      preOrderRows.push({ item, row: { ...base, key: `${item.skuId}:${offer.value}`, offers: [offer], offer: offer.value, active, qty: active ? item.qty : 0 } });
+      preOrderRows.push({ item, release, row: { ...base, key: `${item.skuId}:${offer.value}`, offers: [offer], offer: offer.value, active, qty: active ? item.qty : 0 } });
     }
   }
   const groups = toGroups(catalogRows);
   // Listed by ship date, soonest first, then by name.
-  const shipDate = (group: ShopGroupView) => soonest.get(group.product)!.shipsFrom;
-  const preOrderGroups = toGroups(preOrderRows).sort((a, b) => shipDate(a).localeCompare(shipDate(b)) || a.product.localeCompare(b.product)).map((group): ShopGroupView => {
-    const release = soonest.get(group.product)!;
+  const preOrderGroups = toGroups(preOrderRows).sort((a, b) => a.shipsFrom!.localeCompare(b.shipsFrom!) || a.product.localeCompare(b.product)).map((group): ShopGroupView => {
+    // The group's first release heads it and carries the buyer's limit on that batch.
+    const release = preOrderRows.find(({ item, release }) => item.product === group.product && release.shipsFrom === group.shipsFrom)!.release;
     const until = release.limitLiftsOn ? ` until ${formatMonthDay(release.limitLiftsOn)}` : "";
     // What the ceiling still allows once this batch's lines in the cart are counted.
     const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - batchBbl(catalog, group.product, release.shipsFrom);
     return {
-      ...group, shipsFrom: release.shipsFrom,
-      // The heading says when the brand's soonest release ships, so its rows say only that little is left; a later release names its own dates.
-      items: group.items.map((row) => { const own = releaseOf.get(row.offer)!; return { ...row, note: own.shipsFrom === release.shipsFrom && own.ordersCloseOn === release.ordersCloseOn ? RELEASE_LEFT[own.badge] : row.offers[0].label }; }),
+      ...group,
+      // The heading says when the beer ships, so its rows say only that little is left; one with another order-by date names its own dates.
+      items: group.items.map((row) => { const own = preOrderRows.find((entry) => entry.row === row)!.release; return { ...row, note: own.ordersCloseOn === release.ordersCloseOn ? RELEASE_LEFT[own.badge] : row.offers[0].label }; }),
       ships: `Ships ${formatDate(release.shipsFrom)}${release.ordersCloseOn ? ` · order by ${formatDate(release.ordersCloseOn)}` : ""}`,
       ...(left == null ? {} : limitLine(left, until)),
     };
