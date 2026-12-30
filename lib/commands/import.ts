@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineCommand, unwrap } from "./registry";
+import { DeadlockError, defineCommand, UncertainCommandError, unwrap } from "./registry";
 import { IMPORT_KINDS, IMPORT_ROW_CAP, PRICE_REFERENCE_FIELDS, importRowKey, isImportUuid, validateImportRow, type ImportOutcome } from "@/lib/import-csv";
 
 // Imports preserve raw batch identity while resolving existing references per atomic row.
@@ -38,7 +38,12 @@ defineCommand({
       while (!failed && next < queues.length) {
         for (const row of queues[next++]) {
           if (failed) return;
-          try { await importRow(row); } catch (error) { failed = true; throw error; }
+          try { await importRow(row); } catch (error) {
+            failed = true;
+            // Other rows may be saved, so the wizard must keep the batch for Retry same batch (#2822).
+            if (error instanceof DeadlockError) throw new UncertainCommandError("Someone else was saving a related record at the same moment.", error.status, error.code);
+            throw error;
+          }
         }
       }
     }));

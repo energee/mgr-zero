@@ -38,8 +38,8 @@ export async function loadComposerSetup(run: SetupRun, createRequest: { current:
     })) as UIMessage[];
     return { conversationId, messages };
   } catch (cause) {
-    // A timeout can surface as a TimeoutError or, mid-body, as a malformed
-    // response. So the clock decides: any failure after it ran out is a timeout.
+    // A timeout can surface as a TimeoutError or, mid-body, as command()'s
+    // "MGR did not answer". So the clock decides: any failure after it ran out is a timeout.
     if (timeout.aborted) throw new Error(COMPOSER_SETUP_TIMEOUT_MESSAGE, { cause });
     throw cause;
   }

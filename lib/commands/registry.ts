@@ -89,6 +89,14 @@ export class UncertainCommandError extends CommandError {
   readonly outcomeUnknown = true;
 }
 
+/**
+ * Postgres undid one database call to end a deadlock. A command that saved
+ * something before that call must report an uncertain outcome instead (#2822).
+ */
+export class DeadlockError extends CommandError {
+  constructor() { super("Someone else was saving a related record at the same moment, so this was not saved. Try again.", 409, "conflict"); }
+}
+
 // Awaits a Supabase query and turns its { data, error } into data-or-throw,
 // so handlers don't each repeat `if (error) throw new CommandError(...)`.
 // This is the one place database errors become public: see rpcError.
@@ -236,7 +244,7 @@ function rpcError(error: { message: string; code?: string; details?: string }): 
       return foreignKeyViolation(error.details);
     case "40P01":
       console.error("database error 40P01:", error.message);
-      return new CommandError("Someone else was saving a related record at the same moment, so this was not saved. Try again.", 409, "conflict");
+      return new DeadlockError();
     case "22003":
       console.error("database error 22003:", error.message);
       return new CommandError("A number is out of range.");
