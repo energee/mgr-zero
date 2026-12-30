@@ -40,6 +40,20 @@ it("keys the held-role set independently of order without mutating it", () => {
   expect(roles).toEqual(["sales", "brewer"]);
 });
 
+it("keeps a refused bin-block read on the Count sheet, so the page and its typed counts stay (#2746)", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: false, error: { message: "not allowed" } }), { status: 403 })));
+  const cache = createQueryClient();
+  const throws = async (name: "get_bin_count_blocks" | "list_skus") => {
+    const options = cache.defaultQueryOptions(commandQueryOptions(scope, name, {}));
+    const error = await cache.fetchQuery(options).catch((refused: Error) => refused) as Error;
+    expect(error.message).toContain("not allowed");
+    return typeof options.throwOnError === "function" ? options.throwOnError(error, cache.getQueryCache().find({ queryKey: options.queryKey })! as never) : options.throwOnError;
+  };
+  expect(await throws("list_skus")).toBe(true);
+  expect(await throws("get_bin_count_blocks")).toBe(false);
+  cache.clear();
+});
+
 it("does not fetch a lazy query until enabled", async () => {
   const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: [] })));
   vi.stubGlobal("fetch", fetch);

@@ -23,6 +23,8 @@ export function commandQueryOptions<T = unknown>(scope: QueryScope, name: Cached
   return queryOptions({
     // A failed suggestion shows none (docs/plans/jev-suggestions.md); asking again would only add a model call.
     ...(name === "suggest_material_category" ? { retry: false } : {}),
+    // The Count sheet shows this error itself: the error page would drop every count already typed.
+    ...(name === "get_bin_count_blocks" ? { throwOnError: false } : {}),
     queryKey: ["command", expectedContext, roles ? roles.toSorted().join(",") : null, name, input] as const,
     queryFn: ({ signal }) => command(scope.breweryId ?? "", name, input, undefined, expectedContext, undefined, signal) as Promise<T>,
     staleTime: once ? 5 * 60_000 : refreshInterval,
