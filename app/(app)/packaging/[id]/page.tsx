@@ -3,7 +3,7 @@
 // Start run (picking the tank too when none was) or close; before it starts,
 // reschedule or cancel the plan, and once started, cancel a run started by
 // mistake (plan-actions.tsx). A closed run (RunClosedView) keeps the planned
-// facts beside its close day, with Correct counts and Correct material actuals;
+// facts beside its close day and count history, with Correct counts and Correct material actuals;
 // when its tank is left with a small heel, it prompts the admin or brewer to
 // Complete batch (heelPrompt). A run whose tank was released
 // awaiting counts only links back to Packaging, at the reconciliation section for
@@ -22,11 +22,11 @@ import "@/lib/commands/all";
 import { formatDate } from "@/lib/date-format";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { runNo } from "@/lib/mgr/doc-no";
-import { heelPrompt, type HeelOccupancy, type RunClosedViewModel } from "@/lib/mgr/run-closed-view";
+import { heelPrompt, type HeelOccupancy, type RunClosedViewModel, type PackagingCountCorrectionRecord } from "@/lib/mgr/run-closed-view";
 import { BatchCompletionForm } from "@/app/(app)/cellar/batch-completion-form";
 import { CountCorrection } from "./count-correction";
 import { MaterialCorrection } from "./material-correction";
-import { PickAndStartForm, StartRunButton, CloseRunForm } from "./run-actions";
+import { PickAndStartForm, StartRunButton, CloseRunForm, ClearCloseRunDraft } from "./run-actions";
 import { PACKAGING_STATE, packagingPhase } from "@/lib/mgr/production-workflow";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -40,8 +40,6 @@ type Run = {
   cancelled_at: string | null; started_at: string | null; closed_at: string | null; bbl_drawn: number | null; note: string | null;
   brand_name: string | null; vessel_name: string | null; packaging_pending?: boolean;
 };
-
-type CountCorrectionRecord = { id: string; replacement_bbl_drawn: number; replacement_outputs: { sku_id: string; qty_actual: number }[] };
 
 /** The run's heading and its browser tab. */
 const runTitle = (run: Pick<Run, "run_no" | "brand_name">) => `${runNo(run.run_no)} · ${run.brand_name ?? "—"}`;
@@ -83,8 +81,8 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     closing ? runCommand("get_packaging_close_plan", { runId: id }, ctx) : null,
     closing ? runCommand("list_skus", { active: true, brandId: run.brand_id }, ctx) : [],
     phase === "closed" ? runCommand("get_packaging_material_record", { runId: id }, ctx) : { records: [] },
-    data.counts_correctable ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
-  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: CountCorrectionRecord[] }];
+    phase === "closed" ? runCommand("get_packaging_output_corrections", { runId: id }, ctx) : { corrections: [] },
+  ])) as [{ occupancies: HeelOccupancy[]; planned: { occupancy_id: string | null }[] }, Location[], Bin[], string, PackagingClosePlan | null, { id: string; name: string }[], { records: PackagingMaterialRecord[] }, { corrections: PackagingCountCorrectionRecord[] }];
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
@@ -103,11 +101,12 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
         roles={brewery.roles}
         model={{
           title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
-          plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, timeZone: brewery.timeZone,
+          plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, countHistory: countHistory.corrections, timeZone: brewery.timeZone,
           heel: heel?.text,
         }}
         complete={heel ? <BatchCompletionForm batches={[heel.batch]} /> : null}
         action={<>
+          <ClearCloseRunDraft runId={run.id} />
           {data.counts_correctable ? <CountCorrection key={lastCount?.id} runId={run.id} previousCorrectionId={lastCount?.id ?? null} {...counted} finishedBin={data.finished_bin} locations={locations} bins={bins} /> : null}
           {latest && correctionPlan ? <MaterialCorrection key={latest.id} runId={run.id} record={latest} plan={correctionPlan} locations={locations} bins={bins} /> : null}
         </>}
@@ -129,7 +128,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
         plannedOutputs: closing ? undefined : outputs.map((o) => [o.sku_name ?? o.sku_id.slice(0, 8), Number(o.qty_planned), o.qty_actual === null ? "Not recorded" : Number(o.qty_actual)]),
       }}
       planActions={phase === "planned" || phase === "needs_source" ? <ChangePlan kind="packaging_run" id={run.id} plannedOn={run.planned_on} /> : null}
-      action={action}
+      action={run.cancelled_at ? <ClearCloseRunDraft runId={run.id} /> : action}
     />
   );
 }
