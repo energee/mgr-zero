@@ -6,8 +6,11 @@ import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "@/lib/mgr/q
 // behind app/(app)/orders/order-form.tsx. Mirrors the create_order input schema
 // in lib/commands/orders.ts and the orders check constraint; on an empty
 // brewery it also yields the hint naming what to create first, and a "Go to"
-// sentence linking the pages where Sales can add it.
+// sentence linking the pages where the member can add it.
 import { andList, submitReason } from "@/lib/mgr/submit-reason";
+
+export type SkuOption = { id: string; label: string; whole?: "units" | "kegs" };
+type OrderLine = { skuId: string; qty: string; whole?: SkuOption["whole"] };
 
 export type OrderFormReadinessInput = {
   kind: "wholesale" | "taproom_transfer";
@@ -15,7 +18,10 @@ export type OrderFormReadinessInput = {
   shipToId: string;
   fromLocationId: string;
   toLocationId: string;
-  lines: { skuId: string; qty: string }[];
+  lines: OrderLine[];
+  fractional?: boolean;
+  /** Admin or Pricing manager can create the missing customer. */
+  canCreateCustomer?: boolean;
   /** When supplied, selected SKUs must belong to the current picker options. */
   availableSkuIds?: string[];
   /** Option counts of the selects the form renders. */
@@ -30,7 +36,7 @@ export type OrderFormReadiness = {
   hint: string | null;
   /**
    * "Go to Customers or Catalog." as text pieces and page links, in reading
-   * order; empty when nothing missing has a page Sales can add it on.
+   * order; empty when nothing missing has a page the member can add it on.
    */
   goTo: (string | { label: string; href: string })[];
 };
@@ -45,7 +51,7 @@ const isInOrderRange = (qty: string) => isNumber(qty) && Number(qty) > 0 && Numb
 const isOrderQty = (qty: string) => isInOrderRange(qty) && hasAtMostTwoDecimals(Number(qty));
 
 /** Every entered row needs a SKU and a finite, positive quantity. */
-export const isCompleteLine = (l: { skuId: string; qty: string }) => Boolean(l.skuId) && isOrderQty(l.qty);
+export const isCompleteLine = (l: OrderLine) => Boolean(l.skuId) && isOrderQty(l.qty) && (!l.whole || Number.isInteger(Number(l.qty)));
 
 /** A line's quantity correction, short and naming no line, as it sits under
  *  the field in a narrow column: Confirm order and the Order page's line edit.
@@ -68,8 +74,9 @@ function lineQtyError(qty: string, n: number, otherwise: string): string {
 
 /** One row's corrections; empty when the row is blank or complete. `count` is
  *  how many rows the form has: with more than one, removing the row is an option. */
-export function orderLineError(line: { skuId: string; qty: string }, index: number, count: number): LineErrors {
+export function orderLineError(line: OrderLine, index: number, count: number): LineErrors {
   if (isBlankLine(line)) return {};
+  if (line.whole && isInOrderRange(line.qty) && !Number.isInteger(Number(line.qty))) return { qty: `Line ${index + 1}: Enter whole ${line.whole}.` };
   const remove = count > 1 ? ", or remove the line" : "";
   return {
     ...(line.skuId ? {} : { sku: `Line ${index + 1}: select a SKU${remove}.` }),
@@ -77,7 +84,7 @@ export function orderLineError(line: { skuId: string; qty: string }, index: numb
   };
 }
 
-/** Every row's corrections as one list, for readiness checks; shared by order and transfer rows. */
+/** Every row's corrections as one list for New transfer readiness. */
 export function orderLineErrors(lines: { skuId: string; qty: string }[]): string[] {
   return lines.flatMap((line, index) => Object.values(orderLineError(line, index, lines.length)));
 }
@@ -111,9 +118,18 @@ export function isUnavailableSku(skuId: string, availableSkuIds: string[]): bool
 
 /** What the lines still need before an order can be saved, in words for
  *  submitReason. A blank line is ignored. Shared by New order and Edit draft. */
-export function orderLineNeeds(lines: { skuId: string; qty: string }[], availableSkuIds?: string[]): string[] {
+export function orderLineNeeds(lines: OrderLine[], availableSkuIds?: string[], fractional?: boolean): string[] {
   const needs: string[] = [];
-  if (!lines.some(isCompleteLine) || orderLineErrors(lines).length > 0) needs.push("a SKU with a quantity above zero (at most two decimals) on each line");
+  let incomplete = lines.every(isBlankLine);
+  lines.forEach((line, index) => {
+    if (isBlankLine(line) || isCompleteLine(line)) return;
+    if (line.whole) needs.push(`a positive quantity in whole ${line.whole} on line ${index + 1}`);
+    else incomplete = true;
+  });
+  if (incomplete && needs.length) needs.push("a SKU and a valid quantity on every other started line");
+  else if (incomplete) needs.push(fractional === false
+    ? "a SKU with a positive whole quantity on each line"
+    : "a SKU with a quantity above zero (at most two decimals) on each line");
   if (lines.some((_, index) => repeatedSkuError(lines, index))) needs.push("each SKU on only one line");
   if (availableSkuIds !== undefined && lines.some(line => isUnavailableSku(line.skuId, availableSkuIds))) needs.push("an available SKU on each line");
   return needs;
@@ -128,16 +144,23 @@ export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadine
   // create_order refuses a transfer to its own source (transfer_distinct_locations).
   else if (i.toLocationId === i.fromLocationId) needs.push("a destination other than the source");
   if (!i.fromLocationId) needs.push("a source location");
-  needs.push(...orderLineNeeds(i.lines, i.availableSkuIds));
+  needs.push(...orderLineNeeds(i.lines, i.availableSkuIds, i.fractional));
 
   // A transfer names no customer, so it never asks for one or links Customers.
   // Only an admin can add a location (/locations offers Sales no Add), so a
   // missing location is named but not linked.
   const missing: { thing: string; link?: { label: string; href: string } }[] = [];
-  if (i.kind === "wholesale" && i.catalog.customers === 0) missing.push({ thing: "a customer", link: { label: "Customers", href: "/customers" } });
+  const missingCustomer = i.kind === "wholesale" && i.catalog.customers === 0;
+  if (missingCustomer) missing.push({ thing: "a customer", link: i.canCreateCustomer ? { label: "Customers", href: "/customers" } : undefined });
   if (i.catalog.locations === 0) missing.push({ thing: "a location" });
   if (i.catalog.skus === 0) missing.push({ thing: "a SKU", link: { label: "Catalog", href: "/catalog" } });
-  const hint = missing.length === 0 ? null : `Before creating an order, add ${andList(missing.map(m => m.thing))}.`;
+  let hint = null;
+  if (missing.length) {
+    const items = andList(missing.map(m => m.thing));
+    hint = missingCustomer && !i.canCreateCustomer
+      ? `Before creating an order, you need ${items}. Ask an Admin or Pricing manager to add the customer.`
+      : `Before creating an order, add ${items}.`;
+  }
 
   // At most two links (Customers, Catalog), so " or " between them reads as a list.
   const links = missing.flatMap(m => m.link ? [m.link] : []);
@@ -180,6 +203,11 @@ export function skuPickerChannel(kind: "wholesale" | "taproom_transfer", custome
 /** list_skus rows as SKU picker options, named as order lines are ("Brand · Format",
  *  lineLabel) with the brand's alias after so a search by series still finds it,
  *  in the order of the names they show. */
-export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string })[]) {
-  return skus.map(sku => ({ id: sku.id, label: nameWithAlias(lineLabel(sku)) })).sort((a, b) => a.label.localeCompare(b.label));
+export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string; formats?: { name: string; package_type?: string } | null })[], fractional?: boolean): SkuOption[] {
+  return skus.map(sku => {
+    const option: SkuOption = { id: sku.id, label: nameWithAlias(lineLabel(sku)) };
+    if (sku.formats?.package_type === "keg") option.whole = "kegs";
+    else if (fractional === false) option.whole = "units";
+    return option;
+  }).sort((a, b) => a.label.localeCompare(b.label));
 }

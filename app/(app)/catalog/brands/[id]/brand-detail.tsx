@@ -92,6 +92,7 @@ export async function BrandDetail({ id }: { id: string }) {
       today={today}
       pools={sells?.[3] ?? []}
       canSell={canRun(ctx, "create_sku")}
+      canAssignPriceGroup={canRun(ctx, "set_brand_price_group")}
       canManageFormats={canRun(ctx, "upsert_format")}
       label={label}
       mayTrackLabels={canRun(ctx, "track_brand_labels")}

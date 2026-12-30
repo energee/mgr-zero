@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), setError: vi.fn(), busy: false }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), push: vi.fn(), refresh: vi.fn(), setError: vi.fn(), busy: false, refreshing: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between renders of one editor; `slots = []` is a fresh visit to the page, whose earlier editor keeps its own.
@@ -22,9 +22,11 @@ vi.mock("react", async importOriginal => ({
     if (!before || deps.some((dep, index) => !Object.is(dep, before[index]))) harness.effects.push(effect);
     harness.slots[slot] = deps;
   },
+  // `refreshing` is what React reports until the page a transition asked for is ready.
+  useTransition: () => [harness.refreshing, (action: () => void) => action()],
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh, replace: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, error: null, run: harness.run, setError: harness.setError }) }));
 
 import { RecipeEditor } from "@/app/(app)/recipes/[id]/recipe-version-form";
@@ -77,7 +79,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
-  harness.run.mockReset(); harness.push.mockReset(); harness.setError.mockReset(); harness.busy = false;
+  harness.run.mockReset(); harness.push.mockReset(); harness.refresh.mockReset(); harness.setError.mockReset(); harness.busy = false; harness.refreshing = false;
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -345,4 +347,77 @@ it("holds the sheet still and offers no Discard while the recipe is being sent",
   const sending = render();
   expect(sending.inert).toBe(true);
   expect(sending.controls.onDiscard).toBeUndefined();
+});
+
+const saved: Props = { ...page, title: "Pale", recipeId: "pale", baseVersionId: "copy-1", baseVersion: 1, initial: {
+  batchBbl: "15", numbers: { preBoil: "17", boilMin: "", whirlpoolMin: "", whirlpoolTemp: "", whirlpoolRest: "", knockoutTemp: "", efficiency: "75", attenuation: "78" },
+  notes: "", lines: [], mashSchedule: [], fermentationSchedule: [], water: { mashGal: "", spargeGal: "", targetMashPh: "", targetProfileId: "", sourceProfileId: "", additions: [] },
+} };
+
+// #2773: an edit made between Save changes and the saved copy arriving was lost, and a second press saved a second copy.
+it("holds a saved recipe still, busy and with no Discard, from Save changes until the saved copy is on the page", () => {
+  visit(saved).ferment.onChange([primary]);
+  expect(render(saved)).toMatchObject({ inert: false, controls: { busy: false, onDiscard: expect.any(Function) } });
+  harness.run.mockImplementation(async (_name: string, _input: unknown, done: (data: unknown) => void) => { done({}); return true; });
+  render(saved).controls.onSubmit();
+  // One refresh, asked for by the editor so React can say when it is done.
+  expect(harness.run.mock.calls[0]).toMatchObject(["create_recipe_version", { recipeId: "pale", expectedVersion: 1 }, expect.any(Function), { refresh: false }]);
+  expect(harness.refresh).toHaveBeenCalledTimes(1);
+  for (const wait of ["busy", "refreshing"] as const) {
+    harness[wait] = true;
+    const held = render(saved);
+    expect(held).toMatchObject({ inert: true, controls: { busy: true } });
+    expect(held.controls.onDiscard).toBeUndefined();
+    harness[wait] = false;
+  }
+});
+
+function versionRefused(code: string) {
+  harness.run.mockImplementation(async (_name: string, _input: unknown, _done: unknown, options: Options) => { options.onFailure!({ kind: "definitive", code }); return false; });
+}
+
+// #2771: the second of two brewers used to save the sheet as they opened it, over the first one's change.
+it("a save refused because the recipe was saved again loads the newer copy, with the change kept and a notice", () => {
+  visit(saved).ferment.onChange([primary]);
+  versionRefused("conflict");
+  render(saved).controls.onSubmit();
+  expect(harness.refresh).toHaveBeenCalledTimes(1);
+  const newer: Props = { ...saved, baseVersionId: "copy-2", baseVersion: 2 };
+  const again = visit(newer);
+  expect(again.ferment.stages).toEqual([primary]);
+  expect(again.notice).toContain("The recipe has been saved again since you made them.");
+  again.controls.onSubmit();
+  expect(harness.run.mock.calls[1][1]).toMatchObject({ expectedVersion: 2, fermentationSchedule: [primary] });
+});
+
+it("stays on the page when the save is refused for another reason, or when the tab could not keep the change", () => {
+  visit(saved).ferment.onChange([primary]);
+  versionRefused("domain_error");
+  render(saved).controls.onSubmit();
+  expect(harness.refresh).not.toHaveBeenCalled();
+  tab.clear();
+  versionRefused("conflict");
+  render(saved).controls.onSubmit();
+  expect(harness.refresh).not.toHaveBeenCalled();
+  expect(render(saved)).toMatchObject({ inert: false, ferment: { stages: [primary] } });
+});
+
+it("Refresh from Materials on an older copy loads the newer one, since it has nothing unsaved to keep", () => {
+  visit(saved);
+  versionRefused("conflict");
+  render(saved).controls.onSubmit();
+  expect(harness.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("opens a recipe whose sheet turns out to be saved already, instead of saving a second copy", async () => {
+  visit().fields!.onChange(typed);
+  render().ferment.onChange([primary]);
+  harness.run.mockImplementation(async (name: string, _input: unknown, done: (data: unknown) => void, options: Options) => {
+    if (name === "create_recipe") { done({ id: "r1" }); return true; }
+    options.onFailure!({ kind: "definitive", code: "conflict" });
+    return false;
+  });
+  render().controls.onSubmit();
+  await vi.waitFor(() => expect(harness.push).toHaveBeenCalledWith("/recipes/r1"));
+  expect(harness.run.mock.calls[1][1]).toMatchObject({ recipeId: "r1", expectedVersion: 0 });
 });
