@@ -52,7 +52,7 @@ it("surfaces malformed or unavailable storage instead of pretending counts were 
   expect(() => savePickCounts(blocked, key, lines, { short: "2", other: "6" })).toThrow("storage blocked");
 });
 
-it("isolates actor, brewery and order and retires completed or abandoned drafts", () => {
+it("isolates actor, brewery and order and retires a completed or discarded draft", () => {
   const tab = storage();
   savePickCounts(tab, key, lines, { short: "0", other: "7" });
   for (const otherKey of [pickCountDraftKey({ actorId: "other", breweryId: "brewery" }, "order"), pickCountDraftKey({ actorId: "actor", breweryId: "other" }, "order"), pickCountDraftKey({ actorId: "actor", breweryId: "brewery" }, "other")]) {

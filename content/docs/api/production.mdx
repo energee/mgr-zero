@@ -9,6 +9,10 @@ A recipe is versioned, and a batch references the version it was brewed to. A ba
 neither brewed nor cancelled moves to each new version saved with `create_recipe_version`; brewed
 and cancelled batches keep theirs.
 
+Send `expectedVersion` with `create_recipe_version`: the recipe's latest version number as you
+last read it, or 0 before its first. If a newer version was saved since, the request returns
+`409 conflict` and saves nothing. Without the field it is not checked.
+
 `get_recipe` reads the latest version, or an older one with a positive integer `version`. `versions`
 lists all version numbers, newest first. A missing recipe or version returns `404 not_found`.
 
@@ -221,6 +225,7 @@ Add the next version of a recipe: its mash and fermentation schedules, whirlpool
 | `boilMinutes` | integer | no |
 | `targetIbu` | number | no |
 | `note` | string | no |
+| `expectedVersion` | integer | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
