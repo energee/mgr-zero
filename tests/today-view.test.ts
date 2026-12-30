@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { TodayView } from "../components/mgr/views/today";
+import { QueueTable } from "../components/mgr/views/queue-table";
 import { todayActions, todayWorkflow, toTodayViewProps } from "../lib/mgr/today-view";
 import type { TodayItem } from "../lib/commands/today";
 import { todaySales, todayTaproom, todayWarehouse } from "./fixtures/today";
@@ -28,7 +29,7 @@ const timeZone = "America/New_York";
 describe("Today row titles", () => {
   it("keeps the queue from shrinking away on a page taller than the screen", () => {
     const html = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
-    expect(html).toMatch(/<div class="shrink-0"><div data-slot="table-container"/);
+    expect(html).toMatch(/<div class="min-w-0 shrink-0"><div data-slot="table-container"/);
   });
 
   it("names the customer beside an order number, in its own column, so the row can be acted on (#1512)", () => {
@@ -235,6 +236,24 @@ describe("Sales queue context", () => {
 });
 
 describe("Today table", () => {
+  it("shares the counterparty column with suppliers and omits empty detail", () => {
+    const customer = "Three Rivers Beverage Distributing Company of Western Pennsylvania";
+    const html = renderToStaticMarkup(createElement(QueueTable, { rows: [
+      { key: "order", title: "ORD-1", customer, detail: "", verb: "Confirm" },
+      { key: "po", title: "PO-1", supplier: "Malt supplier", detail: "", verb: "Receive" },
+    ] }));
+    const headings = html.slice(0, html.indexOf("</thead>"));
+    expect(headings).toContain("Customer or supplier");
+    expect(headings).not.toContain(">Supplier<");
+    expect(headings).not.toContain(">Detail<");
+    expect(html).toContain(`title="${customer}"`);
+    expect(html).toContain("Malt supplier");
+  });
+
+  it.each(["brewer", "admin"])("opens New batch directly for %s", role => {
+    expect(todayActions([role]).find(action => action.label === "New batch")?.href).toBe("/batches?new=1");
+  });
+
   it("keeps one row per entry, with wrapping phone content and dense desktop cells", () => {
     const markup = renderToStaticMarkup(createElement(TodayView, { model: todaySales }));
     const body = markup.slice(markup.indexOf("<tbody"), markup.indexOf("</tbody>"));

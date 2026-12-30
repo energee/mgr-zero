@@ -164,7 +164,8 @@ export type QboPushedIdentity = { connection_id: string; realm_id: string; qbo_e
 /** Intuit's Projects Java sample supplies the invoice/company URL contract; see the pinned verification note. */
 export function qboStaffInvoiceLink(invoice: QboInvoiceIdentity, roles: readonly (StaffRole | "customer")[], connection: QboStaffConnection, push?: QboPushedIdentity): QboStaffInvoiceLink | null {
   if (!hasAnyRole(roles, ["admin", "sales"])) return null;
-  if (invoice.kind === "credit_memo") return { href: null, reason: "A supported staff destination for credit memos is unavailable. Find this credit memo in QuickBooks." };
+  if (invoice.kind === "credit_memo") return invoice.qbo_sync_status === "pushed"
+    ? { href: null, reason: "MGR cannot link to credit memos. Search for this one in QuickBooks." } : null;
   if (!connection.connected) return { href: null, reason: "Connect QuickBooks before opening this invoice in its company." };
   if (invoice.qbo_remote_state === "deleted") return { href: null, reason: "This invoice was deleted in QuickBooks." };
   if (invoice.qbo_sync_status !== "pushed") return { href: null, reason: "This invoice has not been successfully pushed to QuickBooks." };

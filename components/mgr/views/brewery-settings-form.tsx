@@ -1,8 +1,9 @@
 "use client";
 
 import { useId } from "react";
-import { E } from "@/components/mgr/e";
-import { FieldDescription, FieldSet } from "@/components/ui/field";
+import { E, fieldLabel } from "@/components/mgr/e";
+import { Field, FieldDescription, FieldSet } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import { CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { phoneError } from "@/lib/mgr/phone";
 import { breweryDetailsReason, type BreweryDetailsValues } from "@/lib/mgr/settings-view";
@@ -42,6 +43,10 @@ export function BrewerySettingsFormView({ initial, onSave, busy = false, error =
           {E.edit("Customer-facing phone", values.phone, "tel", undefined, { onChange: (nextValue: string) => change("phone", nextValue), id: `${id}-phone`, placeholder: "(503) 555-0142", error: fieldErrors.phone ?? phoneError(values.phone), "aria-describedby": `${id}-phone-help` })}
           <FieldDescription id={`${id}-phone-help`}>Shown to buyers in the portal and in order confirmation emails. Leave empty for none.</FieldDescription>
         </div>
+        <Field className="@min-[24rem]:col-span-2">
+          {fieldLabel("Invoice address", "Prints under the brewery name at the top of invoices and credit memos. Leave empty to print only the name.", { htmlFor: `${id}-invoiceAddress` })}
+          <Textarea id={`${id}-invoiceAddress`} rows={3} value={values.invoiceAddress} onChange={(event) => change("invoiceAddress", event.target.value)} />
+        </Field>
         <div className="flex min-w-0 flex-col gap-2 @min-[24rem]:col-span-2">
           {E.edit("Books opened on · optional", values.booksOpenedOn, "date", undefined, { onChange: (nextValue: string) => change("booksOpenedOn", nextValue), id: `${id}-booksOpenedOn`, disabled: basisLocked, "aria-describedby": `${id}-booksOpenedOn-help` })}
           <FieldDescription id={`${id}-booksOpenedOn-help`}>{basisLocked ? "Filed reporting basis. Use Correct reporting basis below to record a correction and flag affected periods." : "Set or clear before your first filed snapshot. Later changes require a recorded admin correction."}</FieldDescription>

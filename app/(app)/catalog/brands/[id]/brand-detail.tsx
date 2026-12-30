@@ -9,7 +9,7 @@
 // binds the shared BrandView to upsert_brand, the Sells as switches to
 // create_sku / update_sku (only for a role that may run create_sku), and
 // slots the compliance and SKU sheets. A role that may release (Admin, Sales)
-// also reads the SKUs' open releases and the planned batches they can draw on.
+// also reads open releases and unwithdrawn expired releases of unpackaged batches.
 // A saved brand read by a role that may run get_brand_label also reads its
 // label (the Labels row); Track labels shows for a role that may run
 // track_brand_labels.
@@ -63,12 +63,16 @@ export const findBrandPageData = cache(async function findBrandPageData(id: stri
   if (brand === undefined) return null;
   const own = brand ? registry.brands.find((b) => b.id === brand.id) : undefined;
   const skuIds = brand?.skus.map((s) => s.id) ?? [];
-  const [releases, releaseBatches, releaseDefaults] = skuIds.length && canRun(ctx, "release_sku") ? await Promise.all([
+  const [openReleases, { releaseBatches, closedReleases }, releaseDefaults] = skuIds.length && canRun(ctx, "release_sku") ? await Promise.all([
     runCommand("list_releases", { skuIds, open: true }, ctx) as Promise<ReleaseRow[]>,
-    runCommand("list_release_batches", { skuIds }, ctx) as Promise<ReleaseBatchRow[]>,
+    (runCommand("list_release_batches", { skuIds }, ctx) as Promise<ReleaseBatchRow[]>).then(async (releaseBatches) => {
+      const batchIds = [...new Set(releaseBatches.map((row) => row.batch_id))];
+      const closedReleases = batchIds.length ? await runCommand("list_releases", { skuIds, batchIds, open: false }, ctx) as ReleaseRow[] : [];
+      return { releaseBatches, closedReleases };
+    }),
     (runCommand("get_brewery", {}, ctx) as Promise<Parameters<typeof releaseDefaultsOf>[0]>).then(releaseDefaultsOf),
-  ]) : [[], [], undefined];
-  return { ctx, brands, groups, cost, categories, sells, label, brand, own, releases, releaseBatches, releaseDefaults, today: breweryDate(brewery.timeZone) };
+  ]) : [[], { releaseBatches: [], closedReleases: [] }, undefined];
+  return { ctx, brands, groups, cost, categories, sells, label, brand, own, releases: [...openReleases, ...closedReleases], releaseBatches, releaseDefaults, today: breweryDate(brewery.timeZone) };
 });
 
 /** findBrandPageData for the page: a saved id with no brand renders not-found.tsx. */
@@ -80,6 +84,7 @@ export async function BrandDetail({ id }: { id: string }) {
   const { ctx, brands, groups, cost, categories, sells, label, brand, own, releases, releaseBatches, releaseDefaults, today } = await getBrandPageData(id);
   return (
     <BrandPage
+      key={`${ctx.userId}:${ctx.breweryId}:${id}`}
       brand={brand}
       categories={categories.map(category => category.name)}
       styles={[...new Set(brands.map((b) => b.styles?.name).filter((s): s is string => !!s))]}

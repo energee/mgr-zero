@@ -41,7 +41,25 @@ vi.stubEnv("APP_URL", "https://mgr.example");
 afterAll(() => vi.unstubAllEnvs());
 
 describe("passwordless sign-in", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.signInWithOtp.mockResolvedValue({ error: null });
+  });
+
+  it.each([0, 500, 503])("reports a send outage without losing the destination (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    form.set("next", "/settings/team?tab=invites");
+    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?error=send&next=%2Fsettings%2Fteam%3Ftab%3Dinvites"));
+  });
+
+  it.each([422, 429])("keeps account and rate-limit responses indistinguishable from success (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?sent=1"));
+  });
 
   it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async (email) => {
     const form = new FormData();

@@ -1,8 +1,6 @@
-// tests/vendor-save-confirmation.test.ts — Save vendor and Save contract say they
-// saved. The Vendors list row shows a vendor's name, status, lead times and
-// contract count, and a contract row shows its vendor, material or number and
-// quantities, so a changed email, phone, terms, unit cost or date left the list
-// identical.
+// tests/vendor-save-confirmation.test.ts — Save vendor and Save contract confirm
+// success. Vendor email, phone and terms and a contract's start date are not
+// shown in list rows, so saving those fields needs explicit feedback too.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";

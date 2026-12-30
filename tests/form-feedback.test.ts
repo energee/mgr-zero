@@ -554,19 +554,19 @@ describe("live forms withhold their submit with the reason", () => {
 
   // canEdit covers pars and standing stock only: Warehouse, without it, still gets this button (#2524).
   it.each([true, false])("Create replenishment order, with no source and no quantity above zero (canEdit %s)", (canEdit) => {
-    withheld(html(createElement(ReplenishForm, {
+    withheld(html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ReplenishForm, {
       model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit },
       skus: [],
       workHrefs: {},
-    })), "Still needed: a location to send from and a transfer quantity above zero.");
+    }))), "Still needed: a location to send from and a transfer quantity above zero.");
   });
 
   it("an empty taproom names Set taproom par instead of a withheld Create replenishment order (inventory-L167)", () => {
-    const markup = html(createElement(ReplenishForm, {
+    const markup = html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ReplenishForm, {
       model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [], allocations: [], shortfalls: [], canEdit: true },
       skus: [],
       workHrefs: {},
-    }));
+    })));
     expect(markup).toContain("No active SKU has a par at this taproom. Set a taproom par to get suggestions.");
     expect(markup).not.toMatch(/Create replenishment order|Still needed/);
   });
