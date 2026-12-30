@@ -11,7 +11,7 @@
 //   boil line     = bigness × boil factor × alpha mg/L
 //   whirlpool     = 0.05 × alpha mg/L
 //
-// OG is the predicted OG, a usual simplification of boil gravity. Whirlpool hops
+// Use predicted OG before whirlpool sugar as the boil gravity. Whirlpool hops
 // count at a flat 5% utilization, v1's value, because almost no recipe records a
 // whirlpool time and many hop only there. That is a rough estimate, and the text
 // says so. Dry hops add nothing. Alpha acid is never defaulted: a line missing an

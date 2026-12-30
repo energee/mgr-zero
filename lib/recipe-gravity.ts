@@ -102,10 +102,9 @@ export type GravityBlocker = {
 const isKettleSugar = (ingredient: RecipeGravityIngredient) =>
   (ingredient.stage === "boil" || ingredient.stage === "whirlpool") && ingredient.extractPotential != null;
 
-/** Gravity points per barrel of wort from these lines' weights and potentials, before any efficiency.
- *  Every line must have a potential and a mass unit: gravityBlockers lists the ones that do not. */
-const pointsPerBbl = (lines: RecipeGravityIngredient[]) =>
-  lines.reduce((sum, ingredient) => sum + ingredient.perBblQty * LB_PER[ingredient.unit!] * (ingredient.extractPotential! - 1) * 1000, 0) / BBL_TO_GALLONS;
+/** Point-gallons per barrel before efficiency. gravityBlockers checks the weight and potential. */
+const extractPoints = (ingredient: RecipeGravityIngredient) =>
+  ingredient.perBblQty * LB_PER[ingredient.unit!] * (ingredient.extractPotential! - 1) * 1000;
 
 /**
  * Lists every line that stops recipeGravity from predicting, so a page can say
@@ -138,7 +137,17 @@ export function gravityBlockers(ingredients: RecipeGravityIngredient[]): Gravity
 export function potentialPointsPerBbl(ingredients: RecipeGravityIngredient[]): number | null {
   const mash = ingredients.filter((ingredient) => ingredient.stage === "mash");
   if (mash.length === 0 || gravityBlockers(ingredients).length > 0) return null;
-  return pointsPerBbl(mash);
+  return mash.reduce((sum, line) => sum + extractPoints(line), 0) / BBL_TO_GALLONS;
+}
+
+function kettleExtract(ingredients: RecipeGravityIngredient[]) {
+  let boil = 0, whirlpool = 0;
+  for (const line of ingredients) {
+    if (!isKettleSugar(line)) continue;
+    if (line.stage === "boil") boil += extractPoints(line);
+    else whirlpool += extractPoints(line);
+  }
+  return { boil: boil / BBL_TO_GALLONS, total: (boil + whirlpool) / BBL_TO_GALLONS };
 }
 
 /**
@@ -148,7 +157,7 @@ export function potentialPointsPerBbl(ingredients: RecipeGravityIngredient[]): n
  * also covers a kettle sugar with no weight, which this would read as NaN.
  */
 export function kettlePointsPerBbl(ingredients: RecipeGravityIngredient[]): number {
-  return pointsPerBbl(ingredients.filter(isKettleSugar));
+  return kettleExtract(ingredients).total;
 }
 
 /** Percent ABV from SG readings, by the high-gravity formula: alcohol by weight from the gravity drop, then by
@@ -161,16 +170,22 @@ const abvFromSg = (og: number, fg: number) => 76.08 * (og - fg) / (1.775 - og) *
  * rather than print 0.0 (#430).
  */
 export function recipeGravity(input: RecipeGravityInput): RecipeGravityResult | null {
+  return recipeGravityWithBoil(input).predicted;
+}
+
+/** Tinseth needs the wort strength before whirlpool sugar dissolves. OG includes both additions. */
+export function recipeGravityWithBoil(input: RecipeGravityInput) {
   const potential = potentialPointsPerBbl(input.ingredients);
-  if (potential === null) return null;
+  if (potential === null) return { predicted: null, boilPlato: null };
 
-  const og = 1 + (potential * input.brewhouseEfficiency + kettlePointsPerBbl(input.ingredients)) / 1000;
+  const kettle = kettleExtract(input.ingredients);
+  const mash = potential * input.brewhouseEfficiency;
+  const og = 1 + (mash + kettle.total) / 1000;
   const fg = 1 + (og - 1) * (1 - input.yeastAttenuation);
-
+  const ogPlato = sgToPlato(og);
   return {
-    ogPlato: sgToPlato(og),
-    fgPlato: sgToPlato(fg),
-    abv: abvFromSg(og, fg),
+    predicted: { ogPlato, fgPlato: sgToPlato(fg), abv: abvFromSg(og, fg) },
+    boilPlato: kettle.boil === kettle.total ? ogPlato : sgToPlato(1 + (mash + kettle.boil) / 1000),
   };
 }
 

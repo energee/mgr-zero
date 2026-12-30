@@ -28,7 +28,7 @@ import { shiftDays } from "@/lib/mgr/release-view";
 import { fermentationReadingInput, fermentationReadingOfflinePolicy, MASH_PH_BOUNDS, READING_BOUNDS, readingReplacementInput } from "@/lib/composer/offline-policy";
 import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, rows, CommandError, type Ctx, latestOf } from "./registry";
 import { batchPackagingSummary, brandNames } from "./packaging";
-import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
+import { kettlePointsPerBbl, measuredGravity, potentialPointsPerBbl, recipeGravity, recipeGravityWithBoil, type RecipeGravityIngredient } from "@/lib/recipe-gravity";
 import { recipeIbu, type IbuLine } from "@/lib/recipe-ibu";
 import { escapeRegex, quotedRegex } from "@/lib/escape-regex";
 import { recipeDescription, recipeTitle, type TitledRecipe } from "@/lib/mgr/labels";
@@ -413,7 +413,7 @@ defineQuery({
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
 
-    const predicted = recipeGravity({
+    const { predicted, boilPlato } = recipeGravityWithBoil({
       brewhouseEfficiency: num(version.brewhouse_efficiency),
       yeastAttenuation: num(version.yeast_attenuation),
       ingredients: gravityLines(ingredients),
@@ -421,7 +421,7 @@ defineQuery({
     return {
       recipe, ...lineage, version, versions, ingredients, waterAdditions,
       ...(predicted ?? { ogPlato: null, fgPlato: null, abv: null }),
-      ibu: recipeIbu({ ogPlato: predicted?.ogPlato ?? null, lines: ibuLines(ingredients) }),
+      ibu: recipeIbu({ ogPlato: boilPlato, lines: ibuLines(ingredients) }),
     };
   },
 });
