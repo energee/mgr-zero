@@ -4,7 +4,7 @@
 // An id with no name shows as an unrecognised record with a warning, never hidden.
 // Which kind an id field points to comes from `entity` in the field vocabulary.
 // ID_KINDS_BY_COMMAND covers the names that mean different things in different commands.
-// A command that edits a record by `id` also gets each top-level field's current value
+// A command that edits a record by its ID also gets each top-level field's current value
 // (`before`), read from the record's column of the same name, so the card shows what changes.
 // A filled field such an edit leaves out and so clears gets a row too (CLEARED_WHEN_OMITTED).
 // A command that replaces every line of a record (LINES_REPLACED) is compared the same way, line by line,
@@ -18,7 +18,7 @@ import { RECORD_LABELS, type RecordLabel, type Row } from "@/lib/mgr/record-labe
 
 /** `before` is the field's value now, present only when the change edits a record that has that column.
  * `removed` names a current line the change drops; that row's `before` is what the line held (see `lost`).
- * `record` is on the field naming the record whose lines a waiting change replaces: whether MGR could read it to compare. */
+ * `record` marks the field naming the saved record and says whether MGR could read it to compare the proposed change. */
 export type ProposalRow = {
   field: string; meaning?: string; value: unknown; unit?: string; warning?: true; before?: unknown; removed?: string; record?: "read" | "unread";
 };
@@ -115,7 +115,7 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
   }
 }
 
-/** The optional fields each edit-by-`id` command clears when its input leaves them out, because its handler or
+/** The optional fields each edit clears when its input leaves them out, because its handler or
  * SQL replaces the column. A field a command keeps when left out is not listed. Remove an entry when its
  * command learns to keep it. A command's own basis rules (a keg has no case count) are not modelled:
  * a field that is already empty gets no row. */
@@ -126,6 +126,7 @@ export const CLEARED_WHEN_OMITTED: Record<string, string[]> = {
   upsert_customer: ["alias", "licenseNumber", "taxTreatment"],
   upsert_ship_to: ["address1", "address2", "city", "zip"],
   upsert_vendor: ["email", "phone", "leadTimeDays"],
+  upsert_water_profile: ["alkalinityPpm", "waterPh", "note"],
   upsert_material: ["defaultVendorId"],
   upsert_material_contract: ["unitCostCents", "startsOn", "endsOn", "contractNo"],
   save_route: ["name", "driverUserId", "vehicle", "note"],
@@ -207,8 +208,12 @@ function nameReadKey(kind: string, input: unknown) {
   return `${kind}:${customerId}`;
 }
 
+function recordField(command: string) {
+  return command === "upsert_water_profile" ? "profileId" : LINES_REPLACED[command]?.record;
+}
+
 function editedRecord({ command, input, before = true }: Proposal) {
-  const field = LINES_REPLACED[command]?.record ?? "id";
+  const field = recordField(command) ?? "id";
   const id = input && typeof input === "object" ? (input as Row)[field] : undefined;
   const kind = idFieldKinds(command, field).find(kind => kind in LABELS);
   return before && typeof id === "string" && kind ? { id, kind } : null;
@@ -325,6 +330,7 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
     }] as const)));
 
   const replaced = LINES_REPLACED[commandName];
+  const recordKey = recordField(commandName);
   const lines = replaced && record ? compareLines(replaced, input as Row, record) : null;
   // An emptied list is an entry of its own, with nothing to say beside a row for each line it removes.
   if (lines) found.delete(replaced.list);
@@ -372,7 +378,7 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
       const inputRows = entries.map(({ at, value, field, id }): ProposalRow => {
         const { before: held, kinds } = beforeOf(at);
         const row: ProposalRow = { field: at, ...fieldMeaning(field), value, ...(held !== undefined && { before: held }) };
-        if (at === replaced?.record && record !== undefined) row.record = record ? "read" : "unread";
+        if (at === recordKey && record !== undefined) row.record = record ? "read" : "unread";
         // Whatever the new value is: clearing a record field must still show the record it had.
         if (kinds.length && typeof held === "string") row.before = nameIn(kinds, held) ?? `Unrecognised record ${held}`;
         if (id === null) return row;
