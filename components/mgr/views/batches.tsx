@@ -27,7 +27,7 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
       {readings.map(occupancy => <li key={occupancy.key} className="flex items-center justify-between gap-3">
         {/* The text wraps in its own space, so Reading always sits at the line's right end. */}
         <span className="min-w-0 flex-1 break-words"><span className="font-medium">{occupancy.vessel}</span> · {occupancy.reading}{occupancy.state && <> {E.status(occupancy.state, occupancy.state === "Finished" ? "ok" : "")}</>}</span>
-        <span className="shrink-0">{E.act("Reading", "info", occupancy.href)}</span>
+        <span className="shrink-0">{E.act(E.verb("Reading", occupancy.vessel), "info", occupancy.href)}</span>
       </li>)}
     </ul>
   ) : <span className="text-muted-foreground">Not in a tank</span>;
@@ -67,7 +67,7 @@ function GroupTable({ title, rows, date = "plannedOn", releaseAction }: { title:
   const figure = (row: BatchesRowView, key: "abv" | "attenuation") => (row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ")) || null;
   return <RecordTable
     sortLabel={`${title.toLowerCase()} batches`}
-    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
+    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], brewed ? "Knockout barrels" : "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
     align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : []), ...(ordering ? ["l" as const] : [])]}
     rows={rows.map(row => ({
       key: row.key,
@@ -77,7 +77,7 @@ function GroupTable({ title, rows, date = "plannedOn", releaseAction }: { title:
         orMissing(row.brand, "No brand yet"),
         orMissing(row.recipe, "No recipe"),
         row.overdue ? <Fragment key="planned">{E.status("Overdue", "w")} {row.plannedOn}</Fragment> : row[date],
-        row.plannedBbl,
+        row.barrels,
         ...(brewed ? [figure(row, "abv"), figure(row, "attenuation")] : []),
         ...(vesselHead ? [row.readings ? <Occupancies key="vessel" readings={row.readings} /> : row.vessel] : []),
         ...(ordering ? [row.release && <Ordering key="ordering" release={row.release} releaseAction={releaseAction} />] : []),
@@ -89,7 +89,7 @@ function GroupTable({ title, rows, date = "plannedOn", releaseAction }: { title:
         row.brand,
         row.recipe,
         row[date] ?? null,
-        row.plannedBbl,
+        row.barrels,
         // Percents sort as numbers; a batch with no figure yet sorts last.
         ...(brewed ? [parseFloat(figure(row, "abv") ?? "") || null, parseFloat(figure(row, "attenuation") ?? "") || null] : []),
         ...(vesselHead ? [row.readings ? row.readings.map(occupancy => occupancy.vessel).join(", ") || null : row.vessel] : []),

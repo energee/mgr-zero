@@ -40,6 +40,19 @@ describe("QuickBooks invoice presentation", () => {
       .toEqual({ detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] });
   });
 
+  // An outage and a conflict leave the same state, so the text claims neither.
+  it("says only that nothing was sent, suggests the retry first, and offers Start over to an Admin only", () => {
+    const stuck = { kind: "invoice", connected: true, syncStatus: "pending", localPaidCents: 0, hasPendingPush: true, pushNeverSent: true } as const;
+    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"] }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · retry first · if that reports a conflict, start over", actions: ["retry", "start_over"] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["sales"] }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · retry first · if that reports a conflict, an Admin can start over", actions: ["retry"] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["warehouse"], connected: false }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · Admin or Sales can retry", actions: [] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"], connected: false }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · reconnect QuickBooks to continue", actions: [] });
+  });
+
   it("requires a corrected attempt after a definitive mapping failure", () => {
     expect(qboInvoicePresentation({ kind: "invoice", roles: ["sales"], connected: true, syncStatus: "push_failed", localPaidCents: 0, syncError: "QuickBooks item mapping required" }))
       .toEqual({ detail: "push failed · QuickBooks item mapping required", actions: ["fix_mapping", "corrected_push"] });

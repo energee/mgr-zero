@@ -35,6 +35,7 @@ import { basePickOptions, loadedNotice, recipeCopyState, recipePageTitle, toReci
 import { toMaterialCosts } from "@/lib/mgr/recipe-cost-view";
 import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { getRecipePageData } from "../recipe-data";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 
 type Copy = string | string[] | undefined;
 type Props = {
@@ -88,18 +89,20 @@ export default async function RecipePage({ params, searchParams }: Props) {
   if (from !== undefined && !loaded) redirect(`/recipes/${id}`);
   const { description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis } = model;
   return (
+    <>
+    <RefreshOnReturn />
     <RecipeEditor
-      // A save makes a new current copy, so the editor remounts on it with nothing unsaved.
-      key={version?.id ?? "unsaved"}
+      key={recipe.id}
       recipeId={recipe.id} title={model.title} backHref="/recipes"
       brandId={recipe.brand_id} brands={brands} canCreateBrand={canRun(ctx, "upsert_brand")} storedName={recipe.name} storedNote={recipe.note}
       bases={bases} baseId={recipe.base_recipe_id}
       page={{ description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis }}
       // What get_recipe predicted for the saved copy; the editor compares its live preview against these.
       savedFigures={version ? { ogPlato: snapshot.ogPlato, fgPlato: snapshot.fgPlato, abv: snapshot.abv, ibu: snapshot.ibu } : undefined}
-      initial={initial} baseVersionId={version?.id ?? null} loaded={loaded}
+      initial={initial} baseVersionId={version?.id ?? null} baseVersion={version?.version ?? 0} loaded={loaded}
       materials={materials.map(toRecipeMaterial)} profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}
     />
+    </>
   );
 }

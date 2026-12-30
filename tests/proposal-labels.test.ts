@@ -332,6 +332,15 @@ describe("a change that replaces every line of a record", () => {
     expect(rows.map(r => r.field)).not.toContain("expectedLines");
   });
 
+  it("keeps what a save expects to find off the card, whatever shape it takes", async () => {
+    const expected = { deliveryDate: "2027-01-08", driverUserId: null, stops: {} };
+    const stops = [{ shipmentId: crypto.randomUUID(), stopNo: 1 }];
+    const fields = async (command: string, value: object) => (await labelProposal(adminCtx, command, value, { before: false })).map(row => row.field);
+    expect(await fields("save_route", { id: crypto.randomUUID(), deliveryDate: "2027-01-09", stops, expected })).toEqual(["id", "deliveryDate", "stops[0].shipmentId", "stops[0].stopNo"]);
+    expect(await fields("upsert_brand", { name: "Pils", expected: { name: "Pilsner" } })).toEqual(["name"]);
+    expect(await fields("create_recipe_version", { note: "Drier", ingredients: [], expectedVersion: 3 })).not.toContain("expectedVersion");
+  });
+
   it("shows a purchase order's removed lines, old quantities and costs, and the expected date it clears", async () => {
     const yeastId = await seedMaterial(adminCtx.breweryId, { name: "House yeast", category: "yeast" });
     const po = await runCommand("create_purchase_order", { vendorId, expectedOn: "2027-02-01", lines: [
@@ -530,6 +539,23 @@ describe("a change that replaces every line of a record", () => {
     }, adminCtx) as { record: { id: string } };
     const brew = await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Reweighed", initialBbl: 5, actuals: [{ ...malt, stage: "mash" }], process: {}, confirmEmpty: false });
     expect(brew.find(r => r.field === "actuals[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
+  });
+
+  it("shows the readings a brew correction changes, clears or, sending none, keeps (#2715)", async () => {
+    const vessel = await runCommand("upsert_vessel", { name: "FV readings", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5 }, adminCtx) as { id: string };
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [], confirmEmpty: true, process: { targetMashPh: 5.35, boilMinutes: 60 },
+    }, adminCtx) as { record: { id: string } };
+    const card = async (input: object) => (await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Dipped", initialBbl: 5, actuals: [], confirmEmpty: true, ...input }))
+      .filter(row => row.field.startsWith("process")).map(({ field, value, before }) => ({ field, value, before }));
+    expect(await card({})).toEqual([]);
+    expect(await card({ process: { boilMinutes: 75, knockoutTempF: 66 } })).toEqual([
+      { field: "process.knockoutTempF", value: 66, before: null },
+      { field: "process.boilMinutes", value: 75, before: 60 },
+      { field: "process.targetMashPh", value: null, before: 5.35 },
+    ]);
+    expect((await card({ process: {} })).filter(row => row.value === null).map(row => row.before).sort()).toEqual([5.35, 60]);
   });
 
   it("lists an ingredient a brew correction leaves out, and the knockout volume it had", async () => {

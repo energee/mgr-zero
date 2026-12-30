@@ -20,7 +20,7 @@ async function buyerFor(customerId: string, brewery: string): Promise<Buyer> {
 
 /** An approved COLA saved on the brand with its label image; `stored` also keeps MGR's copy. */
 async function cola(brewery: string, brandId: string, ttbId: string, approvedOn: string, stored = true) {
-  await admin.from("brand_approvals").insert({ brewery_id: brewery, brand_id: brandId, kind: "cola", ttb_id: ttbId, approved_on: approvedOn, image_url: url(ttbId) }).throwOnError();
+  await admin.from("brand_approvals").insert({ brewery_id: brewery, brand_id: brandId, kind: "cola", ttb_id: ttbId, approved_on: approvedOn, image_url: url(ttbId), note: "Staff proof instructions" }).throwOnError();
   if (stored) await sql(`insert into public.cola_label_images (brewery_id, ttb_id, image_url, content_type, bytes) values ('${brewery}', '${ttbId}', '${url(ttbId)}', 'image/png', decode('${PNG}', 'base64'))`);
 }
 
@@ -57,6 +57,7 @@ beforeAll(async () => {
 describe("portal COLA labels", () => {
   it("lists each brand the buyer can order, with its label's TTB id: the stored one, earliest approval first", async () => {
     const rows = await runCommand("portal_brands", {}, buyer) as { brandId: string; name: string; ttbId: string | null; hasLabel: boolean }[];
+    expect(JSON.stringify(rows)).not.toContain("Staff proof instructions");
     expect(rows.map(({ brandId, name, ttbId, hasLabel }) => ({ brandId, name, ttbId, hasLabel }))).toEqual([
       { brandId: onChannel, name: "Label Lager", ttbId: "26001001000001", hasLabel: true },
       { brandId: twoLabels, name: "Twin IPA", ttbId: "26001001000004", hasLabel: true },
