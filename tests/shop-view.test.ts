@@ -431,8 +431,7 @@ describe("Shop Pre-order page", () => {
     expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Same cart.");
-    // The live cart says whether it is the one this browser keeps between the two pages.
-    expect(readFileSync("app/(portal)/portal/cart.tsx", "utf8")).toContain("sharedCart={keepWorking}");
+    // tests/portal-cart-retry.test.ts checks which carts the live page says it for.
   });
 
   it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {

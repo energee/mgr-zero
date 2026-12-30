@@ -55,7 +55,8 @@ is reconciled. It sets no `needed_by`, so a material required only by pending
 turns returns `null` there and in `buy_by`.
 
 `list_vendors_and_contracts` states contract quantities in each contract's `purchase_uom`, and names the
-material even when it is inactive. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
+material even when it is inactive. Each contract also returns the material's `pack_name`; use that word
+to label a purchase unit of `each`, without converting the contract quantities. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
 dates of the ten most recent completed orders and up to ten partial orders. Only completed orders count
 toward observed lead times. Dates before the marked-sent date stay visible.
 

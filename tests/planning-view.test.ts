@@ -87,8 +87,8 @@ describe("Planning view", () => {
     expect(html).toContain("Create purchase order");
     // A row drafted in time and since late is on the draft, so it is not also "left off".
     const [late, undrafted] = toPlanningViewProps({ requirements: [{ ...requirements[0], out_of_reach: true }, { ...gap, material_id: "trays", out_of_reach: true }] }).groups[0].rows;
-    expect(late.detail).toMatch(/past the buy-by date$/);
-    expect(undrafted.detail).toMatch(/past the buy-by date · left off the purchase order$/);
+    expect(late.detail).toMatch(/^past the buy-by date · needed by Nov 2, 2026 · need/);
+    expect(undrafted.detail).toMatch(/^past the buy-by date · left off the purchase order · needed by Nov 2, 2026 · need/);
     // Brewer reads Planning but cannot open Purchase orders.
     expect(toPlanningViewProps({ requirements, roles: ["brewer"] }).groups[0].draftOrders[0].href).toBeUndefined();
   });

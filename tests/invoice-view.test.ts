@@ -9,7 +9,7 @@ import { CommandRecoveryView } from "../components/mgr/views/command-recovery";
 import { InvoiceView, RecordPaymentView } from "../components/mgr/views/invoice";
 import { creditMemoAls, invoiceEditedInQbo, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid, invoicePartlyPaid } from "./fixtures/invoice";
 import { ALS } from "./fixtures/demo";
-import { invoiceMappingRows, invoicePaymentAmountError, invoicePaymentReason, toInvoiceViewProps } from "../lib/mgr/invoice-view";
+import { invoiceMappingRows, invoicePaymentAmountError, invoicePaymentReason, toInvoiceViewProps, type InvoiceSnapshot } from "../lib/mgr/invoice-view";
 import { invoiceIsCreditable } from "../lib/mgr/invoice-state";
 
 const htmlOf = (node: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(createElement("div", null, node));
@@ -497,6 +497,18 @@ describe("printed invoice (#2531)", () => {
   it("keeps the number, status and customer on paper, without the back link or Print", () => {
     const heading = html.match(/<div class="print:\[&amp;_:is\(a,button\)\]:hidden">([\s\S]*?)<section/)?.[1];
     for (const text of ["INV-1039", "Partially paid", ALS.name, ">Invoices</a>", ">Print</button>"]) expect(heading).toContain(text);
+  });
+
+  it("prints the brewery's name and invoice address above an invoice or credit memo, and never shows them on screen", () => {
+    const top = (snapshot: InvoiceSnapshot) => htmlOf(createElement(InvoiceView, { model: toInvoiceViewProps(snapshot) }))
+      .match(/<div data-print-document[^>]*><div class="hidden print:block">([\s\S]*?)<\/div>/)?.[1];
+    const breweries = { name: "Harbor Light Brewing", invoice_address: "12 Harbor Street\nPittsburgh, PA 15201" };
+    for (const snapshot of [invoiceLocalPartlyPaid, creditMemoAls]) {
+      expect(top({ ...snapshot, invoice: { ...snapshot.invoice, breweries } }))
+        .toMatch(/^<p[^>]*>Harbor Light Brewing<\/p><p class="[^"]*whitespace-pre-line[^"]*">12 Harbor Street\nPittsburgh, PA 15201<\/p>$/);
+      expect(top({ ...snapshot, invoice: { ...snapshot.invoice, breweries: { ...breweries, invoice_address: null } } }))
+        .toMatch(/^<p[^>]*>Harbor Light Brewing<\/p>$/);
+    }
   });
 
   it("prints the facts, summary and lines, not the staff sections", () => {

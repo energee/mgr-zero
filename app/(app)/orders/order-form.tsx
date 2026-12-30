@@ -14,6 +14,7 @@ import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
 import { itemsEstimate, orderLineDetail } from "@/lib/mgr/new-order-view";
 import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
+import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions, type SkuOption } from "@/lib/order-form-rules";
 
 export type CustomerOption = {
@@ -122,17 +123,16 @@ export function OrderForm({
   // A cold channel read is not an empty list; retain inputs but block submission until it resolves.
   const skuOptionsReady = channel === undefined || priced.data !== undefined;
   const availableSkuIds = skuOptions.map(sku => sku.id);
-  // Only a customer's channel has prices, so a transfer's lines get none. A SKU this order cannot take shows
-  // neither price nor stock (`detail` below): its line already says it is unavailable.
-  const prices = new Map(channel === undefined ? [] : priced.data?.map(sku => [sku.id, sku.unit_price_cents]));
   const skuFeedback = channel === undefined ? undefined : <QueryFeedback timeZone={timeZone} showCheckedAt={false}
     error={priced.error} loading={!priced.data ? "Loading customer-priced SKUs" : undefined}
     paused={priced.isPaused} fetching={priced.isFetching} updatedAt={priced.dataUpdatedAt}
     retry={() => void priced.refetch()} />;
   const orderLines = lines.map(line => {
     const sku = skuOptions.find(sku => sku.id === line.skuId) ?? skus.find(sku => sku.id === line.skuId);
-    return { ...line, whole: sku?.whole, name: sku?.label ?? (line.skuId ? "Selected SKU" : ""),
-      detail: availableSkuIds.includes(line.skuId) ? orderLineDetail(line.skuId, prices.get(line.skuId), atp) : undefined,
+    // Only a customer's channel has prices, so a transfer's lines get none. A SKU this order cannot take shows
+    // neither price nor stock: its line already says it is unavailable.
+    return { ...line, whole: sku?.whole, unitPriceCents: sku?.unitPriceCents, name: sku?.label ?? (line.skuId ? "Selected SKU" : ""),
+      detail: availableSkuIds.includes(line.skuId) ? orderLineDetail(line.skuId, sku?.unitPriceCents, atp) : undefined,
       skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined };
   });
   const readiness = orderFormReadiness({
@@ -217,9 +217,10 @@ export function OrderForm({
         </> : undefined} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
-        shipTos, sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
+        shipTos, shipTosHref: customer ? sheetHref("/customers", "", CUSTOMER_SHEET_PARAM, customer.id) : undefined,
+        sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: canCreateCustomer ? "/customers" : undefined, catalogHref: "/catalog",
-        itemsEstimate: itemsEstimate(orderLines.map(line => ({ ...line, unitPriceCents: prices.get(line.skuId) }))),
+        itemsEstimate: itemsEstimate(orderLines),
         lines: orderLines,
       }} controls={{
         kind: kind => change({ kind }),

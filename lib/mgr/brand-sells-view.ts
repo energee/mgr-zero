@@ -103,7 +103,7 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
       prices: pricesOf(c.child_format_id),
     }))),
     pours: brand.pours.map((p) => ({ key: p.id, name: p.name, size: `${Number(p.ounces)} oz`, prices: pricesOf(p.id) })),
-    priceGroupHref: "/pricing",
+    priceGroupHref: group ? `/pricing?group=${group}` : "/pricing",
     unpriced: !brandHasPriceGroup(brand),
   };
 }

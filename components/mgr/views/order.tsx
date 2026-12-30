@@ -2,8 +2,10 @@
 // The live page supplies authorized LifecycleButtons and CancelOrderAction
 // through `actions` and `footer`; no footer means no cancellation action.
 // order-lines-form.tsx owns adding, removing and adjusting lines in place.
+"use client";
+
 import { plural } from "@/lib/mgr/plural";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { OrderQuantity, OrderSkuPicker, PickupSwitch } from "./new-order";
 import { E } from "@/components/mgr/e";
 import { ORDER_CHANGE_REASON_OPTIONS } from "@/lib/mgr/labels";
@@ -21,8 +23,8 @@ import { cn } from "@/lib/utils";
 export type OrderLineEdit = {
   /** The SKUs an added line picks from. */
   skus: { id: string; label: string }[];
-  /** Lines added here and not saved yet. */
-  added: { key: string; skuId: string }[];
+  /** Lines added here and not saved yet: `detail` is orderLineDetail, `amount` what the line comes to. */
+  added: { key: string; skuId: string; detail?: string; amount?: string }[];
   onAdd?: () => void;
   onSku?: (key: string, skuId: string) => void;
   /** Removes a saved or added line by key; the caller drops a saved one from the model's lines. */
@@ -92,7 +94,7 @@ export function OrderView({
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
-  /** What the last save said (its ATP warnings), drawn under the lines. */
+  /** The stock read's state while a line is added, else what the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
   /** Opens Edit order details beside the heading when the caller may change the order. */
   detailsEdit?: ReactNode;
@@ -105,14 +107,33 @@ export function OrderView({
     ? <div className="w-32 md:ml-auto pointer-coarse:w-38 print:[&_button]:hidden"><OrderQuantity label={`${line.name} ordered`} value={quantities?.[line.key] ?? line.ordered ?? ""} onChange={(value) => onQuantity(line.key, value)} error={quantityErrors?.[line.key]} /></div>
     : line.ordered;
   const added = lineEdit?.added ?? [];
+  const focusPrefix = useId();
+  const focusAddedLine = useRef(false);
+  const lastAddedKey = added.at(-1)?.key;
+  useEffect(() => {
+    if (!focusAddedLine.current || !lastAddedKey) return;
+    focusAddedLine.current = false;
+    // Desktop and phone draw separate controls; focus only the visible one.
+    for (const layout of ["desktop", "phone"]) {
+      const picker = document.getElementById(`${focusPrefix}-${layout}-sku-${lastAddedKey}`);
+      if (picker?.getClientRects().length) { picker.focus(); break; }
+    }
+  }, [focusPrefix, lastAddedKey]);
   const lineCount = model.lines.length + added.length;
   // The order keeps at least one line, so a lone line has no ✕.
   const remove = (key: string, name: string) => lineEdit && lineCount > 1
     ? <Button type="button" variant="ghost" size="sm" className="print:hidden" aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
     : null;
   const addedName = (index: number) => `Added line ${index + 1}`;
-  const skuPicker = (line: { key: string; skuId: string }, index: number) =>
-    <OrderSkuPicker label={`${addedName(index)} SKU`} value={line.skuId} options={lineEdit?.skus ?? []} onChange={lineEdit?.onSku && ((value) => lineEdit.onSku?.(line.key, value))} />;
+  const skuPicker = (line: OrderLineEdit["added"][number], index: number, layout: "desktop" | "phone") => <div>
+    <OrderSkuPicker id={`${focusPrefix}-${layout}-sku-${line.key}`} label={`${addedName(index)} SKU`} value={line.skuId} options={lineEdit?.skus ?? []} onChange={lineEdit?.onSku && ((value) => lineEdit.onSku?.(line.key, value))} />
+    {line.detail ? <p className="mt-1 text-xs text-muted-foreground">{line.detail}</p> : null}
+  </div>;
+  /** One labelled value of a line in the phone list. */
+  const lineFact = (label: string, value: ReactNode) => <div key={label}>
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="mt-0.5 text-sm font-medium tabular-nums">{value}</dd>
+  </div>;
   // Staged beer must go back before anything ships, so Put back leads (the
   // caller passes its fulfillment verbs as secondary then).
   const headerVerbs = (
@@ -198,11 +219,11 @@ export function OrderView({
               ))}
               {added.map((line, index) => (
                 <TableRow key={line.key}>
-                  <TableCell className="py-3.5 whitespace-normal">{skuPicker(line, index)}</TableCell>
+                  <TableCell className="py-3.5 whitespace-normal">{skuPicker(line, index, "desktop")}</TableCell>
                   {model.columns.map(([label, field]) => (
                     <TableCell key={label} className="text-right tabular-nums">{field === "ordered" ? orderedField({ key: line.key, name: addedName(index) }) : null}</TableCell>
                   ))}
-                  <TableCell />
+                  <TableCell className="text-right font-semibold tabular-nums">{line.amount}</TableCell>
                   <TableCell className="text-right">{remove(line.key, addedName(index))}</TableCell>
                 </TableRow>
               ))}
@@ -215,24 +236,23 @@ export function OrderView({
               <p className="text-sm font-semibold"><BrandedName name={line.name} alias={line.alias} /></p>
               <LineNotes line={line} />
               <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3">
-                {[...model.columns, ["Line amount", "amount"] as const].map(([label, field]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="mt-0.5 text-sm font-medium tabular-nums">{field === "ordered" ? orderedField(line) : line[field]}</dd>
-                  </div>
-                ))}
+                {[...model.columns, ["Line amount", "amount"] as const].map(([label, field]) => lineFact(label, field === "ordered" ? orderedField(line) : line[field]))}
               </dl>
               {lineEdit && lineCount > 1 ? <div className="mt-3 flex justify-end">{remove(line.key, line.name)}</div> : null}
             </li>
           ))}
           {added.map((line, index) => (
             <li key={line.key} className="flex flex-col gap-3 py-4">
-              {skuPicker(line, index)}
-              <div className="flex items-center justify-between gap-3">{orderedField({ key: line.key, name: addedName(index) })}{remove(line.key, addedName(index))}</div>
+              {skuPicker(line, index, "phone")}
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
+                {lineFact("Ordered", orderedField({ key: line.key, name: addedName(index) }))}
+                {line.amount ? lineFact("Line amount", line.amount) : null}
+              </dl>
+              <div className="flex justify-end">{remove(line.key, addedName(index))}</div>
             </li>
           ))}
         </ul>
-        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit print:hidden" onClick={lineEdit.onAdd}>Add line</Button> : null}
+        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit print:hidden" onClick={() => { focusAddedLine.current = true; lineEdit.onAdd?.(); }}>Add line</Button> : null}
         {onReason || lineActions ? <div className="mt-3 flex flex-col gap-2">
           {onReason && onReasonCode ? E.pick("Reason", reasonCode ?? "", [{ value: "", label: "Choose a reason" }, ...ORDER_CHANGE_REASON_OPTIONS], {
             id: "line-change-code", onChange: onReasonCode, required: true, error: !reasonCode ? reasonError : undefined,
