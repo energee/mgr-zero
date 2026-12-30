@@ -146,6 +146,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const [parent, setParent] = useState(BLANK_RECIPE);
   const [draft, setDraft] = useState(loaded?.draft ?? start);
   const [notice, setNotice] = useState<string | null>(loaded?.notice ?? null);
+  // The notice came with a refresh of this open editor, so it must not move the page under someone's hands.
+  const [whileTyping, setWhileTyping] = useState(false);
   // The create_recipe request still without an answer. Its fields lock, because only the same recipe can be sent again under it.
   const [sentId, setSentId] = useState<string>();
   // The one Recipe numbers sheet and the one Water sheet: which is open, whichever fact or action opened it.
@@ -167,6 +169,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         resizeFrom.current = null;
         setDraft(loaded.draft);
         setNotice(loaded.notice);
+        setWhileTyping(false);
         // Use this again: keep the loaded copy as this tab's unsaved change, then drop ?from from the address,
         // so a reload restores it with whatever was changed since instead of loading the copy afresh.
         // A search-only replace keeps this editor mounted, so the sheet and the notice stay on screen.
@@ -187,6 +190,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         if (preserve) {
           // Keep the lists beneath unfinished sheets too: their row indexes still name this copy.
           setNotice(STALE_DRAFT);
+          setWhileTyping(true);
           return;
         }
         resizeFrom.current = null;
@@ -440,7 +444,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       </> : notice
         // The notice is about an unsaved change, so it is hidden once the sheet is back to what is saved. It is not
         // removed: drawn again, it would scroll into view under someone's hands.
-        ? <div className="basis-full" hidden={!dirty}><InView>{E.info(notice)}</InView></div>
+        ? <div className="basis-full" hidden={!dirty}><InView whileTyping={whileTyping}>{E.info(notice)}</InView></div>
         : undefined}
       controls={{
         // A recipe being created has no change to note: its bar asks for none.
