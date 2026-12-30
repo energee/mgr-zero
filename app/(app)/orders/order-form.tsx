@@ -14,6 +14,7 @@ import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
 import { itemsEstimate, orderLineDetail } from "@/lib/mgr/new-order-view";
 import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
+import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions, type SkuOption } from "@/lib/order-form-rules";
 
 export type CustomerOption = {
@@ -216,7 +217,8 @@ export function OrderForm({
         </> : undefined} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
-        shipTos, sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
+        shipTos, shipTosHref: customer ? sheetHref("/customers", "", CUSTOMER_SHEET_PARAM, customer.id) : undefined,
+        sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: canCreateCustomer ? "/customers" : undefined, catalogHref: "/catalog",
         itemsEstimate: itemsEstimate(orderLines),
         lines: orderLines,
