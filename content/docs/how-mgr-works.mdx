@@ -180,7 +180,7 @@ Admin can take every step below that Sales, Warehouse or Brewer can.
 | To picked | Warehouse has counted every line. |
 | Back to confirmed | Sales adds or raises a line on a picked order, so it needs another pick. |
 | To shipped | Warehouse ships. Stock leaves and the [invoice timing](#shipping-and-invoicing) applies. |
-| To cancelled | Sales cancels with a reason. Reservations are released. |
+| To cancelled | Sales cancels with a reason. Warehouse can cancel only a taproom transfer. Reservations are released. |
 
 A replenishment order for a taproom starts at `confirmed`. Delivered is not a state. A shipped order's stop reads Delivered, Partly delivered or Refused.
 
