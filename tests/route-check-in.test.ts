@@ -133,6 +133,8 @@ describe.each(["open stops", "all stops done", "returned"] as const)("#2529 Reco
       // One finished stop, so an open stop never carries the link.
       expect(html.match(/>Record empties</g) ?? []).toHaveLength(allowed ? 1 : 0);
       expect(html.includes(`href="${EMPTIES_HREF}"`)).toBe(allowed);
+      // Every row has this link, so each names its stop to a screen reader.
+      expect(html.includes(`Record empties<span class="sr-only"> Stop 2 · ${returnRouteA.stops[1].title}</span>`)).toBe(allowed);
     }
   });
 

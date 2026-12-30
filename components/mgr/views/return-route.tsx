@@ -14,7 +14,7 @@ export function CompletedStop({ stop }: { stop: ReturnRouteStopView }) {
     settled ? stop.detail : `${stop.detail} · ${stop.outstanding} awaiting check-in`,
     <span className="flex flex-col items-end gap-1 md:flex-row md:items-center md:gap-2">
       {next}
-      {stop.emptiesHref && E.act("Record empties", "primary", stop.emptiesHref)}
+      {stop.emptiesHref && E.act(E.verb("Record empties", stop.title), "primary", stop.emptiesHref)}
     </span>,
     settled ? "ok" : "w",
   );

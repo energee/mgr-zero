@@ -330,6 +330,23 @@ describe("depart, confirm, and return a route", () => {
     expect((await balance(driver)).kegs_out).toBe(1);
   });
 
+  it("#2529 a keg marked refused by mistake is on the balance the driver records empties from, before and after its correction", async () => {
+    const shop = await seedCustomer(b.id, { name: "Juniper Hall" });
+    const balance = () => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, adminCtx) as Promise<{ rows: { pool_id: string }[]; kegs_out: number }>;
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-15", stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single()).data!.id;
+    const { lines: [{ id: orderLineId }] } = await runCommand("get_delivery_stop", { deliveryId }, adminCtx) as { lines: { id: string }[] };
+    await runCommand("confirm_delivery", { deliveryId, refused: [{ orderLineId, qty: 2 }], reason: "customer_refused" }, adminCtx);
+    const { rows: [{ pool_id: poolId }], kegs_out: refused } = await balance();
+    expect(refused).toBe(2);
+
+    await runCommand("correct_refused_delivery", { deliveryId, lines: [{ orderLineId, qty: 2 }], reason: "Wrong stop" }, adminCtx);
+    expect((await balance()).kegs_out).toBe(2);
+    await runCommand("record_keg_event", { poolId, kegSize: "half_bbl", qty: 2, reason: "returned", customerId: shop.customerId, locationId: whId, binId: whBinId }, adminCtx);
+    expect((await balance()).kegs_out).toBe(0);
+  });
+
   it("walks a mixed route: the driver departs, Today names the next stop, a transfer stop confirms without an invoice, return waits for the last stop", async () => {
     const driver = await makeStaffCtx(b.id, "warehouse");
     const other = await makeStaffCtx(b.id, "warehouse");
