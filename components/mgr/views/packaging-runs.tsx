@@ -9,6 +9,7 @@ import { HistoryNavigation, type HistoryNavigationProps } from "./history-naviga
 /** Tanks with beer and no run planned: each row opens Schedule run on that tank; the batch opens its own page. */
 function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
   return <RecordTable
+    sortLabel="tanks ready to package"
     headers={["Tank", "Brand", "Batch", "Volume", "Next action"]}
     align={["l", "l", "l", "r", "l"]}
     rows={rows.map(row => ({
@@ -22,6 +23,7 @@ function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
 
 function UpcomingTable({ rows }: { rows: PackagingRunRowView[] }) {
   return <RecordTable
+    sortLabel="upcoming runs"
     headers={["Run", "Brand", "Planned date", "Source", "Planned quantity", "Next action"]}
     align={["l", "l", "l", "l", "r", "l"]}
     rows={rows.map(row => ({
