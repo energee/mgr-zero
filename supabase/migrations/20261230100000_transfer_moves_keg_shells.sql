@@ -87,6 +87,9 @@ $new$          -- Earlier lines' Shipped events are already in the ledger, so th
 select pg_temp.patch_function('private.ship_order_impl(uuid,jsonb,text,text,text,date)',
   $old$  v_drain jsonb; v_warnings$old$, $new$  v_warnings$new$);
 select pg_temp.patch_function('private.ship_order_impl(uuid,jsonb,text,text,text,date)',
+  $old$Automatic Shipped alone may overdraw shells: beer must still leave.$old$,
+  $new$Automatic Shipped and transfer events may overdraw shells: beer must still leave.$new$);
+select pg_temp.patch_function('private.ship_order_impl(uuid,jsonb,text,text,text,date)',
 $old$'taproom_transfer'::public.movement_type, p_order, auth.uid(), v_posted_at, v_shipped_on from jsonb_array_elements(v_sources) e;
       end if;$old$,
 $new$'taproom_transfer'::public.movement_type, p_order, auth.uid(), v_posted_at, v_shipped_on from jsonb_array_elements(v_sources) e;
