@@ -11,7 +11,7 @@ create unique index invite_requests_open_consent_idx on private.invite_requests 
   nulls not distinct where state = 'pending_consent';
 
 -- As before, except that:
---   * an open invitation to the same target is refused in words that say so;
+--   * an open invitation to the same target is refused in words that say where to find it;
 --   * a new invitation closes only its own target's expired one, so Team and the
 --     other customers keep theirs until someone resends or cancels it;
 --   * an email whose first invitation is unfinished is still refused.
@@ -59,7 +59,8 @@ begin
     exception when unique_violation then
       get stacked diagnostics v_constraint = constraint_name;
       if v_constraint = 'invite_requests_open_consent_idx' then
-        raise exception 'This person already has an open invitation here. Resend or cancel it instead.' using errcode = 'MG409';
+        raise exception 'This person already has an open invitation. Resend or cancel it on %.',
+          case when p_kind = 'staff' then 'Team' else 'the customer''s page' end using errcode = 'MG409';
       end if;
       raise exception 'invitation already requested' using errcode = 'MG409';
     end;

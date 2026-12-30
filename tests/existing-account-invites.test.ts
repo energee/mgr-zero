@@ -48,7 +48,6 @@ describe("existing account invitation consent", () => {
       const staff = () => runCommand("invite_staff", { email: recipient.email, role: "sales" }, inviter) as Promise<{ inviteId: string }>;
       return { inviter, recipient, first, second, ctx, buyer, staff };
     };
-    const OPEN_HERE = "This person already has an open invitation here. Resend or cancel it instead.";
 
     it("waits at several customers and on the staff at once, and each is accepted on its own", async () => {
       const { inviter, recipient, first, second, ctx, buyer, staff } = await setup();
@@ -64,9 +63,9 @@ describe("existing account invitation consent", () => {
     it("refuses a second open invitation to the same customer or to the staff, and says where it is", async () => {
       const { first, buyer, staff } = await setup();
       await buyer(first.customerId);
-      await expect(buyer(first.customerId)).rejects.toThrow(OPEN_HERE);
+      await expect(buyer(first.customerId)).rejects.toThrow("This person already has an open invitation. Resend or cancel it on the customer's page.");
       await staff();
-      await expect(staff()).rejects.toThrow(OPEN_HERE);
+      await expect(staff()).rejects.toThrow("This person already has an open invitation. Resend or cancel it on Team.");
     });
 
     it("replaces only the same target's expired invitation", async () => {
