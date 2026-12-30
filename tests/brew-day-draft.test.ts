@@ -331,7 +331,7 @@ it.each<[string, BrewDayViewModel]>([
   enterSecondTurn();
   const view = loadTurn(now);
   expect(view.model).toEqual(now);
-  expect(view.notice).toContain("brew records changed since you entered this");
+  expect(view.notice).toContain("This batch changed since you entered this turn");
   expect(view.startOver).toBeUndefined();
   expect(tab.size).toBe(0);
 });
@@ -342,7 +342,7 @@ it("drops a correction whose turn was corrected since, but keeps a new turn when
   enterTurn(brewCorrectionModel(recorded, turn("one")));
   enterTurn({ correctionReason: "Malt counted twice" });
   expect(loadTurn(now).model).toEqual(now);
-  expect(drawTurn(now).notice).toContain("brew records changed since you entered this");
+  expect(drawTurn(now).notice).toContain("This batch changed since you entered this turn");
   enterSecondTurn();
   expect(loadTurn(now).model).toMatchObject({ addingTurn: true, initialBbl: "9", process: readings });
 });

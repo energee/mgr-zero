@@ -19,7 +19,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 const UNANSWERED = "A brew record request may have completed. Use Retry saved request, or check the record before discarding it. Ingredient mode and amounts cannot change until its outcome is known.";
 const RESTORED = "Restored what you had entered. Check it before you record.";
 const NEW_PLAN = "The plan or recipe changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept. Check it before you record.";
-const TURNS_CHANGED = "This batch's brew records changed since you entered this turn, so what you had entered was dropped. Check the turns below.";
+const BATCH_CHANGED = "This batch changed since you entered this turn, so what you had entered was dropped. Check the batch below.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before recording.";
 
@@ -58,7 +58,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
         const kept = readBrewTurnDraft(sessionStorage.getItem(turnKey), loaded);
         if (kept === "changed") {
           sessionStorage.removeItem(turnKey);
-          setNotice(TURNS_CHANGED);
+          setNotice(BATCH_CHANGED);
         } else if (kept) {
           setTurn({ opened: kept.opened, entries: kept.entries });
           setNotice(kept.newPlan ? NEW_PLAN : RESTORED);
