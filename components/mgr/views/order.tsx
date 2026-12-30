@@ -265,7 +265,7 @@ export function OrderView({
       ) : null}
 
       <section aria-labelledby="order-history" className="border-t pt-5">
-        <div className="flex items-center gap-1"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
+        <div className="flex items-center gap-1 print:[&_button]:hidden"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
         {model.events.length === 0 ? <div className="mt-2">{E.blank("No events yet")}</div> : (
           <ol className="mt-2 flex flex-col gap-3">
             {model.events.map((event) => (

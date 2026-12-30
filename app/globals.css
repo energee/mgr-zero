@@ -445,7 +445,8 @@
    guide's top bar and "On this page" bar; Fumadocs draws both as <header>.
    Toasts go too: one is fixed to the window, so it would print on every sheet.
    A record open over its list ([data-record-sheet], record-sheet.tsx) prints as
-   that record's own page (#2910): the list, the dimming and Close are hidden. */
+   that record's own page (#2910): the app shell with the list in it (its
+   data-slot is sidebar-wrapper), the dimming and Close are hidden. */
 @media print {
   [role="banner"],
   #nd-subnav,
