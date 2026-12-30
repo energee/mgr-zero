@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Stop = {
   delivery: {
-    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
+    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null; needs_credit: boolean;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
@@ -58,10 +58,10 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   if (delivery.delivered_at) {
     readout = {
       kind: "delivered", receivedBy: delivery.signed_by ?? "", outcome: deliveryOutcomeLabel(delivery.outcome),
-      transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
+      transfer: Boolean(transfer), billedAtShip: delivery.shipments?.invoice_timing === "now", transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refused: Boolean(delivery.outcome && delivery.outcome !== "delivered"),
-      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
+      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments ? delivery.needs_credit : null) ?? null,
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };

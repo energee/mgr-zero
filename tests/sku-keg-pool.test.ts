@@ -56,7 +56,7 @@ it("offers pool identity only on keg formats and warns when a keg has no pool", 
 
 it("charges the selected pool through an ordinary submitted staff order and invoice", async () => {
   const priceGroupId = await seedPriceGroup(ctx.breweryId);
-  const brand = await runCommand("upsert_brand", { name: "Deposit by command", priceGroupId }, ctx) as { id: string };
+  const brand = await runCommand("upsert_brand", { name: "Deposit by command", priceGroupId }, owner) as { id: string };
   const sku = await runCommand("create_sku", { brandId: brand.id, formatId, kegPoolId: poolId }, ctx) as { id: string };
   const customer = await seedCustomer(ctx.breweryId);
   const location = await seedLocation(ctx.breweryId);

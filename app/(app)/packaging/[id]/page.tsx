@@ -54,7 +54,7 @@ const getPackagingRunPageData = cache(async function getPackagingRunPageData(id:
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx, "this packaging run")) as {
-    run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
+    run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; materials_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
   };
   return { brewery, ctx, data };
 });
@@ -88,7 +88,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
   const { occupancies, planned } = tanks;
   // A closed run needs the current plan only to correct its latest record, and a record with no materials has nothing to correct.
   const latest = materialHistory.records.at(-1);
-  const correctionPlan = latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
+  const correctionPlan = data.materials_correctable && latest && hasPackagingMaterials(latest) ? await runCommand("get_packaging_close_plan", { runId: id }, ctx) as PackagingClosePlan : null;
   if (run.closed_at) {
     const lastCount = countHistory.corrections.at(-1);
     // After a correction, Correct counts starts from that record, not from the run read before it: the counts and the

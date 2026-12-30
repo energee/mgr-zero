@@ -27,7 +27,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
   switch (name) {
     case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [] }];
     case "list_catalog_categories": return [{ name: "Core" }, { name: "Barrel & Wood" }];
-    case "list_skus": return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
+    case "list_skus": state.inputs[name] = input; return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
     case "list_formats": return [{ id: "keg", name: "Half keg", basis: "packaged", bbl_per_unit: ".5", brand_id: null }, { id: "pour", name: "Pint", basis: "poured", ounces: 16, brand_id: null, price_group_id: "group", price_groups: { name: "Core" } }].filter(f => !input?.basis || f.basis === input.basis);
     case "list_keg_pools": return [];
     case "list_price_groups": return [{ id: "group", name: "Core", position: 1, cost_ceiling_cents: null }];
@@ -127,6 +127,14 @@ it.each([
   const page = await PackagingPage({ searchParams: Promise.resolve({}) });
   expect(render(page.props.actions).includes(">Repack<")).toBe(allowed);
   expect(state.calls.includes("list_repack_parents")).toBe(allowed);
+});
+
+// #2759: beer packaged into a switched-off package cannot be sold. Late packaging
+// records what already happened, so it keeps reading the full list itself.
+it("offers Schedule run only the packages the brewery sells", async () => {
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(state.inputs.list_skus).toEqual({ active: true });
+  expect(page.props.pending.props).not.toHaveProperty("skus");
 });
 
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
@@ -255,6 +263,38 @@ it("pricing shared tables draw a group's pour as a column by its name, with a ce
   expect(html).toMatch(/>Pour · Pint<\/th>/);
   expect(html.match(/placeholder="—"/g)).toHaveLength(2);
 });
+it.each([
+  { roles: ["sales"], prices: false, pours: false },
+  { roles: ["pricing_manager"], prices: true, pours: false },
+  { roles: ["sales", "pricing_manager"], prices: true, pours: true },
+  { roles: ["admin"], prices: true, pours: true },
+])("pricing gives $roles the additive price and pour controls", async ({ roles, prices, pours }) => {
+  state.roles = roles;
+  const page = await PricingPage();
+  const html = render(page);
+  if (prices) {
+    expect(html).toContain("New price group");
+    expect(html).toContain('inputMode="decimal"');
+    expect(state.calls).toContain("list_brands");
+  } else {
+    expect(html).not.toMatch(/New price group|<input/);
+    expect(state.calls).not.toContain("list_brands");
+  }
+  const channel = page.props.model.channel;
+  const row = channel.rows[0];
+  const price = render(page.props.renderCell(channel, row, 0, "12.50"));
+  if (!prices) {
+    expect(price).toContain("$12.50");
+    expect(price).not.toContain("<input");
+  }
+  const missingPour = page.props.renderAddPour(row, "Half");
+  if (pours) {
+    expect(render(missingPour)).toContain("Half pour to Core");
+  } else {
+    expect(missingPour).toBe("—");
+  }
+});
+
 it("explicit null suppresses new shared view fixture actions", async () => {
   const catalog = await CatalogPage();
   const customers = await CustomersPage();
