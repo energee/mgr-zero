@@ -27,7 +27,8 @@ beforeAll(async () => {
   const cust = await seedCustomer(b.id);
   ({ customerId, shipToId, saleChannelId } = cust);
   await priceSku(b.id, { saleChannelId, brandId: cat.brandId, formatId: cat.formatId, cents: 12000 });
-  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 100, type: "opening_balance", created_by: staffId });
+  // All shipment cases draw from this bin. Shortfall tests use a separate SKU.
+  await ins("inventory_movements", { brewery_id: b.id, sku_id: skuId, location_id: whId, bin_id: whBinId, qty: 200, type: "opening_balance", created_by: staffId });
 });
 
 async function confirmedOrder(qty = 10, sku = skuId) {
@@ -490,7 +491,6 @@ describe("confirm_restock", () => {
 
   // #416: put back after an adjust-down must record what went back, so the
   // later ship of the adjusted quantity does not re-flag the same beer.
-  // Small quantities: this file shares a 100-unit opening balance (get_shortfalls).
   it("lowers picked to what the order keeps, so shipping the adjusted amount does not re-flag", async () => {
     const id = await confirmedOrder(3);
     const line = await lineOf(id);
