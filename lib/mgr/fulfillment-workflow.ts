@@ -166,7 +166,7 @@ export function deliveryWorkflow(delivery: DeliveryWorkflowFacts, actor?: Workfl
   };
 }
 
-type RefusedReturn = { invoice_timing: string; outstanding_qty: number };
+type RefusedReturn = { needs_credit: boolean; outstanding_qty: number };
 
 /** Billing determines the correction, but only physically outstanding beer needs one. */
 export function refusedReturnPolicy(lines: readonly RefusedReturn[]) {
@@ -176,13 +176,13 @@ export function refusedReturnPolicy(lines: readonly RefusedReturn[]) {
   for (const line of lines) {
     if (!(Number(line.outstanding_qty) > 0)) continue;
     outstanding = true;
-    if (line.invoice_timing === "on_delivery") checkIn = true;
-    if (line.invoice_timing === "now") credit = true;
+    if (line.needs_credit) credit = true;
+    else checkIn = true;
   }
   return { outstanding, checkIn, credit };
 }
 
-/** A refusal billed at ship needs a credit; deferred billing needs physical check-in only. */
+/** Only a live, non-written-off invoice at ship still needs a credit. */
 function refusedReturnsWorkflow(lines: readonly RefusedReturn[]): WorkflowDecision {
   const policy = refusedReturnPolicy(lines);
   if (!policy.outstanding) return { state: "no_outstanding_returns" };
@@ -190,7 +190,7 @@ function refusedReturnsWorkflow(lines: readonly RefusedReturn[]): WorkflowDecisi
   if (policy.checkIn) actions.push({ command: "check_in_refused_return", label: "Check in refused beer" });
   if (policy.credit) actions.push({ command: "return_shipment", label: "Return and credit" });
   return { state: "refused_returns_pending", attention: ["physical_check_in_required"], actions,
-    recovery: "Check in only beer physically returned. Beer billed at ship uses Return and credit; on-delivery refusals need no credit." };
+    recovery: "Record only beer physically returned. Live invoices billed at ship use Return and credit (Admin or Sales); on-delivery, voided, deleted or written-off invoices use stock-only check-in (Admin or Warehouse)." };
 }
 
 export function replenishmentWorkflow(suggestions: readonly { suggested: number }[]): WorkflowDecision {

@@ -2,9 +2,8 @@ import { expect, it, vi } from "vitest";
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"] }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({}) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["admin"] }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query }));
-vi.mock("@/lib/commands/all", () => ({}));
 import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
 
 it("remounts a pour editor when refreshed name or serving size changes", async () => {

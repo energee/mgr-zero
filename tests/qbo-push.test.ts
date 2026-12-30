@@ -1650,13 +1650,14 @@ async function receiptBillFixture(options: {
   unitCostCents?: number | null;
   receiveUnitCostCents?: number;
   qty?: number;
+  factor?: number;
 } = {}) {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, ["sales", "admin"]);
   const location = await seedLocation(brewery.id);
   const vendor = await runCommand("upsert_vendor", { name: "Receipt Bill supplier" }, ctx) as { id: string };
   const material = await runCommand("upsert_material", {
-    name: "Receipt Bill malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: 5,
+    name: "Receipt Bill malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: options.factor ?? 5,
   }, ctx) as { id: string };
   const unitCostCents = options.unitCostCents === undefined ? 333 : options.unitCostCents;
   const po = await runCommand("create_purchase_order", {
@@ -1735,6 +1736,40 @@ function receiptBillAttempts(breweryId: string) {
 }
 
 describe("QuickBooks receipt Bills", () => {
+  it("rounds a newly prepared Bill from the frozen purchase quantity and price, not a repeating base-unit cost", async () => {
+    const f = await receiptBillFixture({ unitCostCents: 1005, qty: 1.5, factor: 55 });
+    const { data, error } = await f.ctx.db.rpc("start_qbo_receipt_bill", {
+      p_brewery: f.brewery.id, p_receipt: f.receiptId, p_request_id: crypto.randomUUID(),
+    });
+    expect(error).toBeNull();
+    const prepared = data as { requestBody: string };
+    const body = JSON.parse(prepared.requestBody) as ReceiptBillBody;
+    const precision = sql(`select json_build_object('qty',m.qty,'baseUnitCost',m.unit_cost_cents,
+      'purchaseQty',rl.qty_counted,'purchaseUnitCost',rl.purchase_unit_cost_cents)::text
+      from public.receipt_lines rl join public.material_movements m on m.id=rl.movement_id
+      where rl.receipt_id='${f.receiptId}'`);
+    expect(body.Line[0].Amount, precision.join()).toBe(15.08);
+    const replay = await f.ctx.db.rpc("start_qbo_receipt_bill", {
+      p_brewery: f.brewery.id, p_receipt: f.receiptId, p_request_id: crypto.randomUUID(),
+    });
+    expect(replay.error).toBeNull();
+    expect(replay.data).toMatchObject({ requestBody: prepared.requestBody, mayPost: false });
+  });
+  it.each(["pending", "pushed"])("preserves previously frozen %s Bill amounts without recalculation", async status => {
+    const f = await receiptBillFixture({ unitCostCents: 1005, qty: 1.5, factor: 55 });
+    const providerId = crypto.randomUUID();
+    const connectionId = sql(`select id from public.qbo_connections where brewery_id='${f.brewery.id}'`)[0];
+    const frozen = JSON.stringify({ Line: [{ Amount: 15.07 }], DocNumber: "already-frozen-bill" });
+    sql(`insert into private.qbo_receipt_bills(receipt_id,brewery_id,connection_id,realm_id,provider_request_id,request_body,status,response)
+      values('${f.receiptId}','${f.brewery.id}','${connectionId}','${f.realm}','${providerId}','${frozen}','${status}','{"Id":"already-posted"}')`);
+    const prepared = await f.ctx.db.rpc("start_qbo_receipt_bill", {
+      p_brewery: f.brewery.id, p_receipt: f.receiptId, p_request_id: crypto.randomUUID(),
+    });
+    expect(prepared.error).toBeNull();
+    if (status === "pending") expect(prepared.data).toMatchObject({ requestBody: frozen, mayPost: false });
+    else expect(prepared.data).toMatchObject({ remoteId: "already-posted", status: "pushed" });
+    expect(receiptBillAttempts(f.brewery.id)[0].requestBody).toBe(frozen);
+  });
   it("post_receipt_bill retries with the same request id and never creates a second Bill", async () => {
     const f = await receiptBillFixture();
     const remote = syntheticReceiptBills();
