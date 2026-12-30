@@ -16,7 +16,7 @@ import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBre
 
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
-import { batchQty } from "@/lib/mgr/pack-qty";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { BrewFooter, CellarPlan } from "./brew-prep";
 import { INGREDIENT_STAGE_OPTIONS } from "./ingredient";
@@ -206,7 +206,7 @@ function BrewPlanSheet({ plan = {}, bbl, frozen }: { plan?: BrewPlan; bbl: numbe
           let dose = `${row.qty} ${row.unit} · not scaled (no recipe batch size)`;
           if (recipeBbl) {
             if (frozen) dose = `${row.qty} ${row.unit} for ${recipeBbl} bbl`;
-            else if (bbl > 0) dose = `${batchQty(row.qty, bbl / recipeBbl)} ${row.unit} for ${bbl} bbl`;
+            else if (bbl > 0) dose = `${fromTicks(toTicks(row.qty * (bbl / recipeBbl)))} ${row.unit} for ${bbl} bbl`;
             else dose = "Enter knockout barrels to see the planned amount";
           }
           return <Fragment key={row.id}>{E.fld(row.materialName, frozen ? dose : `${dose}; confirm actual use in ${row.baseUnit}`)}</Fragment>;

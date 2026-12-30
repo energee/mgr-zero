@@ -33,8 +33,9 @@ Built on the agent's call; the plan never recorded the owner's answer:
 
 ## Rules from PR 1: batch size and packs
 
-- Amounts are stored per barrel, because Planning reads `per_bbl_qty`. Batch
-  amounts, packs and grain shares are derived from it and the batch size.
+- A pack count or total keeps its base amount and original batch size. The sheet,
+  Planning and brew day scale from that pair and round each line to four places.
+  A rate entered directly scales from `per_bbl_qty` instead.
 - The batch size is optional. Without one, the page shows per-barrel amounts.
 - New recipe offers the same optional batch size beside Name and in Recipe
   numbers. New batch follows the selected recipe's saved batch size until the

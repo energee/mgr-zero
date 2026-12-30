@@ -29,8 +29,14 @@ ranges:
 
 `process.batchBbl` is the optional batch size a version is written for. `get_recipe` returns it as
 `version.batch_bbl`, or `null`; it is never copied from the previous version. `list_recipes` returns the
-latest version's size as `batch_bbl`, or `null` when it has no size or saved version. Ingredient amounts stay
-per barrel in `perBblQty`. Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
+latest version's size as `batch_bbl`, or `null` when it has no size or saved version. For a batch total or pack
+count, send `ingredients[].basis` with `qty` in base units and the original `bbl`, alongside `perBblQty`
+(their quotient rounded to six places). Keep that pair when resizing. `get_recipe` returns `basis` on
+each line, or `null` for a rate alone. Planning and brew day multiply the original amount by the target
+barrels, divide by the original barrels and round each line once to four places. Without a basis they
+multiply the rate by the target barrels instead.
+
+Send `water.mashGal`, `water.spargeGal`, `water.additions[].qty` and
 `process.preBoilBbl` as totals for that size. `create_recipe_version` stores the supplied totals.
 
 `get_brew_day_plan` returns the pinned recipe totals. For a planned batch, multiply them by

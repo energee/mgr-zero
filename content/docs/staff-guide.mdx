@@ -1826,7 +1826,9 @@ The quantity label names the material's unit, as in *Quantity per bbl (lb)*. **S
 | **Boil** | Minutes from 0 up to the boil time, or one day when no boil time is set |
 | Every other stage | 0 to 1440 minutes |
 
-When the recipe has a **Batch size**, you can enter an ingredient three ways, and the others follow: the quantity per barrel, the total for the batch, as in *Total for 22 bbl (lb)*, or a count of packs, as in *Bags (55 lb) for 22 bbl*. The count shows when the material has a pack size or a **Sold by** word; without a word it reads *Packs (50 lb) for 22 bbl*. It takes decimals, such as *2.5*. Only the quantity per barrel is saved, to six decimal places.
+When the recipe has a **Batch size**, you can enter an ingredient three ways, and the others follow: the quantity per barrel, the total for the batch, as in *Total for 22 bbl (lb)*, or a count of packs, as in *Bags (55 lb) for 22 bbl*. The count shows when the material has a pack size or a **Sold by** word; without a word it reads *Packs (50 lb) for 22 bbl*. It takes decimals, such as *2.5*. Entering a total or pack count saves the amount in base units and the size you entered it for. Entering **Quantity per bbl** instead saves that rate to six decimal places.
+
+The recipe, Planning, Prep and Brew day scale each line from its original amount and size, then round once to four decimal places. A pending turn uses its knockout volume until you confirm actual usage. Ten 55 lb bags at 150 bbl need 550 lb at that size and 110 lb at 30 bbl. With 549.9999 lb on hand and no deliveries due, Planning still calls for one bag at 150 bbl.
 
 A change you leave unsaved is kept in that browser tab. Coming back to the recipe shows *Restored your unsaved changes*, with the save bar up.
 

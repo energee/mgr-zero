@@ -416,9 +416,9 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         ingredients: lines.map((l, i) => ({
           key: `${i}-${l.materialId}`, title: material.name(l.materialId), ...ingredientCells(l.stage, l.timingMinutes, l.perBblQty, material.unit(l.materialId)),
           edit: (trigger) => <IngredientSheet line={l} {...ingredientSheet} onSave={(f) => change({ lines: upsertAt(draft.lines, i, f) })} onDelete={() => change({ lines: removeAt(draft.lines, i) })} trigger={trigger} />,
-          pack: ingredientPack(Number(l.perBblQty), material.get(l.materialId)),
+          pack: ingredientPack(Number(l.perBblQty), material.get(l.materialId), l.basis),
           share: shares[i],
-          onRound: (perBbl: number) => change({ lines: upsertAt(draft.lines, i, { ...l, perBblQty: String(perBbl) }) }),
+          onRound: (perBbl: number, basis: { qty: number; bbl: number }) => change({ lines: upsertAt(draft.lines, i, { ...l, perBblQty: String(perBbl), basis }) }),
         })),
         mashSchedule, fermentationSchedule, water: waterFacts(water, profiles, material.name),
         // A final recipe has no brew day to predict from, so it shows no figures.

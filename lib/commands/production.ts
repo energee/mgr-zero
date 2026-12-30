@@ -50,7 +50,7 @@ const processInput = z.object({
   preBoilBbl: z.number().positive().optional(), whirlpoolMinutes: z.number().int().nonnegative().optional(), whirlpoolTempF: processTempF.optional(),
   whirlpoolRestMinutes: z.number().int().nonnegative().optional(), knockoutTempF: processTempF.optional(),
   // Each version carries its own: one saved without a batch size has none, whatever the version before it had.
-  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl; ingredient amounts stay per barrel"),
+  batchBbl: bbl.optional().describe("The batch size this version is written for, in bbl"),
 });
 const waterInput = z.object({
   targetProfileId: z.string().uuid().optional(), sourceProfileId: z.string().uuid().optional(),
@@ -134,6 +134,10 @@ defineCommand({
     ingredients: z.array(z.object({
       materialId: z.string().uuid(),
       perBblQty: z.number().positive(),
+      basis: z.object({
+        qty: z.number().positive().describe("Original batch total in base units, up to four decimals"),
+        bbl: bbl.describe("Barrels at which this total was entered, up to three decimals"),
+      }).optional().describe("Exact scaling basis for a total or pack count; qty divided by bbl must match perBblQty to six places"),
       stage: z.enum(INGREDIENT_STAGES),
       timingMinutes: z.number().int().nonnegative().optional(),
     })).min(1),
@@ -164,7 +168,7 @@ defineCommand({
     p_brewhouse_efficiency: i.brewhouseEfficiency ?? null, p_yeast_attenuation: i.yeastAttenuation ?? null,
     p_boil_minutes: i.boilMinutes ?? null, p_target_ibu: i.targetIbu ?? null, p_note: i.note ?? null,
     p_ingredients: i.ingredients.map((l) => ({
-      material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
+      material_id: l.materialId, per_bbl_qty: l.perBblQty, basis: l.basis, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
     })),
     p_request_id: execution.requestId,
     p_expected_version: i.expectedVersion,
@@ -406,7 +410,7 @@ defineQuery({
 
     const [ingredients, waterAdditions] = await Promise.all([
       completeRows("Recipe ingredients", start => ctx.db.from("recipe_ingredients")
-        .select("id, material_id, per_bbl_qty, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
+        .select("id, material_id, per_bbl_qty, basis, stage, timing_minutes, sort, extract_snapshot, alpha_snapshot, materials(base_uom, name, category)", { count: "exact" })
         .eq("recipe_version_id", version.id).order("sort").order("id").range(start, start + PAGE_SIZE - 1)).then(r => r.sort(byBrewingOrder)),
       completeRows("Recipe water additions", start => ctx.db.from("recipe_water_additions")
         .select("material_id, qty, unit, stage", { count: "exact" })

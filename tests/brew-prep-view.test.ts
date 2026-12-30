@@ -7,7 +7,18 @@ import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
 import { BrewPrepView } from "@/components/mgr/views/brew-prep";
 import { beginRecovery, finishRecovery } from "@/lib/commands/recovery";
 import { addSource, anyPulled, brewIngredients, canAddSource, confirmAll, brewPullsPayload, brewTargets, cellarPlanRows, currentStage, isShort, needsSource, noStockNote, openBrewTab, prepReason, pullDetail, pullTone, rowChoices, rowTitle, sourceChoices, showsPacks, stageProgress, startAtPlan, timelineReason, timelineRecordPayload, timelineStages, timelineTone, waterAdditionRows, type BrewIngredient, type BrewPrepViewModel, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
-import { brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
+import { brewPlanActuals, brewRecordPayload, processErrors, type BrewMaterialSource, type BrewPlan, type BrewPull } from "@/lib/mgr/brew-day-view";
+
+it("recovers a frozen pack count only at the original volume and only for a matching rate", () => {
+  const line = { id: "m", material_id: "m", materialName: "Malt", unit: "lb", stage: "mash" as const, purchaseUomFactor: 55, per_bbl_qty: 3.666667 };
+  const planned = (batch_bbl: number | null, row: NonNullable<BrewPlan["ingredients"]>[number]) =>
+    brewPlanActuals({ version: { batch_bbl }, ingredients: [row] }, 150, [])[0].qty;
+  expect(planned(150, line)).toBe("550");
+  expect(planned(null, line)).toBe("550.0001");
+  expect(planned(100, line)).toBe("550.0001");
+  expect(planned(150, { ...line, per_bbl_qty: 3.666668 })).toBe("550.0002");
+  expect(planned(150, { ...line, basis: null })).toBe("550.0001");
+});
 
 const chit: BrewIngredient = startAtPlan({ key: "chit", name: "Chit Malt", materialId: "chit", stage: "mash", plan: 220, unit: "lb", packSize: 50, source: null });
 const hops: BrewIngredient = startAtPlan({ key: "ns", name: "Nelson", materialId: "ns", stage: "whirlpool", plan: 44, unit: "lb", packSize: 44, source: { lot: "NS-1", bin: "Freezer / F1", materialId: "ns", locationId: "freezer", binId: "f1", lotId: "ns-1" } });

@@ -1,7 +1,7 @@
 import { BREW_DAY_STAGES, isBrewDayStage, type FermentationStage, type IngredientStage } from "./recipe-process-view";
 import { recipeTitle } from "./labels";
 import { materialSourceKey, restoreSources } from "./material-source";
-import { batchQty } from "./pack-qty";
+import { batchQty, fromPacks, perBblForPacks, type QuantityBasis } from "./pack-qty";
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { MASH_PH_BOUNDS, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { isoDate } from "@/lib/commands/registry";
@@ -29,7 +29,7 @@ export type BrewPull = BrewMaterialSource & { id: string; recipe_ingredient_id: 
 export type BrewActualDraft = { key: string; source: string; recipeIngredientId?: string; stage: IngredientStage; qty?: string };
 /** purchaseUomFactor is the material's pack size; plan snapshots frozen before it existed lack it, read as 1.
  *  timing_minutes is the recipe line's timing (brew-prep-view.ts prints it through ingredientDetail); null when the line has none. */
-export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; purchaseUomFactor?: number; timing_minutes?: number | null };
+export type BrewPlanIngredient = { id: string; material_id: string; materialName: string; unit: string; stage: IngredientStage; per_bbl_qty: number; basis?: QuantityBasis | null; purchaseUomFactor?: number; timing_minutes?: number | null };
 /** version is the pinned recipe_versions row (to_jsonb); a snapshot frozen before a process column existed lacks it.
  *  recipe is the recipe's own name and recipeBrand the brand it brews, which titles it (recipeTitle); a snapshot frozen
  *  before the brand was carried lacks recipeBrand and reads by its name. */
@@ -107,7 +107,17 @@ export const brewDayLines = (plan: BrewPlan) =>
   (plan.ingredients ?? []).filter((row): row is BrewPlanIngredient & { stage: (typeof BREW_DAY_STAGES)[number] } => isBrewDayStage(row.stage));
 
 /** A line's planned amount for `volume` bbl, exact to the tick. */
-export const plannedIngredientQty = (row: BrewPlanIngredient, volume: number) => batchQty(row.per_bbl_qty, volume);
+export function plannedIngredientQty(row: BrewPlanIngredient, volume: number, originalBbl?: number | null) {
+  // Frozen pre-migration turns lack the basis key. New rate-only lines have an explicit null.
+  const factor = row.purchaseUomFactor;
+  if (row.basis === undefined && originalBbl && factor && factor !== 1) {
+    const count = Math.round(row.per_bbl_qty * originalBbl / factor);
+    if (perBblForPacks(count, factor, originalBbl) === row.per_bbl_qty) {
+      return batchQty(row.per_bbl_qty, volume, { qty: fromPacks(count, 0, factor), bbl: originalBbl });
+    }
+  }
+  return batchQty(row.per_bbl_qty, volume, row.basis);
+}
 
 /** The one source holding this material; undefined when none or several do, so the brewer chooses. */
 export function soleSource(sources: BrewMaterialSource[], materialId: string): BrewMaterialSource | undefined {
@@ -120,7 +130,7 @@ export function soleSource(sources: BrewMaterialSource[], materialId: string): B
 export function brewPlanActuals(plan: BrewPlan, volume: number | undefined, sources: BrewMaterialSource[]): BrewActualDraft[] {
   return brewDayLines(plan).map(row => {
     const source = soleSource(sources, row.material_id);
-    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: volume === undefined ? undefined : String(plannedIngredientQty(row, volume)), source: source ? brewSourceKey(source) : "" };
+    return { key: row.id, recipeIngredientId: row.id, stage: row.stage, qty: volume === undefined ? undefined : String(plannedIngredientQty(row, volume, plan.version?.batch_bbl)), source: source ? brewSourceKey(source) : "" };
   });
 }
 
