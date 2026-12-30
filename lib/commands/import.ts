@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { defineCommand, unwrap } from "./registry";
+import { CommandError, defineCommand, unwrap } from "./registry";
 import { CUSTOMER_EXISTS, IMPORT_KINDS, IMPORT_ROW_CAP, PRICE_REFERENCE_FIELDS, importRowKey, isImportUuid, validateImportRow, type ImportOutcome } from "@/lib/import-csv";
 
 // Imports preserve raw batch identity while resolving existing references per atomic row.
@@ -17,7 +17,7 @@ defineCommand({
   handler: async (ctx, input, execution) => {
     const batch = await unwrap(ctx.db.rpc("begin_csv_import", { p_brewery: ctx.breweryId, p_kind: input.kind, p_rows: input.rows, p_request_id: execution.requestId }));
     // An older database cannot distinguish saved rows from unfinished ones.
-    if (!batch?.finished) throw new Error("CSV import is being updated. Retry the same batch shortly.");
+    if (!batch?.finished) throw new CommandError("CSV import is being updated. Retry the same batch shortly.", 503, "import_updating");
     const finished = new Set(batch.finished);
     const outcomes = new Array<ImportOutcome>(input.rows.length);
     const importRow = async (row: number) => {

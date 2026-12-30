@@ -531,7 +531,7 @@ it.each([[400, "validation_error"], [422, "invite_email_invalid"], [429, "rate_l
   },
 );
 
-it.each([[500, "db_error"], [500, "internal_error"], [502, "invite_failed"], [503, "gateway_unavailable"]] as const)(
+it.each([[500, "db_error"], [500, "internal_error"], [502, "invite_failed"], [503, "gateway_unavailable"], [503, "import_updating"]] as const)(
   "preserves an ambiguous %s/%s response body and the exact original request across reload",
   async (status, code) => {
     const requests: { requestId: string; input: unknown }[] = [];

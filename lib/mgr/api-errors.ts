@@ -73,6 +73,8 @@ export const API_ERRORS: ApiError[] = [
     remedy: "Follow the message; when it names a QuickBooks document to check, fix that first. Otherwise retry later. A failed read is never reported as an empty result, so an empty list is a real no-match." },
   { code: "admission_unavailable", status: 503, meaning: "The authenticated admission check was unavailable, so the operation did not run.",
     remedy: "Retry later with the same `requestId` for an unchanged write. Report persistent failures with the `correlationId`." },
+  { code: "import_updating", status: 503, meaning: "A CSV import update is in progress. Some rows may already have been saved.",
+    remedy: "Wait briefly, then retry the identical batch with the same `requestId`." },
   { code: "missing_execution", status: 500, meaning: "A command reached its handler without execution metadata. A server fault.",
     remedy: "Report it with the `correlationId`." },
   { code: "internal_error", status: 500, meaning: "A handler threw something the endpoint could not map to a public code. A server fault, and the only code whose message carries no detail.",
