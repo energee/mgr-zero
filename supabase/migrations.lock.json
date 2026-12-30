@@ -461,5 +461,6 @@
   "20261230050802_destination_state_document_labels.sql": "b1369655f5198310d83d22616a58db53ef3b695b62cdc8eaa3005713b37effad",
   "20261230050803_destination_state_return_labels.sql": "ec37b5973239c2877d0bfb7b5dc90371462c42d33bc403fdca9394332a51d353",
   "20261230050806_tap_board_full_closing_fill.sql": "ed4f1db4a55d3cd9c2655f7faf5c88806ec62195219631cb00bae1b300dcc20e",
-  "20261230050807_batch_volume_format_rounding.sql": "17fd6f3853c9eb0c2535f2a9af91923ca03ebb392d03f027fd7a7080bc64ceb4"
+  "20261230050807_batch_volume_format_rounding.sql": "17fd6f3853c9eb0c2535f2a9af91923ca03ebb392d03f027fd7a7080bc64ceb4",
+  "20261230050809_authoritative_brew_dates.sql": "c9bfe34b2713a5257b3ba0c91d342dc5662ed22ce42d2fcb27ff8194fea87afb"
 }
