@@ -13,13 +13,16 @@ import { Button } from "@/components/ui/button";
 import { CommandForm } from "@/components/mgr/command-form";
 import { PalletFitBlock } from "./pallet-fit";
 import { BrandedName } from "./branded-name";
+import { cn } from "@/lib/utils";
 import type { ShopViewModel } from "@/lib/mgr/shop-view";
 import type { ShopControls } from "./shop";
 
 type SummaryProps = { model: ShopViewModel; controls: ShopControls; locked: boolean; disabled: boolean; preparing: boolean };
 
+/** While the prices load it is only marked disabled, not disabled: a browser takes focus from a disabled button,
+ *  and closing Review returns focus to the button that opened it. The cart ignores a second press. */
 function ReviewButton({ disabled, preparing, onClick, className }: { disabled: boolean; preparing: boolean; onClick?: () => void; className?: string }) {
-  return <Button type="button" className={className} disabled={disabled} onClick={onClick}>{preparing ? "Preparing review…" : <>Review order<Icon icon={ArrowRight02Icon} data-icon="inline-end" /></>}</Button>;
+  return <Button type="button" className={cn("aria-disabled:opacity-50", className)} disabled={disabled && !preparing} aria-disabled={preparing || undefined} onClick={onClick}>{preparing ? "Preparing review…" : <>Review order<Icon icon={ArrowRight02Icon} data-icon="inline-end" /></>}</Button>;
 }
 
 /** Delivery details held open by the caller, so Review's Edit delivery can open it. */

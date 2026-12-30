@@ -61,6 +61,16 @@ describe("Shop view", () => {
     expect(html).not.toMatch(/Current catalog subtotal/);
   });
 
+  it("keeps Review order focusable while its prices load, so closing Review returns there (#2726)", () => {
+    const buttons = (props: object) => htmlOf(createElement(ShopView, { model: toShopViewProps(ridgelineShop), locked: true, disabled: true, ...props }))
+      .match(/<button[^>]*>(?:Preparing review…|Review order)/g)!;
+    // The desk panel's button and the phone bar's.
+    const loading = buttons({ preparing: true });
+    expect(loading).toHaveLength(2);
+    for (const button of loading) { expect(button).toContain('aria-disabled="true"'); expect(button).not.toContain(" disabled="); }
+    // Any other reason really disables them.
+    for (const button of buttons({})) { expect(button).toContain(" disabled="); expect(button).not.toContain("aria-disabled="); }
+  });
   it("keeps the empty phone bar with quiet guidance and a disabled review action", () => {
     const empty = { ...ridgelineShop, catalog: ridgelineShop.catalog.map((i) => ({ ...i, qty: 0 })) };
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps(empty) }));
