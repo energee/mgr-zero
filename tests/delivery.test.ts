@@ -147,6 +147,8 @@ describe("save_route and list_routes", () => {
     expect(route.stops.map((s) => s.invoice_timing)).toEqual(["now", null, "now"]);
     expect(route.stops.map((s) => s.customer_id)).toEqual([customerId, null, customerId]);
     expect(route.stops[1].stock_transfer_id).toBe(tr);
+    expect(route.stops[1]).toMatchObject({ detail: "1 keg" });
+    expect(route.stops[0]).toMatchObject({ detail: expect.stringContaining("2 kegs") });
     expect(route.stops[1].label).toMatch(/TRF-\d{4}/);
     expect(route.stops[0].label).toMatch(/ORD-\d{4}/);
     expect(listed.unassigned.map((d) => d.id)).not.toContain(sh1);
@@ -213,11 +215,17 @@ describe("save_route and list_routes", () => {
       city: address.city ?? undefined, state: address.state ?? undefined, zip: address.zip ?? undefined,
     }, adminCtx) as { id: string };
     const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id, note: "Ring at the side door" });
+    const waiting = await runCommand("list_routes", {}, driver) as { unassigned: { id: string; detail: string }[] };
+    const summary = waiting.unassigned.find(row => row.id === sh)!.detail;
+    expect(summary).toContain(address.address1 ?? "No address");
+    if (address.city) expect(summary).toContain(address.city);
+    expect(summary).toContain("1 keg · Ring at the side door");
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-13", driverUserId: driver.userId, stops: [{ shipmentId: sh, stopNo: 1 }],
     }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, driver);
     const listed = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { id: string }[] }[] };
+    expect(listed.routes[0].stops[0]).toMatchObject({ detail: summary });
     const deliveryId = listed.routes[0].stops[0].id;
     const detail = await runCommand("get_delivery_stop", { deliveryId }, driver) as {
       delivery: { shipments: { orders: { note: string | null; customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };
@@ -570,6 +578,10 @@ describe("route edges", () => {
     expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toMatchObject([{ outstanding_qty: 2 }]);
     const sales = await makeStaffCtx(b.id, "sales");
     const warehouse = await makeStaffCtx(b.id, "warehouse");
+    expect(await runCommand("get_invoice", { invoiceId: detail.invoice.id }, sales)).toMatchObject({
+      invoice: { shipments: { deliveries: [{ id: stop!.id }] } },
+      lines: expect.arrayContaining([expect.objectContaining({ id: billed!.id, qty_creditable: 4, qty_returnable: 2 })]),
+    });
     const routeStops = async () => (await runCommand("list_routes", { id: routeId }, sales) as { routes: { stops: { id: string; invoice_timing: string | null; outstanding_qty: number }[] }[] }).routes[0].stops;
     expect(await routeStops()).toContainEqual(expect.objectContaining({ id: stop!.id, invoice_timing: "now", outstanding_qty: 2 }));
     const creditHref = `/invoices/${detail.invoice.id}/return?refusedDeliveryId=${stop!.id}`;
@@ -596,6 +608,9 @@ describe("route edges", () => {
     // Preserve completed requests written by the original five-argument RPC.
     sql(`update private.command_requests set payload_hash=extensions.digest(jsonb_build_object('invoice','${detail.invoice.id}'::uuid,'lines',jsonb_build_array(jsonb_build_object('invoice_line_id','${billed!.id}','qty',1)),'location','${whId}'::uuid,'reason','unsold')::text,'sha256') where actor_id='${adminCtx.userId}' and request_id='${acceptedRequest}'`);
     expect(await runCommand("return_shipment", acceptedInput, adminCtx, { requestId: acceptedRequest, correlationId: acceptedRequest })).toEqual(acceptedResult);
+    expect(await runCommand("get_invoice", { invoiceId: detail.invoice.id }, sales)).toMatchObject({
+      lines: expect.arrayContaining([expect.objectContaining({ id: billed!.id, qty_creditable: 3, qty_returnable: 1 })]),
+    });
     expect(await runCommand("list_refused_returns", { deliveryId: stop!.id }, adminCtx)).toMatchObject([{ outstanding_qty: 2 }]);
     expect(await refusalTask(sales)).toEqual([expect.objectContaining(expectedTask)]);
     const input = { invoiceId: detail.invoice.id, refusedDeliveryId: stop!.id, locationId: whId, reason: "unsold", lines: [{ invoiceLineId: billed!.id, qty: 2 }] };

@@ -10,7 +10,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { canRun } from "@/lib/commands/registry";
-import { toMaterialsOnHandViewProps, toMaterialsScopes } from "@/lib/mgr/materials-on-hand-view";
+import { toMaterialsOnHandViewProps, toMaterialsScopes, type MaterialStockLot } from "@/lib/mgr/materials-on-hand-view";
 import { MATERIAL_CATEGORIES } from "@/lib/mgr/enums";
 import "@/lib/commands/all";
 import { MaterialForm, type Material } from "./material-form";
@@ -35,10 +35,11 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
   const { params, queryWith, hrefWith } = listParams(materialsParams, await searchParams);
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [materials, onHand, vendors, locations, bins] = (await Promise.all([
+  const [materials, onHand, vendors, locations, bins, lots] = (await Promise.all([
     runCommand("list_materials", { includeInactive: true, q: params.q, category: params.category || undefined }, ctx), runCommand("get_material_on_hand", {}, ctx),
     runCommand("list_vendors", {}, ctx), runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx),
-  ])) as [Material[], OnHand[], Vendor[], Location[], Bin[]];
+    runCommand("list_material_lots", {}, ctx),
+  ])) as [Material[], OnHand[], Vendor[], Location[], Bin[], MaterialStockLot[]];
   const onHandBy = Map.groupBy(onHand, (o) => o.material_id);
   const total = (id: string) => (onHandBy.get(id) ?? []).reduce((a, o) => a + Number(o.qty), 0);
   const countable = (m: Material) => ({ id: m.id, name: m.name, uom: m.base_uom, packSize: Number(m.purchase_uom_factor), packName: m.pack_name });
@@ -47,6 +48,7 @@ export default async function MaterialsPage({ searchParams }: { searchParams: Pr
     <MaterialsOnHandView
       model={toMaterialsOnHandViewProps({
         backHref: "/beer",
+        lots, roles: brewery.roles,
         purchaseOrdersHref: canRun(ctx, "list_purchase_orders") ? "/purchase-orders" : null,
         rows: materials.map((m) => ({
           key: m.id, name: m.name, category: m.category, unit: m.base_uom, packName: m.pack_name, onHand: total(m.id), lotTracked: m.lot_tracked, active: m.active,

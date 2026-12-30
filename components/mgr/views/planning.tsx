@@ -5,7 +5,7 @@
 // offers Order, which opens New PO filled in (#2519). Live passes
 // groupAction (DraftButton, or null for a role that cannot draft).
 // Planned batches sit above the shortages, each offering Release for ordering (portal releases)
-// to admin and sales, or reading Released; live passes releaseAction (the form). A batch's
+// to admin and sales, or reading Released / Ordering closed; live passes releaseAction (the form). A batch's
 // title links its page for a role that can open Batches; Set vendor and Order cover their whole row.
 import { Fragment, type ReactNode } from "react";
 import { E, ROW_LINK_COVER } from "@/components/mgr/e";
@@ -17,9 +17,9 @@ export function PlanningView({ model, groupAction, releaseAction }: {
   /** Release for ordering form for one batch. */
   releaseAction?: (batch: PlanningReleaseView) => ReactNode;
 }) {
-  // Released reads as text; otherwise admin and sales get the action.
+  // Taken packages read as text; otherwise admin and sales get the remaining packages.
   const release = (batch: PlanningReleaseView) =>
-    batch.released ? <span className="text-sm text-muted-foreground">Released</span>
+    batch.released ? <span className="text-sm text-muted-foreground">{batch.orderingClosed ? "Ordering closed" : "Released"}</span>
       : batch.canRelease ? releaseAction?.(batch) ?? E.btn("Release for ordering", "g") : null;
   /** The right side of a shortage row: its quantity, and Order or Set vendor when the row offers one. */
   const shortage = (row: PlanningRowView, vendor: string | null) => {

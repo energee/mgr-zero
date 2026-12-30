@@ -238,6 +238,8 @@ describe("Put back view loop", () => {
     });
     expect(model.lines).toEqual([{ key: "l", name: "Pils", staged: "4" }]);
     expect(model.verb).toBe("Put back 4");
+    expect(model.note).toBe("Put back 4 Pils. Picked but not shipped.");
+    expect(model.note).not.toContain("order changed");
   });
 
   it("stages picked − ordered before shipping and everything on a cancel", () => {

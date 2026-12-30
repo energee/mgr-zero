@@ -13,10 +13,10 @@ export function FirstRunChecklist({ brewery, state }: { brewery: string; state: 
         <>
           {E.row("1 · Add locations", "warehouse, taproom, storage, or several at once", state.hasLocation ? "Done" : <LocationForm />, state.hasLocation ? "ok" : "")}
           {E.nav("2 · Import CSV", "customers, catalog and opening balances", "", undefined, "/settings/import")}
-          {E.row("3 · Add a brand", "the catalog starts with one brand", state.hasBrand ? "Done" : E.act("Add", "primary", "/catalog"), state.hasBrand ? "ok" : "")}
+          {E.row("3 · Add a brand", "the catalog starts with one brand", state.hasBrand ? "Done" : E.act("Add", "primary", "/catalog/brands/new"), state.hasBrand ? "ok" : "")}
           {E.row("4 · Invite the team", state.hasStaff ? "someone joined" : "email and role", state.hasStaff ? "Done" : "", state.hasStaff ? "ok" : "")}
           {!state.hasStaff && <InviteForm />}
-          {E.row("5 · Opening inventory", "count what’s on hand today", state.hasMovement ? "Done" : E.act("Record opening count", "info", "/inventory"), state.hasMovement ? "ok" : "")}
+          {E.row("5 · Opening inventory", "count what’s on hand today", state.hasMovement ? "Done" : E.act("Record opening balance", "info", "/inventory?recordMovement=1&type=opening_balance&from=/"), state.hasMovement ? "ok" : "")}
         </>
       }
     />

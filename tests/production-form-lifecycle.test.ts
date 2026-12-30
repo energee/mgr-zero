@@ -286,7 +286,7 @@ it("closes with the materials and barrels the counts need", async () => {
   form().onSubmit();
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
     bblDrawn: 9, outputs: [{ skuId: "cases", qtyActual: 90 }], actuals: [expect.objectContaining({ materialId: "cans", used: 2160 })],
-  })));
+  }), expect.any(Function)));
 });
 
 it("keeps the sources it sent when the close is refused, even if a different lot would now be suggested", async () => {
@@ -353,7 +353,7 @@ it("closes when the run's packages are the ones the form shows, sending the fini
   form().props.onSubmit();
   await vi.waitFor(() => expect(action.run).toHaveBeenCalledWith("close_packaging_run", expect.objectContaining({
     runId: "run", actuals: [expect.objectContaining({ materialId: material.materialId, locationId: "warehouse", binId: "dry", used: 0 })],
-  })));
+  }), expect.any(Function)));
 });
 
 it.each([
@@ -411,7 +411,7 @@ it("starts Correct counts from what is recorded and sends every count to the ori
   expect(action.run).toHaveBeenCalledWith("correct_packaging_run_outputs", {
     runId: "run", previousCorrectionId: null, reason: "Counted the pallet again", bblDrawn: 1.6, locationId: "warehouse", binId: "dry",
     outputs: [{ skuId: "cases", qtyActual: 16 }, { skuId: "kegs", qtyActual: 0 }],
-  });
+  }, expect.any(Function));
 });
 
 it("lets Correct counts choose a bin for a run that never made stock", () => {
