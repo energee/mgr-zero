@@ -14,12 +14,15 @@ export type ShortPickViewModel = {
   missing: number;
   resolveTitle: string;
   verb: string;
+  /** What to do about a count of zero, which this sheet cannot save. */
+  zeroCount: string;
 };
 
 export type ShortPickSnapshot = {
   order: {
     id: string;
     order_no: number | null;
+    kind?: string;
     from_location_id: string;
     customers?: { name: string } | null;
     to_location?: { name: string } | null;
@@ -65,5 +68,8 @@ export function toShortPickViewProps({ order, line, locations }: ShortPickSnapsh
     missing,
     resolveTitle: `Resolve the missing ${missing}`,
     verb: `Adjust order to ${counted}${line.unit ? ` ${line.unit}` : ""}`,
+    zeroCount: order.kind === "taproom_transfer"
+      ? "Nothing to pick? Ask Sales or Admin to remove the line, or cancel this taproom transfer yourself on its order page."
+      : "Nothing to pick? Ask Sales or Admin to remove the line or cancel the order.",
   };
 }

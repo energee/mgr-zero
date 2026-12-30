@@ -5,6 +5,8 @@
 // group's pours, each with its prices. sellsAsCommand turns a switch into
 // create_sku or update_sku; pours and prices are edited on /pricing.
 // Open releases and expired releases of unpackaged batches stay under their SKU.
+// Each row also says whether portal buyers see it (#2517), the rule portal_catalog
+// applies: a price on their sale channel, and stock ordering on or an open release.
 import { money } from "./money";
 import { releaseRowView, unwithdrawnReleases, type ReleaseRow } from "./release-view";
 import { kegPoolWarning, skuCreateCommand } from "./sku-view";
@@ -19,6 +21,8 @@ export type SellsAsRow = {
   skuId?: string;
   /** "DTC $22.00 · Wholesale $18.00", or "Unpriced". */
   prices: string;
+  /** Whether a portal buyer on a priced sale channel sees it; a sold-out release still shows. The row shows it only while `on`. */
+  portal: "On the portal" | "Not on the portal";
   /** Set on a keg SKU with no pool. The row shows it only while `on`, which a tap on the switch changes at once. */
   warning?: string;
   /** The SKU's unwithdrawn portal releases, each a row under it; key is the release id. */
@@ -39,7 +43,7 @@ export type BrandSellsSnapshot = {
   brand: {
     id: string;
     price_group_id: string | null;
-    skus: { id: string; format_id: string; active: boolean; upc: string | null; keg_pool_id?: string | null }[];
+    skus: { id: string; format_id: string; active: boolean; upc: string | null; keg_pool_id?: string | null; portal_from_stock?: boolean }[];
     pours: { id: string; name: string; ounces: number | string }[];
   };
   /** list_formats({ basis: "packaged" }), alphabetical. */
@@ -47,7 +51,7 @@ export type BrandSellsSnapshot = {
   /** list_channel_prices rows. */
   prices: { sale_channel_id: string; price_group_id: string; format_id: string; unit_price_cents: number }[];
   /** list_sale_channels, in display order. */
-  channels: { id: string; name: string }[];
+  channels: { id: string; name: string; system_code?: string | null }[];
   /** Open releases and closed releases of unpackaged batches for these SKUs; absent for a role that cannot release. */
   releases?: ReleaseRow[];
 };
@@ -63,6 +67,10 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
     })
     .filter(Boolean)
     .join(" · ") || "Unpriced";
+  // A Taproom price alone does not count: wholesale buyers never see it. A customer account put on
+  // the Taproom channel would, but that is not a wholesale buyer.
+  const buyerChannels = new Set(channels.filter((c) => c.system_code !== "taproom").map((c) => c.id));
+  const pricedForBuyers = (formatId: string) => prices.some((p) => buyerChannels.has(p.sale_channel_id) && p.price_group_id === group && p.format_id === formatId);
   const names = new Map(formats.map((f) => [f.id, f.name]));
   // A format inside another (Four Pack in Case) sells from its parent's stock,
   // so it gets no switch of its own; a SKU already made in it stays switchable.
@@ -70,10 +78,14 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
   const packages = formats.flatMap((f): SellsAsRow[] => {
     const sku = brand.skus.find((s) => s.format_id === f.id);
     if (children.has(f.id) && !sku) return [];
+    const skuReleases = sku ? visibleReleases.filter((r) => r.sku_id === sku.id) : [];
+    // A format's first switch-on creates a SKU that is orderable from stock.
+    const orderable = (sku?.portal_from_stock ?? true) || skuReleases.some(r => r.open);
     return [{
       formatId: f.id, name: f.name, on: sku?.active ?? false, skuId: sku?.id, prices: pricesOf(f.id),
+      portal: orderable && pricedForBuyers(f.id) ? "On the portal" : "Not on the portal",
       warning: sku && kegPoolWarning(f.package_type, sku.keg_pool_id),
-      releases: sku ? visibleReleases.filter((r) => r.sku_id === sku.id).map(releaseRowView) : [],
+      releases: skuReleases.map(releaseRowView),
     }];
   });
   const switchedOn = new Set(packages.filter((p) => p.on).map((p) => p.formatId));

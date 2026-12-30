@@ -16,7 +16,8 @@ import { useCommandAction, useCommandForm } from "@/lib/commands/use-command-for
 import { bbl, releaseCommand, releaseRowView, updateReleaseCommand, type ReleaseForm as Form, type ReleaseRow } from "@/lib/mgr/release-view";
 
 /** `forms` are the sources to choose from (batchReleaseForms gives one, skuReleaseForms several); the first is the default.
- *  The trigger reads `triggerLabel`: Release on a Brand page SKU row, Release for ordering on Planning and Batches. */
+ *  The trigger reads `triggerLabel`: Release on a Brand page SKU row, Release for ordering on Planning and Batches.
+ *  Its accessible name is the form's `title`, which starts with those words and names the batch or package. */
 export function ReleaseForm({ title, forms, triggerLabel = "Release for ordering" }: { title: string; forms: Form[]; triggerLabel?: string }) {
   const [form, setForm] = useState(forms[0]);
   const reset = () => setForm(forms[0]);
@@ -25,7 +26,7 @@ export function ReleaseForm({ title, forms, triggerLabel = "Release for ordering
   const line = (index: number, change: Partial<Form["lines"][number]>) =>
     setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...change } : l)) }));
   return (
-    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={title} trigger={<Button variant="outline" size="sm">{triggerLabel}</Button>}>
+    <CommandForm open={sheet.open} onOpenChange={sheet.setOpen} title={title} trigger={<Button variant="outline" size="sm" aria-label={title}>{triggerLabel}</Button>}>
       <form onSubmit={(event) => { if (command.reason) { event.preventDefault(); return; } void sheet.submit(event); }} className="flex flex-col gap-4">
         <ReleaseView form={form} sources={forms}
           controls={{

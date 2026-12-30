@@ -17,13 +17,14 @@ export function ConfirmDiscard({ note, busy, onDiscard, retry }: { note: string;
   </>;
 }
 
-/** Saved requests whose outcome is unknown: Retry replays one; Discard, after a confirming step, stops offering it. */
+/** Saved requests whose outcome is unknown: Retry replays one; Discard, after a confirming step, stops offering it.
+ *  The panel sits above every page, so it is left off a printed one. */
 export function CommandRecoveryView({ rows, busy, error, onRetry, onDiscard }: {
   rows: { requestId: string; name: string; input: unknown; path: string }[];
   busy?: boolean; error?: string | null; onRetry?: (requestId: string) => void; onDiscard?: (requestId: string) => void;
 }) {
   if (!rows.length && !error) return null;
-  return <section aria-label="Unresolved requests" className="space-y-3 rounded-xl border p-4">
+  return <section aria-label="Unresolved requests" className="space-y-3 rounded-xl border p-4 print:hidden">
     {E.note("An earlier request may have completed. Retry or discard it before you repeat that action. It is kept in this tab only.")}
     <CommandFormMessage error={error} />
     {rows.map(row => <div key={row.requestId} className="space-y-2">

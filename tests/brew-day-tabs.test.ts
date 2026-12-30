@@ -127,3 +127,24 @@ it("shows a rescheduled date without losing typed pulls or readings", () => {
   expect(prep).toContain('value="3"');
   expect(prep).not.toContain('value="9"');
 });
+
+it("starts Prep's lines from new planned barrels, says so, and keeps the typed vessel", () => {
+  const doubled = { ...saved, planned: "20 bbl · Dec 15, 2026", ingredients: saved.ingredients.map(row => ({ ...row, plan: 20, packs: "20" })) };
+  draw("prep").props.onChange({ vesselId: "fv2", ingredients: typedPulls });
+  draw("prep", doubled); // React draws again at once when a draw sets state.
+  expect(draw("prep", doubled).props.model).toEqual({ ...doubled, vesselId: "fv2" });
+  expect(draw("prep", doubled).props.notice).toContain("The plan, recipe or Prep changed");
+  // Lines typed against the new plan stay, and a save ends the notice.
+  draw("prep", doubled).props.onChange({ ingredients: typedPulls });
+  expect(draw("prep", doubled).props.model.ingredients).toEqual(typedPulls);
+  draw("prep", doubled).props.onSaved();
+  expect(draw("prep", doubled).props.notice).toBeNull();
+});
+
+it("says nothing on Prep when no lines were typed before the plan changed", () => {
+  const doubled = { ...saved, ingredients: saved.ingredients.map(row => ({ ...row, plan: 20 })) };
+  draw("prep").props.onChange({ vesselId: "fv2" });
+  draw("prep", doubled);
+  expect(draw("prep", doubled).props.model).toEqual({ ...doubled, vesselId: "fv2" });
+  expect(draw("prep", doubled).props.notice).toBeNull();
+});
