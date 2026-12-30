@@ -243,6 +243,7 @@ const pureTests = [
   "tests/ship-draft.test.ts",
   "tests/pick-restored-counts.test.ts",
   "tests/order-sheet.test.ts",
+  "tests/unsaved-sheet.test.ts",
   "tests/work-filter-accessibility.test.ts",
   "tests/orders-review-view.test.ts",
   "tests/pick-sheet-view.test.ts",
