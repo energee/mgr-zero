@@ -1466,7 +1466,7 @@ Each beer shows its shipped amount beside **Refused**. Raising the refused count
 
 If you did not attempt an open stop, select **Not delivered · leave for a later route**. Check the name, then choose **Leave for later** to send it back to Deliveries. **Cancel** keeps the stop on this route. If the customer rejected the delivery, record a refusal instead.
 
-Select a finished stop's name on a running or returned route to review the outcome, including any refusal reason and note. A completed transfer stop says its stock remains in transit until received or cancelled. You see **Check in** beside outstanding beer only if your roles allow you to record that return. When the beer was invoiced at shipment, Warehouse sees who can record the return and credit: Admin or Sales.
+Select a finished stop's name on a running or returned route to review the outcome, including any refusal reason and note. Older stops may show **Closed / no access**. You can't choose that reason for a new refusal. A completed transfer stop says its stock remains in transit until received or cancelled. You see **Check in** beside outstanding beer only if your roles allow you to record that return. When the beer was invoiced at shipment, Warehouse sees who can record the return and credit: Admin or Sales.
 
 **Empty kegs.** On a finished customer stop, or on its row on the route, Warehouse and Admin select **Record empties**. It opens that customer's [keg balance](#customer-keg-balance), where **Record return** takes back the kegs. Do it at the stop or back at the dock, even after the route has returned. The back link returns to the stop or the route. A transfer stop has no **Record empties**, because it has no customer. Do not record a refused keg here: taking back the refused beer returns its keg too. If an Admin corrects the refusal, the keg stays on the customer's balance until you record it as an empty.
 
@@ -2980,7 +2980,7 @@ The **Menu** back link returns to the same Square location. The item stays open 
 
 ### Map items sold outside MGR
 
-Items MGR publishes to Square are mapped when they publish. A Square item MGR did not publish (a guest beer, food, merchandise, or anything made by hand in Square) appears under **Also in Square**, below **Publish changes**, once it has an accepted sale at any Square location, even before that location's menu is configured.
+Items MGR publishes to Square are mapped when they publish. Deleting a published item or serving size in Square does not put its old sales under **Also in Square**; MGR keeps their original mappings. A Square item MGR did not publish (a guest beer, food, merchandise, or anything made by hand in Square) appears under **Also in Square**, below **Publish changes**, once it has an accepted sale at any Square location, even before that location's menu is configured.
 
 Admin or Warehouse picks a packaged SKU or a poured format on a price group for it, so its sales count as expected consumption, or picks **Ignore this variation**. The pick saves at once, and a failed save puts it back. The item then moves to **Mapped or ignored** below; pick a different choice there to correct it or to stop ignoring it.
 
@@ -3004,7 +3004,7 @@ Admin or Warehouse can choose **Publish changes** for the selected location's wh
 | --- | --- |
 | **Published** | Square confirmed this attempt. No retry is needed. |
 | **Outcome unknown** | Choose **Retry exact attempt**. This checks or repeats the saved publication, not later edits to prices or beers. Wait for a definite result before making more changes. |
-| **Rejected** | Fix the reason shown, then choose **Start corrected attempt**. If the item changed in Square, this reloads it first. Other beers may already have published; check their results. |
+| **Rejected** | If a Square item was deleted, choose **Start corrected attempt**; no manual repair is needed. Otherwise fix the reason shown first. If the item changed in Square, the corrected attempt reloads it. Other beers may already have published; check their results. |
 | **Superseded** | The connection or catalog has changed. Check the current location and menu, then choose **Start corrected attempt**. |
 | **Reconnect required** on Point of sale | Ask an Admin to reconnect Square under **Settings → Point of sale**. Check the menu again before publishing. |
 
@@ -3012,7 +3012,9 @@ If you lose access, ask a current Admin or Warehouse member to check the result 
 
 **What changes in Square.** Each beer has its own item, with pours such as pint and taster as variations, even when beers share a price group. A new beer needs at least one stocked, priced pour. MGR changes only items it created or that you explicitly adopted, never a match by name alone. Mapping a sale does not let MGR edit the Square item. When adopting an item, use its mapped variation for the pour. If MGR already knows the variation, a different choice is refused. Publishing leaves taxes, modifiers, categories, inventory settings, unrelated variations and other locations' prices alone.
 
-You can publish even if everything is out of stock. A sold-out pour comes off the selected location only. The beer stays there if another variation is still offered. If an MGR-created item leaves its last location, MGR archives it and restores the same item when the beer returns. **Archive rather than delete** a beer you take off Square yourself. An archived item can be used again; deleting it breaks the link to its sales history.
+You can publish even if everything is out of stock. A sold-out pour comes off the selected location only. The beer stays there if another variation is still offered. If an MGR-created item leaves its last location, MGR archives it and restores the same item when the beer returns. **Archive rather than delete** a beer you take off Square yourself. An archived item keeps the same Square identity and sales history.
+
+Each deleted Square item causes one **Rejected** result. Choose **Start corrected attempt** to create it again as a new Square item if it is still on offer, or leave it out if it is sold out. If several items were deleted, repeat **Start corrected attempt** until the menu publishes. MGR keeps recorded sales and their serving sizes, but each new item has a separate identity in Square. If only a serving size was deleted, publishing keeps the beer's item and recreates that size only if it is still on offer.
 
 ## Sale channels [#channels]
 
@@ -3275,7 +3277,7 @@ Each change shows what it does, which agent proposed it and when, its details by
 - A brewery details edit keeps the TTB registry number, customer phone and invoice address if the agent leaves them out. A blank clears the corresponding field.
 - If MGR cannot read a detail's current value, a note above the details names it. Check that detail before you approve.
 
-Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for these changes:
+Some changes replace a whole list. If the change saves, it removes any lines the agent left out. MGR compares the lines with those saved now for these changes:
 
 - **Orders:** editing a draft order, adjusting an order's lines, and editing a draft purchase order.
 - **Packaging and brewing:** changing a run's planned units, correcting a run's counts or materials, saving a batch's Prep pulls, and correcting a brew day.
@@ -3284,7 +3286,8 @@ Some changes replace a whole list, so approving one deletes whatever the agent l
 
 For any other change that shows a list, such as what a location is used for, open the record and check that nothing is missing before you approve. For the changes above:
 
-- A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
+- A line the change would remove has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. Check these rows before approving. You could remove a line a colleague added while the change waited.
+- MGR refuses an order adjustment if the order lines have changed since the agent read them. It refuses a route edit if the driver, delivery date, stops or stop order differ from the plan the agent read. It also refuses a correction to a run's counts, a run's materials or a brew day if someone already corrected the same record. In each case, ask the agent to read the current record and propose the change again.
 - A route's stop shows its old place, such as **Stop 2**. In a correction, a removed line means none was made or used.
 - A brew day correction keeps the turn's recorded process readings, such as mash pH, if the agent leaves readings out altogether. If the agent sends readings, they replace all the recorded ones. A reading that would be cleared shows its old value struck through and **None**.
 - A kept line shows its old quantity when that changes. A material line also shows its old lot, location and bin. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
