@@ -111,12 +111,12 @@ describe("reporting workflow", () => {
   });
 
   it("withholds a balanced month already covered by a quarterly or annual snapshot, without replacing its figures", () => {
-    for (const periodEnd of ["2026-09-30", "2026-12-31"]) {
+    for (const [periodEnd, name] of [["2026-09-30", "Q3 2026"], ["2026-12-31", "Jul 1, 2026 through Dec 31, 2026"]]) {
       const overlapping = { ...filing, period_start: "2026-07-01", period_end: periodEnd };
       const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, filings: [overlapping] });
       expect(model.filing).toBeUndefined();
       expect(model.lines).toEqual(toMonthlyComplianceViewProps(monthlyComplianceAugust).lines);
-      expect(model.fileReason).toContain(`already covers 2026-07-01 through ${periodEnd}`);
+      expect(model.fileReason).toContain(`already covers ${name}.`);
     }
     expect(reportFilingReason(report, [{ ...filing, jurisdiction: "US-PA" }])).toBeNull();
     expect(reportFilingReason(report, [{ ...filing, period_start: "2026-07-01", period_end: "2026-07-31" }])).toBeNull();

@@ -36,7 +36,8 @@ describe("recorded reporting-basis correction", () => {
     const scoped = await runCommand("list_compliance_reports", { jurisdiction: "US-PA", periodStart: state.period_start, periodEnd: state.period_end }, ctx) as { filings: Filing[] };
     expect(scoped.filings).toHaveLength(1);
     expect(scoped.filings[0].basis_amendments?.[0]).toMatchObject({ correction_id: corrected.id, old_figures: state.figures });
-    expect(listed.filings.find(f => f.id === feb.id)?.figures).toEqual(feb.figures);
+    const exact = await runCommand("list_compliance_reports", period("02"), ctx) as { filings: Filing[] };
+    expect(exact.filings.map(f => f.figures)).toEqual([feb.figures]);
     const history = await runCommand("list_reporting_basis_corrections", {}, ctx) as { id: string; old_basis: string; new_basis: string; corrected_by: string; corrected_at: string; reason: string }[];
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({ id: corrected.id, old_basis: "2025-02-01", new_basis: "2025-01-01", corrected_by: ctx.userId, reason: input.reason });
@@ -78,7 +79,7 @@ describe("recorded reporting-basis correction", () => {
     let listed = await runCommand("list_compliance_reports", {}, ctx) as { filings: Filing[] };
     expect(listed.filings[0]).toMatchObject({ id: filing.id, needs_amendment: false });
     await runCommand("correct_reporting_basis", { expectedBooksOpenedOn: null, booksOpenedOn: "2025-03-01", reason: "Correct opening date" }, ctx);
-    listed = await runCommand("list_compliance_reports", {}, ctx) as { filings: Filing[] };
+    listed = await runCommand("list_compliance_reports", period("02"), ctx) as { filings: Filing[] };
     expect(listed.filings[0].needs_amendment).toBe(true);
     await expect(runCommand("generate_compliance_report", period("02"), ctx)).rejects.toThrow(/books opened/);
     expect(listed.filings[0].figures).toEqual(filing.figures);
@@ -117,7 +118,7 @@ describe("recorded reporting-basis correction", () => {
     await runCommand("correct_reporting_basis", { expectedBooksOpenedOn: "2025-01-01", booksOpenedOn: "2025-02-01", reason: "Exclude prior-system activity" }, ctx);
     const regenerated = await runCommand("generate_compliance_report", period("02"), ctx) as Report;
     expect(regenerated.figures).toEqual(filed.figures);
-    const { filings } = await runCommand("list_compliance_reports", {}, ctx) as { filings: Filing[] };
+    const { filings } = await runCommand("list_compliance_reports", period("02"), ctx) as { filings: Filing[] };
     expect(filings[0]).toMatchObject({ id: filed.id, needs_amendment: false, figures: filed.figures });
   });
 

@@ -2,6 +2,8 @@
 // a month YYYY-MM, a quarter YYYY-Qn, or a year YYYY; its date range, and its
 // label. A TTB filing covers exactly one of these (#486). The UI files TTB
 // periods; other jurisdictions and ranges are reachable through the API.
+import { formatDate } from "@/lib/date-format";
+
 export const JURISDICTION = "TTB";
 
 export type Cadence = "month" | "quarter" | "year";
@@ -35,6 +37,16 @@ export function periodKey(start: string, end: string): string | null {
     const range = periodRange(key);
     return range?.periodStart === start && range.periodEnd === end;
   }) ?? null;
+}
+
+/** Whether two date ranges share a day. A filing reserves every day in it, so it settles each period it overlaps. */
+export const overlapsRange = (filing: { period_start: string; period_end: string }, range: { periodStart: string; periodEnd: string }) =>
+  filing.period_start <= range.periodEnd && filing.period_end >= range.periodStart;
+
+/** A filing's period in words: "Q4 2026", or its two dates when it is not one calendar period. */
+export function filingPeriodLabel(filing: { period_start: string; period_end: string }): string {
+  const key = periodKey(filing.period_start, filing.period_end);
+  return key ? periodLabel(key) : `${formatDate(filing.period_start)} through ${formatDate(filing.period_end)}`;
 }
 
 export const cadenceOf = (key: string): Cadence => (key.includes("Q") ? "quarter" : key.length === 4 ? "year" : "month");

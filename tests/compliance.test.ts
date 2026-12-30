@@ -672,6 +672,18 @@ describe("file_compliance_report", () => {
     expect(await file({ expectedVersion: current.version }, meta)).toEqual(filed);
   });
 
+  it("lists filings without their snapshots and returns the full snapshot for an exact period (#2711)", async () => {
+    type Listed = { filings: (Record<string, unknown> & { taxable_bbl?: number | null })[] };
+    const list = (input: object) => runCommand("list_compliance_reports", input, sales) as Promise<Listed>;
+    const stored = JSON.parse(sql(`select figures from report_filings where brewery_id='${b.id}' and period_start='2025-09-01'`, true)[0]);
+    for (const input of [{}, { jurisdiction: "TTB", periodStart: "2025-09-01" }, { ...SEPT, overlapping: true }]) {
+      const { filings } = await list(input);
+      expect(filings).toEqual([expect.objectContaining({ period_start: "2025-09-01", taxable_bbl: stored.removals.taxable, needs_amendment: false, note: "filed on pay.gov", filed_by: sales.userId })]);
+      expect(filings[0]).not.toHaveProperty("figures");
+    }
+    expect((await list(SEPT)).filings).toEqual([expect.objectContaining({ figures: stored, needs_amendment: false })]);
+  });
+
   it("an empty brewery files zeros: a report with nothing in it still balances", async () => {
     const empty = await makeBrewery();
     const ctx = await makeStaffCtx(empty.id, "admin");

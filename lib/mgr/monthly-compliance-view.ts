@@ -1,4 +1,4 @@
-import type { Filing, FormFigure, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
+import type { Filing, FilingRecord, FormFigure, LossReview, Report, StateTransaction } from "@/lib/commands/compliance";
 import { destinationStateTotals } from "./destination-state-export";
 import { money } from "./money";
 import { US_STATE_CODES } from "./enums";
@@ -10,7 +10,7 @@ import { periodStatus, type PeriodStatus } from "@/lib/compliance-period";
 import { batNo } from "./doc-no";
 import { submitReason } from "./submit-reason";
 import { booksVerb } from "./compliance-months-view";
-import { complianceWarning, filingState, fullyAllocatedReason, reportFilingReason } from "./reporting-workflow";
+import { complianceWarning, filingState, fullyAllocatedReason, overlappingFiling, reportFilingReason } from "./reporting-workflow";
 
 export type MonthlyComplianceSnapshot = {
   monthLabel: string;
@@ -18,7 +18,7 @@ export type MonthlyComplianceSnapshot = {
   today: string;
   report: Report;
   filing?: Filing;
-  filings?: Filing[];
+  filings?: FilingRecord[];
   losses: LossReview[];
   backHref?: string;
 };
@@ -30,6 +30,8 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
   periodStart: string;
   backHref?: string;
   filing?: { state: "filed" | "needs_amendment"; date?: string };
+  /** Another filing already holds days of this unfiled period, so it can never be filed. */
+  alreadyCovered: boolean;
   amendments?: { id: string; oldBasis: string; newBasis: string; actor: string; at: string; reason: string; invalidPeriod: boolean; figures: ComplianceFiguresViewModel }[];
   /** The report's warnings in staff words, drawn under step 2's figures. */
   warnings: string[];
@@ -103,6 +105,7 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
       state: filingState(snapshot.filing),
       date: snapshot.filing.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
     } : undefined,
+    alreadyCovered: !snapshot.filing && overlappingFiling(snapshot.report, snapshot.filings) !== undefined,
     amendments: snapshot.filing?.basis_amendments?.map(row => ({
       id: row.correction_id,
       oldBasis: row.correction.old_basis ? formatDate(row.correction.old_basis) : "Not set",

@@ -231,6 +231,15 @@ describe("Monthly compliance view", () => {
     ]);
   });
 
+  it.each([["an ended", "2026-09-15"], ["a current", "2026-08-15"]])("does not tell the reader to file %s period that another filing covers (#2739)", (_, today) => {
+    const quarter = { ...monthlyComplianceAmended.filing!, period_start: "2026-07-01", period_end: "2026-09-30" };
+    const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, today, filings: [quarter] });
+    const html = htmlOf(createElement(MonthlyComplianceView, { model }));
+    expect(html).toContain("MGR does not file with TTB or the state.");
+    expect(html).not.toMatch(/File your report there yourself|You can record the filing after/);
+    expect(html).toContain("Save is off: A filed snapshot already covers Q3 2026.");
+  });
+
   it("the live route mounts the shared view and slots both mutation controls", () => {
     const page = readFileSync("app/(app)/compliance/[period]/page.tsx", "utf8");
     expect(page).toMatch(/from "@\/components\/mgr\/views\/monthly-compliance"/);

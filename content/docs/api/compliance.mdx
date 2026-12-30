@@ -25,6 +25,10 @@ period's figures have changed since, filing answers 409 and saves nothing.
 Generate the report again and review it. Without `expectedVersion`, filing saves
 the figures as they are at that moment.
 
+`list_compliance_reports` returns `figures` only for one exact period. A list
+returns each filing's taxpaid barrels as `taxable_bbl`, or null when there are
+none.
+
 Completion-loss review lists each generic loss in the same period as the removal
 report. A completion dated with `completedOn` appears in that effective period,
 not the period when it was entered. Other losses use the brewery-local recording
@@ -246,7 +250,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods
+Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; only one exact period (periodStart and periodEnd without overlapping) returns its figures, every other list returns taxable_bbl instead; which recent periods hold activity is list_compliance_active_periods
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -278,7 +278,12 @@ defineCommand({
 
 export type ReportingBasisCorrection = { id: string; old_basis: string | null; new_basis: string | null; corrected_by: string; corrected_at: string; reason: string };
 export type BasisAmendment = { filing_id: string; correction_id: string; old_figures: Report["figures"]; new_figures: Report["figures"]; correction: ReportingBasisCorrection };
-export type Filing = { id: string; jurisdiction: string; period_start: string; period_end: string; figures: Report["figures"]; filed_at: string | null; filed_by: string | null; note: string | null; created_at: string; needs_amendment?: boolean; basis_amendments?: BasisAmendment[] };
+/** What every filing read returns about a filing, besides its figures. */
+export type FilingRecord = { id: string; jurisdiction: string; period_start: string; period_end: string; filed_at: string | null; filed_by: string | null; note: string | null; created_at: string; needs_amendment?: boolean; basis_amendments?: Pick<BasisAmendment, "filing_id" | "correction_id" | "correction">[] };
+/** One filing in a list: its taxpaid barrels in place of the snapshot; null when nothing was taxpaid. */
+export type FilingSummary = FilingRecord & { taxable_bbl: number | null };
+/** One filing with the figures as filed, and those of each basis correction since. */
+export type Filing = Omit<FilingRecord, "basis_amendments"> & { figures: Report["figures"]; basis_amendments?: BasisAmendment[] };
 
 defineCommand({
   name: "correct_reporting_basis",
@@ -318,6 +323,9 @@ defineCommand({
   })),
 });
 
+const FULL_FILING: string = "*, basis_amendments:report_basis_amendments(*, correction:reporting_basis_corrections(*))";
+const FILING_SUMMARY: string = "id, jurisdiction, period_start, period_end, filed_at, filed_by, note, created_at, taxable_bbl:figures->removals->taxable, basis_amendments:report_basis_amendments(filing_id, correction_id, correction:reporting_basis_corrections(*))";
+
 const CADENCES: Cadence[] = ["month", "quarter", "year"];
 
 /** The brewery's today and books-opened date, read together. */
@@ -328,14 +336,16 @@ async function todayAndBooksOpened(ctx: Ctx) {
 }
 
 defineQuery({
-  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; which recent periods hold activity is list_compliance_active_periods",
+  name: "list_compliance_reports", description: "Filed snapshots, newest period first, optionally one jurisdiction and exact period, or all snapshots overlapping a complete period when overlapping is true, plus the brewery's today and books-opened date; only one exact period (periodStart and periodEnd without overlapping) returns its figures, every other list returns taxable_bbl instead; which recent periods hold activity is list_compliance_active_periods",
   roles: [...ROLES], input: period.partial().extend({
     overlapping: z.boolean().optional().describe("Return snapshots sharing any day with periodStart through periodEnd; requires both dates"),
   }).refine(i => !i.overlapping || Boolean(i.periodStart && i.periodEnd), {
     message: "overlapping snapshots require both period dates", path: ["overlapping"],
   }),
   handler: async (ctx, i) => {
-    let q = ctx.db.from("report_filings").select("*, basis_amendments:report_basis_amendments(*, correction:reporting_basis_corrections(*))")
+    // A snapshot holds every transaction of its period, so a list of filings leaves the snapshots in the database (#2711).
+    const onePeriod = i.periodStart && i.periodEnd && !i.overlapping;
+    let q = ctx.db.from("report_filings").select(onePeriod ? FULL_FILING : FILING_SUMMARY)
       .eq("brewery_id", ctx.breweryId).order("period_start", { ascending: false }).order("jurisdiction");
     if (i.jurisdiction) q = q.eq("jurisdiction", i.jurisdiction);
     if (i.overlapping) {
@@ -344,7 +354,7 @@ defineQuery({
       if (i.periodStart) q = q.eq("period_start", i.periodStart);
       if (i.periodEnd) q = q.eq("period_end", i.periodEnd);
     }
-    const [filings, dates] = await Promise.all([rows<Filing>(q), todayAndBooksOpened(ctx)]);
+    const [filings, dates] = await Promise.all([rows<FilingSummary | Filing>(q), todayAndBooksOpened(ctx)]);
     return {
       filings: filings.map(filing => {
         const affected = (filing.basis_amendments ?? []).sort((a, b) => b.correction.corrected_at.localeCompare(a.correction.corrected_at));

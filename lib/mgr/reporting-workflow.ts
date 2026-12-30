@@ -1,5 +1,5 @@
-import type { Approval, Filing, License, LossReview, RegistryBrand, Report, ReportingBasisCorrection } from "@/lib/commands/compliance";
-import { periodKey } from "@/lib/compliance-period";
+import type { Approval, FilingRecord, License, LossReview, RegistryBrand, Report, ReportingBasisCorrection } from "@/lib/commands/compliance";
+import { filingPeriodLabel, overlapsRange, periodKey } from "@/lib/compliance-period";
 import { sentenceCase } from "@/lib/mgr/labels";
 import type { WorkflowDecision } from "@/lib/mgr/workflow";
 
@@ -16,15 +16,19 @@ export function complianceWarning(warning: string): string {
   return warning;
 }
 
+/** The saved filing that already holds a day of this report's period; the period can then never be filed. */
+export function overlappingFiling(report: Report, filings: readonly FilingRecord[] = []): FilingRecord | undefined {
+  return filings.find(filing => filing.jurisdiction === report.figures.jurisdiction && overlapsRange(filing, report.figures));
+}
+
 /** The destination warning is advisory; an overlapping snapshot cannot be filed again. */
-export function reportFilingReason(report: Report, filings: readonly Filing[] = []): string | null {
+export function reportFilingReason(report: Report, filings: readonly FilingRecord[] = []): string | null {
   if (!report.figures.balances) {
     const warnings = report.warnings.filter(warning => warning !== UNASSIGNED_WARNING).map(complianceWarning);
     return `Save is off: ${warnings.join(" ") || "The report does not balance."}`;
   }
-  const { jurisdiction, periodStart, periodEnd } = report.figures;
-  const overlap = filings.find(filing => filing.jurisdiction === jurisdiction && filing.period_start <= periodEnd && filing.period_end >= periodStart);
-  if (overlap) return `Save is off: A filed snapshot already covers ${overlap.period_start} through ${overlap.period_end}. Review that snapshot in Compliance; overlapping periods cannot be filed again.`;
+  const overlap = overlappingFiling(report, filings);
+  if (overlap) return `Save is off: A filed snapshot already covers ${filingPeriodLabel(overlap)}. Review that snapshot in Compliance; overlapping periods cannot be filed again.`;
   return null;
 }
 
@@ -56,7 +60,7 @@ function reportDecision(report: Report): WorkflowDecision {
   };
 }
 
-export function filingState(filing: Pick<Filing, "needs_amendment">): "filed" | "needs_amendment" {
+export function filingState(filing: Pick<FilingRecord, "needs_amendment">): "filed" | "needs_amendment" {
   return filing.needs_amendment ? "needs_amendment" : "filed";
 }
 
@@ -95,7 +99,7 @@ export function brandLabelState(approvals: readonly Pick<Approval, "kind" | "app
   return hasCola ? "cola_recorded" : "cola_not_on_file";
 }
 
-type FilingsResult = { filings: Filing[]; today: string; booksOpenedOn: string | null };
+type FilingsResult = { filings: FilingRecord[]; today: string; booksOpenedOn: string | null };
 type RegistryResult = { brands: RegistryBrand[]; licenses: License[] };
 
 /** Called only for successful, authorized registered query results. */

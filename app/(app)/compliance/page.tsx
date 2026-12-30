@@ -12,11 +12,11 @@ import { ComplianceMonthsView } from "@/components/mgr/views/compliance-months";
 import { getActiveBrewery } from "@/lib/brewery";
 import { formatDate } from "@/lib/date-format";
 import { buildContext } from "@/lib/commands/context";
-import type { Filing, LotRowOut } from "@/lib/commands/compliance";
+import type { FilingSummary, LotRowOut } from "@/lib/commands/compliance";
 import type { SearchHit } from "@/lib/commands/search";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
-import { cadenceOf, JURISDICTION, periodKey, recentPeriods, type Cadence } from "@/lib/compliance-period";
+import { cadenceOf, JURISDICTION, overlapsRange, periodKey, periodRange, recentPeriods, type Cadence } from "@/lib/compliance-period";
 import { noLotMatch, noPeriodsYet, periodRow } from "@/lib/mgr/compliance-months-view";
 import { listParams } from "@/lib/mgr/list-params";
 import { navTitle } from "@/lib/mgr/nav";
@@ -37,12 +37,13 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
     runCommand("list_compliance_active_periods", {}, ctx),
     q ? runCommand("list_lots", { q }, ctx) : [],
     q ? runCommand("search_entities", { q, kinds: ["material_lot"] }, ctx) : [],
-  ])) as [{ filings: Filing[]; today: string; booksOpenedOn: string | null }, string[], LotRowOut[], SearchHit[]];
+  ])) as [{ filings: FilingSummary[]; today: string; booksOpenedOn: string | null }, string[], LotRowOut[], SearchHit[]];
   const lotRows = [
     ...lots.map((l) => ({ key: l.id, title: l.code, detail: `${l.brands?.name ?? ""} · packaged ${formatDate(l.packaged_on)}`, href: `/compliance/lots/${l.id}` })),
     ...materialLots.map((hit) => ({ key: hit.id, title: hit.label, detail: hit.detail, href: hit.href })),
   ];
-  const filed = new Map(filings.filter((f) => f.jurisdiction === JURISDICTION).flatMap((f) => {
+  const ttbFilings = filings.filter((f) => f.jurisdiction === JURISDICTION);
+  const filed = new Map(ttbFilings.flatMap((f) => {
     const key = periodKey(f.period_start, f.period_end);
     return key && cadenceOf(key) === cadence ? [[key, f] as const] : [];
   }));
@@ -53,7 +54,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
         backHref: "/more",
         cadences: CADENCES.map(([, name]) => name),
         cadence: on,
-        months: months.map((m) => ({ ...periodRow(m, filed.get(m), today, brewery.timeZone, activePeriods.includes(m)), href: `/compliance/${m}` })),
+        months: months.map((m) => ({ ...periodRow(m, filed.get(m), today, brewery.timeZone, activePeriods.includes(m), ttbFilings.filter((f) => overlapsRange(f, periodRange(m)!))), href: `/compliance/${m}` })),
         empty: booksOpenedOn ? noPeriodsYet(cadence, booksOpenedOn, today) : undefined,
         registry: { key: "registry", title: "Licenses", detail: "Your brewery’s state licenses.", href: "/compliance/licenses" },
         lots: lotRows,
