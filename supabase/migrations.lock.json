@@ -411,5 +411,5 @@
   "20261229110105_portal_closed_release_schedule.sql": "1b6a4253e6f5097ba93df5dd55018c2c46d3aaa1c9417de39e1aa1554fb7064f",
   "20261229112000_warehouse_creates_replenishment.sql": "8dbafce57cc77ad891cba7a694b9e57187e4deaa7495a6c663a30aab162053f6",
   "20261229114000_report_transactions.sql": "e791f1b7b9f3544d7c1782d40b2e3a079519964864d992ed3470e8f7e356f41b",
-  "20261229210014_block_negative_compliance_stock.sql": "26c5a383551dc35c67f2deade350e0cd1dec72d5a0ab7322aff74b8221c5cb61"
+  "20261230050810_block_negative_compliance_stock.sql": "26c5a383551dc35c67f2deade350e0cd1dec72d5a0ab7322aff74b8221c5cb61"
 }
