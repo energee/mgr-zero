@@ -324,6 +324,15 @@ it("allows only the service owner to save provider-verified Beer Sales mappings"
   expect(sql(`select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='set_qbo_item_mapping'`)).toEqual(["0"]);
 });
 
+it("keeps the weekly email's rows with the service owner and the buyer's releases with signed-in users", () => {
+  expect(sql(`select p.proname||':'||r.role from pg_proc p
+    cross join (values ('anon'),('authenticated'),('service_role')) r(role)
+    where p.oid in ('public.release_digest_rows()'::regprocedure,'public.portal_releases(uuid)'::regprocedure)
+      and has_function_privilege(r.role,p.oid,'execute') order by 1`)).toEqual(["portal_releases:authenticated", "release_digest_rows:service_role"]);
+  // The digest reads every brewery, so it may outlast the API's own limit (#2703).
+  expect(sql(`select proconfig @> '{statement_timeout=60s}' from pg_proc where oid='public.release_digest_rows()'::regprocedure`)).toEqual(["t"]);
+});
+
 describe("authenticated RPC allowlist", () => {
   it("matches the public functions authenticated can execute", () => {
     const actual = sql(`
