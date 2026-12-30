@@ -34,6 +34,8 @@ export type NewOrderViewModel = {
   backHref?: string;
   /** Where this member may create customers; absent without Admin or Pricing manager. */
   customersHref?: string;
+  /** The selected, authorized customer's ship-to editor. */
+  shipTosHref?: string;
   catalogHref?: string;
 };
 

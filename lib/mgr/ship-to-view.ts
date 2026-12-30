@@ -83,12 +83,11 @@ export type ShipToRecord = {
 };
 
 /** The ship-to form's starting fields. Editing keeps the ship-to's own
- *  values; a new ship-to is blank and starts in the customer's country, so a
- *  ship-to for a Japanese customer does not default to the United States. */
-export function shipToFormFields(shipTo: ShipToRecord | undefined, customerCountry: string) {
+ *  values; a new ship-to starts in the customer's country and state. */
+export function shipToFormFields(shipTo: ShipToRecord | undefined, customerCountry: string, customerState?: string | null) {
   return {
     label: shipTo?.label ?? "", country: shipTo?.country ?? customerCountry, address1: shipTo?.address1 ?? "", address2: shipTo?.address2 ?? "",
-    city: shipTo?.city ?? "", state: shipTo?.state ?? "", zip: shipTo?.zip ?? "", isDefault: shipTo?.is_default ?? false,
+    city: shipTo?.city ?? "", state: (shipTo ? shipTo.state : customerState) ?? "", zip: shipTo?.zip ?? "", isDefault: shipTo?.is_default ?? false,
   };
 }
 

@@ -34,6 +34,13 @@ export function heelPrompt(occupancyId: string | null, occupancies: HeelOccupanc
   };
 }
 
+export type PackagingCountCorrectionRecord = {
+  id: string; created_at: string; reason: string;
+  previous_bbl_drawn: number; replacement_bbl_drawn: number;
+  previous_outputs: { sku_id: string; qty_actual: number }[];
+  replacement_outputs: { sku_id: string; qty_actual: number }[];
+};
+
 export type RunClosedViewModel = {
   backHref?: string;
   backTo?: string;
@@ -52,6 +59,7 @@ export type RunClosedViewModel = {
   lot?: { id: string; code: string; packaged_on: string; best_by: string | null } | null;
   outputs?: { sku_id: string; sku_name: string | null; qty_actual: number | null; bbl: number | null }[];
   records?: PackagingMaterialRecord[];
+  countHistory?: PackagingCountCorrectionRecord[];
   /** breweries.timezone: a record's created_at is printed as the day it falls on there. */
   timeZone: string;
   correction?: Pick<PackagingCloseFieldsModel, "plan" | "locations" | "bins"> & { rows: PackagingActualDraft[]; reason: string };

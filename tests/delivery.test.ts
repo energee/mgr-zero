@@ -147,6 +147,8 @@ describe("save_route and list_routes", () => {
     expect(route.stops.map((s) => s.invoice_timing)).toEqual(["now", null, "now"]);
     expect(route.stops.map((s) => s.customer_id)).toEqual([customerId, null, customerId]);
     expect(route.stops[1].stock_transfer_id).toBe(tr);
+    expect(route.stops[1]).toMatchObject({ detail: "1 keg" });
+    expect(route.stops[0]).toMatchObject({ detail: expect.stringContaining("2 kegs") });
     expect(route.stops[1].label).toMatch(/TRF-\d{4}/);
     expect(route.stops[0].label).toMatch(/ORD-\d{4}/);
     expect(listed.unassigned.map((d) => d.id)).not.toContain(sh1);
@@ -213,11 +215,17 @@ describe("save_route and list_routes", () => {
       city: address.city ?? undefined, state: address.state ?? undefined, zip: address.zip ?? undefined,
     }, adminCtx) as { id: string };
     const sh = await shipment(1, "on_delivery", undefined, { customerId: destinationCustomerId, shipToId: shipTo.id, note: "Ring at the side door" });
+    const waiting = await runCommand("list_routes", {}, driver) as { unassigned: { id: string; detail: string }[] };
+    const summary = waiting.unassigned.find(row => row.id === sh)!.detail;
+    expect(summary).toContain(address.address1 ?? "No address");
+    if (address.city) expect(summary).toContain(address.city);
+    expect(summary).toContain("1 keg · Ring at the side door");
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-13", driverUserId: driver.userId, stops: [{ shipmentId: sh, stopNo: 1 }],
     }, adminCtx) as { routeId: string };
     await runCommand("depart_route", { routeId }, driver);
     const listed = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { id: string }[] }[] };
+    expect(listed.routes[0].stops[0]).toMatchObject({ detail: summary });
     const deliveryId = listed.routes[0].stops[0].id;
     const detail = await runCommand("get_delivery_stop", { deliveryId }, driver) as {
       delivery: { shipments: { orders: { note: string | null; customers: { name: string }; ship_tos: ShipToSnapshot } }; stock_transfers: null };

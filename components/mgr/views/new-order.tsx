@@ -5,7 +5,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FocusEventHandler, type ReactNode } from "react";
-import { describedBy, E, type PickEmpty } from "@/components/mgr/e";
+import { describedBy, E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { SearchPick } from "@/components/mgr/search-pick";
@@ -27,16 +27,15 @@ export type NewOrderControls = {
   saveAndSubmit?: () => void;
 };
 
-function OrderPick({ label, value, options, onChange, empty }: { label: string; value: string; options: OrderOption[]; onChange?: (value: string) => void; empty?: PickEmpty }) {
-  // The id ties the label, and an empty note, to the trigger.
+function OrderPick({ label, value, options, onChange }: { label: string; value: string; options: OrderOption[]; onChange?: (value: string) => void }) {
   const id = useId();
-  return E.pick(label, value, options.map(option => typeof option === "string" ? option : { value: option.id, label: option.label }), { id, onChange, placeholder: label, empty });
+  return E.pick(label, value, options.map(option => typeof option === "string" ? option : { value: option.id, label: option.label }), { id, onChange, placeholder: label });
 }
 
 // The adapter supplies options and request feedback. SearchPick keeps pending
 // reads from looking empty and retained unavailable selections labelled.
 // Called as a function so it still returns SearchPick's CommandForm element.
-export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHref ? <>No active SKUs yet. {E.link("Add a SKU", catalogHref)}</> : "No SKUs available for this order.", ...props }: { value: string; label: string; options: { id: string; label: string }[]; onChange?: (id: string) => void; selectedLabel?: string; feedback?: ReactNode; optionsReady?: boolean; emptyMessage?: ReactNode; catalogHref?: string; errorId?: string; invalid?: boolean }) {
+export function OrderSkuPicker({ options, catalogHref, emptyMessage = catalogHref ? <>No active SKUs yet. {E.link("Add a SKU", catalogHref)}</> : "No SKUs available for this order.", ...props }: { value: string; label: string; id?: string; options: { id: string; label: string }[]; onChange?: (id: string) => void; selectedLabel?: string; feedback?: ReactNode; optionsReady?: boolean; emptyMessage?: ReactNode; catalogHref?: string; errorId?: string; invalid?: boolean }) {
   return SearchPick({ ...props, emptyMessage, options: options.map(option => ({ value: option.id, label: option.label })), title: "Select SKU", placeholder: "Select SKU", searchPlaceholder: "Search SKUs", noMatchMessage: "No matching SKUs" });
 }
 
@@ -68,6 +67,13 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
   const errorPrefix = useId();
   const [referencesOpen, setReferencesOpen] = useState(Boolean(model.po || model.note));
   const surface = useRef<HTMLDivElement>(null);
+  const focusAddedLine = useRef(false);
+  const lineCount = model.lines.length;
+  useEffect(() => {
+    if (!focusAddedLine.current) return;
+    focusAddedLine.current = false;
+    document.getElementById(`${errorPrefix}-line-${lineCount - 1}-sku`)?.focus();
+  }, [errorPrefix, lineCount]);
   // Mobile keyboards can shrink the visual viewport without resizing the app shell.
   // Keep this form's footer in that visible area, outside its scrolling fields.
   useEffect(() => {
@@ -113,10 +119,10 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
         ? <OrderPick label="To location" value={model.destination ?? ""} options={model.sources} onChange={controls.destination} />
         : <>
           {E.cols(
-            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={model.customersHref
+            E.searchPick("Customer", model.customer, model.customers.map(option => typeof option === "string" ? { value: option, label: option } : { value: option.id, label: option.label }), { id: `${errorPrefix}-customer`, onChange: controls.customer, empty: model.customersHref
               ? { text: "No customers yet.", label: "Add a customer", href: model.customersHref }
-              : { text: "No customers yet. Ask an Admin or Pricing manager to add a customer." }} />,
-            E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { onChange: controls.shipTo, disabled: !model.customer }),
+              : { text: "No customers yet. Ask an Admin or Pricing manager to add a customer." } }),
+            E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { id: `${errorPrefix}-ship-to`, onChange: controls.shipTo, disabled: !model.customer, empty: model.customer ? { text: "No ship-tos yet.", label: "Add a ship-to", href: model.shipTosHref } : undefined }),
           )}
         </>}
       {E.group("Beer")}
@@ -127,7 +133,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
         const unavailableId = line.skuError ? `${errorPrefix}-sku-${index}` : undefined;
         return <div key={index}>
           {E.row(
-            <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
+            <OrderSkuPicker id={`${errorPrefix}-line-${index}-sku`} label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
             "",
             <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
             "", undefined, E.polite(line.detail),
@@ -137,7 +143,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
           {model.lines.length > 1 && <Button type="button" variant="ghost" size="sm" onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button>}
         </div>;
       })}
-      <Button type="button" variant="ghost" className="w-fit" onClick={controls.addLine}>Add line</Button>
+      <Button type="button" variant="ghost" className="w-fit" onClick={controls.addLine && (() => { focusAddedLine.current = true; controls.addLine?.(); })}>Add line</Button>
       {E.group("Fulfillment")}
       {model.kind !== "taproom_transfer" && <PickupSwitch on={Boolean(model.pickup)} onChange={controls.pickup} />}
       <DatePicker label="Requested ship date" value={controls.requestedShip ? model.requestedShip : undefined} defaultValue={model.requestedShip} onChange={controls.requestedShip} />

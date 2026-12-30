@@ -294,9 +294,11 @@ describe("country and alias", () => {
 
 it("a new ship-to starts in the customer's country; an edited one keeps its own", () => {
   expect(shipToFormFields(undefined, "JP")).toEqual({ label: "", country: "JP", address1: "", address2: "", city: "", state: "", zip: "", isDefault: false });
-  expect(shipToFormFields(undefined, "US").country).toBe("US");
+  expect(shipToFormFields(undefined, "US", "PA")).toMatchObject({ country: "US", state: "PA" });
+  expect(shipToFormFields(undefined, "JP", null).state).toBe("");
   const edited = { label: "Dock", country: "US", address1: "1 Main St", address2: null, city: "Phila", state: "PA", zip: "19107", is_default: true };
-  expect(shipToFormFields(edited, "JP")).toEqual({ label: "Dock", country: "US", address1: "1 Main St", address2: "", city: "Phila", state: "PA", zip: "19107", isDefault: true });
+  expect(shipToFormFields(edited, "US", "OH")).toEqual({ label: "Dock", country: "US", address1: "1 Main St", address2: "", city: "Phila", state: "PA", zip: "19107", isDefault: true });
+  expect(shipToFormFields({ ...edited, country: "JP", state: null }, "US", "OH").state).toBe("");
 });
 
 it("a ship-to reads as one address line; missing parts drop out and a foreign one names its country", () => {
