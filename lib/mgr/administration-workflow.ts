@@ -167,6 +167,15 @@ function record(data: unknown): Record<string, unknown> | undefined {
   return data !== null && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : undefined;
 }
 
+/** One flag per invitation. The person can accept an open one; an expired one waits for the inviter. */
+function pendingStaffInvitationsWorkflow(expired: boolean[]): WorkflowDecision {
+  if (expired.length === 0) return { state: "no_pending_staff_invitations" };
+  const attention: string[] = [];
+  if (expired.includes(false)) attention.push("invitation_acceptance_required");
+  if (expired.includes(true)) attention.push("invitation_expired");
+  return { state: "staff_invitations_pending", attention, recovery: "Existing-account invitations must be accepted before access starts. An expired one cannot be accepted: resend or cancel it. Resending replaces the old invitation; cancelling withdraws it." };
+}
+
 /** Called only with successful authorized reads. Lists describe their scope, never an arbitrary first record. */
 export function administrationWorkflow(name: string, data: unknown): WorkflowDecision | undefined {
   const row = record(data);
@@ -184,10 +193,7 @@ export function administrationWorkflow(name: string, data: unknown): WorkflowDec
     case "list_my_agent_breweries":
       return Array.isArray(data) ? brewerySelectionWorkflow(data as { agentsEnabled: boolean }[]) : undefined;
     case "list_pending_invitations":
-      return Array.isArray(data) ? {
-        state: data.length ? "staff_invitations_pending" : "no_pending_staff_invitations",
-        ...(data.length ? { attention: ["invitation_acceptance_required"], recovery: "Existing-account invitations must be accepted before access starts. Resending replaces the old invitation; cancelling withdraws it." } : {}),
-      } : undefined;
+      return Array.isArray(data) ? pendingStaffInvitationsWorkflow(data.map(invitation => record(invitation)?.expired === true)) : undefined;
     case "list_team_members":
       return Array.isArray(data) ? {
         state: "staff_roster",

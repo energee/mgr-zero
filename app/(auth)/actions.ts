@@ -13,7 +13,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination } from "@/lib/auth/invite";
-import { forgetOpenedInvite, openedInvite } from "@/lib/auth/invite-cookie";
+import { forgetOpenedInvite, openedInvite, rememberUsedInvite, usedInviteHere } from "@/lib/auth/invite-cookie";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
@@ -184,14 +184,18 @@ export const openInvite = formAction(async () => {
     redirect("/accept?error=1");
   }
   await forgetOpenedInvite();
-  // The code works once. An earlier press may have signed this browser in already.
-  const user = error ? (await db.auth.getUser()).data.user : data.user;
-  if (user?.user_metadata?.mgr_invite_kind === audience) redirect(`/accept?audience=${audience}`);
-  if (!error) {
-    const { error: signOutError } = await db.auth.signOut();
-    // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
-    if (signOutError) await db.auth.signOut({ scope: "local" });
+  if (error) {
+    // The code works once. The person who used it here goes back to Join, or home if they joined.
+    const { data: { user } } = await db.auth.getUser();
+    redirect(user && await usedInviteHere(user.id, tokenHash) ? `/accept?audience=${audience}` : inviteExpiredPath(audience));
   }
+  if (data.user?.user_metadata?.mgr_invite_kind === audience) {
+    await rememberUsedInvite(data.user.id, tokenHash);
+    redirect(`/accept?audience=${audience}`);
+  }
+  const { error: signOutError } = await db.auth.signOut();
+  // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
+  if (signOutError) await db.auth.signOut({ scope: "local" });
   redirect(inviteExpiredPath(audience));
 });
 

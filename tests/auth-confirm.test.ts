@@ -200,6 +200,18 @@ describe("invitation email", () => {
     expect((await admin.from("brewery_users").select("user_id").eq("user_id", other.id).eq("brewery_id", ctx.breweryId)).data).toEqual([]);
   });
 
+  it("shows Invite expired for a dead link, not the MGR of someone else who joined here (#2768)", async () => {
+    const [pat, sam] = [await invite("staff"), await invite("staff")];
+    await press(pat.link);
+    await join("staff");
+    sql(`update auth.users set confirmation_sent_at = now() - interval '25 hours' where id = '${sam.userId}'`);
+    expect(await press(sam.link)).toBe("/invite-expired?audience=staff");
+    expect(await signedInAs()).toBe(pat.userId);
+    // Pat's own used link still takes Pat home.
+    expect(await press(pat.link)).toBe("/accept?audience=staff");
+    expect(await destination(acceptPage("staff"))).toBe("/");
+  });
+
   it("accepts the newest of two opened links, and says whose it is", async () => {
     const [first, second] = [await invite("staff"), await invite("customer")];
     await openLink(first.link);
