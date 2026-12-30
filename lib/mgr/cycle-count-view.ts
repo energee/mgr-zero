@@ -112,13 +112,14 @@ export function countLineView(material: CountMaterial, qty: string, onHandQty: n
   const system = planned?.qty_expected ?? onHandQty;
   const packed = inPacks && countsInPacks(material);
   const counted = baseQty(material, qty, packed);
-  const status = qty === "" ? "not counted"
-    : `variance ${figure(counted - system, "exceptZero")} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
   const noun = packNoun(material.packName ?? null);
+  const unit = countsInPacks(material) ? material.uom : unitWord(material.uom, material.packName);
+  const status = qty === "" ? ""
+    : ` · variance ${figure(counted - system, "exceptZero")} ${unit} · ${planned ? "reviewed against current stock" : "preview before recording"}`;
   const comesTo = packed && qty !== "" ? `${plural(Number(qty), material.packName ?? "pack", noun)} = ${figure(counted)} ${material.uom} · ` : "";
   return {
-    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [unitWord(material.uom, material.packName)], unitIndex: packed ? 1 : 0,
-    preview: `${comesTo}system ${figure(system)} · ${status}`,
+    key: material.id, material: material.name, qty, units: countsInPacks(material) ? [material.uom, noun] : [unit], unitIndex: packed ? 1 : 0,
+    preview: `${comesTo}system ${figure(system)} ${unit}${status}`,
     adjustments: planned?.adjustments.map((row) => ({ key: row.lot_id ?? "untracked", lot: row.lot_code ?? "Untracked stock", expected: row.qty_expected, counted: row.qty_counted, delta: row.delta, unit: planned.base_uom })),
   };
 }

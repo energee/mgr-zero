@@ -21,8 +21,8 @@ import { cn } from "@/lib/utils";
 export type OrderLineEdit = {
   /** The SKUs an added line picks from. */
   skus: { id: string; label: string }[];
-  /** Lines added here and not saved yet. */
-  added: { key: string; skuId: string }[];
+  /** Lines added here and not saved yet: `detail` is orderLineDetail, `amount` what the line comes to. */
+  added: { key: string; skuId: string; detail?: string; amount?: string }[];
   onAdd?: () => void;
   onSku?: (key: string, skuId: string) => void;
   /** Removes a saved or added line by key; the caller drops a saved one from the model's lines. */
@@ -92,7 +92,7 @@ export function OrderView({
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
-  /** What the last save said (its ATP warnings), drawn under the lines. */
+  /** The stock read's state while a line is added, else what the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
   /** Opens Edit order details beside the heading when the caller may change the order. */
   detailsEdit?: ReactNode;
@@ -111,8 +111,15 @@ export function OrderView({
     ? <Button type="button" variant="ghost" size="sm" className="print:hidden" aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
     : null;
   const addedName = (index: number) => `Added line ${index + 1}`;
-  const skuPicker = (line: { key: string; skuId: string }, index: number) =>
-    <OrderSkuPicker label={`${addedName(index)} SKU`} value={line.skuId} options={lineEdit?.skus ?? []} onChange={lineEdit?.onSku && ((value) => lineEdit.onSku?.(line.key, value))} />;
+  const skuPicker = (line: OrderLineEdit["added"][number], index: number) => <div>
+    <OrderSkuPicker label={`${addedName(index)} SKU`} value={line.skuId} options={lineEdit?.skus ?? []} onChange={lineEdit?.onSku && ((value) => lineEdit.onSku?.(line.key, value))} />
+    {line.detail ? <p className="mt-1 text-xs text-muted-foreground">{line.detail}</p> : null}
+  </div>;
+  /** One labelled value of a line in the phone list. */
+  const lineFact = (label: string, value: ReactNode) => <div key={label}>
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="mt-0.5 text-sm font-medium tabular-nums">{value}</dd>
+  </div>;
   // Staged beer must go back before anything ships, so Put back leads (the
   // caller passes its fulfillment verbs as secondary then).
   const headerVerbs = (
@@ -202,7 +209,7 @@ export function OrderView({
                   {model.columns.map(([label, field]) => (
                     <TableCell key={label} className="text-right tabular-nums">{field === "ordered" ? orderedField({ key: line.key, name: addedName(index) }) : null}</TableCell>
                   ))}
-                  <TableCell />
+                  <TableCell className="text-right font-semibold tabular-nums">{line.amount}</TableCell>
                   <TableCell className="text-right">{remove(line.key, addedName(index))}</TableCell>
                 </TableRow>
               ))}
@@ -215,12 +222,7 @@ export function OrderView({
               <p className="text-sm font-semibold"><BrandedName name={line.name} alias={line.alias} /></p>
               <LineNotes line={line} />
               <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3">
-                {[...model.columns, ["Line amount", "amount"] as const].map(([label, field]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="mt-0.5 text-sm font-medium tabular-nums">{field === "ordered" ? orderedField(line) : line[field]}</dd>
-                  </div>
-                ))}
+                {[...model.columns, ["Line amount", "amount"] as const].map(([label, field]) => lineFact(label, field === "ordered" ? orderedField(line) : line[field]))}
               </dl>
               {lineEdit && lineCount > 1 ? <div className="mt-3 flex justify-end">{remove(line.key, line.name)}</div> : null}
             </li>
@@ -228,7 +230,11 @@ export function OrderView({
           {added.map((line, index) => (
             <li key={line.key} className="flex flex-col gap-3 py-4">
               {skuPicker(line, index)}
-              <div className="flex items-center justify-between gap-3">{orderedField({ key: line.key, name: addedName(index) })}{remove(line.key, addedName(index))}</div>
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
+                {lineFact("Ordered", orderedField({ key: line.key, name: addedName(index) }))}
+                {line.amount ? lineFact("Line amount", line.amount) : null}
+              </dl>
+              <div className="flex justify-end">{remove(line.key, addedName(index))}</div>
             </li>
           ))}
         </ul>
