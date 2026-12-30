@@ -98,20 +98,26 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
   const start = line ?? { materialId: "", perBblQty: "", stage, timingMinutes: "" };
   // Timing is edited in the stage's unit (days or minutes) and stored as minutes on save (#1478).
   const [f, setF] = useState<IngredientFields>(toIngredientFields(start));
-  const [stageChosen, setStageChosen] = useState(false);
   const [entry, setEntry] = useState(0);
+  const [stageChosenAt, setStageChosenAt] = useState<number | null>(null);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const patch = (p: Partial<IngredientFields>) => {
-    if (p.stage !== undefined) setStageChosen(true);
+    if (p.stage !== undefined) setStageChosenAt(entry);
+    let defaultStage: IngredientStage | undefined;
+    if (!line && p.stage === undefined && stageChosenAt !== entry && p.materialId !== undefined) {
+      const category = materials.find((m) => m.id === p.materialId)?.category;
+      // A carried choice keeps successive hops together, but malt starts from the list again.
+      if (category === "malt") {
+        defaultStage = stage;
+        setStageChosenAt(null);
+      } else if (stageChosenAt === null) {
+        if (category === "yeast") defaultStage = "fermentation";
+        if (category === "hop") defaultStage = isBrewDayStage(stage) && !cellarOnly ? "boil" : "dry_hop";
+      }
+    }
     setF((current) => {
       const next = { ...current, ...p };
-      if (line || stageChosen || p.stage !== undefined || p.materialId === undefined) return next;
-      const category = materials.find((m) => m.id === p.materialId)?.category;
-      let defaultStage = current.stage;
-      if (category === "malt") defaultStage = stage;
-      if (category === "yeast") defaultStage = "fermentation";
-      if (category === "hop") defaultStage = isBrewDayStage(stage) && !cellarOnly ? "boil" : "dry_hop";
-      return withIngredientStage(next, defaultStage);
+      return defaultStage ? withIngredientStage(next, defaultStage) : next;
     });
   };
   const saveAnother = () => {
@@ -124,7 +130,7 @@ export function IngredientSheet({ line, stage = "mash", materials, limits, batch
   const changeOpen = (next: boolean) => {
     setOpen(next);
     onOpenChange?.(next);
-    if (next) { setF(toIngredientFields(start)); setStageChosen(false); setEntry((n) => n + 1); }
+    if (next) { setF(toIngredientFields(start)); setStageChosenAt(null); setEntry((n) => n + 1); }
   };
   return <CommandForm open={open} onOpenChange={changeOpen} title={line ? "Edit ingredient" : "Add ingredient"} trigger={asTrigger(trigger)}>
     <div ref={setBody} className="flex flex-col gap-4">
