@@ -228,6 +228,13 @@ describe("registry sheets", () => {
     expect(html).not.toMatch(/<button[^>]*aria-label="Brand"/);
   });
 
+  it.each(["cola", "formula"])("shows the saved %s note before Add replaces it", kind => {
+    const model = { ...brandApprovalStout, kind, updatesExisting: true, savedNote: "Second proof", note: "Final proof" };
+    const html = htmlOf(createElement(BrandApprovalView, { model }));
+    expect(html).toContain("A new note will replace the saved note: Second proof");
+    expect(html).toContain('value="Final proof"');
+  });
+
   it("asks a COLA for its TTB ID and serial separately and never offers an expiry: COLAs do not expire", () => {
     const view = createElement(BrandApprovalView, { model: brandApprovalStout });
     expect(helpTexts(view)["TTB ID"]).toBe("TTB’s 14-digit ID, with its leading zeros. It is not your applicant serial number.");

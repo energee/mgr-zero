@@ -6,7 +6,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { formatDateTime, formatDayHeader } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ const opened = (tap: TapInterval) => `opened ${fillLabel(OPENING_FILLS, tap.open
 const VERBS = { tap: "Tap keg", kick: "Kick keg", swap: "Swap keg" } as const;
 /** "Tap 4", or null for an unnumbered keg: it is named by its beer alone, never "Tap unnumbered" (#1481). */
 const tapName = (tap: TapInterval) => tap.tap_number === null ? null : `Tap ${tap.tap_number}`;
+/** "Tap 4 · Lantern Pils", or the beer alone for an unnumbered keg. */
+const tapTitle = (tap: TapInterval) => [tapName(tap), tapLabel(tap)].filter(Boolean).join(" · ");
 /** A closed keg's reason, then its remaining fill unless the reason already says it was empty. */
 const closedAs = (tap: TapHistory) => tap.close_reason === "Kicked empty" && Number(tap.closing_fill) === 0 ? tap.close_reason : `${tap.close_reason} · ${fillLabel(CLOSING_FILLS, tap.closing_fill)}`;
 
@@ -108,12 +110,12 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
   const sheet = state.sheet;
   const closed = sheet?.interval && state.snapshot.history.find(tap => tap.id === sheet.interval?.id);
   const locked = sheet?.attempt.kind === "submitting" || sheet?.attempt.kind === "unknown";
-  const actions = (tap: TapInterval) => <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>Swap</Button><Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>Kick</Button></div>;
+  const actions = (tap: TapInterval) => <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>{E.verb("Swap", tapTitle(tap))}</Button><Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>{E.verb("Kick", tapTitle(tap))}</Button></div>;
   return <>
     <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} moveStockHref={navigation.moveStockHref} locations={navigation.locations} location={navigation.location} />
     <div className="flex items-center justify-between gap-2">{E.ttl("On tap")}<Button type="button" size="sm" disabled={navigation.locations.length === 0 || state.refreshing} onClick={() => open("tap", null)}>Tap keg</Button></div>
     <CommandForm open={Boolean(sheet)} onOpenChange={next => { if (!next && !locked) { if (onClose) onClose(); else setInternalState(current => ({ ...current, sheet: null })); } }} title={sheet?.kind === "kick" ? "Kick keg" : sheet?.kind === "swap" ? "Swap keg" : "Tap keg"}>
-      {sheet && <form onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
+      {sheet && <form onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
     </CommandForm>
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>
@@ -122,6 +124,6 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
         E.tiles(state.snapshot.open.map(tap => [tap.tap_number ?? "unnumbered", `${tapLabel(tap)}${tap.sku_id ? "" : " · keg"}`, <>{volume(tap.nominal_bbl)} · on <time dateTime={tap.opened_at} title={formatDateTime(tap.opened_at, timeZone)}>{formatDayHeader(tap.opened_at, timeZone)}</time> by {actor(tap.opened_by_label)} · {opened(tap)}{tap.not_in_inventory ? " · not in taproom stock · excluded from variance" : ""}{!tap.sku_id && " · no guest yield"}</>, tap.not_in_inventory ? 1 : 0, undefined, undefined, actions(tap)]))}
     </div>
     {E.ttl("Recent history", undefined, E.help("Closed tap entries cannot be edited or deleted: variance reads them.", "About Recent history"))}
-    {state.snapshot.history.length === 0 ? E.polite("No closed kegs yet.") : <ul aria-label="Closed kegs">{state.snapshot.history.map(tap => <li key={tap.id}>{E.row([tapName(tap), tapLabel(tap)].filter(Boolean).join(" · "), `${closedAs(tap)} · closed ${formatDateTime(tap.closed_at, timeZone)} by ${actor(tap.closed_by_label)}`)}</li>)}</ul>}
+    {state.snapshot.history.length === 0 ? E.polite("No closed kegs yet.") : <ul aria-label="Closed kegs">{state.snapshot.history.map(tap => <li key={tap.id}>{E.row(tapTitle(tap), `${closedAs(tap)} · closed ${formatDateTime(tap.closed_at, timeZone)} by ${actor(tap.closed_by_label)}`)}</li>)}</ul>}
   </>;
 }

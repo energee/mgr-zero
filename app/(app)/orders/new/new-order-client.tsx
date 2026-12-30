@@ -6,12 +6,12 @@ import { useCommandQuery } from "@/components/mgr/query-provider";
 import { toSkuOptions } from "@/lib/order-form-rules";
 import { OrderForm, type CustomerOption, type LocationOption, type SkuRow } from "../order-form";
 
-export function NewOrderClient({ timeZone, customerId }: { timeZone: string; customerId?: string }) {
+export function NewOrderClient({ timeZone, customerId, canCreateCustomer = false }: { timeZone: string; customerId?: string; canCreateCustomer?: boolean }) {
   const customers = useCommandQuery<CustomerOption[]>("list_customers", { includeShipTos: true });
   const locations = useCommandQuery<LocationOption[]>("list_locations", {});
   const skus = useCommandQuery<SkuRow[]>("list_skus", { active: true });
   // Its portal fulfillment warehouse is Source's starting choice among several locations (#1506).
-  const brewery = useCommandQuery<{ portal_fulfillment_location_id: string | null }>("get_brewery", {});
+  const brewery = useCommandQuery<{ portal_fulfillment_location_id: string | null; fractional_order_quantities: boolean }>("get_brewery", {});
   const error = customers.error ?? locations.error ?? skus.error ?? brewery.error;
   const paused = customers.isPaused || locations.isPaused || skus.isPaused || brewery.isPaused;
   const fetching = customers.isFetching || locations.isFetching || skus.isFetching || brewery.isFetching;
@@ -20,8 +20,9 @@ export function NewOrderClient({ timeZone, customerId }: { timeZone: string; cus
     {E.hd("New order")}
     <QueryFeedback timeZone={timeZone} error={error} loading="Loading order options" paused={paused} retry={retry} />
   </>;
-  return <OrderForm timeZone={timeZone} linkedCustomerId={customerId} fulfillmentLocationId={brewery.data.portal_fulfillment_location_id}
+  const fractional = brewery.data.fractional_order_quantities;
+  return <OrderForm timeZone={timeZone} canCreateCustomer={canCreateCustomer} linkedCustomerId={customerId} fulfillmentLocationId={brewery.data.portal_fulfillment_location_id}
     feedback={<QueryFeedback timeZone={timeZone} showCheckedAt={false} error={error} fetching={fetching} paused={paused} updatedAt={Math.min(customers.dataUpdatedAt, locations.dataUpdatedAt, skus.dataUpdatedAt, brewery.dataUpdatedAt)} retry={retry} />}
-    customers={customers.data} locations={locations.data} skus={toSkuOptions(skus.data)}
+    customers={customers.data} locations={locations.data} skus={toSkuOptions(skus.data, fractional)} fractional={fractional}
   />;
 }

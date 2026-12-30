@@ -16,6 +16,8 @@ export type NewPoLineView = {
   materialId: string;
   cost: string;
   lot?: string;
+  contractNote?: string;
+  contractWarning?: string;
 };
 
 export type NewPoViewModel = {
@@ -161,7 +163,7 @@ export function vendorMaterialsFirst<M extends { default_vendor_id: string | nul
   return [...materials.filter((m) => m.default_vendor_id === vendorId), ...materials.filter((m) => m.default_vendor_id !== vendorId)];
 }
 
-export type PoContract = { id: string; vendor_id: string; material_id: string; unit_cost_cents: number | null; starts_on: string | null; ends_on: string | null };
+export type PoContract = { id: string; vendor_id: string; material_id: string; unit_cost_cents: number | null; starts_on: string | null; ends_on: string | null; contract_no: string | null; qty_available: number };
 
 /** The contract a New PO line draws down and takes its cost from: the one
  *  contract for this vendor and material in force on `today` (open ends

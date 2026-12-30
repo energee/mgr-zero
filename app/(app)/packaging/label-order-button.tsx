@@ -24,7 +24,7 @@ export function LabelOrderButton({ plannedOn, title, late }: { plannedOn: string
   }, { target: `label-order:${plannedOn}` });
   return (
     <div className="flex flex-col items-end gap-1">
-      {E.act(busy ? "Creating…" : <>Create label order<span className="sr-only"> for {title}</span></>, late ? "attention" : "primary", undefined, create, busy || done)}
+      {E.act(busy ? "Creating…" : E.verb("Create label order", `for ${title}`), late ? "attention" : "primary", undefined, create, busy || done)}
       <CommandFormMessage error={error} />
     </div>
   );

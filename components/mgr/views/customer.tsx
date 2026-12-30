@@ -86,7 +86,7 @@ export function CustomerView({
   footer,
   detail,
   deleteAction,
-  canWrite = true, busy = false, error = null, onSave, onNameBlur, nameNote,
+  canWrite = true, canPrice = canWrite, busy = false, error = null, onSave, onSaveSaleChannel, onNameBlur, nameNote,
 }: {
   model: CustomerViewModel;
   footer?: ReactNode;
@@ -94,9 +94,11 @@ export function CustomerView({
   detail?: CustomerDetailSlot;
   deleteAction?: ReactNode;
   canWrite?: boolean;
+  canPrice?: boolean;
   busy?: boolean;
   error?: string | null;
   onSave?: (values: CustomerEditValues) => void;
+  onSaveSaleChannel?: (saleChannelId: string) => void;
   /** Leaving Customer name, with the typed name; the live page checks for a near-duplicate then. */
   onNameBlur?: (name: string) => void;
   /** The near-duplicate warning under Customer name. */
@@ -111,6 +113,8 @@ export function CustomerView({
   const stateReason = customerStateReason(values);
   const delayError = releaseDelayError(values.releaseDelayDays ?? "0");
   const shareError = releaseShareError(values.releaseSharePct ?? "");
+  const saveReason = canWrite ? submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) : undefined;
+  const saveAction = (canWrite || canPrice) && <div className="flex justify-end">{E.submit(canWrite ? "Save customer" : "Save sale channel", { submitting: busy, reason: saveReason })}</div>;
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
       <header className="min-w-0 [overflow-wrap:anywhere]">
@@ -163,20 +167,20 @@ export function CustomerView({
           <section aria-label="Trading terms" className="flex flex-col gap-3">
             {E.group("Trading terms")}
             <div className="flex flex-col gap-4">
-              <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={controls("saleChannelId")} />
+              <CustomerSaleChannelField value={values.saleChannelId} channels={model.channelOptions} controls={{ ...controls("saleChannelId"), disabled: !canPrice || busy }} />
               <CustomerPaymentTermsField value={values.paymentTerms} controls={controls("paymentTerms")} />
               <CustomerTaxTreatmentField value={values.taxTreatment} controls={controls("taxTreatment")} />
               {E.edit("Release delay (days)", values.releaseDelayDays ?? "0", "number", undefined, { ...controls("releaseDelayDays"), help: RELEASE_DELAY_HELP, min: 0, max: 60, step: 1, onBlur: () => touched.touch(1), error: touched.shown(1) ? releaseDelayError(values.releaseDelayDays ?? "0") : undefined })}
               {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), help: RELEASE_SHARE_HELP, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
             </div>
           </section>
-          <section aria-label="Customer activity" className="flex flex-col gap-3">
+          {(!detail || detail.ordersHref || detail.newOrderHref || model.openBalance || detail.kegHref) && <section aria-label="Customer activity" className="flex flex-col gap-3">
             {E.group("Customer activity")}
-            {E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
+            {(!detail || detail.ordersHref) && E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
             {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
             {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
             {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
-          </section>
+          </section>}
         </div>
       </div>
       <form id={formId} onSubmit={event => {
@@ -184,10 +188,12 @@ export function CustomerView({
         touched.touch(0);
         touched.touch(1);
         touched.touch(2);
-        if (canWrite && !busy && !nameError && !stateReason && !delayError && !shareError) onSave?.(values);
+        if (busy) return;
+        if (canWrite && !nameError && !stateReason && !delayError && !shareError) onSave?.(values);
+        else if (!canWrite && canPrice) onSaveSaleChannel?.(values.saleChannelId);
       }}>
         <CommandFormMessage error={error} />
-        {footer !== undefined ? footer : canWrite ? <div className="flex justify-end">{E.submit("Save customer", { submitting: busy, reason: submitReason([...(nameError ? ["a name"] : []), ...(stateReason ? ["a state"] : []), ...(delayError ? ["a release delay of 0 to 60 days"] : []), ...(shareError ? ["a release share above 0 up to 100, or none"] : [])]) })}</div> : null}
+        {footer !== undefined ? footer : saveAction}
       </form>
       {removal && <DeleteSection title="Delete customer" rule="Only unused accounts can be deleted. Customer history stays protected.">{removal}</DeleteSection>}
     </div>

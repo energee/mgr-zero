@@ -48,7 +48,8 @@ remaining balance. Its recorded payments stay as they are.
 3. **Paid state.** `paid_at` is stored although it could be derived, so every
    existing reader of paid state works unchanged. That is safe: an invoice's
    lines are frozen at issue, the ledger's writers hold the invoice row lock, and a
-   payment is refused once `paid_at` is set. It is the brewery-local start of
+   payment is refused once `paid_at` is set. The one exception to frozen lines is
+   `correct_refused_delivery`, which refuses an invoice with any payment, credit or push. It is the brewery-local start of
    the latest received day among the unvoided payments, so a backdated payment
    cannot date it early. A void that drops below the total clears it.
 4. **Nothing to pay.** A ledger-owned invoice whose total is $0.00 or less reads
@@ -83,6 +84,12 @@ a credit memo while the sale it credits has an unvoided local payment. Otherwise
 QuickBooks would credit a sale it never billed. A credit push that is already
 pending stays retryable. `record_invoice_payment` refuses a payment while a credit
 memo of that invoice is pending or pushed: QuickBooks must get the sale too.
+
+The push is refused in the same way when the sale was written off, voided or
+deleted (#2717). `public.credited_sale_block` is the one rule for both reasons.
+The push, the invoice page, the unsent list and Today's count read it. It gives no
+reason while the memo's own push is pending, so that memo stays listed and
+retryable. Writing off a sale whose credit memo was already sent stays allowed.
 
 ## Q1–Q10
 

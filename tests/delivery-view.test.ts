@@ -6,9 +6,9 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 // The stop page runs for real; only its reads are answered here.
-const { stop } = vi.hoisted(() => ({ stop: vi.fn() }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", userId: "driver", roles: ["warehouse"] }) }));
+const { stop, viewer } = vi.hoisted(() => ({ stop: vi.fn(), viewer: { roles: ["warehouse"] } }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", userId: "driver", roles: viewer.roles }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: stop }));
 import DeliveryStopPage from "../app/(app)/work/deliveries/[id]/page";
 import { ConfirmDeliveryView, DeliveryReadoutView } from "../components/mgr/views/confirm-delivery";
@@ -245,10 +245,45 @@ describe("Route", () => {
         routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
         shipments: { invoice_timing: "now", orders: { order_no: 231, note, customers: { name: "Ridgeline" }, ship_tos: null } },
       },
-      lines: [], invoice: null, signers: [],
+      lines: [], invoice: null, signers: [], corrections: [],
     });
     const page = await DeliveryStopPage({ params: Promise.resolve({ id: `s-${note}` }) });
     expect(page.props.model.note).toBe(shown);
+  });
+
+  describe("a finished stop with beer marked refused", () => {
+    const finished = {
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "partial", stock_transfers: null,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+        shipments: { invoice_timing: "on_delivery", orders: { order_no: 231, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
+      },
+      lines: [{ id: "pils", name: "Pils · Case", qty: 5, refused: 2.3, corrected: 0.2 }, { id: "stout", name: "Stout · Keg", qty: 1, refused: 0, corrected: 0 }],
+      corrections: [{ id: "e1", created_at: "2026-09-10T19:05:00Z", reason: "Wrong line", lines: [{ order_line_id: "pils", qty: 0.2 }] }],
+      invoice: null, signers: [],
+    };
+    const outstanding = [{ order_line_id: "pils", outstanding_qty: 2.1 }];
+    let visit = 0;
+    const page = async (roles: string[], returns: unknown[] = outstanding) => {
+      viewer.roles = roles;
+      stop.mockImplementation(async (name: string) => name === "get_delivery_stop" ? finished : returns);
+      return (await DeliveryStopPage({ params: Promise.resolve({ id: `finished-${visit++}` }) })).props;
+    };
+
+    it("reads each line after its corrections and says what each correction changed", async () => {
+      const { model, readout } = await page(["warehouse"]);
+      expect(model.lines.map((line: { qty: string }) => line.qty)).toEqual(["2.9 accepted · 2.1 refused", "1 accepted · 0 refused"]);
+      expect(readout).toMatchObject({ outcome: "Partly delivered", corrections: [{ when: expect.stringContaining("3:05"), text: "0.2 × Pils · Case was delivered: Wrong line" }] });
+      expect(htmlOf(createElement(DeliveryReadoutView, { state: readout }))).toContain("0.2 × Pils · Case was delivered: Wrong line");
+    });
+
+    it("offers the correction to an Admin alone, and only while refused beer is outstanding", async () => {
+      expect((await page(["warehouse", "sales"])).correction).toBeFalsy();
+      expect((await page(["admin"], [])).correction).toBeFalsy();
+      expect((await page(["admin"])).correction.props).toMatchObject({
+        deliveryId: "s1", billingNote: "The customer is billed for this beer on the stop's invoice. This cannot be undone.", lines: [{ key: "pils", title: "Pils · Case", qty: "2.1" }],
+      });
+    });
   });
 
   it("wraps a long unbroken note, such as a pasted map link, inside its row", () => {
