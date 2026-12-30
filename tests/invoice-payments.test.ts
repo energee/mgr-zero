@@ -902,6 +902,14 @@ describe("list_invoices and get_invoice carry the ledger", () => {
     expect(await detail(purged, purgedWarehouse)).toMatchObject({ hasPendingPush: false, wasPushedToQbo: true });
   });
 
+  it("counts a push from before MGR recorded what was sent as possibly sent", async () => {
+    const f = await localInvoice();
+    await pushOf(f, "pending");
+    expect(await detail(f)).toMatchObject({ hasPendingPush: true, pushNeverSent: false });
+    await expect(runCommand("start_over_invoice_push", { invoiceId: f.invoiceId }, await makeStaffCtx(f.breweryId, "admin")))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining("may already have sent this push") });
+  });
+
   it("refuses push facts to a brewer and to another brewery's staff", async () => {
     const f = await localInvoice();
     const brewer = await makeStaffCtx(f.breweryId, "brewer");
