@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import type * as ReactModule from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type * as CommandClient from "@/lib/commands/client";
 
 // Keep the live adapter's state between renders without a browser. Commands
@@ -37,7 +38,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 import { Cart } from "@/app/(portal)/portal/cart";
 import { ForgetDiscardedDraft } from "@/app/(portal)/portal/orders/[id]/forget-discarded-draft";
 import { CommandResponseError } from "@/lib/commands/client";
-import { portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, restoreWorkingCart, saveWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
+import { keepCart, openWorkingCart, portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, saveWorkingCart as keepWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -54,10 +55,18 @@ const shipTos = [{ id: shipTo, label: "Dock", country: "US" }];
 const fields = { shipToId: shipTo, poNumber: "PO-7", note: "Back door", requestedShipDate: null, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3, releaseId }] };
 const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, version: "v1", removed: [], releasesClosed: [] } };
 
-type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+/** Keeps a cart as the page would. */
+function saveWorkingCart(store: () => MemoryStorage, scoped: Parameters<typeof keepWorkingCart>[1], { stagedBy, leftSince, ...cart }: Parameters<typeof keepCart>[0] & { stagedBy?: string; leftSince?: number }, catalog: { skuId: string; name: string }[], now?: number) {
+  return keepWorkingCart(store, scoped, { ...keepCart(cart, catalog), stagedBy, leftSince }, now);
+}
+const restoreWorkingCart = (...args: Parameters<typeof openWorkingCart>) => openWorkingCart(...args).working;
 function storage(): MemoryStorage {
   const values = new Map<string, string>();
-  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
+  return {
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); },
+    key: (index: number) => [...values.keys()][index] ?? null, get length() { return values.size; },
+  };
 }
 let session: MemoryStorage;
 let local: MemoryStorage;
@@ -111,7 +120,14 @@ function quote(input: { lines: { skuId: string; qty: number }[] }) {
     lines: input.lines.map(line => ({ ...line, name: "Beer", product: "Beer", unitPriceCents: 100, amountCents: line.qty * 100 })), deposits: [] };
 }
 
-function working(store = local) { return restoreWorkingCart(() => store, scope, items, shipTos, Date.now()); }
+function working() { return restoreWorkingCart(() => local, scope, items, shipTos, Date.now()); }
+/** What a split draft that was placed has left to order, or null. Its unsaved edits, from before that, do not count. */
+function rest(id = orderId, catalog: Parameters<typeof openWorkingCart>[2] = items) { return restoreWorkingCart(() => local, { ...scope, draft: { id } }, catalog, shipTos, Date.now()); }
+const earlierId = "00000000-0000-4000-8000-000000000013";
+/** Left by a split draft placed earlier. */
+function keepEarlier(cart: Parameters<typeof keepCart>[0], catalog: Parameters<typeof keepCart>[1] = items) {
+  saveWorkingCart(() => local, { ...scope, draft: { id: earlierId } }, { ...cart, leftSince: 1 }, catalog);
+}
 
 function submitWithLostResponse() {
   transport.send.mockImplementation(async (_brewery: string, name: string, input: Parameters<typeof quote>[0]) => {
@@ -682,17 +698,18 @@ describe("portal later split request recovery", () => {
     await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
     const pending = transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")[1];
     expect(render(input).shop.props.quantities).toEqual({ [laterId]: "3", ...(third ? { [lastId]: "4" } : {}) });
-    expect(restoreWorkingCart(() => draft ? session : local, scope, catalog, shipTos, Date.now())?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
+    expect((draft ? rest(orderId, catalog) : restoreWorkingCart(() => local, scope, catalog, shipTos, Date.now()))?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
     if (reload) hooks.values = [];
     transport.send.mockRejectedValueOnce(new CommandResponseError("Rate limited", 429, "rate_limited"));
     await retry(input);
     expect(transport.send.mock.calls.at(-1)).toEqual(pending);
     expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.requestId).toBe(pending[3]);
-    expect(restoreWorkingCart(() => draft ? session : local, scope, catalog, shipTos, Date.now())?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
+    expect((draft ? rest(orderId, catalog) : restoreWorkingCart(() => local, scope, catalog, shipTos, Date.now()))?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
     await retry(input);
     expect(transport.send.mock.calls.at(-1)).toEqual(pending);
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
-    if (third && !reload) {
+    // The buyer is told that the rest of a split draft is not ordered, also when Retry was used after a reload.
+    if (third && (draft || !reload)) {
       expect(render(input).shop.props.quantities).toEqual({ [lastId]: "4" });
       expect(transport.push).not.toHaveBeenCalled();
     } else expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
@@ -731,12 +748,12 @@ describe("portal cart split draft recovery", () => {
       .mockRejectedValueOnce(new CommandResponseError("Offer changed", 409, "quote_changed"));
     await place();
     await vi.waitFor(() => expect(render().shop.props.quantities).toEqual({ [laterId]: "3" }));
-    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(rest()?.qty).toEqual({ [laterId]: "3" });
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     render().shop.props.controls!.saveDraft!();
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
     expect(transport.send.mock.calls.at(-1)?.[1]).toBe("portal_create_order");
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
   });
 
   it("persists unsent release quantities before the saved draft's first submit reaches transport", async () => {
@@ -745,7 +762,7 @@ describe("portal cart split draft recovery", () => {
     let beforeTransport: unknown;
     transport.send.mockImplementation(async (...args) => {
       if (args[1] === "portal_submit_quote") {
-        beforeTransport = { cart: working(session), attempt: restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope) };
+        beforeTransport = { cart: rest(), attempt: restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope) };
       }
       return send(...args);
     });
@@ -755,7 +772,7 @@ describe("portal cart split draft recovery", () => {
       cart: { qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } },
       attempt: { fields: { lines: [fields.lines[0]] } },
     });
-    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(rest()?.qty).toEqual({ [laterId]: "3" });
   });
 
   it.each([false, true])("retries only the uncertain first order and keeps the unsent cart (reload: %s)", async reload => {
@@ -768,7 +785,7 @@ describe("portal cart split draft recovery", () => {
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
     expect(transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")).toHaveLength(2);
-    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(rest()?.qty).toEqual({ [laterId]: "3" });
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     if (!reload) {
       expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
@@ -787,7 +804,7 @@ describe("portal cart split draft recovery", () => {
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
     expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.requestId).toBe(first[3]);
-    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(rest()?.qty).toEqual({ [laterId]: "3" });
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     await retry();
     expect(transport.send.mock.calls.at(-1)).toEqual(first);
@@ -801,7 +818,7 @@ describe("portal cart split draft recovery", () => {
     });
     await place();
     await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     expect(render().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
   });
@@ -827,6 +844,18 @@ describe("portal cart definitive retry refusal", () => {
     await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
   });
 
+  it("keeps the release that was reviewed, even when stock arrives after the refusal", async () => {
+    const input = { ...props, initial: undefined };
+    // The buyer never chose an offer: this beer was only sold from the release.
+    saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "3" } }, items);
+    submitWithLostResponse();
+    await place(input);
+    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    transport.send.mockRejectedValueOnce(new CommandResponseError("quote expired; review the order again", 409, "conflict"));
+    await retry(input);
+    expect(working()?.offers).toEqual({ [laterId]: releaseId });
+  });
+
   it.each(["new", "draft", "reorder"].flatMap(source => [1, 2].flatMap(failedOrder => [false, true].map(reload => ({ source, failedOrder, reload })))))
   ("restores every unplaced split line ($source, failed order: $failedOrder, reload: $reload)", async ({ source, failedOrder, reload }) => {
     const lastId = "00000000-0000-4000-8000-000000000009";
@@ -837,10 +866,11 @@ describe("portal cart definitive retry refusal", () => {
     const input = { ...props, items: catalog, section: "pre-order" as const,
       initial: source === "draft" ? { ...props.initial!, fields: allFields } : undefined,
       reorder: source === "reorder" ? reordered.reorder : undefined };
-    // Reorder adds stock to this tab's earlier split; the browser cart is separate.
-    if (source === "reorder") saveWorkingCart(() => session, scope, {
+    // Reorder adds stock to an earlier split draft's rest; the buyer's own cart is separate.
+    if (source === "reorder") keepEarlier({
       fields, qty: { [laterId]: "3", [lastId]: "4" }, offers: { [laterId]: releaseId, [lastId]: lastRelease },
     }, catalog);
+    const kept = () => source === "new" ? restoreWorkingCart(() => local, scope, catalog, shipTos, Date.now()) : rest(source === "draft" ? orderId : earlierId, catalog);
     saveWorkingCart(() => local, scope, {
       fields: source === "new" ? allFields : { ...fields, poNumber: "Independent" },
       qty: source === "new" ? allQty : { [stockId]: "9" },
@@ -866,7 +896,7 @@ describe("portal cart definitive retry refusal", () => {
     expect(cart.shop.props.locked).toBe(false);
     expect(cart.shop.props.disabled).toBe(false);
     expect(cart.dialog.props.open).toBe(false);
-    const remainder = restoreWorkingCart(() => source === "new" ? local : session, scope, catalog, shipTos, Date.now());
+    const remainder = kept();
     if (source === "draft" && failedOrder === 1) expect(remainder).toBeNull();
     else expect(remainder).toMatchObject({ qty: expected, offers: { [laterId]: releaseId, [lastId]: lastRelease } });
     if (source !== "new") expect(working()).toMatchObject({ fields: { poNumber: "Independent" }, qty: { [stockId]: "9" } });
@@ -878,7 +908,7 @@ describe("portal cart definitive retry refusal", () => {
     expect((saved[2] as PortalFields).lines.toSorted((a, b) => a.skuId.localeCompare(b.skuId)))
       .toEqual(allFields.lines.slice(failedOrder - 1));
     expect((saved[2] as PortalFields).requestedShipDate).toBeNull();
-    expect(restoreWorkingCart(() => source === "new" ? local : session, scope, catalog, shipTos, Date.now())).toBeNull();
+    expect(kept()).toBeNull();
   });
 
   it("keeps edits and ship-with choices after a new cart's refused retry, and clears it when saved", async () => {
@@ -910,7 +940,7 @@ describe("portal cart definitive retry refusal", () => {
     const input = source === "draft" ? { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [fields.lines[0]] } } } : reordered;
     saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Browser" }, qty: { [stockId]: "9" } }, items);
     const earlier: Record<string, string> = source === "draft" ? { [laterId]: "8" } : { [stockId]: "1" };
-    saveWorkingCart(() => session, scope, { fields: { ...fields, poNumber: "Earlier split" }, qty: earlier, offers: { [laterId]: releaseId } }, items);
+    keepEarlier({ fields: { ...fields, poNumber: "Earlier split" }, qty: earlier, offers: { [laterId]: releaseId } });
     const refusal = new CommandResponseError("quote expired; review the order again", 409, "conflict");
     transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) => {
       if (name === "portal_quote_order") return quote(payload);
@@ -927,13 +957,13 @@ describe("portal cart definitive retry refusal", () => {
     const cart = render(reopened);
     expect(cart.shop.props.quantities).toEqual({ [stockId]: "2" });
     expect(cart.shop.props.locked).toBe(false);
-    expect(working(session)).toMatchObject({ fields: { poNumber: "Earlier split" }, qty: source === "draft" ? earlier : { [stockId]: "2" } });
+    expect(rest(earlierId)).toMatchObject({ fields: { poNumber: "Earlier split" }, qty: source === "draft" ? earlier : { [stockId]: "2" } });
     expect(working()).toMatchObject({ fields: { poNumber: "Browser" }, qty: { [stockId]: "9" } });
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     cart.shop.props.controls!.saveDraft!();
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
     expect(transport.send.mock.calls.at(-1)?.[1]).toBe(source === "draft" ? "portal_update_draft_order" : "portal_create_order");
-    expect(working(session)?.qty).toEqual(source === "draft" ? earlier : undefined);
+    expect(rest(earlierId)?.qty).toEqual(source === "draft" ? earlier : undefined);
     expect(working()?.qty).toEqual({ [stockId]: "9" });
   });
 
@@ -957,7 +987,7 @@ describe("portal cart definitive retry refusal", () => {
     render(reopened).shop.props.controls!.saveDraft!();
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
     expect(transport.send.mock.calls.at(-1)?.[1]).toBe("portal_create_order");
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
     expect(working()?.fields.poNumber).toBe("Independent");
   });
 
@@ -971,10 +1001,10 @@ describe("portal cart definitive retry refusal", () => {
     transport.send.mockRejectedValueOnce(new CommandResponseError("quote expired; review the order again", 409, "conflict"));
     await retry(reopened);
     expect(render(reopened).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
     render(reopened).shop.props.controls!.quantity!(stockId, "4");
     render(reopened);
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
     expect(working()?.qty).toEqual({ [stockId]: "9" });
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     render(reopened).shop.props.controls!.saveDraft!();
@@ -998,7 +1028,7 @@ describe("portal cart definitive retry refusal", () => {
     await retry(reopened);
     expect(render(reopened).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
     expect(working()).toMatchObject({ fields: { poNumber: "PO-7" }, qty: { [stockId]: "2", [laterId]: "3" } });
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
   });
 
   it("keeps a combined shipment and the buyer's undated choice when no later order was staged", async () => {
@@ -1042,7 +1072,7 @@ describe("portal cart definitive retry refusal", () => {
     expect(render(input).shop.props.quantities).toEqual({ [laterId]: "3" });
     expect(render(input).shop.props.locked).toBe(false);
     expect(working()?.qty).toEqual({ [stockId]: "9" });
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
   });
 });
 
@@ -1094,23 +1124,24 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
     submitWithLostResponse();
     await place();
     await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
-    expect(working(session)?.qty).toEqual({ [laterId]: "3" });
+    expect(rest()?.qty).toEqual({ [laterId]: "3" });
     expect(locked()).toBe(true);
     openDiscarded();
     expect(locked()).toBe(false);
     expect(render(newCart).shop.props).toMatchObject({ quantities: { [stockId]: "9" }, model: { po: "Mine" } });
-    expect(working(session)).toBeNull();
+    expect(rest()).toBeNull();
   });
 
-  it("clears this tab only: the cart it shares with other tabs stays as another tab last left it", async () => {
+  it("clears that draft only: the cart shared with other tabs stays as another tab last left it", async () => {
     submitWithLostResponse();
     await place();
     await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "7" } }, items);
     const writes = [vi.spyOn(local, "setItem"), vi.spyOn(local, "removeItem")];
     openDiscarded();
-    expect(working(session)).toBeNull();
-    for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(rest()).toBeNull();
+    for (const write of writes) expect(write).not.toHaveBeenCalledWith(workingCartKey(scope), expect.anything());
+    expect(writes[1]).not.toHaveBeenCalledWith(workingCartKey(scope));
     expect(reload(newCart).shop.props).toMatchObject({ locked: false, quantities: { [stockId]: "7" } });
   });
 
@@ -1128,15 +1159,17 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
     submitWithLostResponse();
     await place();
     await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
-    const kept = [portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key));
+    const kept = () => [session.getItem(portalAttemptKey(scope)), local.getItem(workingCartKey({ ...scope, draft: { id: orderId } }))];
+    const before = kept();
     openDiscarded("00000000-0000-4000-8000-000000000012");
-    expect([portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key))).toEqual(kept);
+    expect(kept()).toEqual(before);
+    expect(before).not.toContain(null);
     expect(locked()).toBe(true);
   });
 
   it("keeps the rest of an earlier split order when the discarded draft staged nothing", async () => {
     // Left by an order that was placed; this draft ships on one date, so it has no rest of its own.
-    saveWorkingCart(() => session, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    keepEarlier({ fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } });
     const oneDate = { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [{ skuId: stockId, qty: 2 }] } } };
     submitWithLostResponse();
     await place(oneDate);
@@ -1146,15 +1179,262 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
     expect(reload(newCart).shop.props).toMatchObject({ locked: false, quantities: { [laterId]: "3" } });
   });
 
-  it("changes nothing when this tab has no request for it", () => {
-    saveWorkingCart(() => session, scope, { fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
-    const kept = session.getItem(workingCartKey(scope));
+  it("changes nothing when this browser kept nothing for it", () => {
+    keepEarlier({ fields, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } });
     openDiscarded();
-    expect(session.getItem(workingCartKey(scope))).toBe(kept);
+    expect(rest(earlierId)?.qty).toEqual({ [laterId]: "3" });
     expect(working()?.qty).toEqual({ [stockId]: "9" });
     // The cart reports a request it cannot read; dropping it here would hide that.
     session.setItem(portalAttemptKey(scope), "broken");
     openDiscarded();
     expect(session.getItem(portalAttemptKey(scope))).toBe("broken");
+  });
+});
+
+describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
+  const orderNow = { ...props, initial: undefined };
+  const otherDraft = "00000000-0000-4000-8000-000000000012";
+  const draftB = { ...props, initial: { ...props.initial!, draftId: otherDraft, fields: { ...fields, lines: [{ skuId: stockId, qty: 4 }, { skuId: laterId, qty: 5, releaseId }] } } };
+  const refusal = new CommandResponseError("Only 0 left in this release", 400, "bad_request");
+  const ok = { order_id: orderId };
+
+  function reload(input: ComponentProps<typeof Cart> = orderNow) { hooks.values = []; hooks.effects = []; return render(input); }
+  /** The buyer closes this tab and opens the page in a new one: only the browser's storage is still there. */
+  function newTab(input: ComponentProps<typeof Cart> = orderNow) {
+    session = storage();
+    vi.stubGlobal("sessionStorage", session);
+    return reload(input);
+  }
+  /** Answers each order in turn; an Error is thrown, as a refusal or a lost answer is. */
+  function answers(...outcomes: (Error | typeof ok)[]) {
+    transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) => {
+      if (name === "portal_quote_order") return quote(payload);
+      const outcome = outcomes.shift()!;
+      if (outcome instanceof Error) throw outcome;
+      return outcome;
+    });
+  }
+  const settled = (input = props) => vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+  const sentOrders = () => transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote");
+
+  beforeEach(() => {
+    saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Mine" }, qty: { [stockId]: "9" } }, items);
+  });
+  afterEach(() => {
+    // The buyer's own cart is never written to.
+    expect(working()).toMatchObject({ fields: { poNumber: "Mine" }, qty: { [stockId]: "9" } });
+  });
+
+  it("is on Order now in a new tab, and gives way to the buyer's own cart once it is placed", async () => {
+    answers(ok, refusal, ok);
+    await place();
+    await settled();
+    const why = (page: ReturnType<typeof render>) => renderToStaticMarkup(page.shop.props.messages).includes("left from an earlier order");
+    const opened = newTab();
+    expect(opened.shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: false, sharedCart: true, model: { po: "PO-7" } });
+    expect(why(opened)).toBe(true);
+    await place(orderNow);
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`));
+    expect(sentOrders().at(-1)![2]).not.toHaveProperty("orderId");
+    const own = newTab();
+    expect(own.shop.props).toMatchObject({ quantities: { [stockId]: "9" }, sharedCart: true });
+    expect(why(own)).toBe(false);
+  });
+
+  it("is kept for each draft, and the one set aside first opens first", async () => {
+    answers(ok, refusal, ok, refusal);
+    await place();
+    await settled();
+    reload(draftB);
+    await place(draftB);
+    await settled(draftB);
+    expect(reload().shop.props.quantities).toEqual({ [laterId]: "3" });
+  });
+
+  it("keeps what the buyer changed after a successful Retry", async () => {
+    answers(new Error("response lost"), ok);
+    await place();
+    await settled();
+    await retry();
+    expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
+    render().shop.props.controls!.quantity!(laterId, "4");
+    render();
+    expect(reload().shop.props.quantities).toEqual({ [laterId]: "4" });
+  });
+
+  it.each(["place", "saveDraft"] as const)("is not saved again by a change made after %s, before the next page opens", async action => {
+    answers(ok, refusal, ok);
+    await place();
+    await settled();
+    reload();
+    if (action === "place") await place(orderNow);
+    else render(orderNow).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`));
+    expect(transport.toast).toHaveBeenCalledOnce();
+    const kept = [...Array(local.length).keys()].map(index => local.getItem(local.key(index)!));
+    render(orderNow).shop.props.controls!.quantity!(laterId, "7");
+    expect(render(orderNow).shop.props.locked).toBe(true);
+    expect([...Array(local.length).keys()].map(index => local.getItem(local.key(index)!))).toEqual(kept);
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "9" });
+  });
+
+  it("stays when the first order of another draft is refused, and that draft keeps its edits", async () => {
+    answers(ok, refusal, refusal);
+    await place();
+    await settled();
+    reload(draftB).shop.props.controls!.note!("Side door");
+    await place(draftB);
+    await settled(draftB);
+    expect(reload().shop.props.quantities).toEqual({ [laterId]: "3" });
+    expect(reload(draftB).shop.props).toMatchObject({ quantities: { [stockId]: "4", [laterId]: "5" }, model: { note: "Side door" }, locked: false, sharedCart: false });
+  });
+
+  it("is dropped once the buyer takes all its beer out", async () => {
+    answers(ok, refusal);
+    await place();
+    await settled();
+    reload().shop.props.controls!.quantity!(laterId, "0");
+    render(orderNow);
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "9" });
+  });
+
+  it("stays after Save draft gets no answer, because saving orders nothing", async () => {
+    answers(ok, refusal, new Error("response lost"), ok);
+    await place();
+    await settled();
+    reload().shop.props.controls!.saveDraft!();
+    await settled(orderNow);
+    expect(render(orderNow).shop.props.locked).toBe(true);
+    const own = session;
+    expect(newTab().shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: false });
+    // The tab that sent it still confirms the same draft, and then the beer is no longer unsent.
+    vi.stubGlobal("sessionStorage", own);
+    reload();
+    await retry(orderNow);
+    expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
+    expect(newTab().shop.props.quantities).toEqual({ [stockId]: "9" });
+  });
+
+  describe("when a later order gets no answer", () => {
+    const lastId = "00000000-0000-4000-8000-000000000009";
+    const lastRelease = "00000000-0000-4000-8000-000000000010";
+    const catalog = [...items, { ...items[1], skuId: lastId, name: "Stout", releases: [{ ...items[1].releases[0], releaseId: lastRelease, shipsFrom: "2026-12-27" }] }];
+    const threeDates = { ...props, items: catalog, initial: { ...props.initial!, fields: { ...fields, lines: [...fields.lines, { skuId: lastId, qty: 4, releaseId: lastRelease }] } } };
+    const now = { ...orderNow, items: catalog };
+
+    it.each(["ordered", "refused"] as const)("a new tab can only send that same request again (%s)", async outcome => {
+      answers(ok, new Error("response lost"), outcome === "ordered" ? ok : refusal);
+      await place(threeDates);
+      await settled(threeDates);
+      const uncertain = sentOrders()[1];
+
+      const opened = newTab(now);
+      expect(opened.shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: true, disabled: true });
+      await retry(now);
+      expect(sentOrders().at(-1)).toEqual(uncertain);
+      expect(sentOrders()).toHaveLength(3);
+      // Ordered: only the beer after it is left. Refused: nothing was ordered, so all of it is.
+      const left = outcome === "ordered" ? { [lastId]: "4" } : { [laterId]: "3", [lastId]: "4" };
+      expect(render(now).shop.props).toMatchObject({ quantities: left, locked: false });
+      expect(transport.push).not.toHaveBeenCalled();
+      expect(newTab(now).shop.props).toMatchObject({ quantities: left, locked: false });
+    });
+
+    it("the last one leaves nothing to order again once it is confirmed", async () => {
+      answers(ok, new Error("response lost"), ok);
+      await place();
+      await settled();
+      expect(newTab().shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: true });
+      await retry(orderNow);
+      expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`);
+      expect(newTab().shop.props.quantities).toEqual({ [stockId]: "9" });
+    });
+
+    it("the draft's own order, refused in a new tab, leaves the draft as it was edited", async () => {
+      answers(new Error("response lost"), refusal);
+      render().shop.props.controls!.note!("Side door");
+      await place();
+      await settled();
+      expect(newTab().shop.props).toMatchObject({ quantities: { [stockId]: "2" }, locked: true });
+      await retry(orderNow);
+      expect(newTab().shop.props.quantities).toEqual({ [stockId]: "9" });
+      expect(reload(props).shop.props).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, model: { note: "Side door" }, locked: false });
+    });
+
+    it.each([
+      { outcome: "ordered", reloaded: true }, { outcome: "ordered", reloaded: false },
+      { outcome: "refused", reloaded: true }, { outcome: "refused", reloaded: false },
+    ] as const)("is not sent or offered again by its first tab once another tab has finished it ($outcome, reloaded: $reloaded)", async ({ outcome, reloaded }) => {
+      answers(ok, new Error("response lost"), outcome === "ordered" ? ok : refusal, ok, ok, ok);
+      await place(threeDates);
+      await settled(threeDates);
+      const first = { session, hooks: hooks.values };
+      // The second tab gets the answer, then places all that is left.
+      newTab(now);
+      await retry(now);
+      await place(now);
+      await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+      const sent = sentOrders().length;
+
+      vi.stubGlobal("sessionStorage", first.session); hooks.values = first.hooks;
+      const again = () => reloaded ? now : threeDates;
+      if (reloaded) reload(now);
+      await retry(again());
+      expect(sentOrders()).toHaveLength(sent);
+      expect(rest(orderId, catalog)).toBeNull();
+      expect(find(render(again()).tree, p => p.children === "Load latest cart")).toBeDefined();
+      expect(reload(now).shop.props).toMatchObject({ quantities: { [stockId]: "9" }, locked: false });
+    });
+
+    it("follows the answer another tab gets, and never overwrites it", async () => {
+      answers(ok, new Error("response lost"), ok);
+      await place(threeDates);
+      await settled(threeDates);
+      const first = { session, hooks: hooks.values };
+
+      const events = new EventTarget();
+      vi.stubGlobal("window", events);
+      expect(newTab(now).shop.props.locked).toBe(true);
+      const second = { session, hooks: hooks.values };
+      // The first tab gets its answer.
+      vi.stubGlobal("window", new EventTarget());
+      vi.stubGlobal("sessionStorage", first.session); hooks.values = first.hooks;
+      await retry(threeDates);
+      expect(render(threeDates).shop.props.quantities).toEqual({ [lastId]: "4" });
+      // The second one is told.
+      vi.stubGlobal("window", events);
+      vi.stubGlobal("sessionStorage", second.session); hooks.values = second.hooks;
+      events.dispatchEvent(Object.assign(new Event("storage"), { key: workingCartKey({ ...scope, draft: { id: orderId } }) }));
+      expect(render(now).shop.props).toMatchObject({ quantities: { [lastId]: "4" }, locked: false });
+      expect(sentOrders()).toHaveLength(3);
+    });
+  });
+
+  it("loads the draft's page anew when another tab got its answer, because it may be an order now", async () => {
+    answers(new Error("response lost"));
+    await place();
+    await settled();
+    const events = new EventTarget(); const page = { reload: vi.fn() };
+    vi.stubGlobal("window", events); vi.stubGlobal("location", page);
+    expect(newTab(props).shop.props.locked).toBe(true);
+    const key = workingCartKey({ ...scope, draft: { id: orderId } });
+    local.removeItem(key);
+    events.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    expect(page.reload).toHaveBeenCalledOnce();
+  });
+
+  it("changed in two tabs shows a conflict instead of overwriting the other change", async () => {
+    answers(ok, refusal);
+    await place();
+    await settled();
+    newTab();
+    const second = hooks.values;
+    newTab().shop.props.controls!.quantity!(laterId, "4");
+    render(orderNow);
+    hooks.values = second;
+    render(orderNow).shop.props.controls!.quantity!(laterId, "8");
+    render(orderNow);
+    expect(find(render(orderNow).tree, p => p.children === "Load latest cart")).toBeDefined();
+    expect(rest()?.qty).toEqual({ [laterId]: "4" });
   });
 });

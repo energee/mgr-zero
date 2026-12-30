@@ -73,15 +73,22 @@ const identitySchema = z.object({ actorId: z.string().uuid(), customerId: z.stri
 const createInputSchema = fieldsSchema.extend({ expectedIdentity: identitySchema });
 const submitInputSchema = z.object({ orderId: z.string().uuid(), expectedIdentity: identitySchema }).strict();
 const submitQuoteInputSchema = z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedIdentity: identitySchema }).strict();
+/** What the browser keeps of a cart. A package's name is kept so one later removed from the catalog can still be named.
+ *  offer is the chosen release id ("" or absent: packaged stock). shipWith holds the buyer's "Ship with" choices: an
+ *  order's ship date ("" for stock) to the later date it ships with. */
+const keptCartSchema = z.object({
+  fields: z.object({ shipToId: z.string(), poNumber: z.string(), note: z.string(), requestedShipDate: z.string().nullable() }),
+  lines: z.array(z.object({ skuId: z.string(), name: z.string(), qty: z.string(), offer: z.string().optional() })),
+  shipWith: z.record(z.string(), z.string()).optional(),
+});
+export type KeptCart = z.infer<typeof keptCartSchema>;
 const attemptSchema = z.object({
   scope: scopeSchema, requestId: z.string().uuid(), purpose: z.enum(["draft", "submit"]), fields: fieldsSchema,
   command: z.enum(["portal_create_order", "portal_update_draft_order", "portal_submit_order", "portal_submit_quote"]),
   input: z.union([createInputSchema, createInputSchema.extend({ orderId: z.string().uuid() }), submitInputSchema, submitQuoteInputSchema]),
-  // The unordered cart belongs to this attempt, not whichever page Retry opens on.
-  cart: z.object({
-    fields: fieldsSchema, shipWith: z.record(z.string(), z.string()),
-    storage: z.enum(["browser", "tab"]), ownsStorage: z.boolean(),
-  }).strict().optional(),
+  // Everything not ordered yet when it was sent, and the draft it came from. It belongs to this attempt, not to
+  // whichever page Retry opens on. An attempt an earlier version stored has none, or another shape.
+  cart: keptCartSchema.extend({ draft: z.object({ id: z.string(), version: z.string().optional() }).optional() }).optional().catch(undefined),
 }).strict().superRefine((a, ctx) => {
   const expected = a.command === "portal_submit_quote" ? submitQuoteInputSchema
     : a.command === "portal_submit_order" ? submitInputSchema
@@ -109,41 +116,51 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
 }
 /** Browser-persistent working cart (#710). The unsaved new Shop cart is kept in
  *  localStorage under one buyer, customer account and brewery, for seven days
- *  after the last edit. It holds raw edits only: never a request, quote or
- *  draft id, so the exact-request recovery above is unaffected. Storage is a
- *  convenience: every read or write failure behaves as "no saved cart", which
- *  is the in-memory cart the portal had before.
- *  An opened draft's unsaved edits are kept the same way under that draft
- *  (`draft`), so they never mix with the new cart (#2515). `version` is the
- *  draft as it was saved: once it is saved again, edits made on the old one
- *  are not put over the newer draft. */
+ *  after the last edit. Storage is a convenience: every read or write failure
+ *  behaves as "no saved cart", which is the in-memory cart the portal had before.
+ *  A saved draft has a cart of its own under that draft (`draft`), so it never
+ *  mixes with the new cart or with another draft:
+ *  - While it is a draft, the buyer's unsaved edits (#2515). `version` is the
+ *    draft as it was saved: once it is saved again, edits made on the old one
+ *    are not put over the newer draft.
+ *  - Once its first order is sent, the beer of its later ship dates that is not
+ *    ordered yet (#2871). `leftSince` is when that began. */
 export const WORKING_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-type CartScope = PortalScope & { draft?: { id: string; version: string } };
+type CartScope = PortalScope & { draft?: { id: string; version?: string } };
 export const workingCartKey = (s: CartScope) => ["mgr-portal-cart", s.actorId, s.customerId, s.breweryId, ...(s.draft ? [s.draft.id] : [])].join(":");
-type WorkingFields = Omit<PortalFields, "lines">;
 type WorkingItem = { skuId: string; releases?: { releaseId: string }[] };
 type WorkingShipTo = { id: string; is_default?: boolean };
 /** A getter, not the storage itself: reading the `localStorage` global can
  *  throw (blocked storage, no window), and the getter runs inside each try. */
 type CartStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem">;
-const workingCartSchema = z.object({
+const workingCartSchema = keptCartSchema.extend({
   savedAt: z.number(),
+  // The request these lines were last sent with, or set aside from.
   stagedBy: z.string().uuid().optional(),
   draftVersion: z.string().optional(),
-  fields: z.object({ shipToId: z.string(), poNumber: z.string(), note: z.string(), requestedShipDate: z.string().nullable() }),
-  // The name is kept so a package later removed from the catalog can still be named in the notice.
-  // offer is the chosen release id ("" or absent: packaged stock).
-  lines: z.array(z.object({ skuId: z.string(), name: z.string(), qty: z.string(), offer: z.string().optional() })),
-  // The buyer's "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with.
-  shipWith: z.record(z.string(), z.string()).optional(),
-  // The saved draft these lines were set aside from, while its first order is being placed. Absent on any other cart.
-  stagedFor: z.string().optional(),
+  leftSince: z.number().optional(),
+  // A split draft's order that has no answer yet. It may exist, so only this exact request may ask again.
+  pending: attemptSchema.optional(),
 });
-export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string>; stagedBy?: string; stagedFor?: string }, items: { skuId: string; name: string }[], now = Date.now()) {
-  const { shipToId, poNumber, note, requestedShipDate } = cart.fields;
-  const lines = Object.entries(cart.qty).filter(([, qty]) => qty.trim()).map(([skuId, qty]) => ({ skuId, qty, name: items.find(i => i.skuId === skuId)?.name ?? skuId, ...(cart.offers?.[skuId] ? { offer: cart.offers[skuId] } : {}) }));
+type WorkingCart = z.infer<typeof workingCartSchema>;
+/** The page's cart in the shape the browser keeps. A box left empty is not kept. */
+export function keepCart(
+  { fields: { shipToId, poNumber, note, requestedShipDate }, qty, offers, shipWith }: { fields: Omit<PortalFields, "lines">; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string> },
+  items: { skuId: string; name: string }[],
+): KeptCart {
+  const lines = Object.entries(qty).filter(([, raw]) => raw.trim()).map(([skuId, raw]) => ({ skuId, qty: raw, name: items.find(i => i.skuId === skuId)?.name ?? skuId, ...(offers?.[skuId] ? { offer: offers[skuId] } : {}) }));
+  return { fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith };
+}
+/** What a cart still holds once `request` is answered: an order takes its own lines, saving a draft takes them all.
+ *  Lines without a positive quantity are dropped, so a cart with no lines has nothing left to order. */
+export function unsentCart(cart: KeptCart, request: Pick<PortalAttempt, "fields">): KeptCart {
+  const sent = new Set(request.fields.lines.map(line => line.skuId));
+  return { ...cart, lines: cart.lines.filter(line => !sent.has(line.skuId) && Number(line.qty) > 0) };
+}
+export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: KeptCart & Pick<WorkingCart, "stagedBy" | "leftSince" | "pending">, now = Date.now()) {
+  const { fields, lines, shipWith, stagedBy, leftSince, pending } = cart;
   try {
-    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith, stagedBy: cart.stagedBy, stagedFor: cart.stagedFor });
+    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, leftSince, stagedBy, pending, fields, lines, shipWith });
     storage().setItem(workingCartKey(scope), raw);
     return raw;
   }
@@ -153,15 +170,13 @@ export function clearWorkingCart(storage: CartStorage, scope: CartScope) {
   try { storage().removeItem(workingCartKey(scope)); return null; }
   catch { /* Nothing was stored if storage is unavailable. */ }
 }
-/** Clears what a tab kept for a draft that was cancelled before it was placed: its unanswered request, which a retry
- *  could only see refused while the cart stays locked, and the lines set aside from it. Another order's request or
- *  lines stay. */
-export function forgetPortalDraft(tab: CartStorage, scope: PortalScope, orderId: string) {
+/** Clears what this browser kept for a draft that was cancelled before it was placed: its edits or unsent rest, and
+ *  this tab's unanswered request, which a retry could only see refused while the cart stays locked. */
+export function forgetPortalDraft(tab: CartStorage, browser: CartStorage, scope: PortalScope, orderId: string) {
+  clearWorkingCart(browser, { ...scope, draft: { id: orderId } });
   try {
     const attempt = restorePortalAttempt(tab().getItem(portalAttemptKey(scope)), scope);
     if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) tab().removeItem(portalAttemptKey(scope));
-    const setAside = tab().getItem(workingCartKey(scope));
-    if (setAside && workingCartSchema.parse(JSON.parse(setAside)).stagedFor === orderId) clearWorkingCart(tab, scope);
   } catch { /* Blocked or unreadable: the cart reports that itself when it opens. */ }
 }
 
@@ -169,17 +184,21 @@ function readCart(storage: CartStorage, key: string) {
   try { return storage().getItem(key); }
   catch { return undefined; } // Storage blocked: keep this tab in memory.
 }
+/** Whether a cart still holds a quantity, or one the buyer has yet to correct. */
+const holdsBeer = (quantities: string[]) => quantities.some(raw => Number(raw) !== 0);
 
 /** One mounted cart owns only the exact snapshot it opened or last wrote.
  * Compare the bytes, not just savedAt: two edits can share a millisecond. */
-export function openWorkingCart(storage: CartStorage, scope: PortalScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number, retryId?: string) {
+export function openWorkingCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number, retryId?: string) {
   const key = workingCartKey(scope);
-  const opened = readSavedCart(storage, scope, items, shipTos, now);
-  // After reload a pending quote owns only its staged remainder, not a newer cart.
-  const replaced = retryId && opened.raw != null && opened.working?.stagedBy !== retryId;
-  let snapshot = opened.raw;
+  const { raw, saved, working } = readSavedCart(storage, scope, items, shipTos, now);
+  // After reload a pending request owns only the cart it was sent with, not a newer one. A draft's cart is always kept
+  // with its request, so when it is gone another tab got the answer. A new cart is gone when the request held all of it.
+  const replaced = retryId && (scope.draft ? raw !== undefined : raw != null) && saved?.stagedBy !== retryId;
+  let leftSince = saved?.leftSince;
+  let snapshot = raw;
   let unsaved = false;
-  let pending = 0;
+  let waiting = 0;
   function current() {
     return !replaced && (snapshot === undefined || readCart(storage, key) === snapshot);
   }
@@ -187,50 +206,128 @@ export function openWorkingCart(storage: CartStorage, scope: PortalScope, items:
   // never while waiting for an order response.
   function change<T>(write: () => T, conflict: () => void) {
     function commit() {
-      pending--;
+      waiting--;
       if (current()) return write();
       conflict();
     }
-    pending++;
+    waiting++;
     return snapshot !== undefined && globalThis.navigator?.locks
       ? navigator.locks.request(key, commit)
       : commit();
   }
+  function write(cart: KeptCart & Pick<WorkingCart, "stagedBy" | "pending">) {
+    const written = snapshot === undefined ? undefined : saveWorkingCart(storage, scope, { ...cart, leftSince });
+    unsaved = written === undefined;
+    if (!unsaved) snapshot = written;
+  }
+  function clear() {
+    if (snapshot !== undefined && clearWorkingCart(storage, scope) === null) snapshot = null;
+  }
+  /** Keeps the cart as it now is. The rest of a split draft is not kept once it is empty, or it would hide the buyer's own cart. */
+  function save(cart: KeptCart) {
+    if (leftSince && !holdsBeer(cart.lines.map(line => line.qty))) clear();
+    else write(cart);
+  }
   return {
-    key, working: opened.working, current, change,
-    get unsaved() { return unsaved || pending > 0; },
-    save(cart: Parameters<typeof saveWorkingCart>[2], catalog: Parameters<typeof saveWorkingCart>[3]) {
-      const raw = snapshot === undefined ? undefined : saveWorkingCart(storage, scope, cart, catalog);
-      unsaved = raw === undefined;
-      if (!unsaved) snapshot = raw;
+    key, draft: scope.draft, working, current, change, save,
+    /** The opened cart is what an already placed draft has left to order. */
+    left: leftSince !== undefined,
+    /** A split draft's order that another tab sent and that has no answer yet: this tab may only repeat it. A tab that sent
+     *  its own (`retryId`) already holds it. */
+    pending: retryId ? undefined : saved?.pending,
+    get unsaved() { return unsaved || waiting > 0; },
+    /** Just before a request is sent: keeps only what it does not order, so no beer is lost and none that may be ordered is offered again. */
+    stage(request: PortalAttempt, cart: KeptCart) {
+      const rest = unsentCart(cart, request);
+      const splits = rest.lines.length > 0;
+      const stagedBy = request.requestId;
+      if (!scope.draft) return splits ? write({ ...rest, stagedBy }) : clear();
+      // Saving orders nothing, and a draft that becomes one order still holds its beer: that cart stays whole until the answer.
+      if (request.purpose === "draft" || (!leftSince && !splits)) return write({ ...cart, stagedBy });
+      leftSince ??= Date.now();
+      write({ ...rest, stagedBy, pending: request });
+      // Storage is full: the older copy still offers the beer now being ordered.
+      if (unsaved) clear();
     },
-    clear() {
-      if (snapshot !== undefined && clearWorkingCart(storage, scope) === null) snapshot = null;
+    /** A draft's request went through: only `rest` is left of its cart. */
+    settle(rest: KeptCart) {
+      leftSince ??= Date.now();
+      save(rest);
+    },
+    /** A refused request ordered nothing, so its whole cart is kept again. When it was the draft's own request, that draft is still a draft. */
+    refuse(request: PortalAttempt, cart: KeptCart) {
+      if ("orderId" in request.input && request.input.orderId) leftSince = undefined;
+      save(cart);
     },
   };
 }
 
-/** The saved cart for this scope, or null when none, expired, unreadable or made on another version of the draft.
+type BrowserStorage = () => Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
+/** The drafts with beer left to order in this browser, the first one set aside first. Expired carts of any draft are removed on the way. */
+function draftsLeft(browser: BrowserStorage, scope: PortalScope, now: number) {
+  const prefix = `${workingCartKey(scope)}:`;
+  try {
+    const store = browser();
+    const keys = Array.from({ length: store.length }, (_, index) => store.key(index)!).filter(key => key.startsWith(prefix));
+    return keys.flatMap(key => {
+      const saved = decodeWorkingCart(store.getItem(key), now);
+      if (!saved) store.removeItem(key);
+      return saved?.leftSince ? [{ draft: { id: key.slice(prefix.length), version: saved.draftVersion }, since: saved.leftSince }] : [];
+    }).sort((a, b) => a.since - b.since).map(({ draft }) => draft);
+  } catch { return []; }
+}
+
+/** Before #2871 one tab kept the rest of its last split order in tab storage. Moves it to the browser, where Order now looks for it.
+ *  The key comes from the cart, so a duplicated tab moves the same one. */
+function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: PortalScope) {
+  const raw = readCart(tab, workingCartKey(scope));
+  if (!raw) return;
+  try {
+    const saved = workingCartSchema.parse(JSON.parse(raw));
+    browser().setItem(workingCartKey({ ...scope, draft: { id: `tab-${saved.savedAt}` } }), JSON.stringify({ ...saved, leftSince: saved.savedAt }));
+    clearWorkingCart(tab, scope);
+  } catch { /* It stays in the tab. If the browser had no room, the next visit tries again. */ }
+}
+
+/** The kept cart a page opens. In turn: the one its unanswered request came from, the opened draft's, the oldest unsent rest
+ *  of a split draft, the buyer's new cart. `gone` names the beer of rests that nothing can be ordered from now; they stay
+ *  kept, in case that beer is sold again. */
+export function openPortalCart(
+  { tab, browser }: { tab: CartStorage; browser: BrowserStorage }, scope: PortalScope,
+  { attempt, draft }: { attempt: PortalAttempt | null; draft?: { id: string; version: string } },
+  items: WorkingItem[], shipTos: WorkingShipTo[], now = Date.now(),
+) {
+  const open = (from?: CartScope["draft"]) => openWorkingCart(browser, { ...scope, draft: from }, items, shipTos, now, attempt?.requestId);
+  // An attempt an earlier version stored does not say which cart it came from, so none is touched.
+  if (attempt) return { cart: attempt.cart ? open(attempt.cart.draft) : null, gone: [] };
+  if (draft) return { cart: open(draft), gone: [] };
+  adoptTabCart(tab, browser, scope);
+  const gone: string[] = [];
+  for (const from of draftsLeft(browser, scope, now)) {
+    const cart = open(from);
+    if (cart.pending || holdsBeer(Object.values(cart.working?.qty ?? {}))) return { cart, gone };
+    gone.push(...cart.working?.removed ?? []);
+  }
+  return { cart: open(), gone };
+}
+
+/** The saved cart for this scope: null when there is none, or it is expired, unreadable or made on another version of the draft.
  *  Packages no longer in the catalog are dropped and named in `removed`; a
  *  ship-to that no longer exists falls back to the account default.
  *  `releasesClosed` names the ordered lines whose release is no longer offered:
  *  those lines drop it, as a draft's do (reconcilePortalOrder), and then order
  *  from what the catalog offers now. A line with no quantity orders nothing, so
  *  it drops the release without being named. */
-export function restoreWorkingCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number) {
-  return readSavedCart(storage, scope, items, shipTos, now).working;
-}
-
 function readSavedCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number) {
   const key = workingCartKey(scope);
   const raw = readCart(storage, key);
   const saved = decodeWorkingCart(raw, now);
   if (!saved && raw != null && readCart(storage, key) === raw) {
-    return { working: null, raw: clearWorkingCart(storage, scope) };
+    return { working: null, saved, raw: clearWorkingCart(storage, scope) };
   }
   // Browser Back can show an older draft, so what is kept for the newer one stays.
-  if (!saved || saved.draftVersion !== scope.draft?.version) return { working: null, raw };
-  return { working: fitWorkingCart(saved, items, shipTos), raw };
+  if (!saved || (!saved.leftSince && saved.draftVersion !== scope.draft?.version)) return { working: null, saved, raw };
+  return { working: fitWorkingCart(saved, items, shipTos), saved, raw };
 }
 
 /** The saved cart as it was written, or null when it is missing, unreadable or expired. */
@@ -242,8 +339,8 @@ function decodeWorkingCart(raw: string | null | undefined, now: number) {
   return !saved || now - saved.savedAt > WORKING_CART_TTL_MS ? null : saved;
 }
 
-/** A saved cart fitted to what can be ordered now. */
-function fitWorkingCart(saved: z.infer<typeof workingCartSchema>, items: WorkingItem[], shipTos: WorkingShipTo[]) {
+/** A kept cart fitted to what can be ordered now. */
+export function fitWorkingCart(saved: KeptCart, items: WorkingItem[], shipTos: WorkingShipTo[]) {
   const available = new Set(items.map(i => i.skuId));
   const kept = saved.lines.filter(l => available.has(l.skuId));
   const closed = kept.filter(l => l.offer && !items.find(i => i.skuId === l.skuId)?.releases?.some(r => r.releaseId === l.offer));
@@ -252,7 +349,6 @@ function fitWorkingCart(saved: z.infer<typeof workingCartSchema>, items: Working
     qty: Object.fromEntries(kept.map(l => [l.skuId, l.qty])),
     offers: Object.fromEntries(kept.flatMap(l => l.offer && !closed.includes(l) ? [[l.skuId, l.offer]] : [])),
     shipWith: saved.shipWith ?? {},
-    stagedBy: saved.stagedBy,
     removed: saved.lines.filter(l => !available.has(l.skuId)).map(l => l.name),
     releasesClosed: closed.filter(l => Number(l.qty) > 0).map(l => l.name),
   };
@@ -265,12 +361,6 @@ export function cartLines(qty: Record<string, string>) {
     if (value > 0) lines.push({ skuId, qty: value });
   }
   return lines;
-}
-/** The quantities one order did not send: what stays in the cart once it is placed. Entries without a
- *  positive quantity are dropped, so an empty result means nothing is left to order. */
-export function unsentQty(qty: Record<string, string>, sent: { skuId: string }[]): Record<string, string> {
-  const gone = new Set(sent.map(line => line.skuId));
-  return Object.fromEntries(Object.entries(qty).filter(([skuId, raw]) => !gone.has(skuId) && Number(raw) > 0));
 }
 export type PortalSavedOrder = {
   order: { id: string; order_no: number | null; status: string; ship_to_id: string | null; po_number: string | null; note: string | null; requested_ship_date: string | null };
