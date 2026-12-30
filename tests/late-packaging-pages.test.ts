@@ -36,6 +36,7 @@ import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { RunClosedView } from "@/components/mgr/views/run-closed";
 import { LatePackaging } from "@/app/(app)/packaging/late-packaging";
 import { E } from "@/components/mgr/e";
+import { MaterialCorrection } from "@/app/(app)/packaging/[id]/material-correction";
 
 const id = "11111111-1111-4111-8111-111111111111";
 beforeEach(() => { state.roles = ["admin"]; state.answers = {}; });
@@ -69,10 +70,10 @@ it("asks for the counts before the batch is completed only while a tank's packag
   help.mockRestore();
 });
 
-const closedRun = (counts_correctable: boolean) => ({
+const closedRun = (counts_correctable: boolean, materials_correctable = counts_correctable) => ({
   run: { id, run_no: 7, brand_name: "Pils", occupancy_id: "stay", planned_on: "2026-12-01", cancelled_at: null, started_at: "2026-12-01T00:00:00Z", closed_at: "2026-12-02T00:00:00Z", bbl_drawn: 1 },
   outputs: [{ id: "output", sku_id: "sku", sku_name: "Pils case", qty_planned: 10, qty_actual: 8, whole: false, bbl_per_unit: 0.1, bbl: 0.8 }],
-  lot: null, counts_correctable, finished_bin: { location_id: "wh", bin_id: "cold" },
+  lot: null, counts_correctable, materials_correctable, finished_bin: { location_id: "wh", bin_id: "cold" },
 });
 const corrections = (page: ReactNode) => elements(page).filter(element => element.type === CountCorrection).map(element => element.props);
 
@@ -104,6 +105,22 @@ it.each(["admin", "brewer", "warehouse"])("keeps count history visible to %s aft
 it("does not offer Correct counts on a closed run whose counts can never be corrected", async () => {
   state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] }, get_packaging_output_corrections: { corrections: [] } };
   expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([]);
+});
+
+it("offers Correct material actuals only where the materials can be corrected, and always shows their history", async () => {
+  const record = { id: "record", corrects_id: null, actuals: [{ material_name: "Lid", used: 8 }], planned: [{ materialId: "lid" }] };
+  const read = vi.fn(() => ({ revision: "r", planned: [], sources: [] }));
+  for (const correctable of [true, false]) {
+    read.mockClear();
+    state.answers = {
+      get_packaging_run: closedRun(false, correctable), get_packaging_tanks: { occupancies: [], planned: [] },
+      get_packaging_material_record: { records: [record] }, get_packaging_close_plan: read, get_packaging_output_corrections: { corrections: [] },
+    };
+    const page = elements(await RunPage({ params: Promise.resolve({ id }) }));
+    expect(page.filter(element => element.type === MaterialCorrection)).toHaveLength(correctable ? 1 : 0);
+    expect(read).toHaveBeenCalledTimes(correctable ? 1 : 0);
+    expect(page.find(element => element.type === RunClosedView)?.props.model).toMatchObject({ records: [record] });
+  }
 });
 
 function openBatch(batch: object, occupancy: object | null, tanks: object[] = []) {

@@ -16,6 +16,8 @@ export function TransferDetailView({
       {E.fld("From", model.from)}
       {E.fld("To", model.to)}
       {E.fld("Status", model.status)}
+      {E.fld("Created", model.created)}
+      {model.receivedOn && E.fld("Received", model.receivedOn)}
       {model.note ? E.fld("Note", model.note) : null}
       {model.cancelReason ? E.fld("Cancel reason", model.cancelReason) : null}
       {model.lines.map((line) => (
