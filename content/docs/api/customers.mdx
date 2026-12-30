@@ -20,7 +20,8 @@ Portal orders ship from one warehouse per brewery. Portal ordering fails until
 
 `invite_customer_user` follows the
 [invitation rules](/docs/api/team#invitations). It conflicts only when the account already belongs to
-the customer or an invitation for the email is already open.
+the customer, when this customer already has an open invitation for the email, or while another invitation is
+still creating the person's account. One account can hold open invitations to several customers.
 
 `list_customer_invitations` returns a customer's open buyer invitations, expired
 ones included: `{ userId, inviteId, email, sentAt, expired }`. Exactly one id is

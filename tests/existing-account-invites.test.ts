@@ -38,6 +38,57 @@ describe("existing account invitation consent", () => {
     expect((await membership()).data).toHaveLength(1);
   });
 
+  describe("one person, several invitations (#2742)", () => {
+    const setup = async () => {
+      const inviter = await makeStaffCtx((await makeBrewery()).id);
+      const recipient = await makeStaff((await makeBrewery()).id);
+      const [first, second] = [await seedCustomer(inviter.breweryId, { name: "Willow Room" }), await seedCustomer(inviter.breweryId, { name: "Second House" })];
+      const ctx: PreTenantCtx = { db: await asUser(recipient.email), userId: recipient.id, breweryId: null, roles: [] };
+      const buyer = (customerId: string) => runCommand("invite_customer_user", { email: recipient.email, customerId }, inviter) as Promise<{ inviteId: string; state: string }>;
+      const staff = () => runCommand("invite_staff", { email: recipient.email, role: "sales" }, inviter) as Promise<{ inviteId: string }>;
+      return { inviter, recipient, first, second, ctx, buyer, staff };
+    };
+    const OPEN_HERE = "This person already has an open invitation here. Resend or cancel it instead.";
+
+    it("waits at several customers and on the staff at once, and each is accepted on its own", async () => {
+      const { inviter, recipient, first, second, ctx, buyer, staff } = await setup();
+      const invites = [await buyer(first.customerId), await buyer(second.customerId), await staff()];
+      const pending = await runCommand("list_my_invitations", {}, ctx) as { id: string }[];
+      expect(pending.map(row => row.id)).toEqual(invites.map(invite => invite.inviteId));
+      for (const { inviteId } of invites) await runCommand("accept_account_invitation", { inviteId }, ctx);
+      const customers = await admin.from("customer_users").select("customer_id").eq("user_id", recipient.id);
+      expect(customers.data?.map(row => row.customer_id).toSorted()).toEqual([first.customerId, second.customerId].toSorted());
+      expect((await admin.from("brewery_users").select("roles").eq("user_id", recipient.id).eq("brewery_id", inviter.breweryId)).data).toEqual([{ roles: ["sales"] }]);
+    });
+
+    it("refuses a second open invitation to the same customer or to the staff, and says where it is", async () => {
+      const { first, buyer, staff } = await setup();
+      await buyer(first.customerId);
+      await expect(buyer(first.customerId)).rejects.toThrow(OPEN_HERE);
+      await staff();
+      await expect(staff()).rejects.toThrow(OPEN_HERE);
+    });
+
+    it("replaces only the same target's expired invitation", async () => {
+      const { inviter, first, second, buyer } = await setup();
+      const expired = [await buyer(first.customerId), await buyer(second.customerId)];
+      sql(`update private.invite_requests set consent_expires_at = now() where id in ('${expired.map(invite => invite.inviteId).join("','")}')`);
+      const renewed = await buyer(first.customerId);
+      const listed = async (customerId: string) => (await runCommand("list_customer_invitations", { customerId }, inviter) as { inviteId: string; expired: boolean }[]).map(row => [row.inviteId, row.expired]);
+      expect(await listed(first.customerId)).toEqual([[renewed.inviteId, false]]);
+      expect(await listed(second.customerId)).toEqual([[expired[1].inviteId, true]]);
+    });
+
+    it("still refuses every target while the person's first invitation is unfinished", async () => {
+      const { inviter, recipient, first, second, buyer } = await setup();
+      const { inviteId } = await buyer(first.customerId);
+      // Auth has made the account, and the membership was interrupted.
+      sql(`update private.invite_requests set state = 'pending_membership', consent_expires_at = null where id = '${inviteId}'`);
+      await expect(buyer(second.customerId)).rejects.toThrow("invitation already requested");
+      await expect(runCommand("invite_staff", { email: recipient.email, role: "sales" }, inviter)).rejects.toThrow("invitation already requested");
+    });
+  });
+
   it("rejects wrong identity and expired invitations", async () => {
     const inviter = await makeStaffCtx((await makeBrewery()).id);
     const recipient = await makeStaff((await makeBrewery()).id);
