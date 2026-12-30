@@ -7,7 +7,7 @@ import type * as CommandClient from "@/lib/commands/client";
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
 const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
-const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), replace: vi.fn(), toast: vi.fn() }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
@@ -85,6 +85,15 @@ function find(node: ReactNode, predicate: (props: Record<string, unknown>) => bo
   }
 }
 
+const says = (node: ReactNode, text: string) => Boolean(find(node, p => typeof p.children === "string" && p.children.startsWith(text)));
+
+/** Waits until nothing is on its way: the cart is neither fetching a quote nor sending an order or draft. */
+const settled = (input = props) => vi.waitFor(() => {
+  const { tree, shop } = render(input);
+  expect(shop.props.preparing).toBe(false);
+  expect(says(tree, "Sending your request")).toBe(false);
+});
+
 async function retry(input = props) {
   const button = find(render(input).tree, p => p.children === "Retry order request")!;
   await (button.props.onClick as () => Promise<void>)();
@@ -99,7 +108,7 @@ async function place(input = props) {
 
 beforeEach(() => {
   hooks.cursor = 0; hooks.values = []; hooks.effects = [];
-  transport.send.mockReset(); transport.push.mockReset(); transport.replace.mockReset(); transport.toast.mockReset();
+  transport.send.mockReset(); transport.push.mockReset(); transport.replace.mockReset(); transport.refresh.mockReset(); transport.toast.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
@@ -201,7 +210,7 @@ describe("shared working cart", () => {
       return quote({ lines: [fields.lines[0]] });
     });
     render(input).shop.props.controls!.review!();
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     expect(render(input).dialog.props.open).toBe(false);
     render(input).shop.props.controls!.po!("PO-late");
     render(input);
@@ -216,7 +225,7 @@ describe("shared working cart", () => {
     const footer = find(render(input).tree, p => typeof p.onPlace === "function")!;
     otherTab("7");
     (footer.props.onPlace as () => void)();
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     expect(render(input).dialog.props.open).toBe(false);
     expect(transport.send).toHaveBeenCalledTimes(1);
     expect(working()?.qty).toEqual({ [stockId]: "7" });
@@ -229,7 +238,7 @@ describe("shared working cart", () => {
       throw new CommandResponseError("Offer changed", 409, "quote_changed");
     });
     render(input).shop.props.controls!.saveDraft!();
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     expect(working()?.qty).toEqual({ [stockId]: "7" });
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     expect(render(input).shop.props.locked).toBe(true);
@@ -243,7 +252,7 @@ describe("shared working cart", () => {
       return { order_id: orderId };
     });
     await place(input);
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     expect(transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")).toHaveLength(1);
     expect(working()?.qty).toEqual({ [stockId]: "7" });
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
@@ -254,7 +263,7 @@ describe("shared working cart", () => {
     otherTab("2");
     transport.send.mockRejectedValueOnce(new Error("response lost"));
     render(input).shop.props.controls!.saveDraft!();
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     otherTab("7");
     transport.send.mockResolvedValueOnce({ order_id: orderId });
     await retry(input);
@@ -269,6 +278,50 @@ describe("shared working cart", () => {
     render(input).shop.props.controls!.review!();
     await vi.waitFor(() => expect(render(input).dialog.props.open).toBe(true));
     expect(transport.send.mock.calls[0][2].lines).toEqual([{ skuId: stockId, qty: 7 }]);
+  });
+});
+
+describe("what the page says while a request is on its way (#2823)", () => {
+  const input = { ...props, initial: undefined };
+  const warning = "Your last request may have gone through";
+  const retryButton = () => find(render(input).tree, p => p.children === "Retry order request");
+  beforeEach(() => saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2" } }, items));
+
+  it.each(["submit", "draft"] as const)("does not warn about a lost answer until the first %s has lost it", async purpose => {
+    let lose = () => {};
+    transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) =>
+      name === "portal_quote_order" ? quote(payload) : new Promise((_, reject) => { lose = () => reject(new Error("response lost")); }));
+    if (purpose === "submit") await place(input);
+    else render(input).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(session.getItem(portalAttemptKey(scope))).not.toBeNull());
+    const sending = render(input);
+    expect(says(sending.tree, "Sending your request")).toBe(true);
+    expect(says(sending.tree, warning)).toBe(false);
+    expect(retryButton()).toBeUndefined();
+    // Every field is locked, but no review is being prepared.
+    expect(sending.shop.props).toMatchObject({ locked: true, disabled: true, preparing: false });
+    lose();
+    await settled(input);
+    expect(says(render(input).tree, warning)).toBe(true);
+    expect(retryButton()).toBeDefined();
+    // The same after a reload; a retry says that it is being sent, and only offers itself again when it gets no answer either.
+    hooks.values = [];
+    expect(says(render(input).tree, warning)).toBe(true);
+    const retried = retry(input);
+    expect(says(render(input).tree, "Sending your request")).toBe(true);
+    expect(retryButton()).toBeUndefined();
+    lose();
+    await retried;
+    expect(retryButton()).toBeDefined();
+  });
+
+  it("says a review is being prepared only while its prices are fetched", async () => {
+    transport.send.mockImplementation(async (_brewery: string, _name: string, payload: Parameters<typeof quote>[0]) => quote(payload));
+    render(input).shop.props.controls!.review!();
+    expect(render(input).shop.props.preparing).toBe(true);
+    expect(says(render(input).tree, "Sending your request")).toBe(false);
+    await settled(input);
+    expect(render(input).dialog.props.open).toBe(true);
   });
 });
 
@@ -406,7 +459,6 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
       find(reload(input).tree, p => { if (typeof p.ref === "function") found.push(p.children as ReactNode); return false; });
       return found;
     };
-    const says = (node: ReactNode, text: string) => Boolean(find(node, p => typeof p.children === "string" && p.children.startsWith(text)));
     const gone = { removed: ["Old lager"] };
     const skipped = { lines: [{ skuId: stockId, qty: 2.5 }] };
     const after = (part: object) => wrappers({ ...reorder, reorder: { ...reorder.reorder, ...part } });
@@ -630,7 +682,7 @@ describe("portal cart draft retry", () => {
     transport.send.mockRejectedValueOnce(new Error("response lost"));
     render(input).shop.props.controls!.saveDraft!();
     await vi.waitFor(() => expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.purpose).toBe("draft"));
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     const first = transport.send.mock.calls[0];
     if (reload) hooks.values = [];
     transport.send.mockResolvedValueOnce({ order_id: orderId });
@@ -660,7 +712,7 @@ describe("portal later split request recovery", () => {
       return { order_id: orderId };
     });
     await place(input);
-    await vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
+    await settled(input);
     const pending = transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote")[1];
     expect(render(input).shop.props.quantities).toEqual({ [laterId]: "3", ...(third ? { [lastId]: "4" } : {}) });
     expect(restoreWorkingCart(() => draft ? session : local, scope, catalog, shipTos, Date.now())?.qty ?? {}).toEqual(third ? { [lastId]: "4" } : {});
@@ -731,7 +783,7 @@ describe("portal cart split draft recovery", () => {
       return send(...args);
     });
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     expect(beforeTransport).toMatchObject({
       cart: { qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } },
       attempt: { fields: { lines: [fields.lines[0]] } },
@@ -742,7 +794,7 @@ describe("portal cart split draft recovery", () => {
   it.each([false, true])("retries only the uncertain first order and keeps the unsent cart (reload: %s)", async reload => {
     submitWithLostResponse();
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     const first = transport.send.mock.calls.find(call => call[1] === "portal_submit_quote")!;
     if (reload) hooks.values = [];
     transport.send.mockResolvedValueOnce({ order_id: orderId });
@@ -762,7 +814,7 @@ describe("portal cart split draft recovery", () => {
   it("keeps the exact request and remaining cart when a retry refuses an earlier uncertain submission", async () => {
     submitWithLostResponse();
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     const first = transport.send.mock.calls.find(call => call[1] === "portal_submit_quote")!;
     transport.send.mockRejectedValueOnce(new CommandResponseError("Rate limited", 429, "rate_limited"));
     await retry();
@@ -781,7 +833,7 @@ describe("portal cart split draft recovery", () => {
       throw new CommandResponseError("Offer changed", 409, "quote_changed");
     });
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     expect(working(session)).toBeNull();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     expect(render().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
@@ -835,7 +887,7 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
   it("drops the request and the staged rest of a split draft, and shows the buyer's own cart again", async () => {
     submitWithLostResponse();
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     expect(working(session)?.qty).toEqual({ [laterId]: "3" });
     expect(locked()).toBe(true);
     openDiscarded();
@@ -847,7 +899,7 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
   it("clears this tab only: the cart it shares with other tabs stays as another tab last left it", async () => {
     submitWithLostResponse();
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "7" } }, items);
     const writes = [vi.spyOn(local, "setItem"), vi.spyOn(local, "removeItem")];
     openDiscarded();
@@ -859,7 +911,7 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
   it("drops an unanswered save", async () => {
     transport.send.mockRejectedValueOnce(new Error("response lost"));
     render().shop.props.controls!.saveDraft!();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     expect(locked()).toBe(true);
     openDiscarded();
     expect(locked()).toBe(false);
@@ -869,7 +921,7 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
   it("leaves another order's request and its staged rest alone", async () => {
     submitWithLostResponse();
     await place();
-    await vi.waitFor(() => expect(render().shop.props.preparing).toBe(false));
+    await settled();
     const kept = [portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key));
     openDiscarded("00000000-0000-4000-8000-000000000012");
     expect([portalAttemptKey(scope), workingCartKey(scope)].map(key => session.getItem(key))).toEqual(kept);
@@ -882,7 +934,7 @@ describe("a draft discarded while its request has no answer (#2533)", () => {
     const oneDate = { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [{ skuId: stockId, qty: 2 }] } } };
     submitWithLostResponse();
     await place(oneDate);
-    await vi.waitFor(() => expect(render(oneDate).shop.props.preparing).toBe(false));
+    await settled(oneDate);
     openDiscarded();
     expect(session.getItem(portalAttemptKey(scope))).toBeNull();
     expect(reload(newCart).shop.props).toMatchObject({ locked: false, quantities: { [laterId]: "3" } });
