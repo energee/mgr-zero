@@ -31,6 +31,7 @@ type Bin = { id: string; location_id: string; name: string };
 
 const RESTORED = "Restored what you had entered. Check it before you receive.";
 const CHANGED = "This order changed since you counted, so the page starts over.";
+const OVER = "This order is no longer waiting for goods, so what you had entered was dropped.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before receiving.";
 
@@ -81,17 +82,18 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     function restore() {
       try {
         const draft = readReceiveDraft(sessionStorage.getItem(key), basis, places);
-        if (draft === "changed") {
+        if (draft === "changed" || (draft && !kept)) {
           sessionStorage.removeItem(key);
-          setNotice(CHANGED);
+          setNotice(kept ? CHANGED : OVER);
         } else if (draft) {
           setEntries(draft);
           setNotice(RESTORED);
         }
-      } catch { setNotice(NOT_RESTORED); }
+      } catch { if (kept) setNotice(NOT_RESTORED); }
     }
-    if (kept && checked) restore();
-  }, [key, basis, places, kept, checked]);
+    // A correction is another form on the same order, so it leaves a kept receipt alone.
+    if (!correcting && checked) restore();
+  }, [key, basis, places, kept, correcting, checked]);
   function change(patch: Partial<ReceiveEntries>) {
     const next = { ...entries, ...patch };
     setEntries(next);

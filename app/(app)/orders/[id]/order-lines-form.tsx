@@ -124,6 +124,7 @@ type FormProps = {
 const RESTORED = "Restored your unsaved line changes.";
 const NOT_KEPT = "These changes could not be kept in this tab. They are lost if you leave the order before saving.";
 const CHANGED = "This order's lines changed since you edited them, so your unsaved changes were not restored.";
+const OVER = "This order's lines can no longer be changed, so your unsaved line changes were dropped.";
 const UNREADABLE = "Your unsaved line changes could not be read. Enter them again.";
 
 /** One edit of the saved lines, kept in this tab as it changes; OrderLinesForm remounts it after each save. */
@@ -151,16 +152,17 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
     function restore() {
       try {
         const kept = readLinesDraft(sessionStorage.getItem(key), basis);
-        if (kept === "saved" || kept === "changed") {
-          sessionStorage.removeItem(key);
-          if (kept === "changed") setNotice(CHANGED);
-        } else if (kept) {
+        if (kept === null) return;
+        if (editable && typeof kept === "object") {
           setEdits(kept);
           setNotice(RESTORED);
+          return;
         }
-      } catch { setNotice(UNREADABLE); }
+        sessionStorage.removeItem(key);
+        if (kept !== "saved") setNotice(editable ? CHANGED : OVER);
+      } catch { if (editable) setNotice(UNREADABLE); }
     }
-    if (editable && checked) restore();
+    if (checked) restore();
   }, [key, basis, editable, checked, setEdits]);
   const pickupAction = useCommandAction();
   // Held here and flipped on success: busy clears before the save's refresh
@@ -196,6 +198,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
 /** Holds the last save's ATP warnings across the remount a save causes, so they show on the refreshed order. */
 export function OrderLinesForm(props: FormProps) {
   const [warnings, setWarnings] = useState<AtpWarning[]>([]);
-  return <OrderLinesEditor key={props.lines.map((l) => `${l.id}:${l.qty_ordered}`).join()} {...props}
+  // Also remounted once the lines can no longer be changed, so changes on screen go with the kept ones.
+  return <OrderLinesEditor key={[props.editable, ...props.lines.map((l) => `${l.id}:${l.qty_ordered}`)].join()} {...props}
     warnings={warnings} onSaved={(data) => setWarnings(atpWarnings(data))} />;
 }

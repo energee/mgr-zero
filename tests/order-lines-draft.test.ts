@@ -151,10 +151,14 @@ it("says so when a change cannot be read or kept", () => {
   expect(render().bar).toContain("could not be kept in this tab");
 });
 
-it("restores nothing where the lines cannot be edited", () => {
+it("drops the changes, and says so once, when the lines can no longer be changed", () => {
   visit().view.onQuantity!("ipa", "60");
   const shipped = visit(lines, false);
-  expect(shipped.bar).toBeUndefined();
+  expect(shipped.bar).toContain("can no longer be changed, so your unsaved line changes were dropped");
+  expect(shipped.edit).toBeUndefined();
+  // Dropped for good, so the next visit has nothing to check or say.
+  expect(kept()).toEqual([]);
+  expect(visit(lines, false).bar).toBeUndefined();
   expect(shipped.view.quantities).toEqual({ ipa: "500", stout: "12" });
 });
 
@@ -181,4 +185,15 @@ it("restores nothing over a copy of the order that is not checked yet, and leave
   expect(order.bar).toBeUndefined();
   expect(order.view.quantities).toMatchObject({ ipa: "500" });
   expect(kept()).toEqual(["mgr:order-lines:actor:brewery:order"]);
+});
+
+it("says nothing when an order that can no longer be changed already holds the changes", () => {
+  visit().view.onQuantity!("ipa", "60");
+  expect(visit([{ ...lines[0], qty_ordered: 60 }, lines[1]], false).bar).toBeUndefined();
+  expect(kept()).toEqual([]);
+});
+
+it("asks nobody to enter changes again on an order that can no longer be changed when storage is blocked", () => {
+  vi.stubGlobal("sessionStorage", { getItem() { throw new Error("blocked"); } });
+  expect(visit(lines, false).bar).toBeUndefined();
 });

@@ -164,3 +164,16 @@ it("restores nothing over a copy of the page that is not checked yet, and leaves
   expect(view.said).toBe("");
   expect([...tab.keys()]).toEqual([key]);
 });
+
+it.each(["received", "cancelled"])("drops them and says so once the order is %s", state => {
+  enter();
+  const over = { ...page, model: { ...page.model, state } };
+  expect(load(over).said).toContain("no longer waiting for goods, so what you had entered was dropped");
+  expect(tab.size).toBe(0);
+  expect(load(over).said).toBe("");
+});
+
+it("asks nobody to enter a count again on a received order when storage is blocked", () => {
+  vi.stubGlobal("sessionStorage", { getItem() { throw new Error("blocked"); } });
+  expect(load({ ...page, model: { ...page.model, state: "received" } }).said).toBe("");
+});
