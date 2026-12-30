@@ -364,6 +364,12 @@ describe("Record payment from the register (#1506)", () => {
     expect(page).toMatch(/<RecordPaymentForm invoiceId=\{row\.id\} balanceCents=\{row\.paymentBalanceCents!\}/);
   });
 
+  it("the form's title names the invoice, and its customer when it opens from the register (#2725)", () => {
+    expect(readFileSync("app/(app)/invoices/[id]/payment-form.tsx", "utf8")).toContain("title={`Record payment · ${invoiceLabel}`}");
+    expect(readFileSync("app/(app)/invoices/page.tsx", "utf8")).toContain("invoiceLabel={`${row.document.number} · ${row.customer}`}");
+    expect(readFileSync("app/(app)/invoices/[id]/page.tsx", "utf8")).toMatch(/<RecordPaymentForm [^>]*invoiceLabel=\{model\.title\}/);
+  });
+
   it("Record payment starts with the balance due (#1506)", () => {
     expect(readFileSync("app/(app)/invoices/[id]/payment-form.tsx", "utf8")).toMatch(/amount: dollarsInput\(balanceCents\)/);
   });

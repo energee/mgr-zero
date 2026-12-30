@@ -1,5 +1,5 @@
 // tests/row-action-names.test.ts — a list's row buttons each say which row they
-// act on (#2727). The words on screen stay the bare verb; the row's name
+// act on (#2727, #2725). The words on screen stay the bare verb; the row's name
 // follows it as hidden text (E.verb). RecordTable draws a desktop and a phone
 // copy of every row, so names are compared as a set.
 import { createElement, type ReactElement } from "react";
@@ -21,6 +21,7 @@ import { TapBoardView } from "@/components/mgr/views/tap-board";
 import { TransfersView } from "@/components/mgr/views/transfers";
 import { ColaReview } from "@/app/(app)/catalog/cola-review";
 import { ReleaseForm } from "@/app/(app)/catalog/release-form";
+import { RecordPaymentForm } from "@/app/(app)/invoices/[id]/payment-form";
 import { CountForm } from "@/app/(app)/materials/count-form";
 import type { FinishedGoodsRowView } from "@/lib/mgr/finished-goods-view";
 import type { OrdersListRowView } from "@/lib/mgr/orders-list-view";
@@ -92,10 +93,11 @@ describe("row actions name their row", () => {
     expect(names(view, "Swap", "Kick")).toEqual(["Swap Tap 1 · Cider", "Kick Tap 1 · Cider", "Swap Porter", "Kick Porter"]);
   });
 
-  it("the forms a row opens: Count, Find COLA, and Release for ordering", () => {
+  it("the forms a row opens: Count, Find COLA, Release for ordering and Record payment", () => {
     const [release] = batchReleaseForms([{ batch_id: "b", batch_no: 7, sku_id: "s", planned_bbl: 10, wholesale_bbl: null, needed_by: "2026-12-30", skus: { name: "Case", brands: { name: "Pils" } } }]);
     expect(names(createElement(CountForm, { materials: [{ id: "m", name: "Pale Malt", uom: "lb" }], locations: [], bins: [], onHand: [] }), "Count")).toEqual(["Count Pale Malt"]);
     expect(names(createElement(ColaReview, { brands: [{ id: "b", name: "Pils", alias: null, colas: [] }], single: true }), "Find")).toEqual(["Find COLA Pils"]);
     expect(names(createElement(ReleaseForm, { title: `Release for ordering · ${release.title}`, forms: [release] }), "Release")).toEqual([`Release for ordering · ${release.title}`]);
+    expect(names(createElement(RecordPaymentForm, { invoiceId: "i", invoiceLabel: "INV-1042 · Al’s Bar", balanceCents: 100, today: "2026-12-29", quickbooksConnected: false }), "Record")).toEqual(["Record payment INV-1042 · Al’s Bar"]);
   });
 });
