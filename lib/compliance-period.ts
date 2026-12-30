@@ -54,6 +54,16 @@ export const cadenceOf = (key: string): Cadence => (key.includes("Q") ? "quarter
 /** A period can be filed only once it is over in the brewery's calendar (#429). */
 export const periodOver = (key: string, today: string) => (periodRange(key)?.periodEnd ?? "") < today;
 
+/** The months of a period that none of these filings touches, once their quarter is over. A month of the
+ *  current quarter is not late for a quarterly filer, and the Monthly tab still lists it. */
+export function unfiledMonths(key: string, filings: { period_start: string; period_end: string }[], today: string): string[] {
+  const s = span(key)!;
+  return Array.from({ length: s.n }, (_, i) => s.m + i)
+    .filter((month) => periodOver(`${s.y}-Q${Math.ceil(month / 3)}`, today))
+    .map((month) => `${s.y}-${pad(month)}`)
+    .filter((month) => !filings.some((filing) => overlapsRange(filing, periodRange(month)!)));
+}
+
 export type PeriodStatus = "Past" | "Current" | "Upcoming";
 
 /** Calendar position in the brewery's day, independent of live figures or a filed snapshot. */

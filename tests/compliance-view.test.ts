@@ -76,8 +76,16 @@ describe("Compliance months", () => {
     expect(row("2026-12", [{ ...quarter, needs_amendment: true }])).toMatchObject({ detail: "Covered by the Q4 2026 filing · Needs amendment", tone: "w" });
     // A year holding filed months, ended or still in progress, asks for nothing either.
     const months = [filed("2026-01-01", "2026-01-31"), filed("2026-02-01", "2026-02-28")];
-    expect(row("2026", months)).toEqual({ key: "2026", title: "2026", detail: "Filed in parts · 2 filings" });
-    expect(row("2026", months.slice(0, 1), "2026-06-15").detail).toBe("Filed in parts · 1 filing");
+    expect(row("2026", months)).toEqual({ key: "2026", title: "2026", detail: "Filed in parts · 2 filings · 10 months not filed", tone: "w" });
+    expect(row("2026", months.slice(0, 1), "2026-06-15").detail).toBe("Filed in parts · 1 filing · 2 months not filed");
+    // A missed month older than the Monthly tab shows only here.
+    const [july, august, september] = [filed("2026-07-01", "2026-07-31"), filed("2026-08-01", "2026-08-31"), filed("2026-09-01", "2026-09-30")];
+    expect(row("2026-Q3", [july, september])).toMatchObject({ detail: "Filed in parts · 2 filings · 1 month not filed", tone: "w" });
+    expect(row("2026-Q3", [july, august, september])).toEqual({ key: "2026-Q3", title: "Q3 2026", detail: "Filed in parts · 3 filings" });
+    // Months of a quarter still in progress are not late for a quarterly filer; the Monthly tab lists them.
+    const quarters = [filed("2026-01-01", "2026-03-31"), filed("2026-04-01", "2026-06-30"), filed("2026-07-01", "2026-09-30")];
+    expect(row("2026", quarters, "2026-12-29").detail).toBe("Filed in parts · 3 filings");
+    expect(row("2026", quarters).detail).toBe("Filed in parts · 3 filings · 3 months not filed");
     // A range that is no calendar period, from before MGR refused them, is named by its dates.
     expect(row("2026-08", [filed("2026-07-01", "2026-12-31")]).detail).toBe("Covered by the Jul 1, 2026 through Dec 31, 2026 filing");
     expect(row("2026-12", []).detail).toBe("Not filed · Ready to review");

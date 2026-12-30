@@ -1,6 +1,6 @@
 // lib/mgr/compliance-months-view.ts — view-model for Compliance months.
 import type { FilingSummary } from "@/lib/commands/compliance";
-import { cadenceOf, filingPeriodLabel, firstPeriodFrom, periodLabel, periodOver, periodRange, type Cadence } from "@/lib/compliance-period";
+import { cadenceOf, filingPeriodLabel, firstPeriodFrom, periodLabel, periodOver, periodRange, unfiledMonths, type Cadence } from "@/lib/compliance-period";
 import { formatDate } from "@/lib/date-format";
 import { bblFixed } from "@/lib/volume";
 import type { EmptyState } from "./empty-state";
@@ -48,13 +48,19 @@ export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string, today: str
   };
 }
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 /** A period with no filing of its own whose days another filing already holds, so it can never be filed (#2739). */
-function settledRow(key: string, overlapping: FilingSummary[]): ComplianceNavView {
+function settledRow(key: string, overlapping: FilingSummary[], today: string): ComplianceNavView {
   const { periodStart, periodEnd } = periodRange(key)!;
   const title = periodLabel(key);
   const covering = overlapping.find((filing) => filing.period_start <= periodStart && filing.period_end >= periodEnd);
-  // Smaller filings may leave days unfiled; those periods' own rows say so.
-  if (!covering) return { key, title, detail: `Filed in parts · ${overlapping.length} filing${overlapping.length === 1 ? "" : "s"}` };
+  if (!covering) {
+    const parts = `Filed in parts · ${count(overlapping.length, "filing")}`;
+    const unfiled = unfiledMonths(key, overlapping, today).length;
+    // The Monthly tab does not list an old unfiled month, so this row may be the only sign of it.
+    return unfiled ? { key, title, detail: `${parts} · ${count(unfiled, "month")} not filed`, tone: "w" } : { key, title, detail: parts };
+  }
   const detail = `Covered by the ${filingPeriodLabel(covering)} filing`;
   return filingState(covering) === "needs_amendment"
     ? { key, title, detail: `${detail} · Needs amendment`, tone: "w" }
@@ -70,7 +76,7 @@ function settledRow(key: string, overlapping: FilingSummary[]): ComplianceNavVie
  *  reads as filed; only its day is unknown. `overlapping` is the filings that
  *  share a day with a period that has none of its own (settledRow). */
 export function periodRow(key: string, filing: FilingSummary | undefined, today: string, timeZone: string, active: boolean, overlapping: FilingSummary[] = []): ComplianceNavView {
-  if (!filing && overlapping.length) return settledRow(key, overlapping);
+  if (!filing && overlapping.length) return settledRow(key, overlapping, today);
   const title = periodLabel(key);
   if (!filing) {
     if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends`, tone: "w" };
