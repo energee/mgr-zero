@@ -42,19 +42,22 @@ async function readMenu(ctx: Ctx, posLocationId: string) {
 
 export default async function MenuPage({ searchParams }: { searchParams: Promise<{ location?: string }> }) {
   const selected = await searchParams, brewery = await getActiveBrewery(), ctx = await buildContext(brewery.id);
+  const operational = hasAnyRole(brewery.roles, ["admin", "warehouse"]);
+  const canChooseChannel = hasAnyRole(brewery.roles, ["admin"]) || (operational && hasAnyRole(brewery.roles, ["pricing_manager"]));
   const [observed, channels, variations] = await Promise.all([
     runCommand("list_pos_locations", {}, ctx) as Promise<ObservedLocation[]>,
-    runCommand("list_sale_channels", {}, ctx) as Promise<Channel[]>,
+    canChooseChannel ? runCommand("list_sale_channels", {}, ctx) as Promise<Channel[]> : [],
     // Not tied to a location or a configured menu: a sale anywhere asks for a decision.
-    runCommand("list_pos_variations", { selling: true }, ctx) as Promise<Variation[]>,
+    operational ? runCommand("list_pos_variations", { selling: true }, ctx) as Promise<Variation[]> : [],
   ]);
   const mapped = observed.filter(row => row.mgrLocationId).map(row => ({ externalLocationId: row.externalLocationId, name: row.name ?? row.externalLocationId, mgrLocationId: row.mgrLocationId }));
   const location = mapped.find(row => row.externalLocationId === selected.location) ?? mapped[0];
   const [snapshot, bins] = location ? await Promise.all([
     readMenu(ctx, location.externalLocationId),
-    runCommand("list_bins", { locationId: location.mgrLocationId }, ctx) as Promise<Bin[]>,
+    operational ? runCommand("list_bins", { locationId: location.mgrLocationId }, ctx) as Promise<Bin[]> : [],
   ]) : [null, [] as Bin[]];
   const model = toPosMenuModel(snapshot, mapped, location?.externalLocationId ?? "");
+  if (location && !snapshot && !canChooseChannel) model.message = "An Admin, or someone with both Warehouse and Pricing Manager, must configure this menu first.";
   if (!location) {
     // Locations outlive a disconnect, so only the connection says whether Square is connected (#1039);
     // get_square_connected answers that, and only that, for every Menu role (#1083).
@@ -63,5 +66,5 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
   }
   model.externalItems = variations.map(toPosVariationRow);
   const targets = model.externalItems.length ? await mapTargets(ctx) : [];
-  return <PosMenuControl model={model} bins={bins} channels={channels} targets={targets} />;
+  return <PosMenuControl key={model.selectedLocationId} roles={brewery.roles} model={model} bins={bins} channels={channels} targets={targets} />;
 }

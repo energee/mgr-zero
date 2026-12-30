@@ -21,8 +21,9 @@ Staff hold one or more roles and get everything those roles allow together.
 | Role | What it covers |
 | --- | --- |
 | Admin | Every staff action, including team and settings. |
-| Sales | Catalog, customers, prices, orders, invoices, credits and compliance. |
-| Warehouse | Stock movements, picking, shipping, transfers, routes, keg fleet, purchase orders and packaging. |
+| Sales | Catalog, existing customer accounts, read-only prices, orders, invoices, credits and compliance. Sales can confirm orders they entered. |
+| Pricing manager | Price groups, brand assignments, channel prices, new customers, customer sale channels and Square price overrides. |
+| Warehouse | Stock movements, picking, shipping, transfers, taproom replenishment, routes, keg fleet, purchase orders and packaging. |
 | Brewer | Recipes, batches, the cellar, packaging, vendors and materials. |
 | Taproom | The tap board, weekly count and variance at taproom locations. |
 
@@ -118,7 +119,7 @@ Shipping is the moment beer leaves inventory. An invoice bills what shipped, not
 | Pickup | Always at shipping. |
 | Taproom transfer | Never. It is not a sale. |
 
-**Common mistake:** assuming refused beer returns by itself. A refusal never restores stock. Someone must check the beer in, or use Return and credit when it was invoiced at shipping.
+**Common mistake:** assuming refused beer returns by itself. A refusal never restores stock. Admin or Sales uses Return and credit when the beer was invoiced at shipping and its invoice is live and not written off, even if paid. Otherwise Admin or Warehouse checks the refused beer in without another credit, including when the invoice is voided, deleted or written off.
 
 ### Price groups [#price-groups]
 

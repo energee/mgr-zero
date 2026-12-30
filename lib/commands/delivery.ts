@@ -19,25 +19,31 @@ const READ = ["admin", "warehouse", "sales"] as const;
 const stop = z.object({ shipmentId: z.string().uuid().optional(), stockTransferId: z.string().uuid().optional(), stopNo: z.number().int().positive() });
 
 defineCommand({
-  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change",
+  name: "save_route", description: "Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes",
   compensation: "Reverse an edit with save_route and the previous values before departure; a route cannot be deleted.",
   roles: [...ROLES],
   input: z.object({
     id: z.string().uuid().optional().describe("The route to edit; omit to create one"), name: z.string().optional().describe("The route's name"), deliveryDate: isoDate,
     driverUserId: z.string().uuid().optional(), vehicle: z.string().optional(), note: z.string().optional(), stops: z.array(stop),
+    // Optional in the schema only so a completed request from before this check still replays.
+    expected: z.object({
+      deliveryDate: isoDate, driverUserId: z.string().uuid().nullable(),
+      stops: z.record(z.string().uuid(), z.number().int()).describe("Every stop's shipment or stock transfer ID to its stop number"),
+    }).optional().describe("The saved plan as list_routes last returned it, required with id; the save is refused if the plan has changed since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("save_route", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name ?? null, p_delivery_date: i.deliveryDate, p_driver: i.driverUserId ?? null,
     p_vehicle: i.vehicle ?? null, p_note: i.note ?? null,
     p_stops: i.stops.map((s) => ({ shipment_id: s.shipmentId ?? null, stock_transfer_id: s.stockTransferId ?? null, stop_no: s.stopNo })),
     p_request_id: execution.requestId,
+    p_expected: i.expected && { delivery_date: i.expected.deliveryDate, driver: i.expected.driverUserId, stops: i.expected.stops },
   })),
 });
 
 type ShipmentRow = { id: string; invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; customers: { name: string } | null; ship_tos: { label: string } | null; order_lines?: { id: string }[] } | null };
 type TransferRow = { id: string; transfer_no: number | null; to_location: { name: string } | null };
 type RouteRow = { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; vehicle: string | null; note: string | null; departed_at: string | null; returned_at: string | null };
-export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
+export type DeliveryRow = { id: string; route_id: string; stop_no: number; outcome?: DeliveryOutcome | null; outstanding_qty?: number; needs_credit?: boolean; invoice_timing: "now" | "on_delivery" | null; delivered_at: string | null; shipment_id: string | null; stock_transfer_id: string | null };
 /** A document a stop can deliver, with its one line of copy: "ORD-0012 · Ridgeline · Dock" / "TRF-0003 · Storage".
  *  not_invoiced: an On delivery shipment that shipped something, whose invoice confirm_delivery raises at its stop. */
 export type StopDoc = { id: string; label: string; kind: "shipment" | "transfer"; not_invoiced?: boolean };
@@ -89,9 +95,10 @@ defineQuery({
       .select(`*, shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("route_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<StopRow[]>),
     inChunks(routeIds, (chunk) => completeRows("Route returns", (start) => ctx.db.from("refused_delivery_returns")
-      .select("delivery_id, outstanding_qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
+      .select("delivery_id, outstanding_qty, needs_credit", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
       .order("order_line_id").range(start, start + PAGE_SIZE - 1)))]);
     const outstandingByStop = new Map<string | null, number>();
+    const creditByStop = new Map(outstanding.map(r => [r.delivery_id, r.needs_credit]));
     for (const r of outstanding) outstandingByStop.set(r.delivery_id, fromTicks(toTicks(outstandingByStop.get(r.delivery_id) ?? 0) + toTicks(Number(r.outstanding_qty))));
     deliveries.sort((a, b) => a.stop_no - b.stop_no);
     const stopsByRoute = Map.groupBy(deliveries, (d) => d.route_id);
@@ -101,7 +108,7 @@ defineQuery({
         ...r,
         driver_email: r.driver_user_id ? emails.get(r.driver_user_id) ?? null : null,
         stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => ({
-          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, invoice_timing: sh?.invoice_timing ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
+          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, needs_credit: creditByStop.get(d.id) ?? false, invoice_timing: sh?.invoice_timing ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
         })),
       })),
       anyReturned: returnedRoutes.length > 0,
@@ -126,7 +133,7 @@ defineQuery({
     // lines are {id, name, qty} whichever document the stop delivers
     if (shipments) {
       const shipToId = shipments.orders.ship_to_id;
-      const [lines, invoice, signed] = await Promise.all([
+      const [lines, invoice, signed, refusal] = await Promise.all([
         completeRows("Shipment lines", start => ctx.db.from("order_lines")
           .select("id, qty_shipped, qty_refused, skus(name, brands(name, alias), formats(name))", { count: "exact" })
           .eq("order_id", shipments.orders.id).gt("qty_shipped", 0).order("id").range(start, start + PAGE_SIZE - 1)
@@ -136,9 +143,10 @@ defineQuery({
         shipToId ? rows<{ signed_by: string }>(ctx.db.from("deliveries").select("signed_by, shipments!inner(orders!inner(ship_to_id))")
           .eq("brewery_id", ctx.breweryId).eq("shipments.orders.ship_to_id", shipToId).not("signed_by", "is", null).neq("signed_by", "")
           .order("delivered_at", { ascending: false }).limit(50)) : [],
+        unwrap(ctx.db.from("refused_delivery_returns").select("needs_credit").eq("delivery_id", i.deliveryId).limit(1).maybeSingle()),
       ]);
       const signers = [...new Set(signed.map((d) => d.signed_by))];
-      return { delivery, lines: lines.map((l) => ({ id: l.id, ...lineLabel(l.skus), qty: Number(l.qty_shipped), refused: Number(l.qty_refused) })), invoice, signers };
+      return { delivery: { ...delivery, needs_credit: refusal?.needs_credit ?? false }, lines: lines.map((l) => ({ id: l.id, ...lineLabel(l.skus), qty: Number(l.qty_shipped), refused: Number(l.qty_refused) })), invoice, signers };
     }
     const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
       .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
@@ -174,7 +182,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "check_in_refused_return", description: "Full returnable kegs coming back with beer also post Returned shells. Physically check in refused on-delivery beer at its shipped source lot; damaged quantities also post loss, without a credit",
+  name: "check_in_refused_return", description: "Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss",
   compensation: "Cannot be undone; no command reverses a refused-beer check-in.",
   roles: [...ROLES],
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop the refused beer came back from"), locationId: z.string().uuid(), lines: z.array(z.object({
