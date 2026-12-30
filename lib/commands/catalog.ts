@@ -111,14 +111,14 @@ defineCommand({
 });
 
 defineCommand({
-  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.",
+  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.",
   compensation: "Reverse by creating it again with upsert_format or create_composed_format, then replace_format_bom; it gets a new ID.",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("delete_format", { p_brewery: ctx.breweryId, p_id: i.formatId, p_request_id: execution.requestId })),
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
