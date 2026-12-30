@@ -47,7 +47,7 @@ it("explains behind an ⓘ on a finished customer stop how a mistake is correcte
     state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007", refused: false },
   }))["Correct a mistake"];
   expect(help(false)).toContain("If beer was marked refused by mistake, an Admin selects Correct a refusal on this page");
-  expect(help(false)).toContain("not checked in, credited or reordered");
+  expect(help(false)).toContain("not checked in, credited or on a reorder that has not shipped");
   expect(help(false)).not.toContain("cannot be changed");
   // A transfer stop links to its transfer, where the stock is received or cancelled.
   expect(help(true)).toBeUndefined();

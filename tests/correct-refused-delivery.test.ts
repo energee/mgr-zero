@@ -34,19 +34,28 @@ async function setup() {
   return { brewery, ctx, wh, customer, returnable: await sku("Returnable", pool.id), oneWay: await sku("One-way", null) };
 }
 
+/** Takes a draft order to fully picked. */
+async function pick(f: Fixture, orderId: string) {
+  await runCommand("submit_order", { orderId }, f.ctx);
+  await runCommand("confirm_order", { orderId }, f.ctx);
+  const lines = (await admin.from("order_lines").select("id, sku_id, qty_ordered").eq("order_id", orderId).throwOnError()).data!;
+  await runCommand("record_pick", { orderId, picks: lines.map(l => ({ lineId: l.id, qty: Number(l.qty_ordered) })) }, f.ctx);
+  return lines;
+}
+/** Ships everything on a picked order. */
+async function ship(f: Fixture, orderId: string, lines: Awaited<ReturnType<typeof pick>>, invoiceTiming: Timing) {
+  await runCommand("ship_order", { orderId, ship: lines.map(l => ({ lineId: l.id, qty: Number(l.qty_ordered) })), invoiceTiming }, f.ctx);
+  return (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
+}
+
 /** An order of 4 returnable and 3 one-way kegs, taken through its stop with `refused` kegs of each marked refused. */
 async function deliver(f: Fixture, timing: Timing, refused: { returnable?: number; oneWay?: number } = {}) {
   const { order_id: orderId } = await runCommand("create_order", {
     kind: "wholesale", customerId: f.customer.customerId, shipToId: f.customer.shipToId, fromLocationId: f.wh.id,
     lines: [{ skuId: f.returnable, qty: 4 }, { skuId: f.oneWay, qty: 3 }],
   }, f.ctx) as { order_id: string };
-  await runCommand("submit_order", { orderId }, f.ctx);
-  await runCommand("confirm_order", { orderId }, f.ctx);
-  const lines = (await admin.from("order_lines").select("id, sku_id, qty_ordered").eq("order_id", orderId).throwOnError()).data!;
-  const all = lines.map(l => ({ lineId: l.id, qty: Number(l.qty_ordered) }));
-  await runCommand("record_pick", { orderId, picks: all }, f.ctx);
-  await runCommand("ship_order", { orderId, ship: all, invoiceTiming: timing }, f.ctx);
-  const shipmentId = (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
+  const lines = await pick(f, orderId);
+  const shipmentId = await ship(f, orderId, lines, timing);
   const { routeId } = await runCommand("save_route", { deliveryDate: "2026-10-20", stops: [{ shipmentId, stopNo: 1 }] }, f.ctx) as { routeId: string };
   await runCommand("depart_route", { routeId }, f.ctx);
   const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single().throwOnError()).data!.id;
@@ -237,7 +246,7 @@ describe("correct_refused_delivery", () => {
     expect(await outstanding(f, stop)).toEqual([["Returnable", 2]]);
   });
 
-  it("corrects only what is not checked in, credited or on the reorder", async () => {
+  it("corrects only what is not checked in, credited or on a reorder that has not shipped", async () => {
     const f = await setup();
     const checkedIn = await deliver(f, "on_delivery", { returnable: 2 });
     await checkIn(f, checkedIn, 1);
@@ -253,13 +262,40 @@ describe("correct_refused_delivery", () => {
     const reordered = await deliver(f, "now", { returnable: 3, oneWay: 1 });
     const draft = await runCommand("reorder_refused_delivery", { orderId: reordered.orderId }, f.ctx) as { order_id: string };
     await expect(correct(f, reordered, [{ orderLineId: reordered.returnableLine, qty: 1 }])).rejects.toThrow(/ORD-\d{4}.*reorder/i);
-    // Trimming the reorder to what the customer really refused frees the rest.
-    await runCommand("update_draft_order", { orderId: draft.order_id, shipToId: f.customer.shipToId, lines: [{ skuId: f.returnable, qty: 1 }] }, f.ctx);
+    // A reorder raised for new demand holds it too. Lowering it to what the customer really refused frees the rest.
+    const setDraft = (qty: number) => runCommand("update_draft_order", { orderId: draft.order_id, shipToId: f.customer.shipToId, lines: [{ skuId: f.returnable, qty }] }, f.ctx);
+    await setDraft(10);
+    await expect(correct(f, reordered, [{ orderLineId: reordered.returnableLine, qty: 1 }])).rejects.toThrow(/ORD-\d{4}.*reorder/i);
+    await setDraft(1);
     await expect(correct(f, reordered, [{ orderLineId: reordered.returnableLine, qty: 3 }])).rejects.toThrow(/ORD-\d{4}.*reorder/i);
     await correct(f, reordered, [{ orderLineId: reordered.returnableLine, qty: 2 }, { orderLineId: reordered.oneWayLine, qty: 1 }]);
+    await setDraft(10);
     await runCommand("cancel_order", { orderId: draft.order_id, reason: "Customer has it" }, f.ctx);
     await correct(f, reordered, [{ orderLineId: reordered.returnableLine, qty: 1 }]);
     expect(await outstanding(f, reordered)).toEqual([]);
+  });
+
+  // The customer kept the first delivery and received the reorder, so holds and pays for both.
+  it.each(["now", "on_delivery"] as const)("corrects a refusal once its reorder has shipped, as if the customer had simply ordered more (%s)", async (timing) => {
+    const [ordered, reordered] = await Promise.all([setup(), setup()]);
+    const right = await deliver(ordered, timing);
+    const more = await runCommand("create_order", {
+      kind: "wholesale", customerId: ordered.customer.customerId, shipToId: ordered.customer.shipToId, fromLocationId: ordered.wh.id, lines: [{ skuId: ordered.returnable, qty: 2 }],
+    }, ordered.ctx) as { order_id: string };
+    const moreShipment = await ship(ordered, more.order_id, await pick(ordered, more.order_id), "now");
+
+    const wrong = await deliver(reordered, timing, { returnable: 2 });
+    const { order_id: reorderId } = await runCommand("reorder_refused_delivery", { orderId: wrong.orderId }, reordered.ctx) as { order_id: string };
+    const picked = await pick(reordered, reorderId);
+    // Until it ships, the reorder can still be lowered or cancelled.
+    await expect(correct(reordered, wrong, [{ orderLineId: wrong.returnableLine, qty: 2 }])).rejects.toThrow(/ORD-\d{4}.*reorder/i);
+    const reorderShipment = await ship(reordered, reorderId, picked, "now");
+    const reorderBill = billed({ shipmentId: reorderShipment });
+    await correct(reordered, wrong, [{ orderLineId: wrong.returnableLine, qty: 2 }]);
+
+    expect(await books(reordered, wrong)).toEqual(await books(ordered, right));
+    expect(billed({ shipmentId: reorderShipment })).toEqual(reorderBill);
+    expect(reorderBill).toEqual(billed({ shipmentId: moreShipment }));
   });
 
   it("reorders only what is still refused after a correction", async () => {
@@ -318,11 +354,7 @@ describe("correct_refused_delivery", () => {
     const { order_id: orderId } = await runCommand("reorder_refused_delivery", { orderId: stop.orderId }, late.ctx) as { order_id: string };
     // The draft holds all four, so staff take off what the customer really refused.
     await runCommand("update_draft_order", { orderId, shipToId: late.customer.shipToId, lines: [{ skuId: late.returnable, qty: 2 }] }, late.ctx);
-    await runCommand("submit_order", { orderId }, late.ctx);
-    await runCommand("confirm_order", { orderId }, late.ctx);
-    const lineId = (await admin.from("order_lines").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
-    await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 2 }] }, late.ctx);
-    await runCommand("ship_order", { orderId, ship: [{ lineId, qty: 2 }], invoiceTiming: "now" }, late.ctx);
+    const shipmentId = await ship(late, orderId, await pick(late, orderId), "now");
     const stock = (f: Fixture) => [
       sql(`select s.name, sum(m.qty) from public.inventory_movements m join public.skus s on s.id = m.sku_id where m.brewery_id = '${f.brewery.id}' group by 1 order by 1`),
       sql(`select sum(case when reason = 'shipped' then -qty else qty end) from public.keg_events where brewery_id = '${f.brewery.id}'`),
@@ -331,7 +363,6 @@ describe("correct_refused_delivery", () => {
     // Both on-delivery breweries bill two returnable and three one-way kegs in all. At ship, the voided invoice bills none.
     const total = (f: Fixture) => sql(`select sum(amount_cents) from public.invoice_lines where brewery_id = '${f.brewery.id}'`);
     if (timing === "on_delivery") expect(total(late)).toEqual(total(right));
-    const { id: shipmentId } = (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!;
     expect(billed({ shipmentId })).toEqual(["sku|Returnable|2.00|9000|18000|Returnable", "keg_deposit|Returnable|2.00|3000|6000|Fleet deposit"]);
   });
 

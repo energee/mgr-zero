@@ -200,7 +200,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "correct_refused_delivery", description: "Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or reordered, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused",
+  name: "correct_refused_delivery", description: "Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or on a reorder that has not shipped, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused",
   compensation: "Cannot be undone; take beer that came back with return_shipment on the stop's invoice.",
   roles: ["admin"], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The finished stop"), lines: z.array(z.object({

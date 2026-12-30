@@ -288,7 +288,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
+  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
   compensation: "Reverse with cancel_order on the new draft; the shipped order cannot be reordered a second time.",
   roles: [...salesRoles],
   input: z.object({ orderId: z.string().uuid() }),

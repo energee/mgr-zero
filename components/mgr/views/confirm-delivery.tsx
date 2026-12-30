@@ -24,7 +24,7 @@ export type DeliveryReadout =
   | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; corrections?: { key: string; when: string; text: string }[]; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
 
 /** How a mistake on a finished stop is corrected. */
-const CORRECTION_HELP = "The outcome stays as the driver recorded it. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, an Admin selects Correct a refusal on this page, while that beer is not checked in, credited or reordered.";
+const CORRECTION_HELP = "The outcome stays as the driver recorded it. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, an Admin selects Correct a refusal on this page, while that beer is not checked in, credited or on a reorder that has not shipped.";
 
 export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
   let transferStatus = "Transfer remains in transit until received or cancelled";

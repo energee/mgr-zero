@@ -49,8 +49,9 @@ the full quantity.
   `order_lines.qty_refusal_corrected`. The recorded outcome and `qty_refused` never change,
   and each correction is a `refusal_corrected` order event. Accepted is shipped minus
   refused plus corrected.
-- It takes only beer still outstanding and not on the reorder. It moves no stock, because
-  a refusal moved none.
+- It takes only beer still outstanding and not on a reorder that can still change. A
+  shipped reorder sent and billed other beer, so it does not block the correction. It moves
+  no stock, because a refusal moved none.
 - **Invoice now:** the invoice already bills the beer and does not change. A closed one
   (written off, voided or deleted) stays closed and the correction bills nothing, which
   is what Delivered would have left. The form says so, because it cannot be undone.

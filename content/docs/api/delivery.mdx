@@ -19,12 +19,12 @@ depends on `needs_credit` in `list_refused_returns`:
 
 When beer was marked refused by mistake, `correct_refused_delivery` (Admin only)
 records how much of it was really delivered. It takes only refused beer that is
-not checked in, credited or on the reorder. It moves no stock, and the stop keeps
-the outcome the driver recorded. An invoice issued at shipment never changes. If it
-was written off, voided or deleted (`needs_credit` is false), the correction bills
-nothing. To charge for the beer, use `check_in_refused_return` and ship it on a new
-order instead. `reorder_refused_delivery` drafts that order, once per original order,
-with everything still refused.
+not checked in, credited or on a reorder that has not shipped. It moves no stock,
+and the stop keeps the outcome the driver recorded. An invoice issued at shipment
+never changes. If it was written off, voided or deleted (`needs_credit` is false), the
+correction bills nothing. To charge for the beer, use `check_in_refused_return` and
+ship it on a new order instead. `reorder_refused_delivery` drafts that order, once per
+original order, with everything still refused.
 
 On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
 prices, or creates that invoice after a full refusal. If that invoice was sent to
@@ -111,7 +111,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or reordered, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused
+Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or on a reorder that has not shipped, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
+Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
 
 | Field | Type | Required |
 | --- | --- | --- |

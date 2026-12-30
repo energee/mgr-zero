@@ -107,8 +107,9 @@ begin
   select * into sh from public.shipments where id = d.shipment_id;
   select * into o from public.orders where id = sh.order_id for no key update;
   select * into inv from public.invoices where shipment_id = sh.id and kind = 'invoice' for update;
+  -- Only a reorder that can still change. One that shipped sent and billed other beer.
   select r.* into reorder from public.order_events ev join public.orders r on r.id = (ev.payload->>'order_id')::uuid
-    where ev.order_id = o.id and ev.event = 'reorder_created' and r.status <> 'cancelled';
+    where ev.order_id = o.id and ev.event = 'reorder_created' and r.status not in ('shipped', 'cancelled');
 
   for e in select * from jsonb_array_elements(p_lines) loop
     select * into ol from public.order_lines where id = (e->>'order_line_id')::uuid and order_id = o.id;
@@ -121,9 +122,9 @@ begin
     select coalesce(max(outstanding_qty), 0) into v_left from public.refused_delivery_returns where delivery_id = d.id and order_line_id = ol.id;
     if v_left = 0 then raise exception '% has nothing refused still outstanding', v_sku; end if;
     if v_qty > v_left then raise exception 'Only % of the refused % is still outstanding', trim_scale(v_left), v_sku; end if;
-    -- Units on the reorder are ones the customer did not get, so they cannot be called delivered too.
+    -- The reorder is still to send these units because the customer did not get them, so they cannot be called delivered too.
     if v_qty > ol.qty_refused - ol.qty_refusal_corrected
-        - (select coalesce(sum(coalesce(l.qty_shipped, l.qty_ordered)), 0) from public.order_lines l where l.order_id = reorder.id and l.sku_id = ol.sku_id) then
+        - (select coalesce(sum(l.qty_ordered), 0) from public.order_lines l where l.order_id = reorder.id and l.sku_id = ol.sku_id) then
       raise exception '% is already on %, the reorder of this refusal', v_sku, private.doc_no('ORD', reorder.order_no);
     end if;
     update public.order_lines set qty_refusal_corrected = qty_refusal_corrected + v_qty where id = ol.id;

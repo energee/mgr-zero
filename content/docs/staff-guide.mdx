@@ -1401,7 +1401,12 @@ MGR refuses the correction when that **Invoice on delivery** invoice was sent to
 
 Stock and kegs end up right, and the customer is billed on the new invoice at current prices.
 
-MGR also refuses beer that is on the order **Reorder refused beer** created, and names that order. Take what was delivered off it, or cancel it, first. If it has shipped, it already billed the beer and took it from stock, so check in the refused beer instead. While an **Invoice now** invoice is live and not written off, use **Return and credit**.
+MGR also refuses beer that is on the order **Reorder refused beer** created, until that order ships. The message names the order. First lower it to what the customer really refused, or cancel it. If you raised it for new demand, lower it, correct the refusal, then raise it again.
+
+Once that order has shipped, what to do depends on whether more beer went out:
+
+- **More beer went out:** correct the refusal. The customer has both deliveries. The correction moves no stock and leaves the shipped order's invoice as it is.
+- **No more beer went out**, because the order was entered only to bill the beer the customer kept: do not correct the refusal. [Check in the refused beer](#check-in-refused-beer) instead. While an **Invoice now** invoice is live and not written off, use **Return and credit**.
 
 **Beer that physically comes back.** Record only what returned:
 
@@ -2520,7 +2525,7 @@ Only locations whose **Uses** include **Warehouse** are offered. If there are no
 | Off | Whole units only. **New order** marks a fraction under its quantity and keeps both save buttons disabled. |
 | On | Cases and other packages take up to two decimal places, such as **2.5**. |
 
-Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved: you can still save a draft, and adjust, pick and ship a confirmed order, at the fraction it has. **Reorder refused beer** always creates its draft with exactly what was refused, even part of a case.
+Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved: you can still save a draft, and adjust, pick and ship a confirmed order, at the fraction it has. **Reorder refused beer** always creates its draft with exactly what is still refused, even part of a case.
 
 ### Pallet settings [#pallet-settings]
 
