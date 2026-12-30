@@ -158,7 +158,7 @@ describe("stock and replenishment decisions", () => {
   it("keeps the submitted Receive UI while telling machines to pick first", () => {
     const decision = fulfillmentWorkflow("get_stock_transfer", { transfer: { status: "submitted" }, lines: [], bins: [] })!;
     expect(decision.actions).toContainEqual({ command: "receive_stock_transfer", label: "Receive", blockedBy: "pick_required" });
-    const model = toTransferDetailViewProps({ transfer: { id: "transfer", transfer_no: 1, status: "submitted", from_name: "Warehouse", to_name: "Storage" }, lines: [] });
+    const model = toTransferDetailViewProps({ timeZone: "America/New_York", transfer: { id: "transfer", transfer_no: 1, status: "submitted", created_at: "2026-12-25T02:00:00Z", received_at: null, from_name: "Warehouse", to_name: "Storage" }, lines: [] });
     expect(model.nextVerb).toBe("Receive");
     expect(stockTransferWorkflow("received").actions).toBeUndefined();
     expect(stockTransferWorkflow("cancelled").actions).toBeUndefined();

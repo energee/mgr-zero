@@ -4,6 +4,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CommandForm } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { SettingsSaveStatus } from "@/components/mgr/settings-save-status";
 import {
   ConnectSquareView, DisconnectSquareView, PosItemView, PosMenuView, PosSyncActions, SquareLocationsView,
 } from "@/components/mgr/views/pos";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useCommandAction, type CommandAction } from "@/lib/commands/use-command-form";
 import { revocationConfirmed } from "@/lib/mgr/integration-disconnect";
 import { toCents } from "@/lib/mgr/money";
+import { hasAnyRole } from "@/lib/mgr/roles";
 import { catalogSyncCompleted, isTerminalPublication, publicationNotice, readPublicationOutcome, selectExactCommandAttempt, shouldStartNewCommandAttempt, syncFailureMessage, syncResultMessage, type ExactCommandAttempt, type PosLocationRow, type PosMenuModel } from "@/lib/mgr/pos-view";
 
 /**
@@ -128,7 +130,8 @@ export function PublicationResult({ action, onRetry, onCorrected }: { action: Ex
   </div>;
 }
 
-export function PosMenuControl({ model, bins, channels, targets }: {
+export function PosMenuControl({ roles, model, bins, channels, targets }: {
+  roles: readonly string[];
   model: PosMenuModel; bins: { id: string; name: string }[]; channels: { id: string; name: string }[];
   targets: { value: string; label: string }[];
 }) {
@@ -140,7 +143,7 @@ export function PosMenuControl({ model, bins, channels, targets }: {
   const outcome = readPublicationOutcome(publication.result);
   const terminal = isTerminalPublication(outcome?.status);
   const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_menu", { posLocationId: model.selectedLocationId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, publicationTarget);
-  return <PosMenuView model={model} bins={bins} channels={channels} targets={targets} busy={command.busy || publication.busy} savingKey={savingKey} error={command.error ?? publication.error} backHref="/more"
+  return <PosMenuView roles={roles} model={model} bins={bins} channels={channels} targets={targets} busy={command.busy || publication.busy} savingKey={savingKey} error={command.error ?? publication.error} backHref="/more"
     onMap={(row, target) => {
       const [kind, id] = target.split(":", 2);
       setSavingKey(`${row.externalItemId}:${row.externalVariationId}`);
@@ -155,7 +158,8 @@ export function PosMenuControl({ model, bins, channels, targets }: {
     onPublish={() => void publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch")} />;
 }
 
-export function PosItemControl({ posLocationId, brandId, formatId, item, backHref }: {
+export function PosItemControl({ roles, posLocationId, brandId, formatId, item, backHref }: {
+  roles: readonly string[];
   posLocationId: string; brandId: string; formatId: string; backHref: string;
   item: Parameters<typeof PosItemView>[0]["item"];
 }) {
@@ -165,16 +169,19 @@ export function PosItemControl({ posLocationId, brandId, formatId, item, backHre
   const publish = (newAttempt = false, retryConflict = false) => publication.run("publish_pos_item", { posLocationId, brandId, ...(retryConflict ? { retryConflict: true } : {}) }, newAttempt, `${posLocationId}:${brandId}`);
   const menuItem = `${posLocationId}:${brandId}:${formatId}`; // Recovery target: one menu item.
   let blockedReason: string | undefined;
-  if (publication.blocked) blockedReason = publication.pending
+  const canPublish = hasAnyRole(roles, ["admin", "warehouse"]);
+  if (canPublish && publication.blocked) blockedReason = publication.pending
     ? "Resolve the saved Square publication before changing this item. Retry the exact attempt below; its price snapshot is already frozen."
     : "Checking for a saved Square publication before editing.";
   const busy = command.busy || publication.busy;
   return <PosRouteSheet title={`${item.brand} · ${item.format}`} backHref={backHref} busy={busy}>
-    <PosItemView item={item} busy={busy} error={command.error ?? publication.error}
+    <PosItemView roles={roles} item={item} busy={busy} error={command.error ?? (canPublish ? publication.error : null)}
       blockedReason={blockedReason}
-      notice={<PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />}
+      notice={canPublish
+        ? <PublicationResult action={publication} onRetry={() => void publish()} onCorrected={() => void publish(true, outcome?.errorCode === "version_mismatch")} />
+        : <SettingsSaveStatus busy={command.busy} saved={command.succeeded === "set_pos_price_override"} error={command.error} />}
       onSave={async value => {
-        if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }))
+        if (await command.run("set_pos_price_override", { posLocationId, formatId, brandId, unitPriceCents: toCents(value) ?? null }, undefined, { target: menuItem }) && canPublish)
           await publish(terminal || publication.failure?.kind === "definitive", outcome?.status === "rejected" && outcome.errorCode === "version_mismatch");
       }}
       onWebsite={published => command.run("set_pos_website_publication", { posLocationId, formatId, brandId, published }, undefined, { target: menuItem })} />
