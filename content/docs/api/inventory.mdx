@@ -156,7 +156,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-The beers in one bin that record_bin_count would refuse now, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused if its stock changes
+The beers in one bin that record_bin_count would refuse because of an unfinished entry, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused for the other reasons record_bin_count gives
 
 | Field | Type | Required |
 | --- | --- | --- |

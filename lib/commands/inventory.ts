@@ -71,10 +71,10 @@ defineCommand({
   })),
 });
 
-/** A beer in a bin that record_bin_count would refuse now, and the reason it gives. */
+/** A beer in a bin that record_bin_count would refuse because of an unfinished entry, and the reason it gives. */
 export type BinCountBlock = { sku_id: string; reason: string };
 defineQuery({
-  name: "get_bin_count_blocks", description: "The beers in one bin that record_bin_count would refuse now, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused if its stock changes",
+  name: "get_bin_count_blocks", description: "The beers in one bin that record_bin_count would refuse because of an unfinished entry, each with the reason: an open packaging run, unreconciled tank packaging, an unfinished transfer, or a refused delivery with no return recorded. Read it before counting; a beer not listed can still be refused for the other reasons record_bin_count gives",
   input: z.object({ binId: z.string().uuid() }), roles: ["admin", "warehouse"],
   handler: async (ctx, i): Promise<BinCountBlock[]> => (await unwrap(ctx.db.rpc("bin_count_blocks", { p_brewery: ctx.breweryId, p_bin: i.binId }))) ?? [],
 });
