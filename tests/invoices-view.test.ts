@@ -87,7 +87,7 @@ it("preserves unknown push outcomes and exact-request recovery while disconnecte
   expect(toInvoiceListRow(pending, ["warehouse"], false, "UTC").accounting).not.toMatch(/retry|request/i);
   // A push that sent nothing says so to every role.
   for (const role of ["warehouse", "sales", "admin"] as const) {
-    expect(toInvoiceListRow({ ...pending, qbo_push_never_sent: true }, [role], role !== "warehouse", "UTC").accounting).toMatch(/^nothing was sent · /);
+    expect(toInvoiceListRow({ ...pending, qbo_push_never_sent: true }, [role], role !== "warehouse", "UTC").accounting).toMatch(/^nothing was sent to QuickBooks · /);
   }
 });
 

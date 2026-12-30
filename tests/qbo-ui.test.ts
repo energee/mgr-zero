@@ -40,13 +40,17 @@ describe("QuickBooks invoice presentation", () => {
       .toEqual({ detail: "push result unknown · reconnect QuickBooks to retry the exact saved request", actions: [] });
   });
 
-  it("says why a push that sent nothing is stuck, and offers Start over to an Admin only", () => {
+  // An outage and a conflict leave the same state, so the text claims neither.
+  it("says only that nothing was sent, suggests the retry first, and offers Start over to an Admin only", () => {
     const stuck = { kind: "invoice", connected: true, syncStatus: "pending", localPaidCents: 0, hasPendingPush: true, pushNeverSent: true } as const;
-    const why = "nothing was sent · MGR could not match the copy it sent to QuickBooks before";
-    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"] })).toEqual({ detail: why, actions: ["retry", "start_over"] });
-    expect(qboInvoicePresentation({ ...stuck, roles: ["sales"] })).toEqual({ detail: `${why} · an Admin can start over`, actions: ["retry"] });
-    expect(qboInvoicePresentation({ ...stuck, roles: ["warehouse"], connected: false })).toEqual({ detail: `${why} · an Admin can start over`, actions: [] });
-    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"], connected: false })).toEqual({ detail: `${why} · reconnect QuickBooks to continue`, actions: [] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"] }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · retry first · if that reports a conflict, start over", actions: ["retry", "start_over"] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["sales"] }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · retry first · if that reports a conflict, an Admin can start over", actions: ["retry"] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["warehouse"], connected: false }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · Admin or Sales can retry", actions: [] });
+    expect(qboInvoicePresentation({ ...stuck, roles: ["admin"], connected: false }))
+      .toEqual({ detail: "nothing was sent to QuickBooks · reconnect QuickBooks to continue", actions: [] });
   });
 
   it("requires a corrected attempt after a definitive mapping failure", () => {

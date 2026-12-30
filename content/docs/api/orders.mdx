@@ -106,7 +106,7 @@ What to do after a failed or changed push:
 | State | Next step |
 | --- | --- |
 | Uncertain | Reuse the original request. MGR checks the saved document before sending it again. A pending attempt cannot be redirected to another company. |
-| `pushNeverSent: true` on `get_invoice`, or `qbo_push_never_sent: true` on `list_invoices` | MGR sent nothing, because it could not match the copy it sent to this company before. Fix or delete that copy in QuickBooks and send the original request again. Or an Admin closes the push with [start_over_invoice_push](#start_over_invoice_push), and `push_invoice_to_qbo` with `newAttemptReason: "corrected"` takes new choices. Any other pending push may be in QuickBooks, so `start_over_invoice_push` refuses it with `409 conflict`. |
+| `pushNeverSent: true` on `get_invoice`, or `qbo_push_never_sent: true` on `list_invoices` | MGR sent nothing for this push. This company got the document before, so MGR looks for that copy first. The flag does not say why the push still waits: QuickBooks may not have answered, or the copy may not match. Send the original request again first. If it returns `409 conflict`, fix or delete the copy in QuickBooks and send it again. Or an Admin closes the push with [start_over_invoice_push](#start_over_invoice_push), and `push_invoice_to_qbo` with `newAttemptReason: "corrected"` takes new choices. That push refuses a credit memo while its sale is written off, voided or deleted, or has a payment recorded in MGR. After another change of company or connection, both the original request and `start_over_invoice_push` return `409 conflict`. Any other pending push may be in QuickBooks, so `start_over_invoice_push` refuses it with `409 conflict`. |
 | `qbo_sync_status: "push_failed"` in the connected company | Fix the rejection and send `newAttemptReason: "corrected"` with a new request ID. |
 | Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. If the document was sent to this company before, MGR looks for that copy first. It links a matching copy, sends the document only if the copy was deleted, and otherwise returns `409 conflict` and leaves the push pending. |
 
@@ -898,7 +898,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Refused for a push QuickBooks may have received
+Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Retry the push first; this is for a retry that reports a conflict. Refused for a push QuickBooks may have received
 
 | Field | Type | Required |
 | --- | --- | --- |

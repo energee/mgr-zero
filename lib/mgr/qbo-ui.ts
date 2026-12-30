@@ -80,12 +80,16 @@ export function qboInvoicePresentation(input: {
   // Only unvoided payments count, so voiding them all brings the push back.
   if (input.localPaidCents > 0) return { detail: "Payments recorded in MGR · not sent to QuickBooks", actions: [] };
   const canPush = hasAnyRole(input.roles, ["admin", "sales"]);
-  // Every invoice reader sees why this push is stuck. start_over_invoice_push takes it from an Admin only.
+  // Every invoice reader sees this. MGR knows that nothing was sent, not why: QuickBooks may not have
+  // answered, or its copy may not match. Only an Admin may call start_over_invoice_push.
   if (input.pushNeverSent) {
-    const why = "nothing was sent · MGR could not match the copy it sent to QuickBooks before";
-    if (canPush && !input.connected) return { detail: `${why} · reconnect QuickBooks to continue`, actions: [] };
-    if (hasAnyRole(input.roles, ["admin"])) return { detail: why, actions: ["retry", "start_over"] };
-    return { detail: `${why} · an Admin can start over`, actions: canPush ? ["retry"] : [] };
+    const nothing = "nothing was sent to QuickBooks";
+    if (!canPush) return { detail: `${nothing} · Admin or Sales can retry`, actions: [] };
+    if (!input.connected) return { detail: `${nothing} · reconnect QuickBooks to continue`, actions: [] };
+    const advice = `${nothing} · retry first · if that reports a conflict,`;
+    return hasAnyRole(input.roles, ["admin"])
+      ? { detail: `${advice} start over`, actions: ["retry", "start_over"] }
+      : { detail: `${advice} an Admin can start over`, actions: ["retry"] };
   }
   if (!canPush) {
     return { detail: input.syncStatus === "pushed" ? "QuickBooks status available to Sales" : "not pushed", actions: [] };

@@ -54,16 +54,15 @@ it.each([
 });
 
 it.each([
-  { role: "admin", buttons: ["Retry exact push", "Start over"], hint: false },
-  { role: "sales", buttons: ["Retry exact push"], hint: true },
-  { role: "warehouse", buttons: [], hint: true },
-])("shows $role why a push that sent nothing is stuck, with $buttons", async ({ role, buttons, hint }) => {
+  { role: "admin", buttons: ["Retry exact push", "Start over"], next: "retry first · if that reports a conflict, start over" },
+  { role: "sales", buttons: ["Retry exact push"], next: "retry first · if that reports a conflict, an Admin can start over" },
+  { role: "warehouse", buttons: [], next: "Admin or Sales can retry" },
+])("tells $role that a waiting push sent nothing, with $buttons", async ({ role, buttons, next }) => {
   viewer.roles = [role];
   pushFacts.rows = [{ invoice_id: MEMO, has_pending_push: true, was_pushed: true, never_sent: true }];
   const html = await memoPage(null);
   expect(["Push to QuickBooks", "Retry exact push", "Start over"].filter(name => html.includes(`>${name}</button>`))).toEqual(buttons);
-  expect(html).toContain("Nothing was sent · MGR could not match the copy it sent to QuickBooks before");
-  expect(html.includes("an Admin can start over")).toBe(hint);
+  expect(html).toContain(`Nothing was sent to QuickBooks · ${next}`);
 });
 
 /** The memo's page as the current viewer gets it, with credited_sale_block set to `block`. */

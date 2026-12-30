@@ -183,8 +183,8 @@ defineCommand({
 });
 
 defineCommand({
-  name: "start_over_invoice_push", description: "Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Refused for a push QuickBooks may have received",
-  compensation: "Cannot be undone; send the document with push_invoice_to_qbo and newAttemptReason corrected.",
+  name: "start_over_invoice_push", description: "Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Retry the push first; this is for a retry that reports a conflict. Refused for a push QuickBooks may have received",
+  compensation: "Cannot be undone; send the document with push_invoice_to_qbo and newAttemptReason corrected. A credit memo is refused while its sale is written off, voided or deleted, or has a payment recorded in MGR.",
   input: z.object({ invoiceId: z.string().uuid() }), roles: ["admin"], requiresConfirmation: true,
   handler: (ctx, input, execution) => unwrap(ctx.db.rpc("start_over_invoice_push", {
     p_brewery: ctx.breweryId, p_invoice: input.invoiceId, p_request_id: execution.requestId,

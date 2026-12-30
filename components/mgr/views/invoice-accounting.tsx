@@ -63,7 +63,7 @@ export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", a
     {actions.includes("push") && <Button type="button" onClick={() => onPending("push")}>Push to QuickBooks</Button>}
     {actions.includes("retry") && <Button type="button" onClick={() => onPending("retry")}>Retry exact push</Button>}
     {actions.includes("start_over") && <ConfirmDeleteControl title="Start over" busyLabel="Starting over…" name={`Close the waiting push of ${invoiceLabel}? Nothing from it was sent to QuickBooks.`}
-      warning={`Then check the customer, items and payment options, and select Push corrected ${document} to choose sales tax again. This cannot be undone.`}
+      warning={`Then check the customer, items and payment options, and select Push corrected ${document} to choose sales tax again. ${kind === "credit_memo" ? "Check its sale first: a credit memo cannot be sent again while its sale is written off, voided or deleted, or has a payment recorded in MGR. " : ""}This cannot be undone.`}
       busy={startOver?.busy} error={startOver?.error} onDelete={startOver?.onConfirm} />}
     {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>{`Push corrected ${document}`}</Button>}
     {actions.includes("repush") && <Button type="button" onClick={() => onPending("repush")}>{`Re-push deleted ${document}`}</Button>}

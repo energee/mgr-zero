@@ -1024,7 +1024,7 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Paid** | Payment | The balance is zero and cash covers the total, payments recorded in MGR cover the total, or the invoice predates the books opening. After a QuickBooks company change, **Paid** with a blank balance can also mean the previous company closed the invoice with cash and credits; see below. |
 | **No payment due** | Payment | An invoice QuickBooks never received whose total is $0.00 or less. It takes no payment and is never overdue. |
 | **Credit balance** | Payment | The balance is below zero, so it is not an amount to collect. When the balance comes from QuickBooks, Admin and Sales see the credit as a positive amount under **QuickBooks and accounting** on the invoice, separate from any cash received. If the invoice was edited in QuickBooks, that section says to review it there instead. |
-| **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
+| **Payment status unavailable** | Payment | No balance is available: the last push has not finished, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
 | **Voided**, **Written off**, **Credit memo** | Payment | QuickBooks voided the invoice, MGR wrote it off, or the row is a credit memo, which has no payment status. |
 | **Needs correction** | Accounting | A failed push that Admin or Sales can correct from the invoice. A failed credit memo has nothing to correct there while the invoice it credits has a payment recorded in MGR that is not voided. |
 | **Payments recorded in MGR** | Accounting | The invoice has a payment recorded in MGR that is not voided, so it is not sent to QuickBooks. |
@@ -1034,7 +1034,7 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Not pushed to QuickBooks** | Accounting | The invoice is waiting for its first push. |
 | **Not synced to QuickBooks** | Accounting | The invoice is waiting for its first push, and QuickBooks is not connected. The invoice page says **QuickBooks connection required**. |
 | **push result unknown** | Accounting | The last push may or may not have reached QuickBooks. Reconnect first if QuickBooks is disconnected, then retry as described below. |
-| **nothing was sent** | Accounting | You came back to an earlier QuickBooks company, and MGR could not match the copy it sent there before. This push sent nothing. Every role sees this. An Admin can start over, as described below. |
+| **nothing was sent to QuickBooks** | Accounting | You came back to an earlier QuickBooks company and pushed again, and MGR has sent nothing yet. Either QuickBooks did not answer, or the copy already there did not match. Every role sees this. Retry first. If the retry reports a conflict, an Admin can start over, as described below. If the QuickBooks company or connection changed again after the push started, **Retry exact push** and **Start over** are both refused. |
 
 Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, has payments recorded in MGR, or has a waiting push that sent nothing.
 
@@ -1056,13 +1056,15 @@ If QuickBooks rejects the invoice, MGR rechecks its balance against current cred
 
 **After you return to an earlier QuickBooks company.** Each invoice and credit memo you had sent there reads **Not pushed to QuickBooks** again. Push it as usual. MGR first looks for the copy already in that company and links to it instead of sending another, and the next sync reads its payments again. If that copy was deleted, MGR sends the document once. If it was edited, MGR sends nothing and names the conflict, as above.
 
-**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and **Retry exact push** sends the same request again. If a choice was wrong, MGR sends nothing, names the conflict, and shows **nothing was sent** on the invoice. Then do one of these:
+**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and **Retry exact push** sends the same request again. If a choice was wrong, MGR sends nothing and names the conflict. The invoice then reads **nothing was sent to QuickBooks**. It reads the same when QuickBooks did not answer, so select **Retry exact push** first. If the retry names a conflict, do one of these:
 
 - If the copy in QuickBooks is wrong, change it to match what MGR saved, or delete it, and retry.
 - If a choice in MGR was wrong, an Admin selects **Start over**. This closes the waiting push and sends nothing. Correct the customer, items or online payment options, then select **Push corrected invoice** and choose the sales tax again. MGR looks for the copy again before it sends anything.
 - If the copy is right but no choice in MGR can match it, for example because its amounts were changed there, leave the push waiting. The copy stays as it is.
 
 **Start over** is for Admins only, cannot be undone, and shows only while MGR knows that it sent nothing. When a push may have reached QuickBooks, the invoice says **push result unknown** and offers only **Retry exact push**.
+
+**Before you start over a credit memo, check its sale.** A credit memo cannot be sent again while its sale is written off, voided or deleted, or has a payment recorded in MGR. In that case do not start over. Change the copy in QuickBooks to match what MGR saved, then retry to link it.
 
 An invoice or credit memo sent before MGR used one **Beer Sales** item for all beer also conflicts when its copy in QuickBooks lists beer under other items.
 
@@ -1131,7 +1133,7 @@ The invoice offers only the accounting actions its current state allows:
 
 - **Push to QuickBooks** creates the first document.
 - **Retry exact push** resends the saved request without rebuilding it.
-- **Start over** (Admin) closes a waiting push that sent nothing, so you can choose the customer, items, sales tax and payment options again with **Push corrected invoice**.
+- **Start over** (Admin) closes a waiting push that sent nothing, so you can choose the customer, items, sales tax and payment options again with **Push corrected invoice**. Use it when a retry reports a conflict.
 - **Push corrected invoice** starts a corrected attempt after a rejection. The invoice shows the code QuickBooks gave, such as **QuickBooks rejected the invoice (code 6140)**. Intuit lists **6140** as a document number already in use and **6210** as a closed accounting period. Fix those two in QuickBooks, because a corrected push sends the same number and date. A rejection can also come from a mapping.
 - **Re-push deleted invoice** creates it again, only after sync confirmed deletion.
 
@@ -1152,7 +1154,7 @@ A return keeps the shipment lot and its original recorded volume, even if the fo
 
 A rejected push can leave no blank mappings but still need a correction. The page keeps the saved customer available to **Change** and warns that QuickBooks can reject a saved mapping. Verify that customer and ask an Admin to review the saved Beer Sales, deposit or fee item. Admin also sees **Review saved item mappings**.
 
-**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. **The waiting push keeps the mapping it started with** means that push sent nothing: retry it, or have an Admin start over. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
+**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. **The waiting push keeps the mapping it started with** means that push sent nothing: retry it first, and if that reports a conflict, an Admin can start over. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
 
 ### Record a payment in MGR [#record-payment]
 
@@ -1174,11 +1176,11 @@ At a brewery connected to QuickBooks, **Record payment** warns that the invoice 
 
 A credit memo follows the invoice it credits. Until every payment on that invoice is voided, a new push of the credit memo is refused with "payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks". For Admin and Sales, if the credit memo isn't in QuickBooks and has no pending push, its page offers no push, lists no mappings, and says **Payments recorded in MGR for the credited sale · not sent to QuickBooks**. A push of the credit memo that is still pending can be retried.
 
-The same applies when that invoice was written off in MGR, or voided or deleted in QuickBooks: QuickBooks no longer bills the sale, so it must not credit it. The push is refused with "the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks", and the page says **The credited sale was written off, voided or deleted · not sent to QuickBooks**. The credit memo also leaves **Not sent to QuickBooks** and the count on Today. If its own push result is unknown, it stays in both and you can still retry it, because QuickBooks may already have it. If the invoice was deleted by mistake, re-push it first; its credit memo can then be sent.
+The same applies when that invoice was written off in MGR, or voided or deleted in QuickBooks: QuickBooks no longer bills the sale, so it must not credit it. The push is refused with "the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks", and the page says **The credited sale was written off, voided or deleted · not sent to QuickBooks**. The credit memo also leaves **Not sent to QuickBooks** and the count on Today. If its own push reads **push result unknown** or **nothing was sent to QuickBooks**, it stays in both and you can still retry it, because QuickBooks may already have this push or an earlier copy. If the invoice was deleted by mistake, re-push it first; its credit memo can then be sent.
 
 Some invoices with no QuickBooks number still cannot take a payment, and keep an unknown balance:
 
-- An invoice whose QuickBooks push never finished (**push result unknown**). Retry the push first. If the QuickBooks company or connection changed while that push was pending, the push can never finish, so the invoice can be neither pushed nor paid in MGR.
+- An invoice whose QuickBooks push never finished (**push result unknown** or **nothing was sent to QuickBooks**). Retry the push first. If the QuickBooks company or connection changed while that push was pending, the push can never finish: Retry and Start over are both refused, so the invoice can be neither pushed nor paid in MGR.
 - An invoice pushed to a previous QuickBooks company. Push it to the current company, and record its payment in QuickBooks.
 
 When a credit memo for an invoice is in QuickBooks or its push is pending, the register and invoice hide **Record payment** but still show the outstanding balance. Push the invoice and record its payment in QuickBooks. If QuickBooks rejects the credit memo and no other credit push blocks payment, **Record payment** becomes available again on an otherwise eligible invoice.

@@ -53,7 +53,7 @@ export default async function InvoiceMappingPage({ params }: { params: Promise<{
   }
   let empty = "No missing mappings for this document.";
   if (snapshot.hasPendingPush) empty = "MGR does not know whether the last push reached QuickBooks. Go back and retry it first.";
-  if (snapshot.pushNeverSent) empty = "The waiting push keeps the mapping it started with. Go back to retry it, or have an Admin start over.";
+  if (snapshot.pushNeverSent) empty = "The waiting push keeps the mapping it started with. Go back and retry it first. If that reports a conflict, an Admin can start over.";
   if (!health.connected) empty = "Connect QuickBooks to review mappings for this document.";
   return <>
     <QboMappingsView title="Fix QuickBooks mapping" backLabel={invoiceTitle(snapshot.invoice)} backHref={`/invoices/${id}`} context="invoice" connected={health.connected} company={qboCompanyName(health)} sections={[{ empty, rows }]} />
