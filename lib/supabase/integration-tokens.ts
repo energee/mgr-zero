@@ -720,6 +720,15 @@ export async function freezeQboPushTax(ctx: Ctx, pushId: string, decision: QboTa
   return data as { requestBody: string; providerRequestId: string };
 }
 
+/** Records that MGR is about to send a push it had not sent before. Throws when the push was started over or finished meanwhile. */
+export async function beginQboPushSend(ctx: Ctx, pushId: string) {
+  const { error } = await createAdminClient().rpc("begin_qbo_push_send", {
+    p_brewery: ctx.breweryId, p_push: pushId, p_actor: ctx.userId,
+  });
+  if (error?.code === "MG409") throw new CommandError(error.message, 409, "conflict");
+  if (error) throw new Error("QuickBooks push could not be marked as sent");
+}
+
 export async function finishQboPush(ctx: Ctx, input: {
   pushId: string;
   finishRequestId: string;

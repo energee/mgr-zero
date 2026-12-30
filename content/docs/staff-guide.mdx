@@ -293,7 +293,7 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
 
 **Me** in the header shows the email you signed in with, your brewery and role, **Chat** (your Slack link and notifications), [**Agents**](#agents) (your connected AI agents), your [gravity unit](#gravity-units), a light/dark mode switch for this device, **Guide**, **Change password**, and **Sign out**. The **Agents** row is hidden while using **Switch user**. When your account belongs to more than one brewery, Me also lists them with **Switch** beside each one that is not current. This browser remembers your choice, even after you close it; until you choose, MGR opens the first brewery by name.
 
-**Keyboard and screen readers.** **Skip to main content**, the first Tab stop on every page, moves keyboard focus past the sidebar and header controls. Screen readers can jump to **Primary** navigation for the sidebar or the banner for the header controls. Closing a form or dialog returns focus to the button that opened it. Hints and warnings read as notes, and recipe predictions and completed Square sync or publication results are announced politely. Errors, including failed connections and incomplete attempts, are alerts. The interface follows your device's reduced-motion preference.
+**Keyboard and screen readers.** **Skip to main content**, the first Tab stop on every page, moves keyboard focus past the sidebar and header controls. Screen readers can jump to **Primary** navigation for the sidebar or the banner for the header controls. Closing a form, dialog or record sheet returns focus to the control that opened it. Hints and warnings read as notes, and recipe predictions and completed Square sync or publication results are announced politely. Errors, including failed connections and incomplete attempts, are alerts. The interface follows your device's reduced-motion preference.
 
 <Cards>
   <Card title="Today">
@@ -548,7 +548,7 @@ Admin and Warehouse see **Record movement** at the top of the page. On a desktop
 
 SKUs are listed by format, such as **Case** or **Sixtel**, under their brand; a staff alias follows the brand name. The brand heading shows that brand's barrels on hand, unless one of its formats has no barrel volume. Each SKU shows **On hand**, **Allocated** (what open reservations hold), and **Available**. **On hand** shows how many of those kegs are [on tap](#tap-stock), such as **1 on tap**. This can be fewer than the Tap board shows if stock hasn't been recorded at that location. A negative **Available** is red and has **Shortfall** under it. Select **Shortfall** to see what competes for that SKU in [Taproom replenishment](#replenishment).
 
-Select a SKU's name to open its SKU detail, separate from **Edit SKU** in Catalog. It shows on-hand by location, **Available** across all locations, kegs on tap, allocations, and the full movement history, including for inactive and zero-stock SKUs. Untracked lots are labeled **Untracked**. Each movement's volume reads in barrels to two decimal places.
+Select a SKU's name to open its SKU detail, separate from **Edit SKU** in Catalog. It shows **On hand by location**, **Available** across all locations, kegs on tap, allocations, and the full movement history, including for inactive and zero-stock SKUs. Under each location, Admin, Sales and Warehouse see the bins with stock and their quantities, such as **Cold 77 · Walk-in 5**. These bin balances add up to the location's total; lots stay in the history below. Untracked lots are labeled **Untracked**. Each movement's volume reads in barrels to two decimal places.
 
 **Bins.** A bin is a named place inside a location: a walk-in, a cold room, a dry rack. Every location starts with three, **Cold**, **Dry**, and **Walk-in**, and always keeps at least one; add, rename, or remove them from [Locations](#locations). A bin that has ever recorded stock cannot be removed, even at a zero balance, because the movement history still names it; rename it instead. A bin a POS menu uses cannot be removed either. Rename it if only the name is wrong, or follow **Switch a menu to another bin** under [Locations](#locations).
 
@@ -1031,7 +1031,7 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Paid** | Payment | The balance is zero and cash covers the total, payments recorded in MGR cover the total, or the invoice predates the books opening. After a QuickBooks company change, **Paid** with a blank balance can also mean the previous company closed the invoice with cash and credits; see below. |
 | **No payment due** | Payment | An invoice QuickBooks never received whose total is $0.00 or less. It takes no payment and is never overdue. |
 | **Credit balance** | Payment | The balance is below zero, so it is not an amount to collect. When the balance comes from QuickBooks, Admin and Sales see the credit as a positive amount under **QuickBooks and accounting** on the invoice, separate from any cash received. If the invoice was edited in QuickBooks, that section says to review it there instead. |
-| **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
+| **Payment status unavailable** | Payment | No balance is available: the last push has not finished, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
 | **Voided**, **Written off**, **Credit memo** | Payment | QuickBooks voided the invoice, MGR wrote it off, or the row is a credit memo, which has no payment status. |
 | **Needs correction** | Accounting | A failed push that Admin or Sales can correct from the invoice. A failed credit memo has nothing to correct there while the invoice it credits has a payment recorded in MGR that is not voided. |
 | **Payments recorded in MGR** | Accounting | The invoice has a payment recorded in MGR that is not voided, so it is not sent to QuickBooks. |
@@ -1041,8 +1041,9 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Not pushed to QuickBooks** | Accounting | The invoice is waiting for its first push. |
 | **Not synced to QuickBooks** | Accounting | The invoice is waiting for its first push, and QuickBooks is not connected. The invoice page says **QuickBooks connection required**. |
 | **push result unknown** | Accounting | The last push may or may not have reached QuickBooks. Reconnect first if QuickBooks is disconnected, then retry as described below. |
+| **nothing was sent to QuickBooks** | Accounting | You came back to an earlier QuickBooks company and pushed again, and MGR has sent nothing yet. Either QuickBooks did not answer, or the copy already there did not match. Every role sees this. Retry first. If the retry reports a conflict, an Admin can start over, as described below. If the QuickBooks company or connection changed again after the push started, **Retry exact push** and **Start over** are both refused. |
 
-Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, or has payments recorded in MGR.
+Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, has payments recorded in MGR, or has a waiting push that sent nothing.
 
 **When a push result is unknown.** On retry, MGR first looks for the document by number in its original QuickBooks company. If one document matches the saved customer, dates, item descriptions, items, quantities, prices, amounts, and payment options, MGR links it and the push is complete. If no document has that number, MGR sends its saved copy, unless the copy it sent there before now has another number. A lookup that fails, times out or returns an invalid response leaves the push pending. Retry it later rather than creating another invoice or credit memo.
 
@@ -1052,7 +1053,7 @@ A conflicting document also leaves the push pending. MGR never links it or sends
 - "QuickBooks already has invoice 1042 for a different customer or date, or more than once."
 - "QuickBooks already has invoice 1042, now numbered 9001." Someone changed the number of the copy MGR sent there before.
 
-To finish the push, change the QuickBooks document to match MGR, or delete it in QuickBooks, then retry. Voiding the document does not clear the conflict, except for an invoice whose only differences were amounts, quantities, or prices.
+To finish the push, change the QuickBooks document to match MGR, or delete it in QuickBooks, then retry. If the message adds that nothing was sent, an Admin can start over instead. Voiding the document does not clear the conflict, except for an invoice whose only differences were amounts, quantities, or prices.
 
 If QuickBooks voided a nonzero invoice before MGR recovered the push, MGR links it as voided, and retry or a later sync does not make it live again. Admin can then use **Write off**. An invoice originally issued for $0.00 is not treated as voided merely because its balance is zero.
 
@@ -1062,7 +1063,15 @@ If QuickBooks rejects the invoice, MGR rechecks its balance against current cred
 
 **After you return to an earlier QuickBooks company.** Each invoice and credit memo you had sent there reads **Not pushed to QuickBooks** again. Push it as usual. MGR first looks for the copy already in that company and links to it instead of sending another, and the next sync reads its payments again. If that copy was deleted, MGR sends the document once. If it was edited, MGR sends nothing and names the conflict, as above.
 
-**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and they are final: **Retry exact push** sends the same request, and MGR cannot change or cancel it. If a choice was wrong, MGR sends nothing and names the conflict. You can then change the copy in QuickBooks to match what MGR saved, or delete the copy, and retry. If the copy is right as it is, for example because the customer already paid it, leave the push pending. The copy stays as it is.
+**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and **Retry exact push** sends the same request again. If a choice was wrong, MGR sends nothing and names the conflict. The invoice then reads **nothing was sent to QuickBooks**. It reads the same when QuickBooks did not answer, so select **Retry exact push** first. If the retry names a conflict, do one of these:
+
+- If the copy in QuickBooks is wrong, change it to match what MGR saved, or delete it, and retry.
+- If a choice in MGR was wrong, an Admin selects **Start over**. This closes the waiting push and sends nothing. Correct the customer, items or online payment options, then select **Push corrected invoice** and choose the sales tax again. MGR looks for the copy again before it sends anything.
+- If the copy is right but no choice in MGR can match it, for example because its amounts were changed there, leave the push waiting. The copy stays as it is.
+
+**Start over** is for Admins only, cannot be undone, and shows only while MGR knows that it sent nothing. When a push may have reached QuickBooks, the invoice says **push result unknown** and offers only **Retry exact push**.
+
+**Before you start over a credit memo, check its sale.** A credit memo cannot be sent again while its sale is written off, voided or deleted, or has a payment recorded in MGR. In that case do not start over. Change the copy in QuickBooks to match what MGR saved, then retry to link it.
 
 An invoice or credit memo sent before MGR used one **Beer Sales** item for all beer also conflicts when its copy in QuickBooks lists beer under other items.
 
@@ -1131,6 +1140,7 @@ The invoice offers only the accounting actions its current state allows:
 
 - **Push to QuickBooks** creates the first document.
 - **Retry exact push** resends the saved request without rebuilding it.
+- **Start over** (Admin) closes a waiting push that sent nothing, so you can choose the customer, items, sales tax and payment options again with **Push corrected invoice**. Use it when a retry reports a conflict.
 - **Push corrected invoice** starts a corrected attempt after a rejection. The invoice shows the code QuickBooks gave, such as **QuickBooks rejected the invoice (code 6140)**. Intuit lists **6140** as a document number already in use and **6210** as a closed accounting period. Fix those two in QuickBooks, because a corrected push sends the same number and date. A rejection can also come from a mapping.
 - **Re-push deleted invoice** creates it again, only after sync confirmed deletion.
 
@@ -1151,7 +1161,7 @@ A return keeps the shipment lot and its original recorded volume, even if the fo
 
 A rejected push can leave no blank mappings but still need a correction. The page keeps the saved customer available to **Change** and warns that QuickBooks can reject a saved mapping. Verify that customer and ask an Admin to review the saved Beer Sales, deposit or fee item. Admin also sees **Review saved item mappings**.
 
-**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
+**No missing mappings for this document.** means there is no mapping row to fix. **Connect QuickBooks to review mappings for this document.** means an Admin must connect first. **MGR does not know whether the last push reached QuickBooks** means return to the invoice and retry the exact saved request before making a replacement push. **The waiting push keeps the mapping it started with** means that push sent nothing: retry it first, and if that reports a conflict, an Admin can start over. Current mappings cannot change that saved request, and changing a mapping never alters a document already sent.
 
 ### Record a payment in MGR [#record-payment]
 
@@ -1163,7 +1173,7 @@ Admin and Sales can record a payment received outside QuickBooks, such as cash o
 4. Choose **Method**: **Cash**, **Check**, **ACH**, or **Other**. It starts on the method of the customer's last unvoided payment recorded in MGR, on any of its invoices, and is empty when there is none.
 5. Add an optional **Reference** such as a check number, then select **Record payment**. **Still needed** beside it names each missing value.
 
-To record a payment without opening the invoice, find **Record payment** in the **Balance** column of the **Invoices** list. A payment recorded there stays in MGR. When you start from the list, **Method** starts empty.
+To record a payment without opening the invoice, find **Record payment** in the **Balance** column of the **Invoices** list. The form's title names the invoice and its customer. A payment recorded there stays in MGR. When you start from the list, **Method** starts empty.
 
 When payments cover the invoice without credits, it reads **Paid**, marked on the day the last payment was received. When payments and credits together cover it, staff see **Settled** but the customer sees **Paid** in the portal. If credits alone cover it, both see **Settled**.
 
@@ -1173,11 +1183,11 @@ At a brewery connected to QuickBooks, **Record payment** warns that the invoice 
 
 A credit memo follows the invoice it credits. Until every payment on that invoice is voided, a new push of the credit memo is refused with "payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks". For Admin and Sales, if the credit memo isn't in QuickBooks and has no pending push, its page offers no push, lists no mappings, and says **Payments recorded in MGR for the credited sale · not sent to QuickBooks**. A push of the credit memo that is still pending can be retried.
 
-The same applies when that invoice was written off in MGR, or voided or deleted in QuickBooks: QuickBooks no longer bills the sale, so it must not credit it. The push is refused with "the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks", and the page says **The credited sale was written off, voided or deleted · not sent to QuickBooks**. The credit memo also leaves **Not sent to QuickBooks** and the count on Today. If its own push result is unknown, it stays in both and you can still retry it, because QuickBooks may already have it. If the invoice was deleted by mistake, re-push it first; its credit memo can then be sent.
+The same applies when that invoice was written off in MGR, or voided or deleted in QuickBooks: QuickBooks no longer bills the sale, so it must not credit it. The push is refused with "the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks", and the page says **The credited sale was written off, voided or deleted · not sent to QuickBooks**. The credit memo also leaves **Not sent to QuickBooks** and the count on Today. If its own push reads **push result unknown** or **nothing was sent to QuickBooks**, it stays in both and you can still retry it, because QuickBooks may already have this push or an earlier copy. If the invoice was deleted by mistake, re-push it first; its credit memo can then be sent.
 
 Some invoices with no QuickBooks number still cannot take a payment, and keep an unknown balance:
 
-- An invoice whose QuickBooks push never finished (**push result unknown**). Retry the push first. If the QuickBooks company or connection changed while that push was pending, the push can never finish, so the invoice can be neither pushed nor paid in MGR.
+- An invoice whose QuickBooks push never finished (**push result unknown** or **nothing was sent to QuickBooks**). Retry the push first. If the QuickBooks company or connection changed while that push was pending, the push can never finish: Retry and Start over are both refused, so the invoice can be neither pushed nor paid in MGR.
 - An invoice pushed to a previous QuickBooks company. Push it to the current company, and record its payment in QuickBooks.
 
 When a credit memo for an invoice is in QuickBooks or its push is pending, the register and invoice hide **Record payment** but still show the outstanding balance. Push the invoice and record its payment in QuickBooks. If QuickBooks rejects the credit memo and no other credit push blocks payment, **Record payment** becomes available again on an otherwise eligible invoice.
@@ -1240,7 +1250,7 @@ A location used as a **Taproom** shows its **Taproom bin** on its page. Admin pi
 
 ### Add or rename a bin
 
-Every new location starts with **Cold**, **Dry** and **Walk-in**. For Admin and Warehouse, each bin shows how many kinds of stock it holds (for example *3 kinds of stock*), or **Empty**. Each SKU or material lot, untracked stock, and keg size counts once, whatever its quantity. **Contents** under a bin lists each with its quantity. Other staff see the bins without counts or contents. When nothing is stored in any bin, the section says *Nothing is stored in these bins yet*, and **Record movement** opens Inventory's movement form with this location chosen.
+Every new location starts with **Cold**, **Dry** and **Walk-in**. For Admin and Warehouse, each bin shows how many kinds of stock it holds (for example *3 kinds of stock*), or **Empty**. Each SKU or material lot, untracked stock, and keg size counts once, whatever its quantity. **Contents** under a bin lists stock by name, then lot, with quantities lined up on the right. The lot or **Untracked stock** appears below each name; empty kegs show their size. Other staff see the bins without counts or contents. When nothing is stored in any bin, the section says *Nothing is stored in these bins yet*, and **Record movement** opens Inventory's movement form with this location chosen.
 
 Admin and Warehouse can select **Add bin**, or **Edit** on a bin, to enter a **Bin name** and **Save bin**. An empty name keeps the button unavailable and says **Still needed: a bin name.** A name already used at this location shows a message such as *A bin named Dry already exists here* and cannot be saved. Names are compared without surrounding spaces and ignoring capitalization, even when two people save at once. You can change a bin's capitalization when no other bin has that name. Older bins that already share a name keep their identities and stock, and can be saved with their names unchanged.
 
@@ -1297,7 +1307,7 @@ Count a whole bin at once and MGR works out the differences. Admin and Warehouse
    - Record any other beer that came in or went out, such as a loss, a sample or a return.
    - If a keg on tap is still recorded in this bin, [move it into the taproom bin](#taproom-bin).
 2. Check **Counted on**. It starts on today, and the first count you type keeps that day.
-3. Enter **Counted** for each beer and lot. Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. Leave out beer on an order already shipped in MGR, even if it is still waiting for its truck or came back to go out on a later route: **Ship order** already took it out of stock. Enter 0 for none. Each row shows what MGR has and the difference.
+3. Enter **Counted** for each beer and lot. Rows follow the same name and lot order as **Contents** and **Move stock**, with **Untracked stock** before that beer's lots. Count whole packages; an open case counts as one. Include beer picked for an order not yet shipped in MGR, or for a transfer whose route has not departed. Leave out beer on an order already shipped in MGR, even if it is still waiting for its truck or came back to go out on a later route: **Ship order** already took it out of stock. Enter 0 for none. Each row shows what MGR has and the difference.
 4. Leave a row blank to skip it. Its stock stays as it is.
 5. Select **Record count**. If you close the sheet first, what you typed is there when you open it again. Leaving or reloading the page clears it.
 
@@ -1315,7 +1325,7 @@ A bin that shows **Weekly count** instead holds the taproom's beer. That count r
 
 To move between bins at one location, open it from **Locations** and use **Move stock** under its bins. At a taproom, **Move stock** at the top of **Tap board** and **Weekly count** opens the same form. With stock in a lone bin, **Move stock** is unavailable and says to add a bin first.
 
-Admin and Warehouse choose stock and its source bin, a different destination bin, and a positive quantity, with an optional **Note**. Materials use base units; empty kegs require whole units. Finished goods accept at most two decimal places. **Still needed** beside **Move stock** tells you what to change. Each finished-goods or material lot is listed separately from **Untracked stock**. Choose the stock actually being moved.
+Admin and Warehouse choose stock and its source bin, a different destination bin, and a positive quantity, with an optional **Note**. Materials use base units; empty kegs require whole units. Finished goods accept at most two decimal places. **Still needed** beside **Move stock** tells you what to change. Stock is listed by name, then lot, in the same order as **Contents**. Each finished-goods or material lot is listed separately from **Untracked stock**. Choose the stock actually being moved.
 
 **Not enough stock in the selected bin and lot** means nothing moved. Reduce the quantity or choose another source. Untracked stock is checked separately. When it falls short and the bin holds lot stock, MGR asks you to **Choose the recorded lot for this removal.**
 

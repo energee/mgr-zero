@@ -47,7 +47,7 @@ function Register({ rows, scoped }: { rows: OrdersListRowView[]; scoped: boolean
           <span key="customer" className="font-medium">{row.customer}</span>,
           row.shipDate ?? muted("Not scheduled"),
           statusCell(row),
-          row.action && <Fragment key="action">{E.act(row.action.verb, row.action.tone, row.action.href)}</Fragment>,
+          row.action && <Fragment key="action">{E.act(E.verb(row.action.verb, row.orderNo), row.action.tone, row.action.href)}</Fragment>,
         ]),
         // Status sorts in lifecycle order (draft first); no ship date sorts last.
         sort: shown([row.orderNo, row.customer, row.shipDate, ORDER_STATUSES.indexOf(row.status)]),
