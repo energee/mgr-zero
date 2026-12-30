@@ -116,7 +116,7 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
 export function SaveLinesActions({ edit }: { edit: ReturnType<typeof useLineQuantities> }) {
   return <>
     {!edit.reasonError && <CommandFormMessage error={edit.action.error} />}
-    <div className="grid grid-cols-2 gap-2 md:flex md:justify-end">
+    <div className="grid grid-cols-2 gap-2 md:flex md:justify-end print:hidden">
       <Button type="submit" disabled={edit.action.busy || edit.qtyInvalid}>{edit.action.busy ? "Saving…" : "Save lines"}</Button>
       <Button type="button" variant="outline" disabled={edit.action.busy} onClick={edit.discard}>Discard changes</Button>
     </div>

@@ -35,7 +35,12 @@ export function ConfirmOrderForm({ snapshot }: { snapshot: ConfirmOrderSnapshot 
   const edit = useLineQuantities(orderId, snapshot.lines);
   const { action, qtys, changed } = edit;
   const [warnings, setWarnings] = useState<AtpWarning[] | null>(null);
-  const model = toConfirmOrderViewProps({ ...snapshot, lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: Number(qtys[l.id]) })) });
+  const model = toConfirmOrderViewProps({
+    ...snapshot,
+    order: warnings ? { ...snapshot.order, status: "confirmed" } : snapshot.order,
+    // Keep invalid notation invalid after conversion (Number("1e2") is 100).
+    lines: snapshot.lines.map((l) => ({ ...l, qty_ordered: edit.qtyErrors[l.id] ? NaN : Number(qtys[l.id]) })),
+  });
   let footer: ReactNode;
   if (warnings) footer = (
     <div className="flex flex-col gap-2">
