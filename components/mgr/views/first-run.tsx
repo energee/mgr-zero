@@ -24,7 +24,7 @@ export function FirstRunView({
           {E.row("2 · Import CSV", "customers, catalog or opening balances", E.act("Import CSV"))}
           {E.row("3 · Add a brand", "or let the import create them", E.act("Add"))}
           {E.row("4 · Invite the team", "optional · email and one role", E.act("Invite staff"))}
-          {E.row("5 · Opening inventory", "count what’s on hand today", E.act("Record opening count", "info"))}
+          {E.row("5 · Opening inventory", "count what’s on hand today", E.act("Record opening balance", "info"))}
         </>
       )}
     </>

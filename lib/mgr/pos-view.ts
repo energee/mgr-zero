@@ -158,7 +158,9 @@ export type PosMenuModel = {
   locations: { id: string; label: string; href?: string }[];
   selectedLocationId: string;
   locationName: string;
+  binId?: string;
   binName?: string;
+  channelId?: string;
   channelName?: string;
   items: PosMenuItem[];
   excluded: PosMenuItem[];
@@ -196,7 +198,7 @@ type PosMenuSnapshotItem = {
   priceSource?: string | null; websitePublished?: boolean; available?: boolean; reason?: string;
 };
 export type PosMenuSnapshot = {
-  location?: { name?: string }; bin?: { name?: string }; channel?: { name?: string };
+  location?: { name?: string }; bin?: { id?: string; name?: string }; channel?: { id?: string; name?: string };
   items?: PosMenuSnapshotItem[]; excluded?: PosMenuSnapshotItem[];
   /** Case stock in the menu bin offered as its child format (a case is six four-packs). */
   packaged?: { brandId: string; skuId: string; formatId: string; brand: string; format: string; qty: number; priceCents: number | null; available: boolean }[];
@@ -215,7 +217,8 @@ export function toPosMenuModel(snapshot: PosMenuSnapshot, locations: { externalL
   return {
     locations: locations.map(location => ({ ...location, id: location.externalLocationId, label: location.name, href: `/menu?location=${encodeURIComponent(location.externalLocationId)}` })),
     selectedLocationId, locationName: snapshot?.location?.name ?? selected?.name ?? "Square location",
-    binName: snapshot?.bin?.name, channelName: snapshot?.channel?.name,
+    binId: snapshot?.bin?.id, binName: snapshot?.bin?.name,
+    channelId: snapshot?.channel?.id, channelName: snapshot?.channel?.name,
     items: (snapshot?.items ?? []).map(item), excluded: (snapshot?.excluded ?? []).map(item),
     packaged: (snapshot?.packaged ?? []).map(row => ({
       key: `${row.brandId}:${row.formatId}`, label: `${row.brand} · ${row.format}`,

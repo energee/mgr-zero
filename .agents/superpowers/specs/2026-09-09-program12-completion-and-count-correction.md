@@ -102,7 +102,9 @@ threshold  = greatest(0.05 BBL, baseline * 0.005)
 - A transfer into an occupied tank belongs to the receiving batch. A transfer within the
   batch changes nothing.
 - Frozen output owns packaged BBL. The current format, the plan and `bbl_drawn` do not.
-- Arithmetic is exact. Only the display rounds.
+- Baseline, packaged and attributed volumes stay exact. A negative residual down to
+  -0.0001 BBL is format rounding and becomes zero, without a gain or loss. Positive
+  residuals and larger shortfalls keep full precision.
 
 ### Completion
 
@@ -110,8 +112,9 @@ threshold  = greatest(0.05 BBL, baseline * 0.005)
   loss amount or cause from the caller.
 - It is refused when the batch is unbrewed or already complete, has no occupancy, has an
   open packaging run, has a tank still waiting for its packaging counts, has a negative
-  baseline, or leaves a negative residual. A negative residual is a data conflict and
-  never becomes a gain, a loss or zero.
+  baseline, or leaves a shortfall larger than 0.0001 BBL. A shortfall up to 0.0001 BBL
+  is format rounding and counts as zero residual. A larger negative residual is a data
+  conflict and never becomes a gain, a loss or zero.
 - At or above the threshold it posts one loss. Below it, nothing posts and the pointer
   stays empty.
 - The loss is attached to the latest occupancy, preferring an open one. That is only an
@@ -157,7 +160,7 @@ threshold  = greatest(0.05 BBL, baseline * 0.005)
 
 ### Precision contract
 
-First reds must prove a completion with baseline `1.00000000`, packaged `0.94258065`, and residual `0.05741935` returns and stores exactly `0.05741935` in the receipt, root, review, and report. Allocate `0.02000000` and `0.03741935`; remaining must be exactly zero, each reverse/replacement pair must net exactly zero, and the full signed reclassification must leave the all-class total unchanged. Also prove a tiny negative residual refuses at full precision, and caller `NaN`, infinities, and a ninth fractional digit refuse rather than round. Retain reds for target-specific frozen tax/state, editable Taproom channel name using `system_code`, missing system channel, excess/concurrent allocation, wrong source/tenant/role, invalid nonphysical-row structure, exact replay/conflict, direct DML denial, no occupancy-volume effect, no double addition between `removals` and `cellarRemovals`, signed corrections landing on the root loss's day, or in the actual correction period once a report is filed for a period ending on or after that day, immutable prior filing snapshots, and refusal to file a period with unresolved cellar-Taproom mapping.
+First reds must prove a completion with baseline `1.00000000`, packaged `0.94258065`, and residual `0.05741935` returns and stores exactly `0.05741935` in the receipt, root, review, and report. Allocate `0.02000000` and `0.03741935`; remaining must be exactly zero, each reverse/replacement pair must net exactly zero, and the full signed reclassification must leave the all-class total unchanged. Also prove a negative residual beyond the 0.0001 BBL format-rounding allowance refuses at full precision, and caller `NaN`, infinities, and a ninth fractional digit refuse rather than round. Retain reds for target-specific frozen tax/state, editable Taproom channel name using `system_code`, missing system channel, excess/concurrent allocation, wrong source/tenant/role, invalid nonphysical-row structure, exact replay/conflict, direct DML denial, no occupancy-volume effect, no double addition between `removals` and `cellarRemovals`, signed corrections landing on the root loss's day, or in the actual correction period once a report is filed for a period ending on or after that day, immutable prior filing snapshots, and refusal to file a period with unresolved cellar-Taproom mapping.
 
 The last item in that paragraph, refusing to file, was retired by #816.
 

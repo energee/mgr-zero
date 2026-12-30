@@ -40,7 +40,7 @@ never copy it into a second place.
 | `app/(app)/<area>/`, `app/(portal)/` | Staff and customer pages and forms. Thin: read via queries, mutate via commands. |
 | `lib/env/{public,server,server-parser}.ts` | Runtime configuration. `public` holds the only Supabase values allowed in browser bundles. `readAppUrl` is the public origin for links and OAuth redirects, never taken from a request Host. |
 | `lib/order-form-rules.ts` | Whether the New Order form can be submitted, mirroring `create_order`'s input schema. Only wholly blank spare rows are omitted. |
-| `lib/portal-cart.ts` | Which command saves the portal cart. The unsaved new cart is kept in localStorage for 7 days per buyer, customer account and brewery (#710), separate from exact-request recovery in sessionStorage. |
+| `lib/portal-cart.ts` | Which command saves the portal cart. The unsaved new cart is kept in localStorage for 7 days per buyer, customer account and brewery (#710). Each saved draft has its own entry there: its unsaved edits, then the beer its orders have not sent yet (#2871). Exact-request recovery is in sessionStorage; a split draft's unanswered order is kept in its entry too. |
 | `lib/mgr/pallet-fit.ts` | Advisory pallet packing hints on Shop, Review order and the staff Order page; nothing enforces them. |
 | `lib/keg-deposits.ts` | Joins keg and deposit balances per customer, pool and size. It flags a mismatch only once a deposit was refunded and kegs on deposit differ from kegs out plus kegs lost at that customer. The deposit refund and the Returned shell event stay separate records; `return_shipment` can write both atomically. |
 | `components/mgr/views/`, `lib/mgr/*-view.ts` | Live presentation and pure payload adapters. Pages load authorized data. Forms own editing, routing and request recovery. Views receive actual options, actions and links, not sample alternatives. Test inputs belong under `tests/`. |
@@ -138,6 +138,14 @@ survive a reload build on `lib/mgr/order-draft.ts` or `lib/mgr/ship-draft.ts` an
 actual options, values and actions. Put calculations shared between callers in the
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.
+
+A command that replaces a whole record can undo a coworker's change when it comes from a
+page opened earlier. Such a command takes what the page read (`expected`, `expectedLines`
+or `expectedVersion`), and its function compares that with the locked row through
+`private.refuse_outdated_save`, which refuses with a 409 and one wording. The older exception
+is `adjust_order_lines`: it takes `expectedLines` but makes its own comparison and has its own
+message. Add a new input to the request hash only when it is sent, so completed requests still
+replay.
 
 A view slot left `undefined` draws the view's default; `null` draws nothing. A slot never
 replaces the whole drawing.
@@ -252,6 +260,9 @@ a gap to close, not a convention to trust.
      memberships use `taproom_on_hand_rows`, which exposes taproom quantities without
      raw history. A mixed-role member uses the staff branch, once.
      `keg_bin_on_hand_rows` resolves memberships once per query (#756).
+   - **Taproom reads no orders or stock transfers.** `taproom_on_order` gives it one
+     quantity per SKU and taproom, the same figure as **On order** in Replenishment
+     (#2525).
 
    *Enforced by:* RLS policies in migrations, proven by `tests/rls-tenancy.test.ts`,
    `tests/rls-portal-columns.test.ts`, `tests/rls-portal-order-columns.test.ts`,

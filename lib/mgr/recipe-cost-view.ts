@@ -28,14 +28,16 @@ export const toMaterialCosts = (rows: readonly { material_id: string; unit_cost_
 /** The sheet's ingredient cost: what the Ingredient cost section on the recipe page draws. */
 export type RecipeCostTable = {
   /** The fold line: the cost per barrel and for the batch, then the ingredients on a typed price and those not in
-   *  stock. While an ingredient has no price the cost is the priced part, said as "at least". */
+   *  stock. While an ingredient has no price the cost is the priced part, said as "at least".
+   *  A recipe with water additions also says its salts are not counted. */
   summary: string;
   /** What Amount and Cost are for: "for 22 bbl", or "per bbl" when the recipe has no batch size. */
   basis: string;
   /** One row per ingredient, in the sheet's order. `price` is "" and `cost` reads "No price" when the material has
    *  neither a receipt cost nor a typed price. `note` says "typed price" and "none in stock" when they apply. */
   rows: { key: string; name: string; amount: string; price: string; cost: string; note: string }[];
-  /** The priced rows' cost, the same amount the summary gives. `totalNote` says how many ingredients it leaves out, or "". */
+  /** The priced rows' cost, the same amount the summary gives. `totalNote` names unpriced ingredients left out and
+   *  discloses excluded water salts; empty when neither applies. */
   total: string;
   totalNote: string;
 };
@@ -56,6 +58,7 @@ export function recipeCostTable(
   costs: Readonly<Record<string, MaterialCost | undefined>>,
   material: { name: (materialId: string) => string; unit: (materialId: string) => string | undefined },
   bbl: number,
+  hasWaterAdditions = false,
 ): RecipeCostTable | undefined {
   const perBbl = new Map<string, number>();
   for (const line of lines) {
@@ -86,9 +89,13 @@ export function recipeCostTable(
       : `Ingredient cost unknown · ${uncostedText(unpriced.sort())}.`,
     typed.length ? `Typed price, no receipt cost: ${namesUpTo3(typed.sort())}.` : "",
     outOfStock.length ? `None in stock: ${namesUpTo3(outOfStock.sort())}.` : "",
+    hasWaterAdditions ? "Water salts not counted." : "",
   ].filter(Boolean).join(" ");
   return {
     summary, basis: bbl > 0 ? `for ${bbl} bbl` : "per bbl", rows,
-    total, totalNote: unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+    total, totalNote: [
+      unpriced.length ? `without ${plural(unpriced.length, "unpriced ingredient", "unpriced ingredients")}` : "",
+      hasWaterAdditions ? "Water salts not counted." : "",
+    ].filter(Boolean).join(" · "),
   };
 }

@@ -3,7 +3,8 @@ const { after } = vi.hoisted(() => ({ after: vi.fn() }));
 vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after }));
 import "@/lib/commands/all";
 import { runCommand } from "@/lib/commands/registry";
-import { orderLineBaseline, admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { docNo } from "@/lib/mgr/doc-no";
+import { orderLineBaseline, admin, allowFractionalOrders, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 
 import { rawDatabase } from "./raw-database";
 import * as jobs from "@/lib/email/jobs";
@@ -25,8 +26,8 @@ beforeAll(async () => {
   locationId = (await seedLocation(brewery.id)).id;
   await priceSku(brewery.id, { ...catalog, saleChannelId: customer.saleChannelId, cents: 2400 });
 });
-async function submittedOrder() {
-  const created = await staff.db.rpc("create_order", { p_brewery: staff.breweryId, p_kind: "wholesale", p_customer: customer.customerId, p_ship_to: customer.shipToId, p_from_location: locationId, p_to_location: null, p_requested: "2026-10-01", p_po: null, p_note: null, p_lines: [{ sku_id: skuId, qty: 2 }], p_request_id: crypto.randomUUID() });
+async function submittedOrder({ qty = 2, requested = "2026-10-01" as string | null } = {}) {
+  const created = await staff.db.rpc("create_order", { p_brewery: staff.breweryId, p_kind: "wholesale", p_customer: customer.customerId, p_ship_to: customer.shipToId, p_from_location: locationId, p_to_location: null, p_requested: requested, p_po: null, p_note: null, p_lines: [{ sku_id: skuId, qty }], p_request_id: crypto.randomUUID() });
   expect(created.error).toBeNull();
   const id = (created.data as { order_id: string }).order_id;
   expect((await staff.db.rpc("submit_order", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
@@ -43,7 +44,30 @@ describe("buyer confirmation outbox", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ recipient: buyer.email, state: "pending", payload: { to: buyer.email } });
     expect(rows[0].payload.text).toContain("IPA case");
-    expect(rows[0].payload.text).toContain("2.00");
+  });
+
+  it("names the order, quantities and ship date as the portal does", async () => {
+    const email = async (id: string) => {
+      expect((await staff.db.rpc("confirm_order", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+      return JSON.parse(sql(`select payload::text from private.order_email_deliveries where order_id='${id}'`, true)[0]) as { subject: string; text: string };
+    };
+    const id = await submittedOrder({ requested: "2026-12-09" });
+    const name = docNo("ORD", (await admin.from("orders").select("order_no").eq("id", id).single()).data!.order_no, "Order");
+    const { subject, text } = await email(id);
+    expect(subject).toContain(`: ${name} confirmed for `);
+    expect(text).toContain(`Your order ${name} for `);
+    expect(text).toContain("\nRequested ship date: Dec 9, 2026\n");
+    expect(text).toContain("\n2 × IPA case");
+    expect(text).not.toContain("2.00");
+
+    // A fraction, no ship date, and a number past the four padded digits.
+    allowFractionalOrders(staff.breweryId);
+    const large = await submittedOrder({ qty: 2.5, requested: null });
+    sql(`update public.orders set order_no=12345 where id='${large}'`);
+    const other = await email(large);
+    expect(other.subject).toContain(": ORD-12345 confirmed for ");
+    expect(other.text).toContain("\n2.5 × IPA case");
+    expect(other.text).not.toContain("Requested ship date");
   });
 });
 
@@ -206,6 +230,53 @@ it("counts mail an outage holds or lost, never a bad address, and clears by itse
   expect(await added("blocked", "provider_rejected", "2 hours")).toBe(0);
   expect(await added("blocked", "no_recipient", "2 hours")).toBe(0);
   expect((await rawDatabase(staff.db).rpc("count_undelivered_order_emails")).error?.code).toBe("42501");
+});
+
+it.each(["first attempt", "retry"])("suppresses a cancelled order before its %s", async attempt => {
+  const { orderId, deliveryId } = await confirmed();
+  if (attempt === "retry") {
+    const first = (await lease(deliveryId))!;
+    const result = await rawDatabase(admin).rpc("finish_order_email", {
+      p_delivery: deliveryId, p_lease: first.lease_token, p_provider_id: null, p_error: "provider_uncertain",
+    });
+    expect(result.data).toBe(true);
+    sql(`update private.order_email_deliveries set next_attempt_at=now() where id='${deliveryId}'`);
+  }
+  await runCommand("cancel_order", { orderId, reason: "Customer changed their mind" }, staff);
+  expect(await lease(deliveryId)).toBeUndefined();
+  expect(sql(`select state||':'||last_error from private.order_email_deliveries where id='${deliveryId}'`, true))
+    .toEqual(["suppressed:order_cancelled"]);
+});
+
+it.each(["confirmed", "picked", "shipped"])("keeps a %s order's confirmation eligible", async status => {
+  const { orderId, deliveryId } = await confirmed();
+  const [sent] = sql(`begin;
+    update public.orders set status='${status}' where id='${orderId}';
+    select public.lease_order_emails('orders@example.test') @> '[{"id":"${deliveryId}"}]'::jsonb;
+    rollback;`, true);
+  expect(sent).toBe("t");
+});
+
+it("leases confirmations before older weekly mail and keeps each kind oldest first", async () => {
+  const first = await confirmed();
+  const second = await confirmed();
+  // The worker is global. Isolate the due set and roll back both leases.
+  const batches = sql(`begin;
+    lock table private.order_email_deliveries in share row exclusive mode;
+    update private.order_email_deliveries set next_attempt_at='infinity' where state in ('pending','sending');
+    update private.order_email_deliveries set state='pending', next_attempt_at=now(),
+      created_at=case when id='${first.deliveryId}' then now()-interval '1 minute' else now() end
+      where id in ('${first.deliveryId}','${second.deliveryId}');
+    insert into private.order_email_deliveries (brewery_id, customer_id, user_id, recipient, digest_week, created_at, payload)
+      select brewery_id, customer_id, user_id, recipient, date '2025-01-06' + 7*i,
+        now()-interval '1 day'+i*interval '1 minute', jsonb_build_object('week',i)
+      from private.order_email_deliveries cross join generate_series(1,18) i where id='${first.deliveryId}';
+    select public.lease_order_emails('orders@example.test');
+    select public.lease_order_emails('orders@example.test');
+    rollback;`, true).map(row => JSON.parse(row) as { id: string; payload: { week?: number } }[]);
+  expect(batches[0].slice(0, 2).map(row => row.id)).toEqual([first.deliveryId, second.deliveryId]);
+  expect(batches[0].slice(2).map(row => row.payload.week)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(batches[1].map(row => row.payload.week)).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 });
 
 it("rechecks buyer access and never retargets a changed email", async () => {

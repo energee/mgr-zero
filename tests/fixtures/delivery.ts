@@ -26,9 +26,9 @@ export const routeAPlan: RouteViewModel = {
   vehicle: "Box truck 2",
   name: "Route A",
   stops: [
-    { key: "s1", title: "ORD-0231 · Ridgeline · Tap Room", detail: "stop 1" },
-    { key: "s2", title: "ORD-0233 · Al’s Bar · Dock", detail: "stop 2" },
-    { key: "s3", title: "TRF-0004 · Storage", detail: "stop 3" },
+    { key: "s1", title: "ORD-0231 · Ridgeline · Tap Room", detail: "No address · 3 cases" },
+    { key: "s2", title: "ORD-0233 · Al’s Bar · Dock", detail: "200 Example Ave · Wexford · 2 cases, 1 keg" },
+    { key: "s3", title: "TRF-0004 · Storage", detail: "1 keg" },
     { key: "s4", title: "ORD-0236 · Teresa’s · Dock", detail: "Shipped · no route", warning: true },
   ],
 };

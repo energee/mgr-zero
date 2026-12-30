@@ -92,6 +92,7 @@ export function ReplenishmentView({
           },
         })}</div>
         {suggestions.length ? <RecordTable
+          sortLabel="suggestions"
           headers={["SKU", "Par", "On hand", "On order", "Suggested", "Transfer qty"]}
           align={["l", "r", "r", "r", "r", "r"]}
           rows={suggestions.map((suggestion) => {
@@ -104,10 +105,10 @@ export function ReplenishmentView({
               sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
             };
           })}
-        /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
+        /> : <p className="text-sm text-muted-foreground">No active SKU has a par at this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
         {workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
         {feedback}
-        {/* With no pars there is nothing to order, so no withheld button or reason either. */}
+        {/* With no suggestions there is nothing to order, so no withheld button or reason either. */}
         {suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
         })))}
@@ -115,6 +116,7 @@ export function ReplenishmentView({
 
       {E.ttl("Standing allocations", "standing-allocations")}
       {allocations.length ? <RecordTable
+        sortLabel="standing allocations"
         headers={["SKU", "Reserved", <span key="release" className="sr-only">Release</span>]}
         align={["l", "r", "r"]}
         rows={allocations.map((allocation) => ({
@@ -130,6 +132,7 @@ export function ReplenishmentView({
     <p className="text-sm text-muted-foreground">Inventory and reservations across all locations, independent of the selected taproom.</p>
     {model.skuFilter && model.allShortfallsHref && <Link href={model.allShortfallsHref} className="text-sm text-muted-foreground underline">All shortfalls</Link>}
     {stockWorkflow.state === "stock_shortfalls" ? <RecordTable
+      sortLabel="shortfalls"
       headers={["SKU", "On hand", "Reserved", "Available", <span key="detail" className="sr-only">Reservations</span>]}
       align={["l", "r", "r", "r", "l"]}
       rows={shortfalls.map((shortfall) => ({
