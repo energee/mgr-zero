@@ -157,7 +157,7 @@ A shipment counts on its Shipped on date, which is today unless you choose an ea
 
 MGR keeps invoice lines unchanged except when an Admin [corrects beer marked refused by mistake](/docs/staff-guide#correct-a-confirmed-delivery). With **Invoice on delivery**, MGR updates the stop's invoice lines and total to include that beer at the order's prices. The invoice keeps its number and dates. If the whole delivery was marked refused and there is no invoice yet, MGR creates one. The correction never changes an invoice issued at shipping.
 
-MGR blocks the correction if the on-delivery invoice was sent to QuickBooks, has a payment or credit, was written off or is dated in a filed period.
+MGR blocks the correction if the on-delivery invoice was sent to QuickBooks, has a payment or credit, was written off or is dated in or before a filed period.
 
 QuickBooks is the book of record for money. Staff push invoices to QuickBooks, and a manual sync reads the results back. After a push, QuickBooks owns the current total, tax, balance and payment state. If an accountant edits the invoice there, MGR reports the change and does not overwrite it.
 
