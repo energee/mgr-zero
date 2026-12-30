@@ -1,4 +1,5 @@
 // lib/mgr/transfer-detail-view.ts — view-model for Transfer detail (get_stock_transfer).
+import { formatDate } from "@/lib/date-format";
 import { trfNo } from "./doc-no";
 import { sentenceCase } from "./labels";
 import { stockTransferPolicy } from "./fulfillment-workflow";
@@ -31,6 +32,8 @@ export type TransferDetailViewModel = {
   from: string;
   to: string;
   status: string;
+  created: string;
+  receivedOn?: string;
   note?: string;
   lines: TransferDetailLineView[];
   sources?: TransferSourceLine[];
@@ -44,7 +47,10 @@ export type TransferDetailViewModel = {
 };
 
 export type TransferDetailSnapshot = {
+  timeZone: string;
   transfer: {
+    created_at: string;
+    received_at: string | null;
     id: string;
     transfer_no: number | null;
     status: string;
@@ -70,7 +76,7 @@ export type TransferDetailSnapshot = {
   roles?: readonly string[];
 };
 
-export function toTransferDetailViewProps({ transfer, lines, sources, backHref, roles }: TransferDetailSnapshot): TransferDetailViewModel {
+export function toTransferDetailViewProps({ transfer, lines, sources, backHref, roles, timeZone }: TransferDetailSnapshot): TransferDetailViewModel {
   const received = transfer.status === "received";
   const policy = stockTransferPolicy(transfer.status, transfer.deliveries?.some(stop => !stop.delivered_at));
   const canAct = roles === undefined || hasAnyRole(roles, ["admin", "warehouse"]);
@@ -80,6 +86,8 @@ export function toTransferDetailViewProps({ transfer, lines, sources, backHref, 
     from: transfer.from_name,
     to: transfer.to_name,
     status: sentenceCase(transfer.status),
+    created: formatDate(transfer.created_at, timeZone),
+    receivedOn: transfer.received_at ? formatDate(transfer.received_at, timeZone) : undefined,
     note: transfer.note ?? undefined,
     received,
     receivedShort: lines.some(l => notReceived(l) > 0),

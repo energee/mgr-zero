@@ -173,7 +173,7 @@ describe("Square: one Sync Square, mappings save on pick (#1509 item 5)", () => 
     const pick = vi.spyOn(E, "pick");
     try {
       const onMap = vi.fn(async () => true);
-      const html = renderToStaticMarkup(createElement(PosMenuView, { model: menu, targets: [{ value: "format:pint", label: "Pour · House · pint" }], onMap }));
+      const html = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model: menu, targets: [{ value: "format:pint", label: "Pour · House · pint" }], onMap }));
       expect(html).not.toMatch(/Save mapping|Change mapping/);
       pick.mock.calls.at(-1)![3]!.onChange!("format:pint");
       expect(onMap).toHaveBeenCalledWith(variation, "format:pint");
@@ -216,7 +216,7 @@ describe("Square locations and Disconnect Slack sheets", () => {
 describe("Menu item: one Save and publish (#1509 item 6)", () => {
   const item = { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
 
-  const edit = () => PosItemControl({ posLocationId: "L1", brandId: "b1", formatId: "f1", item, backHref: "/menu?location=L1" });
+  const edit = () => PosItemControl({ roles: ["admin"], posLocationId: "L1", brandId: "b1", formatId: "f1", item, backHref: "/menu?location=L1" });
 
   it("stays on the menu item during a save and returns to its location once idle", () => {
     const close = () => capture(() => PosRouteSheet(edit().props)).props.onOpenChange(false);
@@ -234,7 +234,7 @@ describe("Menu item: one Save and publish (#1509 item 6)", () => {
   });
 
   it("draws one Save and publish verb in place of Save override and Publish item to Square", () => {
-    const html = renderToStaticMarkup(createElement(PosItemView, { item }));
+    const html = renderToStaticMarkup(createElement(PosItemView, { roles: ["admin"], item }));
     expect(html).toContain(">Save and publish</button>");
     expect(html).not.toMatch(/Save override|Publish item to Square/);
   });

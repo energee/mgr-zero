@@ -20,7 +20,7 @@ vi.mock("next/headers", () => ({
     has: (name: string) => boundary.cookies.has(name),
   }),
 }));
-vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); } }));
+vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); }, unstable_rethrow: (error: unknown) => { throw error; } }));
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: boundary.server, verifyCurrentPassword: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: boundary.ssr }));
 vi.mock("@/lib/auth/masquerade", () => ({ stopMasquerade: boundary.stop }));
