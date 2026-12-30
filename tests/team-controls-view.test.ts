@@ -41,9 +41,9 @@ it("offers every staff role in enum order and returns several canonical role val
   const group = nodes.find(node => node.type === ToggleGroup)!;
   expect(group.props.type).toBe("multiple");
   expect(group.props.value).toEqual(["sales", "brewer"]);
-  expect(nodes.filter(node => node.type === ToggleGroupItem).map(node => node.props.children)).toEqual(["Admin", "Sales", "Warehouse", "Brewer", "Taproom"]);
-  (group.props.onValueChange as (values: string[]) => void)(["brewer", "sales", "sales"]);
-  expect(onRolesChange).toHaveBeenCalledWith(["sales", "brewer"]);
+  expect(nodes.filter(node => node.type === ToggleGroupItem).map(node => node.props.children)).toEqual(["Admin", "Sales", "Warehouse", "Brewer", "Taproom", "Pricing manager"]);
+  (group.props.onValueChange as (values: string[]) => void)(["pricing_manager", "brewer", "sales", "sales"]);
+  expect(onRolesChange).toHaveBeenCalledWith(["sales", "brewer", "pricing_manager"]);
   expect(helpTexts(createElement(TeamMemberView, { name: "Actual Brewer <actual@example.com>", savedRoles: ["brewer"] })).Roles).toBe("Each role adds its permissions. Admin includes them all.");
   expect(nodes.find(node => node.props.type === "submit")?.props.disabled).toBe(false);
 });
@@ -90,7 +90,8 @@ it("keeps buyer invitations fixed and staff invitations inclusive of taproom", (
 it("describes each staff role in a full sentence under the role picker (#1153)", () => {
   const help = (role: string) => renderToStaticMarkup(createElement(InviteView, { buyer: false, role }));
   expect(help("admin")).toContain("Can use every staff screen and action, including Team and Settings.");
-  expect(help("sales")).toContain("Can manage the catalog, customers, pricing, orders, invoices and compliance reports.");
+  expect(help("sales")).toContain("Can view prices but not change them.");
+  expect(help("pricing_manager")).toContain("Can set prices and Square overrides");
   expect(help("warehouse")).toContain("Can pick, ship and deliver orders, run packaging, place purchase orders, and receive, count and transfer stock and kegs.");
   expect(help("brewer")).toContain("Can manage recipes, batches, cellar work and packaging runs.");
   expect(help("taproom")).toContain("Can change taproom taps, record taproom counts, view variance and set personal preferences.");

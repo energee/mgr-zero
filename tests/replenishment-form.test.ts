@@ -22,29 +22,17 @@ const props: ReplenishmentViewProps = {
   qtys: { a: "5" },
 };
 
-it("keeps source and transfer controls disabled and omits mutation actions for Warehouse", () => {
+it("lets Warehouse edit and create the order without the par, standing or release actions (#2524)", () => {
   const out = renderToStaticMarkup(createElement(ReplenishmentView, props));
-  const source = [...out.matchAll(/<button\b[^>]*>/g)].map((match) => match[0]).find((tag) => tag.includes('aria-label="From"'));
-  expect(source).toBeDefined();
-  expect(source).toMatch(/\sdisabled(?:=|\s|>)/);
-  const quantities = out.match(/<input\b[^>]*type="number"[^>]*>/g) ?? [];
-  expect(quantities).toHaveLength(2);
-  for (const input of quantities) {
-    expect(input).toMatch(/\sdisabled(?:=|\s|>)/);
-    expect(input).toContain('value="5"');
-  }
-  const steppers = [...out.matchAll(/<button\b[^>]*aria-label="(?:Decrease|Increase) [^"]*"[^>]*>/g)].map((match) => match[0]);
-  expect(steppers).toHaveLength(4);
-  for (const button of steppers) expect(button).toMatch(/\sdisabled(?:=|\s|>)/);
-  expect(out).not.toContain('type="submit"');
-  expect(out).not.toContain("Create replenishment order");
+  expect(out).not.toMatch(/\sdisabled(?:=|\s|>)/);
+  expect(out).toContain("Create replenishment order");
   expect(out).not.toContain("Set taproom par");
   expect(out).not.toContain("Set standing allocation");
   expect(out).not.toMatch(/<button\b[^>]*>Release<\/button>/);
 });
 
-it("keeps both responsive editors enabled for editors without reusing their IDs", () => {
-  const out = renderToStaticMarkup(createElement(ReplenishmentView, { ...props, model: { ...props.model, canEdit: true } }));
+it("keeps both responsive editors enabled without reusing their IDs", () => {
+  const out = renderToStaticMarkup(createElement(ReplenishmentView, props));
   const quantities = out.match(/<input\b[^>]*type="number"[^>]*>/g) ?? [];
   expect(quantities).toHaveLength(2);
   for (const input of quantities) expect(input).not.toMatch(/\sdisabled(?:=|\s|>)/);

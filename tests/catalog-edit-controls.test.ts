@@ -13,7 +13,7 @@ it("edits a prefilled brand without losing unrelated persisted fields", async ()
   const source = readFileSync("app/(app)/catalog/brands/[id]/brand-page.tsx", "utf8");
   for (const field of ["id", "name", "styles?.name", "abv", "description", "category", "price_group_id", "hops"]) expect(source).toContain(`brand?.${field}`);
   const input = { name: "Original", style: "Lager", abv: 0, description: "Crisp", category: "Lager", hops: "Saaz", priceGroupId: await seedPriceGroup(ctx.breweryId) };
-  const row = await runCommand("upsert_brand", input, ctx) as { id: string; style_id: string };
+  const row = await runCommand("upsert_brand", input, await makeStaffCtx(ctx.breweryId)) as { id: string; style_id: string };
   const edited = await runCommand("upsert_brand", { ...input, id: row.id, name: "Renamed" }, ctx);
   expect(edited).toMatchObject({ ...row, name: "Renamed" });
 });

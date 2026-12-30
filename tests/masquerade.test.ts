@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { POST } from "@/app/api/command/route";
 import { beginMasquerade, searchMasqueradeUsers, stopMasquerade } from "@/lib/auth/masquerade";
 import { createRequestAuthContext } from "@/lib/auth/request-context";
+import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { buildRouteContext } from "@/lib/commands/context";
 import { runCommand } from "@/lib/commands/registry";
 import { createServerClient } from "@/lib/supabase/server";
@@ -11,10 +12,11 @@ import "@/lib/commands/all";
 // Only the Next request cookie jar is simulated. Auth, PostgREST and RPCs run
 // against the disposable local stack, including its pre-request hook.
 const jar = vi.hoisted(() => new Map<string, string>());
+const setCookie = vi.hoisted(() => vi.fn());
 vi.mock("next/headers", () => ({ cookies: async () => ({
   get: (name: string) => jar.has(name) ? { name, value: jar.get(name) } : undefined,
   getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),
-  set: (name: string, value: string) => jar.set(name, value),
+  set: (name: string, value: string, options?: object) => { setCookie(name, value, options); jar.set(name, value); },
   delete: (name: string) => jar.delete(name),
 }) }));
 
@@ -81,6 +83,7 @@ describe("Switch user", () => {
     expect(sql(`select operator_id, target_id, command_name from private.masquerade_sessions s join private.masquerade_commands c on c.session_id=s.id where c.request_id='${requestId}'`)).toEqual([`${operatorId}|${target.userId}|set_my_gravity_unit`]);
     await stopMasquerade();
     expect(jar.get("brewery")).toBe(other);
+    expect(setCookie).toHaveBeenLastCalledWith("brewery", other, SELECTION_COOKIE);
     expect(await createRequestAuthContext().getIdentity()).toMatchObject({ userId: operatorId });
     expect((await ctx.db.from("staff_brewery").select("id")).error?.code).toBe("42501");
   });

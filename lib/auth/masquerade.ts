@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { MASQUERADE_COOKIE, OPERATOR_EMAIL, masqueradeProof } from "@/lib/auth/masquerade-cookie";
+import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { unwrap } from "@/lib/commands/registry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerClient } from "@/lib/supabase/server";
@@ -75,7 +76,7 @@ export async function stopMasquerade(): Promise<void> {
     for (const key of ["brewery", "customer"]) {
       const previous = jar.get(`mgr-original-${key}`)?.value;
       jar.delete(`mgr-original-${key}`);
-      if (isUuid(previous)) jar.set(key, previous, { path: "/", sameSite: "lax" });
+      if (isUuid(previous)) jar.set(key, previous, SELECTION_COOKIE);
       else jar.delete(key);
     }
   }

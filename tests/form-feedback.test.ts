@@ -77,7 +77,7 @@ describe("submitReason", () => {
   });
 
   it("is the conjunction the order hint already used", () => {
-    const hint = orderFormReadiness({ kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
+    const hint = orderFormReadiness({ kind: "wholesale", canCreateCustomer: true, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
     expect(hint).toBe("Before creating an order, add a customer, a location, and a SKU.");
   });
 });
@@ -544,9 +544,10 @@ describe("live forms withhold their submit with the reason", () => {
     expect(full).not.toContain("Delete vessel");
   });
 
-  it("Create replenishment order, with no source and no quantity above zero", () => {
+  // canEdit covers pars and standing stock only: Warehouse, without it, still gets this button (#2524).
+  it.each([true, false])("Create replenishment order, with no source and no quantity above zero (canEdit %s)", (canEdit) => {
     withheld(html(createElement(ReplenishForm, {
-      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit: true },
+      model: { locationId: "t", locationName: "Taproom", locations: [{ value: "t", label: "Taproom" }], sources: [], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 2, onHand: 2, onOrder: 0, suggested: 0 }], allocations: [], shortfalls: [], canEdit },
       skus: [],
       workHrefs: {},
     })), "Still needed: a location to send from and a transfer quantity above zero.");

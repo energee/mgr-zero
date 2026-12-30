@@ -154,7 +154,7 @@ describe("stock and replenishment decisions", () => {
   it("keeps the submitted Receive UI while telling machines to pick first", () => {
     const decision = fulfillmentWorkflow("get_stock_transfer", { transfer: { status: "submitted" }, lines: [], bins: [] })!;
     expect(decision.actions).toContainEqual({ command: "receive_stock_transfer", label: "Receive", blockedBy: "pick_required" });
-    const model = toTransferDetailViewProps({ transfer: { id: "transfer", transfer_no: 1, status: "submitted", from_name: "Warehouse", to_name: "Storage" }, lines: [] });
+    const model = toTransferDetailViewProps({ timeZone: "America/New_York", transfer: { id: "transfer", transfer_no: 1, status: "submitted", created_at: "2026-12-25T02:00:00Z", received_at: null, from_name: "Warehouse", to_name: "Storage" }, lines: [] });
     expect(model.nextVerb).toBe("Receive");
     expect(stockTransferWorkflow("received").actions).toBeUndefined();
     expect(stockTransferWorkflow("cancelled").actions).toBeUndefined();
@@ -171,12 +171,12 @@ describe("stock and replenishment decisions", () => {
   });
 
   it("handles mixed refusal billing without selecting the first row", () => {
-    const lines = [{ outstanding_qty: 2, invoice_timing: "on_delivery" }, { outstanding_qty: 1, invoice_timing: "now" }];
+    const lines = [{ outstanding_qty: 2, needs_credit: false }, { outstanding_qty: 1, needs_credit: true }];
     expect(fulfillmentWorkflow("list_refused_returns", lines)?.actions).toEqual([
       { command: "check_in_refused_return", label: "Check in refused beer" },
       { command: "return_shipment", label: "Return and credit" },
     ]);
-    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, invoice_timing: "now" }])?.state).toBe("no_outstanding_returns");
+    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, needs_credit: true }])?.state).toBe("no_outstanding_returns");
   });
 
   it("distinguishes missing pars from satisfied pars and asks for fulfillment locations before creating", () => {
