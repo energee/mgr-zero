@@ -54,6 +54,21 @@ describe("toBrandSellsModel", () => {
     expect(warnings({ active: true, keg_pool_id: "pool" })).toEqual([undefined, undefined, undefined]);
   });
 
+  it("says whether portal buyers can order each package (#2517)", () => {
+    const open = { id: "r1", batch_id: "b9", batch_no: 9, sku_id: "s-case", sku_name: "Case", qty: 10, ships_from: "2026-11-18", orders_close_on: null, withdrawn_at: null, ready_on: null, open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 10 };
+    const casePortal = (fromStock: boolean, over: Partial<BrandSellsSnapshot> = {}) => toBrandSellsModel({
+      brand: brand({ skus: [{ id: "s-case", format_id: "case", active: true, upc: null, portal_from_stock: fromStock }] }), formats, prices, channels, ...over,
+    }).packages[0].portal;
+    expect(casePortal(true)).toBe("On the portal");
+    expect(casePortal(true, { prices: [] })).toBe("Not on the portal");
+    expect(casePortal(false)).toBe("Not on the portal");
+    // A release offers it with Orderable from stock off.
+    expect(casePortal(false, { releases: [open] })).toBe("On the portal");
+    // Wholesale buyers never see a Taproom price.
+    const taproom = { id: "tap", name: "Taproom", system_code: "taproom" };
+    expect(casePortal(true, { channels: [...channels, taproom], prices: [{ sale_channel_id: "tap", price_group_id: GROUP, format_id: "case", unit_price_cents: 2000 }] })).toBe("Not on the portal");
+  });
+
   it("prices a row across channels in order, skipping unpriced channels and other groups", () => {
     const { packages } = toBrandSellsModel({ brand: brand(), formats, prices, channels });
     expect(packages.map((p) => p.prices)).toEqual(["DTC $22.00 · Wholesale $18.00", "Unpriced", "Unpriced"]);
@@ -69,7 +84,7 @@ describe("toBrandSellsModel", () => {
   it("shows the group's pours with their size and prices, and links to the price groups", () => {
     const model = toBrandSellsModel({ brand: brand(), formats, prices, channels });
     expect(model.pours).toEqual([{ key: "pint", name: "Pint", size: "16 oz", prices: "DTC $7.00" }]);
-    expect(model.priceGroupHref).toBe("/pricing");
+    expect(model.priceGroupHref).toBe(`/pricing?group=${GROUP}`);
     expect(model.unpriced).toBe(false);
   });
 

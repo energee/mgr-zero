@@ -11,6 +11,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ADDITION_STAGES, additionPreview, additionReason, lotOptionLabel, type AdditionStage, type CellarAdditionViewModel } from "@/lib/mgr/cellar-addition-view";
 import { occupancyIdentity } from "@/lib/mgr/cellar-transfer-view";
+import { materialPickOptions } from "@/lib/mgr/materials-view";
 
 export function CellarAdditionFooter(props: { formId?: string; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   return <IrreversibleSubmit label="Record addition" {...props} />;
@@ -30,7 +31,7 @@ export function CellarAdditionView({ model, onChange, messages, footer, submitti
   return <>
     <fieldset disabled={submitting} className="flex flex-col gap-3">
       {E.pick("Occupancy", model.occupancyId, [{ value: "", label: "Tank with beer in it" }, ...(model.occupancies.map((o) => ({ value: o.occupancy_id, label: (o.vessel_name ?? "Unnamed vessel") + " · " + (occupancyIdentity(o)) })))], { onChange: onChange ? (nextValue: string) => onChange?.({ occupancyId: nextValue }) : undefined, required: true })}
-      {E.pick("Material", model.materialId, [{ value: "", label: "Choose a material" }, ...(model.materials.map((m) => ({ value: m.id, label: m.name + " · " + m.category })))], { onChange: onChange ? (nextValue: string) => onChange?.({ materialId: nextValue, lotId: "" }) : undefined, required: true })}
+      {E.searchPick("Material", model.materialId, materialPickOptions(model.materials, model.stage), { placeholder: "Choose a material", onChange: onChange ? (nextValue: string) => onChange({ materialId: nextValue, lotId: "" }) : undefined })}
       {material?.lot_tracked && E.pick("Lot", model.lotId, [{ value: "", label: "Choose a lot" }, ...lots.map(l => ({ value: l.lot_id, label: lotOptionLabel(l, material.base_uom) }))], { onChange: onChange ? value => onChange({ lotId: value }) : undefined, required: true })}
       {/* The visible heading is the chip group's name (#1115). */}
       <Field>

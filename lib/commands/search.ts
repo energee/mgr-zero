@@ -30,7 +30,7 @@ export type SearchHit = { kind: SearchKind; id: string; label: string; detail: s
 
 const LIMIT = 25;
 const PREFIX_ONLY_KINDS: Partial<Record<SearchKind, true>> = {
-  order: true, invoice: true, po: true, batch: true, packaging_run: true,
+  order: true, invoice: true, po: true, packaging_run: true,
   transfer: true, lot: true, material_lot: true, license: true,
 };
 /** A document number, with or without its prefix, and the kind it names. */
@@ -42,7 +42,7 @@ const DOC: [RegExp, SearchKind][] = [
 /** The registry reads each kind's href page makes; the role must pass them all
  * or the page redirects to No access. Keep in step with those pages. */
 const PAGE_READS: Record<SearchKind, readonly string[]> = {
-  sku: ["get_inventory_sku", "get_on_hand", "get_atp", "list_movements"], // /inventory/[id]
+  sku: ["get_inventory_sku", "get_on_hand", "get_atp", "list_movements", "get_bin_on_hand", "list_bins"], // /inventory/[id]
   customer: ["get_customer", "list_sale_channels"], // /customers/[id]
   material_lot: ["trace_material_lot"], // /compliance/material-lots/[id]
   lot: ["trace_lot"], // /compliance/lots/[id]
@@ -107,9 +107,14 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.lot.label(r), `${(r.brands as { name: string } | null)?.name ?? "lot"} · packaged ${formatDate(r.packaged_on as string)}`, `/compliance/lots/${r.id}`, (r.code as string).toLowerCase() === q.toLowerCase()));
     }
     case "order": {
-      if (n === null) return [];
-      const rows = await unwrap(ctx.db.from(L.order.table).select(L.order.select).eq("brewery_id", b).eq("order_no", n)) as Row[];
-      return rows.map((r) => hit(r.id as string, L.order.label(r), sentenceCase(r.status as string), `/orders/${r.id}`, true));
+      // A numeric customer PO is text even when it also names an MGR order.
+      const orders = () => ctx.db.from(L.order.table).select(`${L.order.select}, po_number`).eq("brewery_id", b);
+      const [exact, byPo] = await Promise.all([
+        n === null ? [] : unwrap(orders().eq("order_no", n)),
+        unwrap(orders().regexIMatch("po_number", prefix).order("order_no", { ascending: false }).limit(LIMIT)),
+      ]) as [Row[], Row[]];
+      return withExact(exact, byPo).map(r => hit(r.id as string, L.order.label(r),
+        sentenceCase(r.status as string) + (r.po_number ? ` · PO ${r.po_number}` : ""), `/orders/${r.id}`, r.order_no === n));
     }
     case "invoice": {
       if (n === null) return [];
@@ -122,9 +127,19 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.po.label(r), sentenceCase(r.status as string), `/purchase-orders/${r.id}`, true));
     }
     case "batch": {
-      if (n === null) return [];
-      const rows = await unwrap(ctx.db.from(L.batch.table).select(L.batch.select).eq("brewery_id", b).eq("batch_no", n)) as Row[];
-      return rows.map((r) => hit(r.id as string, L.batch.label(r), `planned ${formatDate(r.planned_on as string)}`, `/batches/${r.id}`, true));
+      type Batch = Row & { recipe_versions: { recipes: { name: string } } | null };
+      const batches = () => ctx.db.from(L.batch.table).select(`${L.batch.select}, recipe_versions(recipes!inner(name))`).eq("brewery_id", b);
+      const pattern = quotedRegex(prefix);
+      const [exact, byBeer] = await Promise.all([
+        n === null || wordMatch ? [] : unwrap(batches().eq("batch_no", n)),
+        // Only a batch without an intended brand may match its recipe instead.
+        unwrap(batches().or(`name.imatch.${pattern},alias.imatch.${pattern}`, { referencedTable: "brands" })
+          .regexIMatch("recipe_versions.recipes.name", prefix)
+          .or("brands.not.is.null,and(intended_brand_id.is.null,recipe_versions.not.is.null)")
+          .order("batch_no", { ascending: false }).limit(LIMIT)),
+      ]) as [Batch[], Batch[]];
+      return withExact(exact, byBeer).map(r => hit(r.id as string, L.batch.label(r.brands ? r : { ...r, brands: r.recipe_versions?.recipes }),
+        `planned ${formatDate(r.planned_on as string)}`, `/batches/${r.id}`, r.batch_no === n));
     }
     case "packaging_run": {
       if (n === null) return [];
@@ -180,21 +195,33 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
   }
 }
 
+// The exact read is separate so a full page of text matches cannot hide it.
+function withExact<T extends Row>(exact: T[], matches: T[]) {
+  return exact.length ? [exact[0], ...matches.filter(r => r.id !== exact[0].id)] : matches;
+}
+
+function rankHits(a: SearchHit, b: SearchHit) {
+  if (a.exact !== b.exact) return a.exact ? -1 : 1;
+  // A beer can have years of batches. Keep them newest first, after other matching records.
+  if (a.kind === "batch" || b.kind === "batch") return Number(a.kind === "batch") - Number(b.kind === "batch");
+  return a.label.localeCompare(b.label);
+}
+
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, prefix matches next, then word-start matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
-  roles: ["admin", "sales", "warehouse", "brewer"],
+  roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {
     const kinds = openableKinds(ctx, [...new Set(i.kinds?.length ? i.kinds : SEARCH_KINDS)]);
     const hits = (await Promise.all(kinds.map((k) => byKind(ctx, k, i.q)))).flat();
-    hits.sort((a, b) => Number(b.exact) - Number(a.exact) || a.label.localeCompare(b.label));
+    hits.sort(rankHits);
     if (hits.length >= LIMIT) return hits.slice(0, LIMIT);
 
     const seen = new Set(hits.map(hit => `${hit.kind}:${hit.id}`));
     const words = (await Promise.all(kinds.map(k => byKind(ctx, k, i.q, true)))).flat()
       .filter(hit => !seen.has(`${hit.kind}:${hit.id}`))
-      .sort((a, b) => a.label.localeCompare(b.label));
+      .sort(rankHits);
     return [...hits, ...words].slice(0, LIMIT);
   },
 });

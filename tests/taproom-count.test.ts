@@ -20,6 +20,25 @@ async function fixture(qty = 7) {
 }
 
 describe("durable explicit taproom counts", () => {
+  it("reads current beer identity for every receipt line after a rename, for all count roles", async () => {
+    const f = await fixture();
+    const input = await args(f);
+    input.p_lines[0].qty_counted = 2;
+    const saved = await f.ctx.db.rpc("record_taproom_count", input);
+    assert(saved.data);
+    const renamed = await admin.from("brands").update({ name: "Masai Giraffe" }).eq("id", f.cat.brandId);
+    expect(renamed.error).toBeNull();
+    for (const role of ["taproom", "warehouse", "admin"] as const) {
+      const ctx = role === "taproom" ? f.ctx : await makeStaffCtx(f.brewery.id, role);
+      expect(await runCommand("get_taproom_count", { countId: saved.data.id }, ctx)).toMatchObject({
+        id: saved.data.id, lines: [{
+          id: saved.data.lines[0].id, sku_name: "IPA case", brand_id: f.cat.brandId, brand_name: "Masai Giraffe",
+          qty_before: 7, qty_counted: 2, bbl: -2.5,
+        }],
+      });
+    }
+  });
+
   it("keeps an excess for Warehouse without adding stock or losing a shortage", async () => {
     const f = await fixture();
     const tracked = await lot(f, "EXTRA");
@@ -331,7 +350,7 @@ it("7 remaining to 2 posts exactly -5, freezes tax and volume, and replays befor
   await movement(f, 1);
   const before = state(f);
   expect((await f.ctx.db.rpc("record_taproom_count", input)).data).toEqual(first.data);
-  expect(await runCommand("get_taproom_count", { countId: first.data.id }, f.ctx)).toEqual(first.data);
+  expect(await runCommand("get_taproom_count", { countId: first.data.id }, f.ctx)).toMatchObject(first.data);
   const changed = await f.ctx.db.rpc("record_taproom_count", { ...input, p_lines: [{ ...input.p_lines[0], qty_counted: 1 }] });
   expect(changed.error?.code).toBe("MG409"); expect(state(f)).toEqual(before);
 });
@@ -377,7 +396,7 @@ it("corrects the latest mistaken-low count with frozen compensating and replacem
   const frozen = (await admin.from("inventory_movements").select("sale_channel_id,tax_treatment,package_type,bin_id,sku_id,lot_id").eq("ref", corrected.effective_id)).data!;
   expect(frozen).toEqual([originalMovement, originalMovement]);
   expect(sql(`select sum(qty)::numeric::float8 from public.inventory_movements where brewery_id='${f.brewery.id}' and location_id='${f.location.id}'`)).toEqual(["4"]);
-  expect(await runCommand("get_taproom_count", { countId: root.id }, f.ctx)).toEqual(corrected);
+  expect(await runCommand("get_taproom_count", { countId: root.id }, f.ctx)).toMatchObject(corrected);
   const draft = await runCommand("get_taproom_draft_projection", { locationId: f.location.id }, f.ctx) as { prior_count: { id: string }; starts_at: string };
   expect(draft.prior_count.id).toBe(corrected.effective_id);
   expect(new Date(draft.starts_at).toISOString()).toBe(new Date(corrected.observed_at).toISOString());
@@ -967,7 +986,7 @@ it("waits for a real concurrent bin transfer, then refuses its stale observation
     ]));
     expect((await admin.from("inventory_movements").select("qty,bbl,type,ref").eq("ref", saved.data.id)).data)
       .toEqual([{ qty: -1, bbl: -.5, type: "depletion", ref: saved.data.id }]);
-    expect(await runCommand("get_taproom_count", { countId: saved.data.id }, f.ctx)).toEqual(saved.data);
+    expect(await runCommand("get_taproom_count", { countId: saved.data.id }, f.ctx)).toMatchObject(saved.data);
   } finally { await client.query("rollback"); await client.end(); if (pending) await pending; }
 });
 

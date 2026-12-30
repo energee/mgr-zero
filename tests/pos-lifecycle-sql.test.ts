@@ -35,7 +35,7 @@ async function multiRolePublicationFixture() {
     skuId: catalog.skuId, locationId: location.id, binId: location.binId, qty: 1, type: "opening_balance",
   }, ctx, { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() });
   await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel },
-    ctx, { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() });
+    await makeStaffCtx(brewery.id, "admin"), { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() });
   return { brewery, ctx, connectionId: connection.data!.id, brandId: catalog.brandId, formatId };
 }
 

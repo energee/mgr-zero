@@ -19,6 +19,7 @@ export type KegBalanceRowView = {
 };
 
 export type KegBalanceViewModel = {
+  backTo?: string;
   backHref?: string;
   customer: string;
   kegs: string;
@@ -28,6 +29,7 @@ export type KegBalanceViewModel = {
 };
 
 export type KegBalanceSnapshot = {
+  backTo?: string;
   backHref?: string;
   customer: string;
   kegs: string;
@@ -38,6 +40,7 @@ export type KegBalanceSnapshot = {
 export function toKegBalanceViewProps(s: KegBalanceSnapshot): KegBalanceViewModel {
   const rows = s.rows ?? [];
   return {
+    backTo: s.backTo,
     backHref: s.backHref,
     customer: s.customer,
     kegs: s.kegs,

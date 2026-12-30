@@ -33,7 +33,7 @@ const getVesselPageData = cache(async function getVesselPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   // Brewers read a vessel; adding and editing one is admin work.
-  requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail");
+  requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "this vessel");
   if (id === "new") return { brewery, ctx, vessel: null };
   const vessels = await runPageQuery("list_vessels", { retired: true }, ctx) as Vessel[];
   const vessel = vessels.find(vessel => vessel.id === id);
