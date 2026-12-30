@@ -43,7 +43,10 @@ export function PickSheetView({
         : model.groups.map((group) => (
           <section key={group.key} aria-label={group.title} className="mt-4 space-y-4 border-t pt-4 first-of-type:mt-0 first-of-type:border-t-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              {E.group(group.title)}
+              <div className="flex flex-wrap items-baseline gap-2">
+                {E.group(group.title)}
+                {group.status && E.status(group.status, group.status === "Overdue" ? "w" : "")}
+              </div>
               <span className="text-sm text-muted-foreground">{plural(group.rows.length, "order")}</span>
             </div>
             <div className="grid gap-6 lg:grid-cols-2 print:grid-cols-1">
@@ -55,7 +58,7 @@ export function PickSheetView({
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
+                        E.act(E.verb(row.action.verb, row.title), row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
                       )
                       : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}

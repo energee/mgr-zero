@@ -34,8 +34,8 @@ it.each([false, true])("returns the live cancellation result %s without inventin
 });
 
 it.each(["draft", "submitted", "confirmed", "picked", "shipped", "cancelled"] as const)("only offers live cancellation to permitted staff before shipping: %s", status => {
-  const render = (canSell: boolean) => renderToStaticMarkup(createElement(OrderActionScope, null,
-    createElement(CancelOrderAction, { orderId: "order", status, canSell })));
+  const render = (canCancel: boolean) => renderToStaticMarkup(createElement(OrderActionScope, null,
+    createElement(CancelOrderAction, { orderId: "order", status, canCancel })));
   expect(render(false)).not.toContain("Cancel order");
   if (status === "shipped" || status === "cancelled") expect(render(true)).not.toContain("Cancel order");
   else expect(render(true)).toContain("Cancel order");

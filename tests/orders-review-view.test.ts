@@ -7,13 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AtpWarnings } from "../app/(app)/orders/[id]/atp-warnings";
 import { ConfirmOrderView } from "../components/mgr/views/confirm-order";
+import { CompleteTransferView } from "../components/mgr/views/complete-transfer";
 import { PutBackView } from "../components/mgr/views/put-back";
 import { orderPickedRestock, orderPickedRestockPutBack, orderSubmittedRidgeline, orderTransferComplete } from "./fixtures/orders";
 import { toCompleteTransferViewProps } from "../lib/mgr/complete-transfer-view";
 import { toConfirmOrderViewProps } from "../lib/mgr/confirm-order-view";
 import { stagedQty, toPutBackViewProps } from "../lib/mgr/put-back-view";
 import { toOrderViewProps } from "../lib/mgr/order-view";
-import { OUNCES_PER_BBL } from "../lib/volume";
 
 const noSecondTree = (file: string) => {
   const src = readFileSync(file, "utf8");
@@ -57,7 +57,7 @@ describe("Confirm order view loop", () => {
     const model = toConfirmOrderViewProps(orderSubmittedRidgeline);
     expect(model.title).toBe("ORD-0231");
     expect(model.where).toBe("Ridgeline Tap Room");
-    expect(model.state).toBe("Submitted · ships Sep 10, 2026");
+    expect(model.facts.find(f => f.label === "State")?.value).toBe("Submitted · ships Sep 10, 2026");
     expect(model.fulfillmentSource).toBe("Warehouse");
     expect(model.lines[1]?.tone).toBe("w");
     expect(model.shortageNote).toMatch(/Pils · 16 oz case/);
@@ -95,9 +95,9 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: orderSubmittedRidgeline.lines[0].sku_id, qty: 0 }],
     });
     expect(model.lines[0].qty).toBe(4);
-    expect(model.lines[0].detail).toBe("0 at Warehouse · 5 available");
+    expect(model.lines[0].detail).toContain("0 at Warehouse · 5 available, all locations");
     expect(model.lines[0].tone).toBe("w");
-    expect(model.shortageNote).toMatch(/Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
@@ -110,7 +110,7 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: sku.sku_id, qty: 3 }],
     });
     expect(model.lines[0].detail).toMatch(/3 at Warehouse/);
-    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
@@ -125,7 +125,7 @@ describe("Confirm order view loop", () => {
       sourceOnHand: [{ sku_id: sku.sku_id, qty: 10 }],
     });
     expect(model.lines[0].tone).toBe("w");
-    expect(model.lines[0].detail).toMatch(/5 available · leaves −5$/);
+    expect(model.lines[0].detail).toContain("5 available, all locations · leaves −5");
     expect(model.shortageNote).toMatch(/^Confirming promises more than is available for .*; that stays your call\.$/);
   });
 
@@ -149,7 +149,7 @@ describe("Confirm order view loop", () => {
       atp: [],
       sourceOnHand: [],
     });
-    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Replenish Warehouse.*the full quantity cannot be picked there/i);
+    expect(model.shortageNote).toMatch(/Short at Warehouse: .*Add stock at Warehouse.*the full quantity cannot be picked there/i);
     expect(model.shortageNote).not.toMatch(/another location/i);
   });
 
@@ -185,6 +185,18 @@ describe("Confirm order view loop", () => {
 });
 
 describe("Complete transfer view loop", () => {
+  it("puts the one irreversible warning after the sources and before Complete transfer (#2482)", () => {
+    const html = renderToStaticMarkup(createElement(CompleteTransferView, {
+      model: toCompleteTransferViewProps(orderTransferComplete),
+      sources: createElement("div", null, "Source choices"),
+    }));
+    const warning = "Moves the beer now. This cannot be undone.";
+    expect(html.split(warning)).toHaveLength(2);
+    expect(html.indexOf("Source choices")).toBeLessThan(html.indexOf(warning));
+    expect(html.indexOf(warning)).toBeLessThan(html.indexOf('data-variant="irreversible"'));
+    expect(html).not.toContain("No invoice:");
+  });
+
   it("maps the shared fixture through the adapter", () => {
     const model = toCompleteTransferViewProps(orderTransferComplete);
     expect(model.backTo).toBe("ORD-0088");
@@ -194,10 +206,10 @@ describe("Complete transfer view loop", () => {
     expect(model.lines[0]?.detail).toBe("4 / 4");
   });
 
-  it("formats each tape leg from the unrounded volume (#456)", () => {
-    const line = { id: "l-can", qty_ordered: 1, qty_picked: 1, bbl_per_unit: 12 / OUNCES_PER_BBL, skus: { name: "Can" } };
+  it("shows transfer barrels to two decimals without switching units", () => {
+    const line = { id: "l-keg", qty_ordered: 2, qty_picked: 2, bbl_per_unit: 0.16666667, skus: { name: "Sixtel" } };
     const model = toCompleteTransferViewProps({ ...orderTransferComplete, lines: [line] });
-    expect(model.tape.map(([, volume]) => volume)).toEqual(["12 oz", "12 oz"]);
+    expect(model.tape.map(([, volume]) => volume)).toEqual(["0.33 bbl", "0.33 bbl"]);
   });
 
 
@@ -226,6 +238,8 @@ describe("Put back view loop", () => {
     });
     expect(model.lines).toEqual([{ key: "l", name: "Pils", staged: "4" }]);
     expect(model.verb).toBe("Put back 4");
+    expect(model.note).toBe("Put back 4 Pils. Picked but not shipped.");
+    expect(model.note).not.toContain("order changed");
   });
 
   it("stages picked − ordered before shipping and everything on a cancel", () => {

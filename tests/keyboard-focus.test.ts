@@ -4,16 +4,118 @@
 // fact in Recipe's sentence), so CommandForm remembers its opener; the shell's
 // first Tab stop skips the sidebar. Focus itself is DOM behavior checked by eye
 // (AGENTS.md step 4); this pins the logic and the markup.
-import { createElement } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import type * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+// The sheet draws through a portal, which static markup leaves out, so this keeps the handlers RecordSheet gives it.
+const recordSheet = vi.hoisted(() => ({ props: {} as { onOpenAutoFocus?: (event: Event) => void; onCloseAutoFocus?: (event: Event) => void } }));
+vi.mock("@/components/ui/sheet", async original => ({
+  ...await original<object>(), SheetContent: (props: typeof recordSheet.props) => { recordSheet.props = props; return null; },
+}));
 import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { RecordSheet } from "@/components/mgr/record-sheet";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
+import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
+import { OrderView } from "@/components/mgr/views/order";
+import { newOrderDraft, orderConfirmedWholesale } from "./fixtures/orders";
+import { toOrderViewProps } from "@/lib/mgr/order-view";
+
+// Retain the real views' hook slots and run changed effects after their controls exist.
+const hooks = vi.hoisted(() => ({ active: false, cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
+vi.mock("react", async original => {
+  const react = await original<typeof React>();
+  function slot(initial: unknown) {
+    const index = hooks.cursor++;
+    if (!(index in hooks.values)) hooks.values[index] = initial;
+    return index;
+  }
+  return { ...react,
+    useId: () => hooks.active ? "focus-test" : react.useId(),
+    useRef: (initial: unknown) => hooks.active ? hooks.values[slot({ current: initial })] : react.useRef(initial),
+    useState: (initial: unknown) => {
+      if (!hooks.active) return react.useState(initial);
+      const index = slot(typeof initial === "function" ? initial() : initial);
+      return [hooks.values[index], (value: unknown) => { hooks.values[index] = value; }];
+    },
+    useEffect: (effect: () => void, deps: unknown[]) => {
+      if (!hooks.active) return react.useEffect(effect, deps);
+      const index = slot(undefined);
+      const prior = hooks.values[index] as unknown[] | undefined;
+      if (!prior || deps.some((dep, i) => !Object.is(dep, prior[i]))) hooks.effects.push(effect);
+      hooks.values[index] = deps;
+    },
+  };
+});
+
+function elements(node: ReactNode): ReactElement<Record<string, unknown>>[] {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+  return [node as ReactElement<Record<string, unknown>>, ...Children.toArray(node.props.children).flatMap(elements)];
+}
+
+describe("order Add line focus", () => {
+  function harness(layout: "phone" | "desktop" = "desktop") {
+    hooks.values = [];
+    const controls = new Map<string, { focus: Mock; getClientRects: () => number[] }>();
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", { getElementById: (id: string) => controls.get(id) });
+    function render(view: () => ReactNode) {
+      hooks.cursor = 0;
+      hooks.effects = [];
+      hooks.active = true;
+      let node: ReactNode;
+      try { node = view(); } finally { hooks.active = false; }
+      const nodes = elements(node);
+      for (const picker of nodes.filter(element => element.type === OrderSkuPicker)) {
+        const id = picker.props.id as string;
+        if (id && !controls.has(id)) controls.set(id, {
+          focus: vi.fn(),
+          getClientRects: () => {
+            if (id.includes("-phone-") && layout !== "phone") return [];
+            if (id.includes("-desktop-") && layout !== "desktop") return [];
+            return [1];
+          },
+        });
+      }
+      for (const effect of hooks.effects) effect();
+      return {
+        add: () => (nodes.find(element => element.props.children === "Add line")!.props.onClick as () => void)(),
+        focused: () => [...controls].filter(([, control]) => control.focus.mock.calls.length).map(([id]) => id),
+        pickerIds: nodes.filter(element => element.type === OrderSkuPicker).map(element => element.props.id as string),
+      };
+    }
+    return render;
+  }
+
+  it("focuses the appended New order SKU once, without focusing restored rows", () => {
+    const render = harness();
+    let model = { ...newOrderDraft, lines: [...newOrderDraft.lines] };
+    const view = () => NewOrderView({ model, controls: { addLine: () => { model = { ...model, lines: [...model.lines, { name: "", skuId: "", qty: "" }] }; } } });
+    const restored = render(view);
+    expect(restored.focused()).toEqual([]);
+    restored.add();
+    const added = render(view);
+    expect(added.focused()).toEqual([added.pickerIds.at(-1)]);
+    expect(render(view).focused()).toEqual(added.focused());
+  });
+
+  it.each(["phone", "desktop"] as const)("focuses only the visible %s picker on the existing order", layout => {
+    const render = harness(layout);
+    const added = [{ key: "restored", skuId: "" }];
+    const view = () => OrderView({ model: toOrderViewProps(orderConfirmedWholesale), lineEdit: { skus: [], added: [...added], onAdd: () => { added.push({ key: "new", skuId: "" }); } } });
+    const restored = render(view);
+    expect(restored.focused()).toEqual([]);
+    restored.add();
+    const appended = render(view);
+    expect(appended.focused()).toEqual([`focus-test-${layout}-sku-new`]);
+    expect(render(view).focused()).toEqual(appended.focused());
+  });
+});
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -70,6 +172,53 @@ describe("CommandForm focus return", () => {
   });
 });
 
+// #2724: an order, customer or brand sheet opens from a row's link, which is no Radix trigger, so closing it left
+// focus on the page body and the next Tab started at the top of the page.
+describe("RecordSheet focus return", () => {
+  function openFrom(control: { focus: () => void; isConnected: boolean }, coarse = false) {
+    vi.stubGlobal("matchMedia", () => ({ matches: coarse }));
+    vi.stubGlobal("document", { activeElement: control });
+    const order = { title: "Order", children: "ORD-0001" };
+    renderToStaticMarkup(createElement(RecordSheet, order));
+    const surface = { isConnected: true, focus: vi.fn(), querySelectorAll: () => [] };
+    const event = { target: surface, preventDefault: vi.fn() } as unknown as Event;
+    recordSheet.props.onOpenAutoFocus!(event);
+    return { surface, event, close: () => recordSheet.props.onCloseAutoFocus?.(event) };
+  }
+
+  it("gives focus back to the row link that opened the sheet", () => {
+    const link = { focus: vi.fn(), isConnected: true };
+    const { surface, event, close } = openFrom(link);
+    surface.isConnected = false; // the closed sheet has left the page
+    close();
+    expect(link.focus).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("keeps the opener while the sheet is still on the page: Strict Mode closes and reopens it as it mounts", () => {
+    const link = { focus: vi.fn(), isConnected: true };
+    const { surface, close } = openFrom(link);
+    close();
+    expect(link.focus).not.toHaveBeenCalled();
+    surface.isConnected = false;
+    close();
+    expect(link.focus).toHaveBeenCalledOnce();
+  });
+
+  it("opens on the sheet itself under a coarse pointer, not on the record's first field", () => {
+    const { surface } = openFrom({ focus: vi.fn(), isConnected: true }, true);
+    expect(surface.focus).toHaveBeenCalledOnce();
+  });
+
+  it("focuses nothing when the row left the list while its sheet was open", () => {
+    const link = { focus: vi.fn(), isConnected: false };
+    const { surface, close } = openFrom(link);
+    surface.isConnected = false;
+    close();
+    expect(link.focus).not.toHaveBeenCalled();
+  });
+});
+
 // catalog-L275: Radix focused and selected a form's first field on open, which popped the
 // phone keyboard over an edit sheet before anything was read.
 describe("what a form focuses as it opens", () => {
@@ -102,9 +251,8 @@ describe("what a form focuses as it opens", () => {
     expect(tip.disabled).toBe(false);
   });
 
-  it("is wired into the command form and the record sheet", () => {
+  it("is wired into the command form", () => {
     expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); focusOnOpen(event); }");
-    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={focusOnOpen}");
   });
 });
 

@@ -85,6 +85,10 @@ it("preserves unknown push outcomes and exact-request recovery while disconnecte
   expect(disconnected.balance.cents).toBeNull();
   expect(disconnected.payment).not.toBe("Paid");
   expect(toInvoiceListRow(pending, ["warehouse"], false, "UTC").accounting).not.toMatch(/retry|request/i);
+  // A push that sent nothing says so to every role.
+  for (const role of ["warehouse", "sales", "admin"] as const) {
+    expect(toInvoiceListRow({ ...pending, qbo_push_never_sent: true }, [role], role !== "warehouse", "UTC").accounting).toMatch(/^nothing was sent to QuickBooks · /);
+  }
 });
 
 it("offers an existing verified QuickBooks link to the union of Admin and Sales roles", () => {
@@ -362,6 +366,12 @@ describe("Record payment from the register (#1506)", () => {
     const page = readFileSync("app/(app)/invoices/page.tsx", "utf8");
     expect(page).toMatch(/recordPayment=\{canRun\(ctx, "record_invoice_payment"\)/);
     expect(page).toMatch(/<RecordPaymentForm invoiceId=\{row\.id\} balanceCents=\{row\.paymentBalanceCents!\}/);
+  });
+
+  it("the form's title names the invoice, and its customer when it opens from the register (#2725)", () => {
+    expect(readFileSync("app/(app)/invoices/[id]/payment-form.tsx", "utf8")).toContain("title={`Record payment · ${invoiceLabel}`}");
+    expect(readFileSync("app/(app)/invoices/page.tsx", "utf8")).toContain("invoiceLabel={`${row.document.number} · ${row.customer}`}");
+    expect(readFileSync("app/(app)/invoices/[id]/page.tsx", "utf8")).toMatch(/<RecordPaymentForm [^>]*invoiceLabel=\{model\.title\}/);
   });
 
   it("Record payment starts with the balance due (#1506)", () => {

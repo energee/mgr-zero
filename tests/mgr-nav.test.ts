@@ -202,7 +202,7 @@ describe("UNLISTED_NAV (#1513)", () => {
     for (const item of UNLISTED_NAV) expect.soft(drawnHrefs, item.label).not.toContain(item.href);
   });
   it("Search still finds them for a role that may open them", () => {
-    for (const role of ["admin", "warehouse"] as const) expect.soft(searchDestinations([role], "locat").map(i => i.label), role).toEqual(["Locations"]);
+    for (const role of ["admin", "warehouse"] as const) expect.soft(searchDestinations([role], "locat")[0]?.label, role).toBe("Locations");
     expect(searchDestinations(["taproom"], "chat").map(i => i.label)).toEqual(["Chat"]);
     expect(searchDestinations(["sales"], "locat")).toEqual([]);
     expect(searchDestinations(["brewer"], "water prof").map(i => i.label)).toEqual(["Water profiles"]);

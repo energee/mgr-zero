@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, importRowKey, importRowSummary, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
+import { IMPORT_FIELDS, IMPORT_FIELD_LABELS, IMPORT_KINDS, canReviewImport, decodeCsv, importColumnMapping, importCorrectionRows, importLookupItems, importRowKey, importRowSummary, importTemplateCsv, importTemplateName, parseCsv, mapCsvRows, readyImportRowNumbers, readyImportRows, validateImportRow, validateImportRows } from "@/lib/import-csv";
+
+it("keeps Excel's Western European letters and fractions as well as UTF-8 with or without a BOM", () => {
+  const text = "name,format\r\nCafé Renée,½ bbl keg";
+  const windows = Uint8Array.from(text, c => c.charCodeAt(0));
+  const utf8 = new TextEncoder();
+  for (const bytes of [windows, utf8.encode(text), utf8.encode(`\uFEFF${text}`)]) {
+    expect(parseCsv(decodeCsv(bytes.buffer)).rows).toEqual([["Café Renée", "½ bbl keg"]]);
+  }
+  expect(() => parseCsv(decodeCsv(Uint8Array.of(0xe9, 0).buffer))).toThrow("This file is not a CSV");
+});
+
+it("catches spreadsheet damage without inventing lost UPC or US ZIP digits", () => {
+  const sku = { product: "Porter", formatId: "Keg" };
+  for (const upc of ["8.50012E+11", "12345"]) {
+    expect(validateImportRow("products_skus", { ...sku, upc })).toEqual([expect.stringMatching(/^UPC: .*8, 12, 13 or 14 digits/)]);
+  }
+  for (const upc of ["", "01234567", "012345678901", "0123456789012", "01234567890123"]) {
+    expect(validateImportRow("products_skus", { ...sku, upc })).toEqual([]);
+  }
+  const address = { customerId: "Corner Bar", label: "Dock", state: "MA" };
+  for (const country of ["", "US"]) {
+    expect(validateImportRow("ship_tos", { ...address, country, zip: "1501" })).toEqual([expect.stringMatching(/^ZIP \/ postal code: .*ZIP\+4/)]);
+  }
+  for (const zip of ["", "01501", "15201-1234"]) expect(validateImportRow("ship_tos", { ...address, zip })).toEqual([]);
+  expect(validateImportRow("ship_tos", { ...address, country: "CA", state: "", zip: "K1A 0B1" })).toEqual([]);
+});
 it("parses BOM, CRLF, quoted commas/newlines and escaped quotes", () => {
   expect(parseCsv('\uFEFFname,note\r\n"A, B","one\r\ntwo ""quoted"""\r\n')).toEqual({ headers: ["name", "note"], rows: [["A, B", 'one\r\ntwo "quoted"']] });
 });
@@ -33,6 +59,37 @@ it("ignores capitals and spaces in customer type and payment terms, so the batch
   expect(row).toEqual({ name: "Ridgeline", type: "retailer", paymentTerms: "net30", state: "PA", saleChannelId: "Wholesale" });
   expect(validateImportRow("customers", row)).toEqual([]);
 });
+it("requires a choice when two headers compete for Brand and neither is the template key", () => {
+  for (const headers of [["Product", "Brand", "Format"], ["Brand", "Product", "Format"]]) {
+    const mapping = importColumnMapping("products_skus", headers);
+    expect(mapping.product).toBe(-1);
+    expect(canReviewImport("products_skus", mapping, headers, [{}])).toBe(false);
+  }
+});
+
+it("matches display headers in any order, but prefers an exact key and never guesses a near match", () => {
+  const headers = [" payment TERMS ", "State", "Name", "Customer type", "Sale channel", "saleChannelId", "Licence number"];
+  const mapping = importColumnMapping("customers", headers);
+  expect(mapping).toMatchObject({ paymentTerms: 0, state: 1, name: 2, type: 3, saleChannelId: 5, licenseNumber: -1 });
+  for (const kind of IMPORT_KINDS) {
+    const fields = IMPORT_FIELDS[kind];
+    const labels = fields.map(f => IMPORT_FIELD_LABELS[f.name].toUpperCase()).reverse();
+    const byLabel = importColumnMapping(kind, labels);
+    const byKey = importColumnMapping(kind, parseCsv(importTemplateCsv(kind)).headers);
+    fields.forEach(({ name }, index) => {
+      expect(byLabel[name]).toBe(fields.length - index - 1);
+      expect(byKey[name]).toBe(index);
+    });
+  }
+});
+
+it("imports payment labels and codes, but explains invalid terms in customer form words", () => {
+  const terms = ["Net 30", " net 30 ", "net30", "Due on receipt", "NET 15", "Net 45"];
+  const rows = mapCsvRows("customers", terms.map(term => [term]), { paymentTerms: 0 });
+  expect(rows.map(row => row.paymentTerms)).toEqual(["net30", "net30", "net30", "due_on_receipt", "net15", "net 45"]);
+  expect(validateImportRow("customers", rows[5])).toContain("Payment terms: choose Due on receipt, Net 15 or Net 30");
+});
+
 it("names the row cap the way the upload step writes it (#1150)", () => {
   expect(() => parseCsv(`a\n${"1\n".repeat(5001)}`)).toThrow("At most 5,000 rows per batch");
 });
@@ -45,7 +102,25 @@ it("maps explicit fields and rejects blank, fractional cents and nondecimal numb
   expect(validateImportRow("opening_balances", { ...ids, qty: "1.234" })).toEqual(["Quantity must be a positive number with at most two decimal places"]);
   expect(validateImportRow("opening_balances", { ...ids, qty: "1.230" })).toEqual([]);
   expect(validateImportRow("channel_prices", { saleChannelId: ids.skuId, priceGroupId: ids.skuId, formatId: ids.skuId, unitPriceCents: "1.2" })).not.toEqual([]);
-  expect(validateImportRow("channel_prices", { saleChannelId: "Missing channel", priceGroupId: ids.skuId, formatId: ids.skuId, unitPriceCents: "1" }, { channels: [] })).toContain("Sale channel was not found");
+  expect(validateImportRow("channel_prices", { saleChannelId: "Missing channel", priceGroupId: ids.skuId, formatId: ids.skuId, unitPriceCents: "1" }, { channels: [] })).toContain('Sale channel "Missing channel" was not found');
+});
+
+describe("product ABV (#2633)", () => {
+  const product = (abv: string) => ({ product: "Pils", formatId: crypto.randomUUID(), abv });
+  const range = ["ABV must be a percent from 0 to 99.99"];
+  it("accepts a blank cell and the percents the brand form accepts", () => {
+    for (const abv of ["", "0", "5.2", "5.555", "99.99"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual([]);
+  });
+  it("gives a cell the brand form refuses one ABV message", () => {
+    for (const abv of ["-1", "100", "99.991"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual(range);
+    for (const abv of ["strong", "5.2%", "1e1"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual(["ABV (%) must be a decimal"]);
+  });
+  it("leaves only the bad rows out of a mixed file, until they are fixed", () => {
+    const rows = ["-1", "5.2", "100"].map(product);
+    expect(readyImportRowNumbers(validateImportRows("products_skus", rows))).toEqual([2]);
+    rows[0].abv = "1";
+    expect(readyImportRowNumbers(validateImportRows("products_skus", rows))).toEqual([1, 2]);
+  });
 });
 
 describe("named import references (#819)", () => {
@@ -71,12 +146,13 @@ describe("named import references (#819)", () => {
     expect(validateImportRow("customers", { ...customer, saleChannelId: legacy }, { ...lookups, channels: [{ id: legacy, name: "Legacy" }] })).toEqual([]);
   });
   it("blocks missing and ambiguous names instead of picking the first match", () => {
-    expect(validateImportRow("customers", { ...customer, saleChannelId: "Whole" }, lookups)).toEqual(["Sale channel was not found"]);
+    expect(validateImportRow("customers", { ...customer, saleChannelId: "Whole" }, lookups)).toEqual(['Sale channel "Whole" was not found']);
     expect(validateImportRow("customers", customer, { ...lookups, channels: [...lookups.channels, { id: crypto.randomUUID(), name: " WHOLESALE " }] })).toEqual(['Sale channel: "wHoLeSaLe" matches 2 records; use the ID']);
   });
   it("matches a bin name only within the resolved location", () => {
     const bins = [...lookups.bins, { id: crypto.randomUUID(), name: "Shelf 1", location_id: crypto.randomUUID() }];
     expect(validateImportRow("opening_balances", { skuId: sku, locationId: "Cooler A", binId: "Shelf 1", qty: "2" }, { ...lookups, bins })).toEqual([]);
+    expect(importLookupItems("opening_balances", "bins", { ...lookups, bins }, { locationId: "cooler a" })).toEqual(lookups.bins);
   });
   it("matches price formats within their resolved group and products against packaged formats", () => {
     const group = "a7d14f15-d9d4-45b2-b6d9-e5d96ae654a3";
@@ -86,7 +162,10 @@ describe("named import references (#819)", () => {
     ];
     const references = { ...lookups, groups: [{ id: group, name: "House beer" }], formats };
     expect(validateImportRow("channel_prices", { saleChannelId: "Wholesale", priceGroupId: "House beer", formatId: "Pint", unitPriceCents: "600" }, references)).toEqual([]);
-    expect(validateImportRow("products_skus", { product: "Lager", formatId: "Pint" }, references)).toEqual(["Format was not found"]);
+    expect(validateImportRow("products_skus", { product: "Lager", formatId: "Pint" }, references)).toEqual(['Format "Pint" was not found']);
+    expect(importLookupItems("channel_prices", "formats", references, { priceGroupId: "House beer" })).toEqual([formats[0]]);
+    expect(validateImportRow("channel_prices", { saleChannelId: "Wholesale", priceGroupId: "House beer", formatId: location, unitPriceCents: "600" }, references)).toEqual(['Format "Pint" was not found']);
+    expect(importLookupItems("products_skus", "formats", references, {})).toEqual([]);
   });
   it("checks bin membership using resolved location and bin identities", () => {
     const row = { skuId: "Lager half keg", locationId: "cooler a", binId: "Shelf 1", qty: "2" };
@@ -95,6 +174,13 @@ describe("named import references (#819)", () => {
   });
 });
 
+it("keeps corrections and left-out rows in file order, never resending a committed opening balance", () => {
+  const rows = [{ qty: "1" }, { qty: "typo" }, { qty: "5" }, { qty: "" }];
+  const batch = { rows: [rows[0], rows[2]], previewRows: [1, 3] };
+  const outcomes = [{ row: 1, status: "committed" as const }, { row: 2, status: "blocked" as const }];
+  expect(importCorrectionRows(rows, batch, outcomes)).toEqual([rows[1], rows[2], rows[3]]);
+  expect(importCorrectionRows([], batch, outcomes)).toEqual([rows[2]]);
+});
 it("keeps only the rows the preview marked ready", () => {
   const rows = [{ name: "a" }, { name: "b" }, { name: "c" }];
   expect(readyImportRows(rows, [[], ["type is required"], []])).toEqual([{ name: "a" }, { name: "c" }]);
@@ -108,6 +194,11 @@ it("numbers each sent row by its preview row, so outcome row 2 is preview row 3 
 
 describe("within-file customer duplicates (#1314)", () => {
   const customer = { name: "QA dup", type: "retailer", state: "PA", saleChannelId: crypto.randomUUID() };
+  it("blocks an existing trimmed customer name without folding case", () => {
+    const lookups = { channels: [{ id: customer.saleChannelId, name: "Wholesale" }], customers: [{ id: "existing", name: "QA dup" }] };
+    expect(validateImportRows("customers", [{ ...customer, name: " QA dup " }, { ...customer, name: "qa dup" }], lookups))
+      .toEqual([["A customer with this name already exists"], []]);
+  });
   it("blocks later ready rows by the server's name identity, not type or alias", () => {
     const rows = [customer, { ...customer, name: " QA dup ", type: "distributor", alias: "different" }, { ...customer, name: "Other", alias: "different" }];
     const validation = validateImportRows("customers", rows);

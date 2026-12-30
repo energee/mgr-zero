@@ -131,17 +131,22 @@ export const orderPickedRestockPutBack: PutBackSnapshot = {
 };
 
 export const orderSubmittedRidgeline: ConfirmOrderSnapshot = {
+  deposits: [],
   order: {
     id: ORDER_231,
     order_no: 231,
+    kind: "wholesale",
+    po_number: null,
+    note: null,
+    ship_tos: null,
     status: "submitted",
     requested_ship_date: "2026-09-10",
     from_location_id: LOC_WAREHOUSE.id,
     customers: { name: RIDGELINE.name },
   },
   lines: [
-    { id: "l-hazy", sku_id: SKU_HAZY.sku_id, qty_ordered: 4, skus: branded(SKU_HAZY) },
-    { id: "l-pils", sku_id: SKU_PILS.sku_id, qty_ordered: 10, skus: branded(SKU_PILS) },
+    { id: "l-hazy", sku_id: SKU_HAZY.sku_id, qty_ordered: 4, unit_price_cents: 5000, one_way_fee_cents: null, skus: branded(SKU_HAZY) },
+    { id: "l-pils", sku_id: SKU_PILS.sku_id, qty_ordered: 10, unit_price_cents: 4000, one_way_fee_cents: null, skus: branded(SKU_PILS) },
   ],
   atp: [
     { sku_id: SKU_HAZY.sku_id, qty: 11 },

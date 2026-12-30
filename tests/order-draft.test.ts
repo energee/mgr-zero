@@ -19,8 +19,8 @@ const typed: OrderDraft = {
   poNumber: "PO-7", pickup: true, lines: [{ skuId: "keg", qty: "12" }, { skuId: "old", qty: "" }], note: "Back door",
 };
 const customers = [
-  { id: "buyer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }, { id: "door", label: "Door", is_default: true }] },
-  { id: "other", name: "Other Buyer", sale_channel_id: "channel", shipTos: [] },
+  { id: "buyer", name: "Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }, { id: "door", label: "Door", is_default: true }] },
+  { id: "other", name: "Other Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [] },
 ];
 const locations = [{ id: "warehouse", name: "Warehouse", kind: "warehouse" as const }, { id: "bar", name: "Bar", kind: "taproom" as const }];
 
@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options })?.order ?? null;
 const open = (linkedCustomerId?: string) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
-  createElement(OrderForm, { customers, locations, skus: [{ id: "keg", label: "Pils · Keg" }], timeZone: "UTC", linkedCustomerId })));
+  createElement(OrderForm, { customers, locations, fractional: false, skus: [{ id: "keg", label: "Pils · Keg", whole: "kegs" }], timeZone: "UTC", linkedCustomerId })));
 
 it("gives back every field, private to this person and brewery", () => {
   expect(orderDraftKey(actor)).toBe(key);
@@ -46,6 +46,20 @@ it("drops a customer, ship-to or location no longer offered, and keeps the lines
   // A lost ship-to is asked for again, never swapped for the customer's default.
   expect(read({ customers: [{ id: "buyer", shipTos: [{ id: "door" }] }] })).toEqual({ ...typed, shipToId: "" });
   expect(read({ customers: [], locations: [] })).toEqual({ ...typed, customerId: "", shipToId: "", fromLocationId: "" });
+});
+
+it("keeps an order through adding a missing ship-to without replacing typed entries or choosing an address silently", () => {
+  const order = { ...typed, customerId: "other", shipToId: "" };
+  writeOrderDraft(sessionStorage, key, { order, linkedCustomerId: "other" });
+  expect(read({ linkedCustomerId: "other", customers: [{ id: "other", shipTos: [{ id: "new-dock" }] }] })).toEqual(order);
+});
+
+it("links a missing ship-to to the restored customer, keeping its order entries", () => {
+  writeOrderDraft(sessionStorage, key, { order: { ...typed, customerId: "other", shipToId: "" } });
+  const html = open();
+  expect(html).toContain("No ship-tos yet.");
+  expect(html).toMatch(/href="\/customers\?customer=other"[^>]*>Add a ship-to/);
+  expect(html).toContain('value="PO-7"');
 });
 
 it("starts a new order for another customer's link, but survives a reload of the link it was typed under", () => {

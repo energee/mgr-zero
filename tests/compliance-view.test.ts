@@ -72,7 +72,7 @@ describe("Compliance months", () => {
     expect(html).toMatch(/Lot trace[\s\S]*role="search"/);
     expect(html).not.toMatch(/L-240831-HZ/);
     const none = htmlOf(createElement(ComplianceMonthsView, { model: { ...complianceMonthsDemo, lots: [], lotsEmpty: noLotMatch }, controls: search }));
-    expect(none).toMatch(/No lots match/);
+    expect(none).toMatch(/No lot code, beer or material matches/);
     const page = src("app/(app)/compliance/page.tsx");
     expect(page).toMatch(/runCommand\("list_lots", \{ q \}/);
   });
@@ -226,6 +226,13 @@ describe("registry sheets", () => {
     const html = htmlOf(createElement(StateRegistrationView, { model: stateRegistrationHazy }));
     expect(html).toContain("Hazy IPA");
     expect(html).not.toMatch(/<button[^>]*aria-label="Brand"/);
+  });
+
+  it.each(["cola", "formula"])("shows the saved %s note before Add replaces it", kind => {
+    const model = { ...brandApprovalStout, kind, updatesExisting: true, savedNote: "Second proof", note: "Final proof" };
+    const html = htmlOf(createElement(BrandApprovalView, { model }));
+    expect(html).toContain("A new note will replace the saved note: Second proof");
+    expect(html).toContain('value="Final proof"');
   });
 
   it("asks a COLA for its TTB ID and serial separately and never offers an expiry: COLAs do not expire", () => {
@@ -403,10 +410,10 @@ describe("Lot trace", () => {
     expect(model.skuDetail).toMatch(/^RUN-0003 · packaged/);
     expect(model.recipients?.[0]).toMatchObject({
       orderNo: "ORD-0003",
-      shipments: [{ label: "UPS · 1Z999", invoices: [{ number: "INV-0002" }] }, { label: "No carrier or tracking" }],
+      shipments: [{ label: "UPS · 1Z999", invoices: [{ number: "INV-0002" }] }, { label: "" }],
     });
     const text = htmlOf(createElement(LotTraceView, { model, tape: null })).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
-    expect(text).toContain("Order ORD-0003 Customer Buyer Ship to main · 1 Sample St · Sample, PA 19100 Shipment UPS · 1Z999 Invoice INV-0002 Shipment No carrier or tracking");
+    expect(text).toContain("Order ORD-0003 Customer Buyer Ship to main · 1 Sample St · Sample, PA 19100 Shipment UPS · 1Z999 Invoice INV-0002");
     expect(text).not.toMatch(/\brun 3\b|Order 3\b|Invoice 2\b/);
   });
 
@@ -583,7 +590,7 @@ describe("Material lot trace (#817)", () => {
     const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, used: [{ ...materialLotTraceCitra.used[0], at: "2026-08-10T02:00:00Z" }] }, DEMO_TIME_ZONE);
     expect(model.detail).toBe("Citra hops · Fictional Hop Supply · received Aug 1, 2026");
     expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026");
-    expect(model.lots[0].detail).toBe("packaged Aug 31, 2026");
+    expect(model.lots[0].detail).toBe("Hazy IPA · packaged Aug 31, 2026");
   });
   it("omits the received day when the lot has none instead of crashing", () => {
     const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, lot: { ...materialLotTraceCitra.lot, received_on: null } }, DEMO_TIME_ZONE);

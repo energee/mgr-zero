@@ -4,7 +4,7 @@
 // This layer maps columns and rechecks role visibility. No provider code enters it. Also
 // get_first_run_state, the four facts the First-run checklist reads.
 import { z } from "zod";
-import { canRun, defineQuery, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
+import { canRun, completeRows, defineQuery, PAGE_SIZE, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { batNo } from "@/lib/mgr/doc-no";
@@ -44,22 +44,29 @@ defineQuery({
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
+    readingsOnly: z.boolean().optional().describe("Only overdue fermentation readings, across all tanks unless occupancyId names one"),
   }),
   roles: STAFF_ROLES,
   handler: async (ctx, i): Promise<TodayItem[]> => {
     const clock = { p_brewery: ctx.breweryId, p_now: i.now ?? new Date().toISOString() };
-    const query = ctx.db.rpc("get_today_items", clock);
-    // Filter the RPC result before PostgREST caps the queue, not after fetching its first page.
-    if (i.occupancyId) query.match({ reason: "fermentation_reading_overdue", subject_id: i.occupancyId });
-    // Pending packaging is Today-only. Keep it out of the shared Slack scan.
-    // An occupancy-specific read is the Reading page, not the whole queue.
+    const readingsOnly = Boolean(i.readingsOnly || i.occupancyId);
+    // Filter before the response cap, and page only the matching readings.
+    const sharedRead = readingsOnly
+      ? completeRows("Overdue readings", start => {
+        const query = ctx.db.rpc("get_today_items", clock, { count: "exact" }).match({
+          reason: "fermentation_reading_overdue", ...(i.occupancyId ? { subject_id: i.occupancyId } : {}),
+        });
+        return query.order("subject_id").range(start, start + PAGE_SIZE - 1);
+      })
+      : unwrap(ctx.db.rpc("get_today_items", clock));
+    // A cellar-only read must not depend on unrelated Today work.
     const [shared, work, pending, excesses] = await Promise.all([
-      unwrap(query) as Promise<Row[]>,
-      i.occupancyId ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
-      !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "brewer"])
+      sharedRead as Promise<Row[]>,
+      readingsOnly ? Promise.resolve([]) : unwrap(ctx.db.rpc("get_due_work_items", clock)) as Promise<Row[]>,
+      !readingsOnly && hasAnyRole(ctx.roles, ["admin", "brewer"])
         ? runCommand("list_late_packaging_sources", {}, ctx) as Promise<LatePackagingSource[]>
         : Promise.resolve([]),
-      !i.occupancyId && hasAnyRole(ctx.roles, ["admin", "warehouse"])
+      !readingsOnly && hasAnyRole(ctx.roles, ["admin", "warehouse"])
         ? unwrap(ctx.db.rpc("get_taproom_excesses", { p_brewery: ctx.breweryId }))
         : [],
     ]);
@@ -106,17 +113,20 @@ defineQuery({
 /** What the First-run checklist has left to do (Program 10 task 6). */
 defineQuery({
   name: "get_first_run_state",
-  description: "Whether the brewery has a location, a brand, any inventory movement, and staff besides the owner; Today shows the First-run checklist until a location and a brand exist",
+  description: "Whether the brewery has a location, a brand, any inventory movement, and someone besides the owner who has joined, not only been invited; Today shows the First-run checklist until a location and a brand exist",
   input: z.object({}), roles: STAFF_ROLES,
   handler: async (ctx) => {
     // Existence, not arithmetic: an exact count scans every row of a table that
     // grows without bound (inventory_movements), and this runs on every Today
-    // render until setup finishes. LIMIT stops the planner at the first row or two.
-    const has = async (table: "locations" | "brands" | "inventory_movements" | "brewery_users", min = 1) => {
-      const data = await unwrap(ctx.db.from(table).select("brewery_id").eq("brewery_id", ctx.breweryId).limit(min));
-      return (data?.length ?? 0) >= min;
+    // render until setup finishes. LIMIT stops the planner at the first row.
+    const has = async (table: "locations" | "brands" | "inventory_movements") => {
+      const data = await unwrap(ctx.db.from(table).select("brewery_id").eq("brewery_id", ctx.breweryId).limit(1));
+      return (data?.length ?? 0) > 0;
     };
-    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([has("locations"), has("brands"), has("inventory_movements"), has("brewery_users", 2)]);
+    const [hasLocation, hasBrand, hasMovement, hasStaff] = await Promise.all([
+      has("locations"), has("brands"), has("inventory_movements"),
+      unwrap(ctx.db.rpc("has_joined_staff", { p_brewery: ctx.breweryId })),
+    ]);
     return { hasLocation, hasBrand, hasMovement, hasStaff };
   },
 });
