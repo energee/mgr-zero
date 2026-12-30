@@ -367,6 +367,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const refusedStop = (await admin.from("deliveries").select("id").eq("brewery_id", B).single()).data!.id;
   const cases: Record<string, unknown[]> = {
     check_in_refused_return: [refusedStop,W,[],R()],
+    correct_refused_delivery: [refusedStop,[],"Test correction",R()],
     list_sale_channels: [B],
     get_batch_volume_balance: [B,plannedBatch.id],
     reverse_inventory_movement: [B,reversible.id,"Wrong entry",R()],
@@ -423,7 +424,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     record_batch_addition: [B,f.occupancy.id,MAT,"dry_hop",null,1,null,R(),null],
     record_fermentation_reading: [B,null,f.occupancy.id,now,68,5,4.2,null,R()], void_fermentation_reading: [B,sql(`select id from public.fermentation_readings where brewery_id='${B}'`,true)[0],"Fixture",null,null,null,null,R()], record_historical_batch: [B,plannedBatch.id,day,day,1,{},R()], record_historical_packaging_run: [B,plannedBatch.id,day,[{sku_id:SKU,qty:1}],"L-1",R()], record_historical_order: [B,f.customer.customerId,f.customer.shipToId,day,[{sku_id:SKU,qty:1,unit_price_cents:1}],null,R()], record_material_count: [B,W,BIN,day,[{material_id:MAT,qty:1}],R(),"0".repeat(32)],
     record_repack: [B,W,BIN,parentSku.id,1,SKU,6,R(),null], record_stock_transfer_pick: [submitted.id,[{line_id:transferLine.id,qty:1}],R()], record_submitted_order_occurrence: [f.order.id],
-    cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], set_recipe_base: [B,f.recipe.id,null,R()], set_batch_recipe: [B,plannedBatch.id,f.recipe.id,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R()], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
+    cancel_batch: [B,plannedBatch.id,R()], set_recipe_brand: [B,f.recipe.id,BRAND,R()], set_recipe_base: [B,f.recipe.id,null,R()], set_batch_recipe: [B,plannedBatch.id,f.recipe.id,R()], update_recipe: [B,f.recipe.id,"Renamed recipe",null,R()], reschedule_batch: [B,plannedBatch.id,day,R(),10], set_batch_brand: [B,plannedBatch.id,BRAND,R()],
     cancel_packaging_run: [B,readyRun.id,R()], reschedule_packaging_run: [B,readyRun.id,day,R()],
     split_batch: [B,f.occupancy.id,emptyVessel.id,1,0,BRAND,null,null,R()],
     schedule_batch: [B,BRAND,f.version.id,day,2,null,R()], schedule_packaging_run: [B,BRAND,day,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],R()], send_purchase_order: [B,draftPo.id,"external",R()], update_purchase_order: [B,draftPo.id,VENDOR,day,[{material_id:MAT,qty_ordered:1}],R()],
@@ -455,6 +456,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
+  // How much beer is on its way to the caller's taprooms, for Taproom only (#2525).
+  readNames.push("taproom_on_order");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
   readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
@@ -498,6 +501,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("has_joined_staff(uuid)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
+  readSignatures.push("taproom_on_order(uuid)");
   readSignatures.push("get_keg_report_aging(uuid)");
   readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "credited_sale_block(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");

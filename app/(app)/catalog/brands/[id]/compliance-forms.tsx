@@ -23,24 +23,25 @@ import { ColaImage } from "../../cola-image";
 type Brand = { id: string; name: string };
 
 export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand; approval?: Approval; approvals?: Approval[] }) {
-  // The expiry and note stay omitted, so saving visible fields keeps them.
   const { v, set, patch, reset } = useFields({
     kind: approval?.kind ?? "cola", ttbId: approval?.ttb_id ?? "", serialNumber: approval?.serial_number ?? "",
     approvedOn: approval?.approved_on ?? "", imageUrl: approval?.image_url ?? "",
   });
+  // Until staff type, display the latest saved note without sending it back on refresh.
+  const [note, setNote] = useState<string>();
   const search = useCommandAction();
   const [colas, setColas] = useState<ColaSearch>();
   const [details, setDetails] = useState<ColaDetails>();
   const [loadingCola, setLoadingCola] = useState(false);
   // Its id is the approval this will edit, even from Add approval; a new one has none.
-  const input = approvalInput(brand.id, v, approval, approvals);
+  const input = approvalInput(brand.id, { ...v, note }, approval, approvals);
   const form = useCommandForm("upsert_brand_approval", {
     target: input.id,
     build: () => input,
-    reset: () => { reset(); setColas(undefined); setDetails(undefined); search.setError(null); },
+    reset: () => { reset(); setNote(undefined); setColas(undefined); setDetails(undefined); search.setError(null); },
   });
   const busy = search.busy || form.busy;
-  const savedCola = approvals.find(row => row.kind === "cola" && row.ttb_id === v.ttbId.trim());
+  const match = !approval && input.id ? approvals.find(row => row.id === input.id) : undefined;
   const imageOptions = details?.images ?? (v.imageUrl ? [{ url: v.imageUrl, label: "Saved COLA label image" }] : []);
 
   async function loadCola(ttbId: string) {
@@ -71,13 +72,13 @@ export function ApprovalForm({ brand, approval, approvals = [] }: { brand: Brand
     brand: brand.name, kind: v.kind, kindOptions: APPROVAL_KINDS,
     number: v.ttbId, serialNumber: v.serialNumber, approvedOn: v.approvedOn,
     searching: search.busy && !loadingCola, colas, colaDetails: details,
-    imageUrl: v.imageUrl, loadingCola, busy,
+    imageUrl: v.imageUrl, note: note ?? approval?.note ?? "", loadingCola, busy,
     existingColaIds: approvals.filter(row => row.kind === "cola").map(row => row.ttb_id),
-    updatesExisting: !approval && Boolean(savedCola),
+    updatesExisting: Boolean(match), savedNote: match?.note,
   };
   const controls = {
     kind: (kind: string) => { set("kind")(kind); set("imageUrl")(""); setDetails(undefined); search.setError(null); },
-    number: changeNumber, serialNumber: set("serialNumber"),
+    number: changeNumber, serialNumber: set("serialNumber"), note: setNote,
     approvedOn: (value: string) => {
       set("approvedOn")(value);
       if (!value) { set("imageUrl")(""); setDetails(undefined); }

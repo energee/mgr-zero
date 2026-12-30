@@ -234,7 +234,7 @@ describe("per-form reasons", () => {
     expect(timelineReason(timeline)).toBeNull();
     expect(timelineReason({ ...timeline, ingredients: [{ ...malt, confirmed: true }] })).toBe("Still needed: a source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [sourcedMalt] })).toBe("Still needed: every ingredient confirmed.");
-    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: pulls within the stock on hand.");
+    expect(timelineReason({ ...timeline, sources: [{ ...maltStock, qty: 50 }] })).toBe("Still needed: a smaller pull or another source for Pils malt.");
     expect(timelineReason({ ...timeline, ingredients: [] })).toBe("Still needed: a pulled ingredient or Confirm no ingredients used.");
     expect(timelineReason({ ...timeline, ingredients: [], confirmEmpty: true })).toBeNull();
     expect(timelineReason({ ...timeline, vesselId: "", initialBbl: "0", brewedOn: "" }))
