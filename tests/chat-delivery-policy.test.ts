@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { assert } from "vitest";
 // tests/chat-delivery-policy.test.ts — delivery policy: brewery/personal quiet
 // hours (incl. DST), 08:00/12:00 digest windows with missed-window recovery,
@@ -447,6 +448,45 @@ describe("work that comes back after it was finished", () => {
 
     expect(shown).toEqual(slack === "nothing" ? [] : [`m1 ${slack}`]);
     expect(`${before.state}, ${before.provider_message_id ? "id" : "no id"}, ${before.resolved_at ? "resolved" : "-"}`).toBe(row);
+  });
+
+  it("posts again after a legacy Resolved edit but keeps active and pending message references", async () => {
+    const picker = await linkedWarehouse();
+    const [destination] = sql(`select id from notification_destinations where user_id='${picker.userId}'`);
+    const finished = await orderToPick();
+    await tick();
+    await pickAll(finished);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+
+    const pending = await orderToPick();
+    await tick();
+    const active = await orderToPick();
+    await tick();
+    await pickAll(pending);
+    await scanNow();
+
+    const repair = readFileSync(new URL("../supabase/migrations/20261230180410_repair_resolved_slack_deliveries.sql", import.meta.url), "utf8");
+    // Old completions kept both IDs. An ordinary edit also says updated, but has no resolution date.
+    expect(sql(`update notification_deliveries d set provider_conversation_id='${dm(picker)}', provider_message_id='m1'
+         from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${finished}' and d.state='updated'
+           and d.destination_id='${destination}'
+         returning d.provider_message_id;
+         update notification_deliveries d set state='updated'
+         from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${active}' and d.state='sent'
+           and d.destination_id='${destination}';
+         ${repair}`, true)).toEqual(["m1"]);
+    expect(sql(`select o.subject_id, d.state, d.provider_conversation_id, d.provider_message_id
+      from notification_deliveries d join notification_occurrences o on o.id=d.occurrence_id
+      where o.subject_id in ('${finished}','${pending}','${active}') and o.reason='pick_due'
+        and d.destination_id='${destination}'
+      order by d.provider_message_id nulls first`)).toEqual([
+      `${finished}|updated||`, `${pending}|queued|${dm(picker)}|m2`, `${active}|updated|${dm(picker)}|m3`,
+    ]);
+    await raise(finished);
+    await tick();
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved", "m3 due", "m4 due"]);
   });
 
   it("does not cut a snooze short when the work comes back", async () => {
