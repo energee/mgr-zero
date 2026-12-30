@@ -15,7 +15,7 @@ function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
-      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act("Schedule", "info", row.href)}</Fragment>],
+      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act(E.verb("Schedule", row.tank), "info", row.href)}</Fragment>],
       sort: [row.tank, row.brand, row.batch, row.volume, null],
     }))}
   />;
@@ -36,7 +36,7 @@ function UpcomingTable({ rows }: { rows: PackagingRunRowView[] }) {
         <Fragment key="date">{row.date}{row.overdue ? <> {E.status("Overdue", "w")}</> : null}</Fragment>,
         row.source ?? "No source yet",
         row.quantity,
-        <Fragment key="action">{E.act(row.verb, row.tone, row.href)}</Fragment>,
+        <Fragment key="action">{E.act(E.verb(row.verb, row.runNo), row.tone, row.href)}</Fragment>,
       ],
       sort: [row.runNo, row.brand, row.date, row.source, row.quantity, null],
     }))}
