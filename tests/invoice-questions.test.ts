@@ -57,6 +57,23 @@ describe("invoice questions", () => {
     expect(rows.every((r) => r.href === `/invoices/${invoiceId}`)).toBe(true);
   });
 
+  it("reports only the latest brewery day to buyers of the same account, not other customers", async () => {
+    const coworker = await customerCtx(buyer.customerId!);
+    const invoice = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: buyer.customerId!, kind: "invoice" }).select("id").single().throwOnError();
+    const id = invoice.data.id;
+    const read = (ctx: Ctx) => runCommand("portal_invoice", { invoiceId: id }, ctx);
+    expect(await read(coworker)).toMatchObject({ latestQuestionOn: null });
+    for (const created_at of ["2026-12-26T02:30:00Z", "2026-12-22T10:00:00Z"]) {
+      const q = await runCommand("raise_invoice_question", { invoiceId: id, body: "How can I pay?" }, buyer) as { id: string };
+      await admin.from("invoice_questions").update({ created_at }).eq("id", q.id).throwOnError();
+    }
+    const latest = await read(coworker);
+    expect(latest).toMatchObject({ latestQuestionOn: "2026-12-25" });
+    expect(JSON.stringify(latest)).not.toContain("How can I pay?");
+    expect(await read(buyer)).toMatchObject({ latestQuestionOn: "2026-12-25" });
+    await expect(read(other)).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("another customer cannot read it", async () => {
     const { data } = await other.db.from("invoice_questions").select("id").eq("invoice_id", invoiceId);
     expect(data).toEqual([]);

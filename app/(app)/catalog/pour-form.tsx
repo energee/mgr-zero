@@ -24,7 +24,7 @@ export function PourForm({ priceGroupId, groupName, pour, name: initialName = ""
     reset: () => { setName(pour?.name ?? initialName); setOunces(pour ? String(pour.ounces) : ""); },
     target: pour?.id,
   });
-  return <CommandForm open={form.open} onOpenChange={form.setOpen} title={groupName ? `${verb} · ${groupName}` : verb} trigger={trigger ?? <Button variant="outline" size="sm">{verb}{pour && <span className="sr-only"> {pour.name}</span>}</Button>}>
+  return <CommandForm open={form.open} onOpenChange={form.setOpen} title={groupName ? `${verb} · ${groupName}` : verb} trigger={trigger ?? <Button variant="outline" size="sm">{pour ? E.verb(verb, pour.name) : verb}</Button>}>
     <form onSubmit={form.submit} className="flex flex-col gap-4">
       <SkuView
         model={{ ...toSkuViewProps({ formats: [] }), kind: "poured", pourName: name, ounces }}

@@ -13,7 +13,8 @@ import { useTouchedLines } from "@/lib/mgr/touched-lines";
 
 const ROLE_DESCRIPTIONS: Record<StaffRole, string> = {
   admin: "Can use every staff screen and action, including Team and Settings.",
-  sales: "Can manage the catalog, customers, pricing, orders, invoices and compliance reports.",
+  sales: "Can manage orders, including confirming their own, edit existing customers, and manage the catalog, invoices and compliance reports. Can view prices but not change them.",
+  pricing_manager: "Can set prices and Square overrides, manage price groups, assign brands, create customers and change their sale channels.",
   warehouse: "Can pick, ship and deliver orders, run packaging, place purchase orders, and receive, count and transfer stock and kegs.",
   brewer: "Can manage recipes, batches, cellar work and packaging runs.",
   taproom: "Can change taproom taps, record taproom counts, view variance and set personal preferences.",
@@ -52,7 +53,7 @@ export function PendingInvitationActionsView({ email, onResend, onCancel, canRes
   return <div className="flex flex-col items-end gap-2">
     <div className="flex gap-2">
       {canResend && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onResend}>Resend</Button>}
-      <ConfirmDeleteControl title="Cancel invitation" triggerLabel="Cancel" size="sm" busy={busy} error={error} onDelete={onCancel}
+      <ConfirmDeleteControl title={`Cancel invitation for ${email}`} triggerLabel="Cancel" size="sm" busy={busy} error={error} onDelete={onCancel}
         busyLabel="Cancelling…" dismissLabel="Keep invitation"
         name={<>Cancel the invitation for <strong>{email}</strong>?</>}
         warning="They can no longer accept it. Send a new invitation to give them access later." />

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FEATURE_REQUEST, featureRequest } from "@/lib/agent/feature-requests";
-import { describeOperation, type operationsFor } from "@/lib/agent/operations";
+import { describeOperation, refuseUnknownFields, type operationsFor } from "@/lib/agent/operations";
+import { CommandError } from "@/lib/commands/registry";
 import { boundToolResult } from "@/lib/chat/agent";
 import { SLACK_CLAIM, SLACK_CLAIM_REFUSAL, SLACK_REPLY_MAX, SLACK_REPLY_STYLE, SLACK_SHARE_RULE, slackReaction, slackReply } from "@/lib/chat/mgr-bot";
 
@@ -59,6 +60,7 @@ function validateCall(value: unknown, operations: ReturnType<typeof operationsFo
   const kind = call.name === "run_query" ? "query" : "command";
   const operation = operations.find(operation => operation.name === call.input.name && operation.kind === kind && !operation.agentHidden);
   if (!operation) throw new Error("Operation is not allowed");
+  refuseUnknownFields(operation.name, operation.inputSchema, call.input.input);
   operation.inputSchema.parse(call.input.input);
   return call;
 }
@@ -66,7 +68,7 @@ function validateCall(value: unknown, operations: ReturnType<typeof operationsFo
 /**
  * The two reply mistakes the model may correct, as the words to send back. Both are likely slips
  * that can follow a proposal or a filed issue, where failing the run would leave the thread unanswered.
- * Nothing was sent, and only one correction is allowed per run. Every other invalid input still fails the run.
+ * Nothing was sent, and only one reply correction is allowed per run.
  */
 function replyCorrection(block: Record<string, unknown>) {
   if (block.name !== "reply_in_slack_thread") return undefined;
@@ -141,18 +143,33 @@ export async function runSlackClaude(options: {
     // client tool calls for dispatch. Never persist provider thinking blocks.
     const blocks = result.content.filter(block => block.type === "tool_use");
     const correction = blocks.map(replyCorrection).find(Boolean);
+    const requested: ToolCall[] = [];
+    let rejection: { tool: string; reason: string } | undefined;
     if (correction) {
-      // One correction only: the budget below reserves a single round for a refused reply.
+      // The budget below reserves a single round for a refused reply.
       if (corrected) throw new Error("Claude sent a second reply that needed correcting");
       corrected = true;
-      // Anthropic needs a result for every tool call in the turn, so the whole turn is refused and none of it runs.
-      await audit({ type: "tool_call", round, tool: "reply_in_slack_thread", phase: "after", status: "rejected", output: { reason: correction } });
-      const refusal = `${correction} Nothing in this turn ran. Fix the reply and call again.`;
+      rejection = { tool: "reply_in_slack_thread", reason: correction };
+    } else {
+      for (const { type, id, name, input } of blocks) {
+        try {
+          requested.push(validateCall({ type, id, name, input }, operations));
+        } catch (error) {
+          // Only validation before dispatch is safe to correct. Never retry an ambiguous effect.
+          if (!(error instanceof CommandError && error.code === "invalid_input")) throw error;
+          rejection = { tool: String(name), reason: error.message };
+          break;
+        }
+      }
+    }
+    if (rejection) {
+      // Anthropic needs a result for every tool call, even when none of the turn ran.
+      await audit({ type: "tool_call", round, tool: rejection.tool, phase: "after", status: "rejected", output: { reason: rejection.reason } });
+      const refusal = `${rejection.reason} Nothing in this turn ran. Fix the ${correction ? "reply" : "input"} and call again.`;
       messages.push({ role: "assistant", content: result.content });
       messages.push({ role: "user", content: blocks.map(block => ({ type: "tool_result", tool_use_id: block.id, is_error: true, content: refusal })) });
       continue;
     }
-    const requested = blocks.map(({ type, id, name, input }) => validateCall({ type, id, name, input }, operations));
     if (!requested.length) throw new Error("Claude returned no tool calls");
     if (calls + requested.length > MAX_CALLS) throw new Error("Claude tool call limit exceeded");
     for (const [index, request] of requested.entries()) {

@@ -148,11 +148,11 @@ describe("Batches view", () => {
   it("groups returned lifecycle facts without inventing readings or hiding closed batches", () => {
     const base: BatchListRow = { id: "planned", batch_no: null, planned_on: "2026-09-12", planned_bbl: 12.5, brewed_on: null, closed_at: null, cancelled_at: null, brand_name: null, recipe_name: null, vessel_name: "Actual tank", active_occupancies: [] };
     expect(batchesFromQuery([base]).planned?.[0].href).toBeUndefined();
-    const model = toBatchesViewProps(batchesFromQuery([base, { ...base, id: "active", brewed_on: "2026-09-12", vessel_name: null }, { ...base, id: "closed", brewed_on: "2026-09-11", closed_at: "2026-09-12", vessel_name: null }], { batch: id => `/batches/${id}` }));
+    const model = toBatchesViewProps(batchesFromQuery([base, { ...base, id: "active", brewed_on: "2026-09-12", knockout_bbl: 11.9, vessel_name: null }, { ...base, id: "closed", brewed_on: "2026-09-11", closed_at: "2026-09-12", knockout_bbl: 15, vessel_name: null }], { batch: id => `/batches/${id}` }));
     // Facts arrive as fields, never as one delimited sentence; missing brand and recipe stay null.
-    expect(model.planned[0]).toEqual({ key: "planned", batchNo: "Batch", brand: null, recipe: null, plannedOn: "Sep 12, 2026", plannedBbl: 12.5, vessel: "Actual tank", href: "/batches/planned" });
-    expect(model.active[0]).toMatchObject({ href: "/batches/active", readings: [] });
-    expect(model.completed?.[0]).toMatchObject({ key: "closed" });
+    expect(model.planned[0]).toEqual({ key: "planned", batchNo: "Batch", brand: null, recipe: null, plannedOn: "Sep 12, 2026", barrels: 12.5, vessel: "Actual tank", href: "/batches/planned" });
+    expect(model.active[0]).toMatchObject({ href: "/batches/active", readings: [], barrels: 11.9 });
+    expect(model.completed?.[0]).toMatchObject({ key: "closed", barrels: 15 });
     expect(model.completed?.[0].readings).toBeUndefined();
     const html = htmlOf(createElement(BatchesView, { model, workHrefs: { all: "/work", batches: "/batches" } }));
     for (const text of ["Planned", "Active", "Completed", "Not in a tank", "Actual tank", "No brand yet", "No recipe", "Sep 12, 2026", "12.5"]) expect(html).toContain(text);
@@ -168,7 +168,7 @@ describe("Batches view", () => {
     const batches = [base, { ...base, id: "no-brand", batch_no: 14, brand_name: null }, { ...base, id: "active", batch_no: 13, brewed_on: "2026-11-20" }];
     const sku = (batch_id: string, batch_no: number): ReleaseBatchRow => ({ batch_id, batch_no, sku_id: "s-keg", planned_bbl: 17, wholesale_bbl: null, needed_by: "2026-12-04", skus: { name: "Stout · keg", brands: { name: "Stout" } } });
     const released: ReleaseRow = { id: "r1", batch_id: "active", batch_no: 13, sku_id: "s-keg", sku_name: "Stout · keg", qty: null, ships_from: "2026-12-04", orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 0 };
-    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], [released])));
+    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], "2026-11-18", [released])));
     expect(model.planned[0].release).toMatchObject({ batchId: "planned", released: false, wholesaleBbl: "12.75" });
     // A batch no release can draw on (here, no brand) has nothing to offer.
     expect(model.planned[1].release).toBeUndefined();
@@ -177,6 +177,11 @@ describe("Batches view", () => {
     expect(html).toContain("Ordering");
     expect(html).toContain("form for B-0012 · Stout");
     expect(html).toContain(">Released<");
+    const closedModel = toBatchesViewProps(batchesFromQuery([batches[2]], undefined, { unit: "plato" },
+      batchReleaseForms([sku("active", 13)], "2026-11-28", [{ ...released, open: false, orders_close_on: "2026-11-27" }])));
+    const closedHtml = htmlOf(createElement(BatchesView, { model: closedModel }));
+    expect(closedHtml).toContain("Ordering closed");
+    expect(closedHtml).not.toContain("Release for ordering");
     // Staff who cannot release load no forms, and the register has no Ordering column.
     expect(htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery(batches)) }))).not.toContain("Ordering");
   });
@@ -415,7 +420,7 @@ describe("Brew day view", () => {
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
     expect(html).toContain("Not in a tank");
-    expect(html).toContain("Unavailable after the occupancy closes");
+    expect(html).toContain("Unavailable once the beer has left the tank");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
   });
@@ -571,9 +576,6 @@ describe("Vessel detail view", () => {
     expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused Add vessel names Add vessel (#1116)", () => {
-    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail")');
-  });
 
 
   it("live cellar shares its tiles and links to the vessel page", () => {

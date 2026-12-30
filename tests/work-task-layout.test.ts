@@ -12,7 +12,7 @@ import { workHrefsFor } from "../components/mgr/work-tabs";
 import { defaultWorkKinds } from "../lib/commands/landings";
 import type { StaffRole } from "../lib/commands/registry";
 import { toPickSheetViewProps } from "../lib/mgr/pick-sheet-view";
-import { toWorkViewProps, workFromQuery } from "../lib/mgr/work-view";
+import { toWorkViewProps, workFromQuery, WORK_FILTER_LABELS } from "../lib/mgr/work-view";
 
 const replenishment = {
   backHref: "/work", locationId: null, locationName: null,
@@ -20,11 +20,10 @@ const replenishment = {
 };
 
 describe("Work task layout (#1259)", () => {
-  it("tells only a role that can enter quantities that it still can when stock meets the pars", () => {
+  it("says quantities can still be entered when stock meets the pars", () => {
     const met = { ...replenishmentDemo, suggestions: replenishmentDemo.suggestions.map(suggestion => ({ ...suggestion, suggested: 0 })) };
-    const html = (canEdit: boolean) => renderToStaticMarkup(createElement(ReplenishmentView, { model: { ...met, canEdit }, fromLocationId: "lantern-warehouse", qtys: {} }));
-    expect(html(true)).toContain("You can still enter transfer quantities.");
-    expect(html(false)).not.toContain("You can still enter transfer quantities.");
+    const html = renderToStaticMarkup(createElement(ReplenishmentView, { model: met, fromLocationId: "lantern-warehouse", qtys: {} }));
+    expect(html).toContain("You can still enter transfer quantities.");
   });
 
   it.each(["Pick", "Replenishment"])("uses the sidebar heading, Work back link, and selected navigation on %s", (title) => {
@@ -68,10 +67,8 @@ describe("Work task layout (#1259)", () => {
     [["sales"], ["All tasks", "Orders"]],
     [["admin"], ["All tasks", "Orders", "Batches", "Packaging", "Purchase orders", "Deliveries"]],
   ] as [StaffRole[], string[]][])("offers %s only filters their queue can fill", (roles, names) => {
-    const html = renderToStaticMarkup(createElement(WorkList, {
-      rows: [], defaults: defaultWorkKinds(roles), clock: { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, createAction: null, chips: Object.keys(workHrefsFor(roles)),
-    }));
-    expect([...html.matchAll(/<button\b[^>]*role="tab"[^>]*>(.*?)<\/button>/g)].map(([, text]) => text)).toEqual(names);
+    const model = workFromQuery([], defaultWorkKinds(roles), { timeZone: "UTC", now: new Date("2026-12-10T12:00:00Z") }, Object.keys(workHrefsFor(roles)));
+    expect(model.workChips.map(chip => WORK_FILTER_LABELS[chip])).toEqual(names);
   });
 
   it("keeps full-list destinations separate from queue filters", () => {
@@ -79,10 +76,9 @@ describe("Work task layout (#1259)", () => {
       model: { ...toWorkViewProps(workWarehouse), workHrefs: workHrefsFor(["warehouse"]) },
     }));
     expect(html).toContain('aria-label="Work destinations"');
-    expect(html).toContain('aria-label="Filter work"');
+    expect(html).toMatch(/<button\b[^>]*role="combobox"[^>]*aria-label="Show"/);
     expect(html).toMatch(/<a\b[^>]*href="\/packaging"[^>]*>Packaging<\/a>/);
-    expect(html).toMatch(/<button\b[^>]*role="tab"[^>]*>Packaging<\/button>/);
-    expect(html).not.toMatch(/<button\b[^>]*role="tab"[^>]*>Transfers<\/button>/);
+    expect(html).not.toMatch(/<button\b[^>]*role="tab"/);
     expect(html).toMatch(/<a\b[^>]*href="\/pick"[^>]*>Pick<\/a>/);
     expect(html).toMatch(/<a\b[^>]*href="\/replenishment"[^>]*>Replenishment<\/a>/);
   });

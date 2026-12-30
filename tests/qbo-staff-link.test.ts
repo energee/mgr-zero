@@ -25,6 +25,13 @@ describe("verified staff QuickBooks invoice destination", () => {
     expect(qboStaffInvoiceLink({ ...invoice, qbo_invoice_id: null }, ["admin"], connection, push)).toMatchObject({ href: null });
     expect(qboStaffInvoiceLink(invoice, ["admin"], connection, undefined)).toMatchObject({ href: null });
   });
+  it("only directs staff to a credit memo after a successful push", () => {
+    const memo = { ...invoice, kind: "credit_memo" as const };
+    for (const qbo_sync_status of ["pending", "push_failed", "not_synced"] as const) {
+      expect(qboStaffInvoiceLink({ ...memo, qbo_sync_status }, ["sales"], connection)).toBeNull();
+    }
+    expect(qboStaffInvoiceLink(memo, ["sales"], connection)?.reason).toBe("MGR cannot link to credit memos. Search for this one in QuickBooks.");
+  });
   it("encodes identifiers as query values instead of accepting a supplied destination", () => {
     const id = "34&companyId=other";
     const link = qboStaffInvoiceLink({ ...invoice, qbo_invoice_id: id }, ["admin"], connection, { ...push, qbo_entity_id: id });

@@ -186,26 +186,26 @@ defineQuery({
   },
 });
 
-/** Resolve polymorphic movement references only to documents visible to this caller. */
+/** Resolve polymorphic movement references only to documents visible to this caller, each with the customer it is for, if any. */
 export async function movementReferences(ctx: Ctx, references: (string | null)[]) {
   const refs = [...new Set(references.filter((ref): ref is string => ref !== null))];
-  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count" }>();
+  const labels = new Map<string, { ref_label: string; ref_kind: "order" | "run" | "transfer" | "invoice" | "delivery" | "count"; customer?: string }>();
   if (!refs.length) return labels;
   const [orders, runs, transfers, invoices, deliveries, counts] = await Promise.all([
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("orders").select("id, order_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("packaging_runs").select("id, run_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("stock_transfers").select("id, transfer_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
-    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("invoices").select("id, invoice_no, customers(name)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
+    inChunks(refs, async chunk => (await unwrap(ctx.db.from("deliveries").select("id, shipments(orders(order_no, customers(name)))").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
     inChunks(refs, async chunk => (await unwrap(ctx.db.from("taproom_counts").select("id, counted_on").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []),
   ]);
-  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order" });
+  for (const row of orders) labels.set(row.id, { ref_label: docNo("ORD", row.order_no, "Order"), ref_kind: "order", customer: row.customers?.name });
   for (const row of runs) labels.set(row.id, { ref_label: runNo(row.run_no), ref_kind: "run" });
   for (const row of transfers) labels.set(row.id, { ref_label: trfNo(row.transfer_no), ref_kind: "transfer" });
-  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice" });
+  for (const row of invoices) labels.set(row.id, { ref_label: docNo("CM", row.invoice_no, "Credit memo"), ref_kind: "invoice", customer: row.customers?.name });
   for (const row of deliveries) {
     const order = row.shipments?.orders;
-    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery" });
+    if (order) labels.set(row.id, { ref_label: `Refused delivery · ${docNo("ORD", order.order_no, "Order")}`, ref_kind: "delivery", customer: order.customers?.name });
   }
   for (const row of counts) labels.set(row.id, { ref_label: `Count ${formatDate(row.counted_on)}`, ref_kind: "count" });
   return labels;
@@ -256,7 +256,7 @@ defineQuery({
 
 defineQuery({
   // Brewers read SKUs too: the packaging pages pick the SKU a run fills.
-  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
+  name: "list_skus", description: "SKUs with their brand (name and alias) and format, alphabetical; saleChannelId keeps only SKUs active and priced on that channel, each with its unit_price_cents there; packageType keeps only SKUs whose format is that package; brandId keeps only one brand's",
   input: z.object({
     saleChannelId: z.string().uuid().optional().describe("Keep only SKUs a wholesale order on this sale channel can price"),
     active: z.boolean().optional().describe("Keep only active or inactive SKUs when supplied"),
@@ -281,12 +281,13 @@ defineQuery({
     const sorted = rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const channel = i.saleChannelId;
     if (!channel) return sorted;
-    // sku_prices is the same resolution create_order prices a line with.
-    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id", { count: "exact" })
+    // sku_prices is the same resolution create_order prices a line with. Row security on channel_prices, which it reads,
+    // admits only Admin, Sales and Pricing manager, so any other role gets an empty list and no price (tests/pricing.test.ts).
+    const priced = await completeRows("SKU prices", start => ctx.db.from("sku_prices").select("sku_id, unit_price_cents", { count: "exact" })
       .eq("brewery_id", ctx.breweryId).eq("sale_channel_id", channel).eq("active", true)
       .order("sku_id").range(start, start + PAGE_SIZE - 1));
-    const ids = new Set(priced.map(p => p.sku_id));
-    return sorted.filter(sku => ids.has(sku.id));
+    const prices = new Map(priced.map(p => [p.sku_id, p.unit_price_cents]));
+    return sorted.filter(sku => prices.has(sku.id)).map(sku => ({ ...sku, unit_price_cents: prices.get(sku.id) }));
   },
 });
 
