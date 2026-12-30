@@ -472,6 +472,18 @@ it("posted receipt uses counted quantities, captured lot references and current 
   expect(toPostedReceiptViewProps({ ...snapshot, lines: [{ ...snapshot.lines[0], qty_open: 0 }] }, "receipt-id")!.stillOwed).toBe("Nothing owed");
 });
 
+it("allows long posted-receipt lot details to wrap instead of squeezing out the material name", () => {
+  const details = "Lot YCH-24117 · best by Jun 30, 2027 · as expected";
+  const markup = htmlOf(createElement(ReceiptView, {
+    model: { ...receiptPoPartial, tape: [["+10 lb Citra hops · receipt", details]] },
+  }));
+  expect(markup).toContain("+10 lb Citra hops · receipt");
+  expect(markup).toContain(details);
+  const valueSpan = markup.match(/<span([^>]*)>Lot YCH-24117 · best by Jun 30, 2027 · as expected<\/span>/);
+  expect(valueSpan).not.toBeNull();
+  expect(valueSpan![1]).not.toMatch(/whitespace-nowrap|shrink-0/);
+});
+
 it("posted receipt prices the frozen purchase count, names an ordered-price change and excludes missing costs", () => {
   const receiptLine = { po_line_id: "hops", qty_counted: 2, variance: 0, material_name: "Hops", purchase_uom: "box", base_uom: "lb", purchase_uom_factor: 10 };
   const snapshot = {

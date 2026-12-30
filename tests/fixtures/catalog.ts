@@ -85,8 +85,8 @@ export const catalogBrands: CatalogSnapshot = {
       abv: 4.9,
       styles: { name: "Lager" },
       skus: [
-        { id: SKU_PILS.sku_id },
-        { id: SKU_PILS_BOTTLE },
+        { id: SKU_PILS.sku_id, format_id: FMT_HALF, active: true },
+        { id: SKU_PILS_BOTTLE, format_id: FMT_CASE, active: true },
       ],
       colas: [],
     },
@@ -97,7 +97,7 @@ export const catalogBrands: CatalogSnapshot = {
       alias: "Winter #2",
       abv: 7.2,
       styles: { name: "Stout" },
-      skus: [{ id: SKU_STOUT.sku_id }],
+      skus: [{ id: SKU_STOUT.sku_id, format_id: FMT_SIXTH, active: true }],
       // Two labels on file, one with no recorded approval date.
       colas: [{ ttb_id: "25318001000101", approved_on: "2025-11-03" }, { ttb_id: "00318001000102", approved_on: null }],
     },
