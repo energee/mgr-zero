@@ -154,10 +154,13 @@ it.each([
 ])("Catalog links for %s only the pages that role may open", async (role, linked, inert) => {
   state.roles = [role];
   const html = render(await CatalogPage());
+  const canPrice = role === "admin" || role === "sales";
+  expect(state.calls.includes("list_channel_prices")).toBe(canPrice);
+  expect(html.includes(">Price group<")).toBe(canPrice);
   for (const href of linked) expect(html).toContain(`href="${href}"`);
   for (const href of inert) expect(html).not.toContain(`href="${href}`);
-  // The rows still draw for every role; one without its link is plain, not a dead tap.
-  for (const text of [">Hazy<", "Price groups", "Water profiles"]) expect(html).toContain(text);
+  for (const text of [">Hazy<", "Price groups"]) expect(html).toContain(text);
+  expect(html.includes("Water profiles")).toBe(role === "admin");
   if (role === "warehouse") expect(html).not.toMatch(/\sdata-tap[\s>=]/);
   // Every role that reaches Catalog may open a format.
   expect(html).toContain('href="/catalog/formats/keg"');

@@ -259,15 +259,20 @@ export function orderLineCents(qty: number, unitCents: number): number {
   return Math.floor((hundredths + 50) / 100);
 }
 
+/** The delivery destination shown on staff order and confirmation screens. */
+export function orderShipTo(order: Pick<OrderSnapshot["order"], "pickup" | "ship_tos">): string | undefined {
+  return order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
+}
+
 /** The order's money summary: the before-tax order amount for a submitted
  *  wholesale order, an items estimate for a draft (or a draft cancelled before
  *  it was ever submitted, since keg charges freeze at submit), nothing payable
  *  for a transfer. A total needs every charge collection; an undefined
  *  deposits list or line fee means it was not supplied, which is not the same
  *  as none. */
-function orderSummary(
-  order: OrderSnapshot["order"],
-  lines: OrderSnapshot["lines"],
+export function orderSummary(
+  order: Pick<OrderSnapshot["order"], "kind" | "status">,
+  lines: Pick<OrderSnapshot["lines"][number], "qty_ordered" | "unit_price_cents" | "one_way_fee_cents">[],
   deposits: OrderSnapshot["deposits"],
   events: OrderSnapshot["events"],
 ): PriceSummaryModel {
@@ -337,7 +342,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
   const lineNames = new Map(lines.map((l) => [l.id, lineLabel(l.skus).name]));
   const source = order.from_location_id ? locations?.find((l) => l.id === order.from_location_id)?.name : undefined;
   const state = shownState(order.status, order.needs_restock, deliveryOutcome ?? null, Boolean(order.pickup), order.kind);
-  const shipTo = order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
+  const shipTo = orderShipTo(order);
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
