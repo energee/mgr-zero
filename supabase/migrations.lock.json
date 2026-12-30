@@ -418,6 +418,7 @@
   "20261229120400_catalog_pricing.sql": "3c74f22577bc2ae4092b3fa2e8bfcd6fe2417c322898eb74eff9eaecb94b8a9f",
   "20261229120500_square_pricing.sql": "b2301dee4407db0c46be77e610f13fb55145e2a076231908ece9e5aa15ae8161",
   "20261229130000_qbo_credit_and_relink.sql": "f15ead11073ef823a5a97890b98aad524dfdb2b6ba2b5dafa3ca56f7e60a89f3",
+  "20261229204927_refused_closed_invoice.sql": "d6ef9ac02623129b9755d75f766dc625319a41842404e14dc98aadabff93654c",
   "20261230070000_recall_reads_only_related_history.sql": "5cf75c17b1e85b58ec6a38939db8f6d7cfcbb9a97cadb9ad72139440f2154457",
   "20261230070010_brew_day_is_report_activity.sql": "0e43b3ada085f2cac046c4ba7666d4bfb3504b1eb0eea20f840e3e90d0704808",
   "20261230070020_file_the_reviewed_figures.sql": "aa2f368333dccb748d298a46b8ab2e473365a5dfe700480010ff7b74504deebb",
