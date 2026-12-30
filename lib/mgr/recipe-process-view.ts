@@ -209,7 +209,7 @@ export const additionReason = (f: WaterAdditionFields) => submitReason([
 /** A profile option the Water screen can compute from. */
 export type WaterProfileIons = { id: string; name: string; ions: Ions };
 /** A material as the Water screen sees it: `salt` undefined means the schema carries none yet, null means not a salt. */
-export type SaltMaterial = { id: string; name: string; salt?: Salt | null };
+export type SaltMaterial = { id: string; name: string; category?: string; salt?: Salt | null };
 
 /** A list_water_profiles row (and the catalog fixture): a name and six ions in ppm columns. */
 export type WaterProfileRow = { id: string; name: string } & Record<`${keyof Ions}_ppm`, number>;

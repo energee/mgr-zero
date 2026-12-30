@@ -28,7 +28,7 @@ describe("release digest", () => {
       "Animal #34 · ships Dec 16, 2026 · order by Dec 9, 2026",
       // The sold-out half is left off.
       "  Sixtel, Case",
-      "  Your usual: 4 Sixtel, 10 Case",
+      "  Your usual: 4 × Sixtel, 10 × Case",
       "  You can order 2.3 bbl more of this batch until Dec 2.",
       "",
       "Review and submit: https://mgr.test/portal/pre-order?suggested=1",
@@ -41,7 +41,7 @@ describe("release digest", () => {
       row({ package: "Case", release_id: "r2", sku_id: "s2", suggested_qty: 10, limit_left_bbl: 2.2, limit_lifts_on: "2026-12-02" }),
     ], "https://mgr.test");
     // 2.2 bbl: four half-barrel units, then two 0.1 bbl cases from what is left.
-    expect(digest.text).toContain("Your usual: 4 Sixtel, 2 Case");
+    expect(digest.text).toContain("Your usual: 4 × Sixtel, 2 × Case");
   });
 
   it("names limits that lift within a week, and beer past its lift date as open to everyone", () => {
@@ -99,7 +99,7 @@ describe("release digest job route", () => {
           return Response.json(true);
         }
         const start = Number(url.searchParams.get("offset"));
-        if (scenario === "failed" && start > 0) return Response.json({ message: "buyer@example.test" }, { status: 400 });
+        if (scenario === "failed" && start > 0) return Response.json({ code: "57014", message: "buyer@example.test" }, { status: 500 });
         return Response.json(rows.slice(start, start + 1), {
           headers: { "content-range": `${start}-${start}/${rows.length}` },
         });
@@ -112,7 +112,8 @@ describe("release digest job route", () => {
           scenario === "duplicate" ? { status: 409 } : { message: "buyer@example.test" },
         );
         expect(queued).toEqual([]);
-        expect(log.mock.calls).toEqual([["Release digest failure", { stage: "read" }]]);
+        // The database's code for a read that ran out of time, and never its message.
+        expect(log.mock.calls).toEqual([["Release digest failure", { stage: "read", code: scenario === "duplicate" ? "conflict" : "57014" }]]);
       } finally {
         log.mockRestore();
       }

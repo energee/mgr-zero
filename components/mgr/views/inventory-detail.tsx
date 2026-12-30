@@ -19,7 +19,7 @@ export function InventoryDetailView({ model, headerAction, movementAction, foote
     {!model.sku.active && E.fld("Status", "Inactive · history retained")}
     {E.num(String(model.available), `Available · ${model.onHandTotal} on hand${model.onTap ? ` · ${model.onTap} on tap` : ""} · ${model.allocated} allocated`)}
     {E.ttl("On hand by location")}
-    {model.onHand.length ? model.onHand.map(row => <div key={row.location_id}>{E.row(row.locations?.name ?? row.location_id, "", String(row.qty))}</div>) : E.blank("No inventory recorded yet")}
+    {model.onHand.length ? model.onHand.map(row => <div key={row.location_id} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(row.locations?.name ?? row.location_id, row.detail, String(row.qty))}</div>) : E.blank("No inventory recorded yet")}
     {E.ttl("Movement history")}
     {model.movements.length ? model.movements.map(m => {
       let lotCode: ReactNode = "Untracked";
