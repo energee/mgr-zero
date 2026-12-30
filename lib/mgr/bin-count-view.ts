@@ -16,10 +16,10 @@ export function countedWeekly(bin: Bin, bins: Bin[], taproom: boolean): boolean 
 /** Names the quantity a count was typed against, so a row whose stock moves reads blank and is counted again. */
 const countKey = (row: BinMoveStock) => `${row.stock_id}:${row.lot_id ?? ""}:${row.qty}`;
 
-/** `counts` holds what was typed, by each line's `key`. A blank line is not counted and is not sent. `day` is Counted on. */
+/** `stock` keeps the page's Contents/Move stock order. `counts` holds what was typed by each line's `key`.
+ * A blank line is not counted and is not sent. `day` is Counted on. */
 export function toBinCount(stock: BinMoveStock[], binId: string, counts: Record<string, string>, day: string) {
-  const inBin = stock.filter(row => row.bin_id === binId && row.kind === "sku")
-    .sort((a, b) => a.name.localeCompare(b.name) || binStockIdentity(a).localeCompare(binStockIdentity(b)));
+  const inBin = stock.filter(row => row.bin_id === binId && row.kind === "sku");
   const beer = inBin.map(row => {
     const typed = counts[countKey(row)] ?? "";
     return { row, typed, qty: Number(typed), valid: isNumber(typed) && Number.isInteger(Number(typed)) && Number(typed) >= 0 };

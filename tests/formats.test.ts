@@ -178,6 +178,28 @@ describe("format_components", () => {
       .toMatchObject({ composed: false, bbl_per_unit: null });
   });
 
+  it("counts a composed package's cans from its contents, unknown while a child has no count, and locks the count once sold", async () => {
+    const pack = async (name: string, bblPerUnit: number, unitsPerCase?: number) => (await runCommand("upsert_format", { name, basis: "packaged", packageType: "can", bblPerUnit, unitsPerCase }, ctx) as { id: string }).id;
+    const [four, eight, wide, uncounted] = [await pack("Counted 4", 0.016, 4), await pack("Counted 8", 0.032, 8), await pack("Counted 2 wide", 0.016, 2), await pack("Uncounted", 0.016)];
+    const parent = await runCommand("create_composed_format", { name: "Counted case", packageType: "can", components: [{ childFormatId: four, qty: 6 }] }, ctx) as { id: string; units_per_case: number | null };
+    expect(parent.units_per_case).toBe(24);
+    const contents = async (components: { childFormatId: string; qty: number }[]) => {
+      await runCommand("replace_format_components", { formatId: parent.id, components }, ctx);
+      return (await admin.from("formats").select("units_per_case").eq("id", parent.id).single().throwOnError()).data.units_per_case;
+    };
+    expect(await contents([{ childFormatId: four, qty: 2 }, { childFormatId: eight, qty: 1 }])).toBe(16);
+    expect(await contents([{ childFormatId: four, qty: 2 }, { childFormatId: uncounted, qty: 1 }])).toBeNull();
+    expect(await contents([{ childFormatId: four, qty: 0.3 }])).toBeNull(); // 1.2 cans is no can count.
+    expect(await contents([])).toBeNull();
+    // Selling it with an unknown count still lets the count be filled in, once.
+    await contents([{ childFormatId: uncounted, qty: 6 }]);
+    const { data: brand } = await admin.from("brands").insert({ brewery_id: ctx.breweryId, name: "Counted beer" }).select("id").single().throwOnError();
+    await runCommand("create_sku", { brandId: brand.id, formatId: parent.id }, ctx);
+    expect(await contents([{ childFormatId: four, qty: 6 }])).toBe(24);
+    expect(await contents([{ childFormatId: eight, qty: 3 }])).toBe(24);
+    await expect(contents([{ childFormatId: wide, qty: 6 }])).rejects.toThrow(/in use.*containers per package cannot change/);
+  });
+
   it("a case with its own volume composes when that volume is its contents' total; a mismatch is refused", async () => {
     const four = await runCommand("upsert_format", { name: "Typed four pack", basis: "packaged", packageType: "can", bblPerUnit: 0.01612903, unitsPerCase: 4 }, ctx) as { id: string };
     const caseFmt = await runCommand("upsert_format", { name: "Typed case", basis: "packaged", packageType: "can", bblPerUnit: 0.09677419, unitsPerCase: 24 }, ctx) as { id: string };
@@ -187,6 +209,8 @@ describe("format_components", () => {
     const composed = await runCommand("replace_format_components", { formatId: caseFmt.id, components: [{ childFormatId: four.id, qty: 6 }] }, ctx) as { bbl_per_unit: string; composed: boolean };
     expect(Number(composed.bbl_per_unit)).toBe(0.09677419);
     expect(composed.composed).toBe(true);
+    // A typed volume keeps its typed count.
+    expect((await admin.from("formats").select("units_per_case").eq("id", caseFmt.id).single()).data).toEqual({ units_per_case: 24 });
     expect(await runCommand("replace_format_components", { formatId: caseFmt.id, components: [] }, ctx))
       .toMatchObject({ composed: false, bbl_per_unit: 0.09677419 });
   });

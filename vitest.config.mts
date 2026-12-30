@@ -224,6 +224,7 @@ const pureTests = [
   "tests/upc.test.ts",
   "tests/sku-share-controls.test.ts",
   "tests/keyboard-focus.test.ts",
+  "tests/row-action-names.test.ts",
   "tests/material-count-sheet.test.ts",
   "tests/row-link-prefetch.test.ts",
   "tests/client-bundle-imports.test.ts",
