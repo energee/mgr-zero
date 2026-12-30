@@ -67,7 +67,12 @@ export function EditDraftOrderView({ model, atp, feedback, onSave, busy = false,
   if (lines.length > 1 && lines.some(isBlankLine)) needs.push("each empty line filled in or removed");
   const reason = submitReason(needs);
   const dateWarning = pastShipDateWarning(requestedShipDate, model.today);
-  const priced = lines.map(line => ({ ...line, unitPriceCents: model.skus.find(sku => sku.id === line.skuId)?.unitPriceCents }));
+  const priced = lines.map(line => {
+    const sku = model.skus.find(option => option.id === line.skuId);
+    // The save takes a fraction the draft already had for this beer, and no other.
+    const kept = model.lines.some(saved => saved.skuId === line.skuId && Number(saved.qty) === Number(line.qty));
+    return { ...line, unitPriceCents: sku?.unitPriceCents, whole: kept ? undefined : sku?.whole };
+  });
   const estimate = itemsEstimate(priced);
   function updateLine(index: number, patch: Partial<EditDraftOrderModel["lines"][number]>) {
     setLines(previous => previous.map((line, i) => i === index ? { ...line, ...patch } : line));

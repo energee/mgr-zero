@@ -189,7 +189,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
     // today's, and the stock count already leaves out what it reserved.
     const sku = lines.some((saved) => saved.sku_id === line.skuId) ? undefined : skus.find((option) => option.id === line.skuId);
     return { ...line, detail: sku && orderLineDetail(sku.id, sku.unitPriceCents, stock.data),
-      amount: sku && itemsEstimate([{ skuId: sku.id, qty: edit.qtys[line.key] ?? "", unitPriceCents: sku.unitPriceCents }]) };
+      amount: sku && itemsEstimate([{ skuId: sku.id, qty: edit.qtys[line.key] ?? "", whole: sku.whole, unitPriceCents: sku.unitPriceCents }]) };
   });
   let lineActions;
   if (adding) lineActions = <QueryFeedback timeZone={model.timeZone} showCheckedAt={false} error={stock.error} paused={stock.isPaused} updatedAt={stock.dataUpdatedAt} retry={() => void stock.refetch()} />;

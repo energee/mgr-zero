@@ -249,6 +249,10 @@ describe("an added line's price and stock (#2875)", () => {
   it("leaves the amount out until the quantity is one the line takes", () => {
     expect(added("sku-lager", "0").view.lineEdit!.added[0]).toMatchObject({ detail: expect.stringContaining("$48.00 each"), amount: undefined });
   });
+  it.each([["kegs", "1.5", undefined], [undefined, "1.5", "$72.00"], ["kegs", "2", "$96.00"]] as const)(
+    "shows an amount only for a quantity the save takes: whole %s, %s", (whole, qty, amount) => {
+      expect(added("sku-lager", qty, [{ id: "sku-lager", label: "Lager", unitPriceCents: 4800, whole }]).view.lineEdit!.added[0].amount).toBe(amount);
+    });
   it("shows a transfer's stock and no price", () => {
     expect(added("sku-lager", "3", [{ id: "sku-lager", label: "Lager" }]).view.lineEdit!.added[0]).toMatchObject({ detail: "2 available across all locations", amount: undefined });
   });
