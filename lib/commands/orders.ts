@@ -281,7 +281,7 @@ defineQuery({
 });
 
 defineCommand({
-  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment, including the one-way keg fee. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically",
+  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically",
   compensation: "Cannot be undone; bill the beer again on a new order.",
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({

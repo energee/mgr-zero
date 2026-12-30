@@ -570,6 +570,68 @@ describe("route edges", () => {
     expect((await runCommand("list_work", {}, sales) as WorkRow[]).filter(row => row.href === creditHref)).toEqual([]);
   });
 
+  it.each(["written_off", "voided", "deleted"] as const)("checks in refused beer after a %s invoice without duplicating a partial credit", async state => {
+    const sh = await shipment(3, "now");
+    const warehouse = await makeStaffCtx(b.id, "warehouse");
+    const sales = await makeStaffCtx(b.id, "sales");
+    const foreign = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const deliveryId = stop!.id;
+    const detail = await runCommand("get_delivery_stop", { deliveryId }, adminCtx) as { lines: { id: string }[]; invoice: { id: string } };
+    const orderLineId = detail.lines[0].id;
+    await runCommand("confirm_delivery", { deliveryId, refused: [{ orderLineId, qty: 3 }], reason: "customer_refused" }, adminCtx);
+    await runCommand("return_route", { routeId }, adminCtx);
+    const sources = await runCommand("get_invoice_return_sources", { deliveryId }, warehouse) as { id: string }[];
+    const input = { deliveryId, locationId: whId, lines: [{ orderLineId, sources: [{ movementId: sources[0].id, binId: whBinId, qty: 2, damaged: true }] }] };
+    await expect(runCommand("check_in_refused_return", input, warehouse)).rejects.toThrow(/Return and credit/i);
+    expect(await runCommand("list_refused_returns", { deliveryId }, warehouse)).toMatchObject([{ needs_credit: true, outstanding_qty: 3 }]);
+    // Paid invoices still need the physical return and its credit.
+    sql(`update public.invoices set paid_at=now() where id='${detail.invoice.id}'`);
+    await expect(runCommand("check_in_refused_return", input, adminCtx)).rejects.toThrow(/Return and credit/i);
+    sql(`update public.invoices set paid_at=null where id='${detail.invoice.id}'`);
+    const billed = (await admin.from("invoice_lines").select("id").eq("invoice_id", detail.invoice.id).eq("kind", "sku").single()).data!;
+    await runCommand("return_shipment", {
+      invoiceId: detail.invoice.id, refusedDeliveryId: deliveryId, locationId: whId, reason: "unsold",
+      lines: [{ invoiceLineId: billed.id, qty: 1 }],
+    }, sales);
+    if (state === "written_off") await runCommand("write_off_invoice", { invoiceId: detail.invoice.id, reason: "Delivery refused" }, adminCtx);
+    else sql(`update public.invoices set qbo_remote_state='${state}' where id='${detail.invoice.id}'`);
+    const creditsBefore = (await admin.from("invoices").select("id").eq("refused_delivery_id", deliveryId)).data;
+    expect(creditsBefore).toHaveLength(1);
+    const tasks = async (ctx: typeof adminCtx) => (await runCommand("get_today", {}, ctx) as TodayItem[]).filter(item => item.subjectId === deliveryId);
+    for (const ctx of [warehouse, adminCtx]) {
+      expect(await runCommand("list_refused_returns", { deliveryId }, ctx)).toMatchObject([{ needs_credit: false, outstanding_qty: 2 }]);
+      expect(await tasks(ctx)).toEqual([expect.objectContaining({
+        reason: "refused_return", href: `/work/deliveries/${deliveryId}/return`, recipientRoles: ["admin", "warehouse"],
+      })]);
+      expect(await runCommand("get_delivery_stop", { deliveryId }, ctx)).toMatchObject({ delivery: { needs_credit: false } });
+      expect(await runCommand("list_routes", { id: routeId }, ctx)).toMatchObject({ routes: [{ stops: [{ needs_credit: false, invoice_timing: "now", outstanding_qty: 2 }] }] });
+    }
+    expect(await tasks(sales)).toEqual([]);
+    await expect(runCommand("check_in_refused_return", input, sales)).rejects.toMatchObject({ status: 403 });
+    const raw = (ctx: typeof adminCtx, qty: number) => ctx.db.rpc("check_in_refused_return", {
+      p_delivery: deliveryId, p_location: whId, p_request_id: crypto.randomUUID(),
+      p_lines: [{ order_line_id: orderLineId, sources: [{ movement_id: sources[0].id, bin_id: whBinId, qty, damaged: true }] }],
+    });
+    expect((await raw(sales, 2)).error).not.toBeNull();
+    expect((await raw(foreign, 2)).error).not.toBeNull();
+    expect((await raw(warehouse, 3)).error?.message).toMatch(/outstanding/i);
+    const requestId = crypto.randomUUID();
+    const checked = await runCommand("check_in_refused_return", input, warehouse, { requestId, correlationId: requestId });
+    expect(await runCommand("check_in_refused_return", input, warehouse, { requestId, correlationId: requestId })).toEqual(checked);
+    await expect(runCommand("check_in_refused_return", input, adminCtx)).rejects.toThrow(/outstanding/i);
+    expect(await runCommand("list_refused_returns", { deliveryId }, warehouse)).toEqual([]);
+    expect((await admin.from("refused_delivery_returns").select("outstanding_qty").eq("delivery_id", deliveryId)).data).toEqual([{ outstanding_qty: 0 }]);
+    expect((await admin.from("invoices").select("id").eq("refused_delivery_id", deliveryId)).data).toEqual(creditsBefore);
+    expect((await admin.from("inventory_movements").select("type,qty").eq("ref", deliveryId).order("qty")).data).toEqual([
+      { type: "loss", qty: -2 }, { type: "return_in", qty: 2 },
+    ]);
+    expect((await admin.from("keg_events").select("qty").eq("shipment_id", sh).eq("reason", "returned")).data?.reduce((n, event) => n + Number(event.qty), 0)).toBe(3);
+    for (const ctx of [warehouse, adminCtx, sales]) expect(await tasks(ctx)).toEqual([]);
+  });
+
   it.each(["now", "on_delivery"] as const)("does not deadlock %s refusal check-in with an accepted return", async (invoiceTiming) => {
     const sh = await shipment(4, invoiceTiming);
     const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-17", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx) as { routeId: string };
