@@ -12,6 +12,8 @@ Status: shipped as a preview query and `record_material_count` (Admin, Warehouse
 - There is no manual choice of lots.
 - A material that a pending brew turn planned cannot be counted. See **Pending brew
   ingredients** in `brewing-domain.md`.
+- A material that a started, unclosed packaging run's planned packages use cannot be counted
+  either. See **BOM & packaging** there.
 
 ## Revision
 

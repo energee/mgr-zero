@@ -11,7 +11,7 @@ import { buyerStatus } from "./order-status";
 import { invoiceCurrentTotalCents } from "./invoice-state";
 import { portalInvoiceStatus } from "./portal-invoice-view";
 import { changedAfterConfirmText, type OrderLineChange } from "./order-changes-view";
-import { buyerOrderAction } from "./commerce-workflow";
+import { canReorder } from "./commerce-workflow";
 
 export type PortalOrderLineView = {
   key: string;
@@ -214,6 +214,6 @@ export function toPortalOrderViewProps({ order, lines, events, changes = [], shi
         paid: invoiceStatus === "Paid",
       }
       : undefined,
-    reorder: buyerOrderAction(order) === "reorder",
+    reorder: canReorder(order),
   };
 }

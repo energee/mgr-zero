@@ -27,6 +27,11 @@ API, decides whether to oversell.
 
 ### Change or cancel an order
 
+`update_draft_order` replaces every line of a draft. Send `expectedLines`, the same map of
+order-line IDs to `qty_ordered` described below, so a draft someone else saved after you read it
+is refused with `409 conflict`. Every draft save gives the lines new IDs. Without the field the
+save is not checked.
+
 `cancel_order` (Admin or Sales) needs a `reason` containing non-whitespace text and
 releases the allocations. A blank reason is rejected with `invalid_input`. A shipped order
 cannot be cancelled. Retry an uncertain cancellation with its exact original reason,
@@ -939,6 +944,7 @@ Replace a draft order's header fields and lines
 | `poNumber` | string | no |
 | `note` | string | no |
 | `pickup` | boolean | no |
+| `expectedLines` | record of number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
