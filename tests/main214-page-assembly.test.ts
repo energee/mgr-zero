@@ -309,6 +309,22 @@ it("passes the Customers search to list_customers and keeps ?missingEmail in the
   expect(html).toContain('value="buy"');
   expect(html).toContain('name="missingEmail" value="1"');
 });
+// #2877: Admin and Sales open the list from Customers. Search and filter keep each other.
+it.each([
+  { roles: ["admin"], shown: true }, { roles: ["sales"], shown: true },
+  { roles: ["warehouse"], shown: false }, { roles: ["pricing_manager"], shown: false },
+])("offers $roles the missing portal login filter on Customers: $shown", async ({ roles, shown }) => {
+  state.roles = roles;
+  const all = render(await CustomersPage({ searchParams: Promise.resolve({ q: "buy" }) }));
+  expect(all.includes('href="/customers?q=buy&amp;missingEmail=1">Missing a portal login email<')).toBe(shown);
+  expect(all).not.toContain("All customers<");
+});
+it("offers All customers while the missing portal login filter is on, even when it finds nobody", async () => {
+  const filtered = render(await CustomersPage({ searchParams: Promise.resolve({ q: "buy", missingEmail: "1" }) }));
+  expect(filtered).toContain('href="/customers?q=buy">All customers<');
+  expect(filtered).not.toContain(">Missing a portal login email<");
+  expect(render(await CustomersPage({ searchParams: Promise.resolve({ missingEmail: "1" }) }))).toContain('href="/customers">All customers<');
+});
 it.each([
   ["list_recipes", RecipesPage, { q: "west", sort: "newest" }, "No recipes match"],
   ["list_vendors_and_contracts", VendorsPage, { q: "west" }, "No vendors match"],
