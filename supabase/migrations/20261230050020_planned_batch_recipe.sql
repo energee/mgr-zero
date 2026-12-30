@@ -4,9 +4,11 @@
 --     batch's Prep pulls. An unbrewed batch takes the latest version of the recipe
 --     named, as create_recipe_version keeps scheduled batches on it. Otherwise as in
 --     20261215052200_recipe_base.sql.
---   * reschedule_batch takes optional planned barrels, and new ones clear the
---     batch's wholesale pool. Otherwise as in
---     20260928220000_unstarted_plans_efficiency.sql.
+--   * reschedule_batch takes optional planned barrels, never lowered below what is
+--     already confirmed on the batch. New ones clear its wholesale pool. Otherwise as
+--     in 20260928220000_unstarted_plans_efficiency.sql.
+--   * set_batch_pool reads that confirmed total from batch_confirmed_bbl, which
+--     reschedule_batch shares. Otherwise as in 20261119160000_release_pool_ceilings.sql.
 create or replace function public.set_batch_recipe(p_brewery uuid, p_batch uuid, p_recipe_version uuid, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_replay jsonb; v_row public.batches; v_version uuid := p_recipe_version;
@@ -49,11 +51,35 @@ begin
   return private.complete_command_request(p_request_id, to_jsonb(v_row));
 end $$;
 
+-- The barrels already confirmed on a batch, withdrawn releases included: their orders stay.
+create function private.batch_confirmed_bbl(p_brewery uuid, p_batch uuid)
+returns numeric language sql stable set search_path = '' as $$
+  select coalesce(sum(r.confirmed * r.bbl_per_unit), 0) from private.release_state(p_brewery) r where r.batch_id = p_batch;
+$$;
+revoke all on function private.batch_confirmed_bbl(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function private.set_batch_pool(p_brewery uuid, p_batch uuid, p_wholesale_bbl numeric)
+returns void language plpgsql set search_path = '' as $$
+declare v_planned numeric; v_confirmed numeric := private.batch_confirmed_bbl(p_brewery, p_batch);
+begin
+  select planned_bbl into v_planned from public.batches where id = p_batch and brewery_id = p_brewery;
+  if p_wholesale_bbl <= 0 then raise exception 'barrels open to wholesale must be above zero'; end if;
+  if p_wholesale_bbl > v_planned then
+    raise exception 'cannot open % bbl: the batch is planned at % bbl', trim_scale(p_wholesale_bbl), trim_scale(v_planned);
+  end if;
+  if p_wholesale_bbl < v_confirmed then
+    raise exception 'cannot lower the pool below the % bbl already confirmed', trim_scale(round(v_confirmed, 2));
+  end if;
+  update public.batches set wholesale_bbl = p_wholesale_bbl where id = p_batch;
+end $$;
+
 -- Dropped first: a new parameter would otherwise leave two functions.
 drop function public.reschedule_batch(uuid, uuid, date, uuid);
 create function public.reschedule_batch(p_brewery uuid, p_batch uuid, p_planned_on date, p_request_id uuid, p_planned_bbl numeric default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
-declare v_replay jsonb; v_row public.batches;
+declare
+  v_replay jsonb; v_row public.batches; v_confirmed numeric;
+  v_bbl numeric := round(p_planned_bbl, 3); -- as planned_bbl stores it, so 9.0004 is no change from 9
 begin
   perform private.assert_staff(p_brewery, array['admin','brewer']::public.staff_role[]);
   if p_planned_on is null then raise exception 'planned date is required'; end if;
@@ -64,13 +90,19 @@ begin
   if v_replay is not null then return v_replay; end if;
   v_row := private.lock_unstarted_batch(p_brewery, p_batch);
   -- A release's pool was set from the planned barrels.
-  if p_planned_bbl <> v_row.planned_bbl and exists (
+  if v_bbl <> v_row.planned_bbl and exists (
     select 1 from public.releases where brewery_id = p_brewery and batch_id = p_batch and withdrawn_at is null) then
     raise exception 'this batch has a release; withdraw it before changing the planned barrels';
   end if;
+  if v_bbl < v_row.planned_bbl then
+    v_confirmed := private.batch_confirmed_bbl(p_brewery, p_batch);
+    if v_bbl < v_confirmed then
+      raise exception 'cannot lower the planned barrels below the % bbl already confirmed', trim_scale(round(v_confirmed, 2));
+    end if;
+  end if;
   -- A withdrawn release leaves its pool on the batch, where the next release would take it unchecked.
-  update public.batches set planned_on = p_planned_on, planned_bbl = coalesce(p_planned_bbl, planned_bbl),
-    wholesale_bbl = case when p_planned_bbl <> planned_bbl then null else wholesale_bbl end
+  update public.batches set planned_on = p_planned_on, planned_bbl = coalesce(v_bbl, planned_bbl),
+    wholesale_bbl = case when v_bbl <> planned_bbl then null else wholesale_bbl end
     where brewery_id = p_brewery and id = p_batch returning * into v_row;
   return private.complete_command_request(p_request_id, to_jsonb(v_row));
 end $$;

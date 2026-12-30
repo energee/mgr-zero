@@ -121,7 +121,8 @@ it("changes a plan's barrels with its date, and not while the batch has a releas
 
   await runCommand("release_sku", { batchId: batch.id, shipsFrom: "2026-11-01", lines: [{ skuId: catalog.skuId, qty: 10 }] }, owner);
   await expect(runCommand("reschedule_batch", { ...input, plannedBbl: 6 }, ctx)).rejects.toThrow("this batch has a release; withdraw it before changing the planned barrels");
-  // Its unchanged barrels do not stop a new date.
+  // Its unchanged barrels do not stop a new date, nor do barrels that are stored as the same plan.
+  expect(await runCommand("reschedule_batch", { ...input, plannedBbl: 16.0004 }, ctx)).toMatchObject({ planned_bbl: 16 });
   expect(await runCommand("reschedule_batch", input, ctx)).toMatchObject({ planned_on: "2026-10-03" });
 });
 
@@ -132,6 +133,9 @@ it("drops a withdrawn release's wholesale pool when the planned barrels change (
   const { releases } = await release({ wholesaleBbl: 8, lines: [{ skuId: catalog.skuId }] });
   await runCommand("withdraw_release", { releaseId: releases[0].id }, owner);
   await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2026-10-04", plannedBbl: 10 }, ctx);
+  expect(await pool()).toBe(8);
+  // The plan is stored to three decimals, so this is still 10 bbl.
+  await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2026-10-04", plannedBbl: 10.0004 }, ctx);
   expect(await pool()).toBe(8);
   await runCommand("reschedule_batch", { batchId: batch.id, plannedOn: "2026-10-04", plannedBbl: 6 }, ctx);
   expect(await pool()).toBeNull();

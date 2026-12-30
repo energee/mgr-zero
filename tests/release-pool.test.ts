@@ -149,6 +149,20 @@ describe("ceiling on a batch released for two ship dates", () => {
   });
 });
 
+describe("planned barrels after a withdrawn release", () => {
+  it("cannot be cut below what is already confirmed on the batch (#2729)", async () => {
+    const b = await beer("Withdrawn Pils");
+    const r = await releasePool(b, 8);
+    const order = await submit(buyer, [{ skuId: b.kegId, qty: 13, releaseId: r.keg }, { skuId: b.caseId, qty: 5, releaseId: r.case }]);
+    await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
+    for (const releaseId of [r.keg, r.case]) await runCommand("withdraw_release", { releaseId }, salesCtx);
+    const cut = (plannedBbl: number) => runCommand("reschedule_batch", { batchId: b.batchId, plannedOn: "2030-01-02", plannedBbl }, adminCtx);
+    // 13 kegs and 5 cases are 7 bbl.
+    await expect(cut(6.999)).rejects.toThrow("cannot lower the planned barrels below the 7 bbl already confirmed");
+    expect(await cut(7)).toMatchObject({ planned_bbl: 7 });
+  });
+});
+
 describe("calculated share", () => {
   it("is each customer's part of recent purchases, counting stock barrels for more, up to the maximum", async () => {
     const other = (await makeBrewery()).id;

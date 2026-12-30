@@ -47,8 +47,9 @@ gets the latest version of the recipe, even when `recipeVersionId` names an olde
 `recipe_version_id` is the version it got. When its recipe changes, its saved Prep pulls are deleted.
 
 `reschedule_batch` changes `planned_bbl` when you send `plannedBbl`. It refuses other barrels while the
-batch has a release that is not withdrawn. New barrels clear the batch's `wholesale_bbl`, so the next
-`release_sku` must send `wholesaleBbl` or a quantity for each line.
+batch has a release that is not withdrawn, and it refuses to lower them below the barrels already
+confirmed on the batch, which stay after a release is withdrawn. New barrels clear the batch's
+`wholesale_bbl`, so the next `release_sku` must send `wholesaleBbl` or a quantity for each line.
 
 ### Brew days
 
@@ -679,7 +680,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, brewer
 
-Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn
+Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn, and cannot be lowered below what is already confirmed on the batch
 
 | Field | Type | Required |
 | --- | --- | --- |

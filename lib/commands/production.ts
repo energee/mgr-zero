@@ -865,7 +865,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reschedule_batch", description: "Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn",
+  name: "reschedule_batch", description: "Change an unstarted batch plan's date and, with plannedBbl, its planned barrels; retains history and refuses recorded physical work. The barrels cannot change while the batch has a release that is not withdrawn, and cannot be lowered below what is already confirmed on the batch",
   compensation: "Reverse with reschedule_batch and the previous date and barrels.",
   input: z.object({ batchId: z.string().uuid(), plannedOn: isoDate, plannedBbl: bbl.optional().describe("The batch's new planned barrels; leave it out to keep them") }),
   roles: ["admin", "brewer"],
