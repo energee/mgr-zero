@@ -8,7 +8,7 @@
 // and pours) lives under its Sells as.
 // Price groups and Water profiles rows follow, then Formats under the
 // #formats anchor that Brand's Manage formats opens.
-// Rows the viewer may not open are plain text.
+// Water profiles is hidden without access; other unavailable links become plain text.
 import { Fragment, type ReactNode } from "react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
@@ -80,7 +80,7 @@ export function CatalogView({
   images?: Record<string, ReactNode>;
   /** Each saved label at full size, keyed by brand, for the thumbnail's hover card; without it the thumbnail stands alone. */
   previews?: Record<string, ReactNode>;
-  /** Live: which rows are links, each only for a role its page lets in; the rest draw plain. */
+  /** Live: which pages this role can open. Only readers see Water profiles. */
   links?: { brands: boolean; priceGroups: boolean; waterProfiles: boolean };
   formats?: FormatsViewModel;
   formatAction?: ReactNode;
@@ -90,6 +90,7 @@ export function CatalogView({
   // A null destination leaves a denied row as plain text.
   const brandAction = createAction !== undefined ? createAction : E.btn("New brand");
   const firstBrand = !model.showControls;
+  const showPrices = model.brands[0]?.priceGroup !== undefined;
   return (
     <>
       {/* Both actions keep their own width, so they share the title's line on a phone. */}
@@ -101,24 +102,26 @@ export function CatalogView({
       {model.empty
         ? E.blank(model.empty, undefined, firstBrand ? brandAction : undefined)
         : <RecordTable
-          headers={["Brand", "Style", "ABV", "SKUs", "COLA"]}
+          headers={["Brand", "Style", "ABV", "SKUs", ...(showPrices ? ["Price group"] : []), "COLA"]}
           noteBeside
-          align={["l", "l", "r", "r", "r"]}
+          align={["l", "l", "r", "r", ...(showPrices ? ["l" as const] : []), "r"]}
           rows={model.brands.map((brand) => ({
             key: brand.key,
             // A style names itself on a phone card, so data-card-bare drops its Style label there (app/globals.css).
-            cells: [brand.name, <span key="style" data-card-bare>{brand.style}</span>, brand.abv, brand.skus, colaCell(brand, findCola)],
+            cells: [brand.name, <span key="style" data-card-bare>{brand.style}</span>, brand.abv, brand.skus,
+              ...(showPrices ? [brand.priceGroup ?? <Fragment key="price">{E.status("Unpriced", "w")}</Fragment>] : []), colaCell(brand, findCola)],
             // A brand with a label leads with its thumbnail; one without reserves no space, so its name starts at the left.
             media: brand.image ? labelMedia(brand.image, images?.[brand.key] ?? <ColaLabelImageView label={`${brand.name} · COLA ${brand.image.ttbId}`} compact />, previews?.[brand.key]) : undefined,
             // A style or ABV that is not set sorts last, not as the words.
-            sort: [brand.name, brand.style === NOT_SET ? null : brand.style, brand.abv === NOT_SET ? null : brand.abv, brand.skus, brand.cola],
+            sort: [brand.name, brand.style === NOT_SET ? null : brand.style, brand.abv === NOT_SET ? null : brand.abv, brand.skus,
+              ...(showPrices ? [brand.priceGroup ?? null] : []), brand.cola],
             note: brand.alias,
             sheet: links?.brands ? { param: BRAND_SHEET_PARAM, id: brand.key } : undefined,
             href: links && (links.brands ? brand.href : null),
           }))}
         />}
       {navRow("Price groups", model.priceGroups, links && (links.priceGroups ? model.priceGroupsHref : null))}
-      {navRow("Water profiles", WATER_PROFILES_CAPTION, links && (links.waterProfiles ? model.waterProfilesHref : null))}
+      {links?.waterProfiles !== false && navRow("Water profiles", WATER_PROFILES_CAPTION, links && model.waterProfilesHref)}
       {formats && <FormatsView model={formats} header={<div id="formats" className="flex scroll-m-20 flex-col gap-2 md:flex-row md:items-center md:justify-between">{E.group("Formats")}{formatAction !== undefined ? formatAction : E.btn("New format")}</div>} />}
       {sheet}
     </>

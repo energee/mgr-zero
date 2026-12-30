@@ -7,7 +7,7 @@ import { ReadingForm } from "@/app/(app)/cellar/[occupancyId]/reading/reading-fo
 import { LossReviewForm } from "@/app/(app)/compliance/[period]/loss-review-form";
 import { CloseRunForm } from "@/app/(app)/packaging/[id]/run-actions";
 import { packagingBalance, packagingCloseReason } from "@/lib/mgr/close-packaging-run-view";
-import { CancelRun } from "@/app/(app)/plan-actions";
+import { CancelRun, ChangePlan } from "@/app/(app)/plan-actions";
 import { CountCorrection } from "@/app/(app)/packaging/[id]/count-correction";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { readOutbox } from "@/lib/composer/outbox";
@@ -56,7 +56,7 @@ async function reviewCompletion() {
   completion().props.onConfirmInTank(true);
 }
 const reading = () => render(() => ReadingForm({
-  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"],
+  occupancyId: "33333333-3333-4333-8333-333333333333", identity: { vessel: "FV1" }, unit: "plato", timeZone: "UTC", roles: ["brewer"], startedAt: "2026-01-05T12:00:00Z",
   returnHref: "/cellar", nextHref: "/cellar/next/reading",
 }));
 function prepareReading() {
@@ -421,4 +421,33 @@ it("lets Correct counts choose a bin for a run that never made stock", () => {
     outputs: [{ sku_id: "cases", sku_name: "Cases", qty_planned: 20, qty_actual: 0, whole: false }],
   }));
   expect(correction().props.model).toMatchObject({ choosesBin: true, locationId: "warehouse", binId: "dry" });
+});
+
+it("saves a reading only from its buttons: Enter in a box does nothing (#2736)", () => {
+  const view = reading().props.children;
+  const form = view.type(view.props) as React.ReactElement<{ onKeyDown: (event: unknown) => void }>;
+  const press = (key: string, tagName: string) => {
+    const preventDefault = vi.fn();
+    form.props.onKeyDown({ key, target: { tagName }, preventDefault });
+    return preventDefault.mock.calls.length > 0;
+  };
+  expect(press("Enter", "INPUT")).toBe(true);
+  expect(press("Enter", "BUTTON")).toBe(false);
+  expect(press("Enter", "SUMMARY")).toBe(false);
+  expect(press("Tab", "INPUT")).toBe(false);
+});
+
+it("starts Change plan afresh when the plan changed elsewhere, so old barrels are not sent back (#2729)", () => {
+  const key = (plannedOn: string, plannedBbl: number) => render(() => ChangePlan({ kind: "batch", id: "b1", plannedOn, plannedBbl })).key;
+  expect(key("2026-12-15", 9)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-16", 6)).not.toBe(key("2026-12-15", 6));
+  expect(key("2026-12-15", 6)).toBe(key("2026-12-15", 6));
+});
+
+it("withholds a reading dated before the tank took the beer (#2735)", () => {
+  const change = (field: string, value: string) => reading().props.children.props.onChange(field, value);
+  change("tempF", "66"); change("observedAt", "2026-01-04T12:00:00");
+  expect(reading().props.children.props.timeError).toBe("Enter a time on or after Jan 5, 2026, the day the tank took this beer.");
+  change("observedAt", "2026-01-05T08:00:00");
+  expect(reading().props.children.props.timeError).toBeUndefined();
 });

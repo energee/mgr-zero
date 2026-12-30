@@ -51,7 +51,7 @@ type Bin = { id: string; location_id: string; name: string };
 const getPackagingRunPageData = cache(async function getPackagingRunPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as {
+  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx, "this packaging run")) as {
     run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; materials_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
   };
   return { brewery, ctx, data };
@@ -98,6 +98,7 @@ export default async function PackagingRunPage({ params }: { params: Promise<{ i
     const heel = askHeel ? heelPrompt(run.occupancy_id, occupancies, planned) : null;
     return (
       <RunClosedView
+        roles={brewery.roles}
         model={{
           title, state: PACKAGING_STATE[phase], backTo: "Packaging", backHref: "/packaging", source: run.vessel_name ?? "No source yet",
           plannedOn: run.planned_on, closedAt: run.closed_at, bblDrawn: run.bbl_drawn, lot, outputs, records: materialHistory.records, countHistory: countHistory.corrections, timeZone: brewery.timeZone,

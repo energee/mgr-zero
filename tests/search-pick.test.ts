@@ -2,6 +2,7 @@
 // picker moved out of New Order's SKU field. Its open state is mocked closed so
 // the element tree can be read without a renderer.
 import { expect, it, vi } from "vitest";
+import { defaultFilter } from "cmdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import type * as ReactModule from "react";
@@ -27,6 +28,23 @@ it("shows the picked label, the placeholder when empty, and a retained value's l
 it("gives every option its label as a search keyword", () => {
   const items = elements(SearchPick({ ...copy, value: "", options }).props.children).filter(element => element.props.keywords);
   expect(items.map(item => [item.props.value, item.props.keywords])).toEqual([["pale", ["Pale malt"]], ["cascade", ["Cascade"]]]);
+});
+
+it("matches names rather than UUIDs while retaining distinct IDs for identical names", () => {
+  const choices = [
+    { value: "ace00000-0000-4000-8000-000000000000", label: "Willow Market" },
+    { value: "11111111-1111-4111-8111-111111111111", label: "Ace Hotel" },
+    { value: "22222222-2222-4222-8222-222222222222", label: "Ace Hotel" },
+  ];
+  const changed = vi.fn();
+  const picker = SearchPick({ ...copy, value: "", options: choices, onChange: changed });
+  const nodes = elements(picker.props.children);
+  const command = nodes.find(element => element.props.label === copy.searchPlaceholder)!;
+  const filter = (command.props.filter ?? defaultFilter) as typeof defaultFilter;
+  expect(choices.filter(option => filter(option.value, "ace", [option.label]) > 0).map(option => option.label)).toEqual(["Ace Hotel", "Ace Hotel"]);
+  const items = nodes.filter(element => element.props.keywords);
+  (items[2].props.onSelect as () => void)();
+  expect(changed).toHaveBeenCalledWith(choices[2].value);
 });
 
 it("does not say no matching while options are still pending", () => {

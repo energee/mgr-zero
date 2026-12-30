@@ -39,6 +39,7 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { ctx, brewery, snapshot } = await getShipPageData(id);
   const { order, lines, events, shipment } = snapshot;
+  const canReturn = canRun(ctx, "return_shipment");
   const locations = await runPageQuery("list_locations", {}, ctx) as ShippingSnapshot["locations"];
   if (order.kind !== "wholesale") redirect(`/orders/${order.id}`);
   if (order.status === "shipped" && shipment) {
@@ -48,11 +49,11 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
     const invoice = shipment.invoices[0] ?? null;
     // A delivery order on no route yet offers Add to route; a pickup never goes on one.
     const routeHref = !order.pickup && shipment.deliveries.length === 0 ? `/routes/new?add=${shipment.id}` : undefined;
-    return <ShipmentDoneView model={toShipmentDoneViewProps({ order, lines, warnings: shipped?.warnings, invoice, invoiceTiming: shipment.invoice_timing, invoiceHref: invoice ? `/invoices/${invoice.id}` : undefined, routeHref, backHref: `/orders/${order.id}` })} />;
+    return <ShipmentDoneView model={toShipmentDoneViewProps({ order, lines, canReturn, warnings: shipped?.warnings, invoice, invoiceTiming: shipment.invoice_timing, invoiceHref: invoice ? `/invoices/${invoice.id}` : undefined, routeHref, backHref: `/orders/${order.id}` })} />;
   }
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);
   const available = await getOrderShipSources(id);
   // The order page offers Cancel on a customer's order to whoever may sell (order-detail.tsx).
-  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canCancel={canRun(ctx, "confirm_order")} />;
+  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canCancel={canRun(ctx, "confirm_order")} canReturn={canReturn} />;
 }

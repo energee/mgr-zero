@@ -12,7 +12,7 @@
 // answers the brewhouse's question: what still has to be brewed?
 import { z } from "zod";
 import { HISTORY_PAGE_SIZE, historyInput, numberedHistorySchema, readHistory, type HistoryRow } from "./history";
-import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
+import { packagedBbl, packageUnit } from "@/lib/mgr/packaging-runs-view";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
 import type { LatePackagingPlan, LatePackagingSource } from "@/lib/mgr/late-packaging";
 import { completeRows, defineCommand, defineQuery, inChunks, isoDate, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
@@ -424,12 +424,6 @@ async function runSources(ctx: Ctx, occupancyIds: (string | null)[]) {
     async chunk => (await unwrap(ctx.db.from("vessels").select("id, name").in("id", chunk))) ?? []);
   const names = new Map(vessels.map((v) => [v.id as string, v.name as string]));
   return new Map(occs.map(o => [o.id, { name: names.get(o.vessel_id) ?? "", pending: o.packaging_pending_on !== null }]));
-}
-
-// What a format is counted in on the packaging list: kegs, cases, or loose units.
-function packageUnit(format: { package_type: string | null; units_per_case: number | null } | null) {
-  if (format?.package_type === "keg") return "keg" as const;
-  return format?.units_per_case ? "case" as const : "each" as const;
 }
 
 type SkuPackage = { id: string; formats: { name: string; package_type: string | null; units_per_case: number | null }; format_volume: { bbl_per_unit: number | string | null } | null };

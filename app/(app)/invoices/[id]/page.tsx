@@ -11,7 +11,9 @@
 // QuickBooks mapping, exact retry, starting over a push that sent nothing,
 // corrected re-push and local write-off use the same registered commands as
 // the API. Write off also shows for an outstanding local balance (#1228) when
-// the viewer may run write_off_invoice. An unknown id renders not-found.
+// the viewer may run write_off_invoice.
+// Print is the pick sheet's PrintButton: the browser's own print of this page.
+// An unknown id renders not-found.
 import { InvoiceReturnButton, InvoiceView } from "@/components/mgr/views/invoice";
 import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -23,6 +25,7 @@ import { qboInvoicePresentation, type QboStaffInvoiceLink } from "@/lib/mgr/qbo-
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { breweryDate } from "@/lib/date-format";
 import { RecordPaymentForm, VoidPaymentForm } from "./payment-form";
+import { PrintButton } from "@/app/(app)/pick/print-button";
 import { QboInvoiceActions } from "@/app/(app)/settings/accounting/qbo-controls";
 import type { PaymentMethod } from "@/lib/mgr/enums";
 import type { QboHealth } from "@/lib/mgr/accounting-view";
@@ -33,7 +36,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: invoiceTitle((snapshot as { invoice: Invoice }).invoice) };
 }
 
-type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
+type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; breweries: { name: string; invoice_address: string | null }; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
 type InvoiceLine = { id: string; kind: string; sku_id: string | null; qty: number; unit_price_cents: number; amount_cents: number; description: string; skus: { name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null } | null };
 type Question = { id: string; body: string; created_at: string; answered_at: string | null; customers: { name: string } | null };
 
@@ -63,6 +66,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   return (
     <InvoiceView
       model={model}
+      printAction={<PrintButton reason={null} />}
       recordPayment={recordPayment}
       paymentAction={canRun(ctx, "void_invoice_payment") ? (p) => <VoidPaymentForm paymentId={p.id} amount={p.amount} /> : null}
       staffLink={quickbooksLink}
