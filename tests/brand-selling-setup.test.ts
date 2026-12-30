@@ -93,8 +93,8 @@ describe("Brand selling setup", () => {
   it("counts only saved packaged SKU records, not pours or eligible formats", () => {
     const brand = { ...emptyBrand, colas: [], pours: [{ id: "pour" }] };
     expect(toCatalogViewProps({ brands: [brand], priceGroups: [] }).brands[0]!.skus).toBe("0");
-    const inactive = { id: "inactive", active: false };
-    const active = { id: "active", active: true };
+    const inactive = { id: "inactive", format_id: "case", active: false };
+    const active = { id: "active", format_id: "bottle", active: true };
     expect(toCatalogViewProps({ brands: [{ ...brand, skus: [inactive] }], priceGroups: [] }).brands[0]!.skus).toBe("1");
     expect(toCatalogViewProps({ brands: [{ ...brand, skus: [inactive, active] }], priceGroups: [] }).brands[0]!.skus).toBe("2");
   });

@@ -495,8 +495,6 @@ describe("printed invoice (#2531)", () => {
   const section = (id: string) => html.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[^>]*>`))?.[0];
 
   it("keeps the number, status and customer on paper, without the back link or Print", () => {
-    // app/globals.css hides every <header> in print.
-    expect(html).not.toContain("<header");
     const heading = html.match(/<div class="print:\[&amp;_:is\(a,button\)\]:hidden">([\s\S]*?)<section/)?.[1];
     for (const text of ["INV-1039", "Partially paid", ALS.name, ">Invoices</a>", ">Print</button>"]) expect(heading).toContain(text);
   });

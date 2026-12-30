@@ -130,7 +130,6 @@ export function InvoiceView({
       </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:gap-8">
         <div className="min-w-0">
-          {/* Not a <header>: app/globals.css hides those in print. */}
           <div className="print:[&_:is(a,button)]:hidden">
             {E.back("Invoices", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.state.label, model.state.tone)}</span>, printAction, model.backHref)}
             <p className="mt-1.5 text-base font-semibold">{model.customer}</p>
