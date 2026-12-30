@@ -38,7 +38,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   if (receiving) verb = E.pin(<IrreversibleSubmit label={correcting ? "Correct receipt" : "Receive purchase order"} submitting={submitting} reason={receiveReason(model)} />);
   else if (mode === "draft") verb = E.pin(E.submit("Mark sent", { submitting }));
   const email = model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
-    <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
+    {/* The vendor's whole name shows: a long one wraps (#2819). */}
+    <Button variant="ghost" className="h-auto min-h-8 max-w-full justify-start whitespace-normal text-left" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
     {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
   </div> : E.info(model.email.note));
   return <>
@@ -52,7 +53,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
       <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-4">
         {correcting && E.edit("Correction reason", model.correctionReason ?? "", "text", undefined, { onChange: controls.reason, required: true })}
         {receiving && model.locations && <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {E.pick("Received into", String(model.locationId ?? ""), [{ value: "", label: "Select location", disabled: true }, ...(model.locations.map(location => ({ value: location.id, label: location.name })))], { onChange: controls.location, required: true })}
             {E.pick("Bin", String(model.binId ?? ""), [{ value: "", label: "Select bin", disabled: true }, ...(model.bins?.map(bin => ({ value: bin.id, label: bin.name })) ?? [])], { onChange: controls.bin, required: true })}
           </div>
@@ -74,9 +75,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           return <section key={line.key} className="flex min-w-0 flex-col gap-3" aria-label={line.title}>
             {E.group(line.title)}
             {line.ordered !== undefined && !correcting ? <div>
-              {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
-              {E.fld("Already received", `${line.received} ${line.unit}`)}
-              {E.fld("Still due", `${line.due} ${line.unit}`)}
+              <p className="text-sm text-muted-foreground">{`${line.ordered} ${line.unit} ordered, ${line.received} received, ${line.due} due`}</p>
               {line.expectedLot && E.fld("Expected lot", line.expectedLot)}
             </div> : <p className="text-sm text-muted-foreground">{line.detail}</p>}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -121,14 +120,11 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
           if (correcting || line.due === undefined) return null;
           const count = String(line.qty);
           const balance = receiptLineBalance(line.due, count);
+          const missingLot = line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim();
+          if (!balance?.excess && !missingLot) return null;
           return <div key={line.key}>
-            <p className="text-sm font-medium">{line.title}</p>
-            {E.fld("Ordered", `${line.ordered} ${line.unit}`)}
-            {E.fld("Previously received", `${line.received} ${line.unit}`)}
-            {E.fld("Receiving now", count.trim() === "" ? "Skipped" : balance ? `${line.qty} ${line.unit}` : "Check count")}
-            {balance && E.fld("Remaining after receipt", `${balance.remaining} ${line.unit}`)}
-            {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit}`)}
-            {line.lot !== undefined && balance && Number(count) > 0 && !line.lot.trim() && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
+            {balance && balance.excess > 0 && E.fld("Over the amount due", `${balance.excess} ${line.unit} · ${line.title}`)}
+            {missingLot && E.link(`Enter a lot code for ${line.title}`, `#receipt-${line.key}-lot`)}
           </div>;
         })}
         {E.tape(model.tape ?? [])}

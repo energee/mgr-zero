@@ -28,22 +28,27 @@ it("leaves it out of a refused transfer, which still asks why", () => {
   expect(html).not.toContain(NOTE);
 });
 
-it("warns that the outcome is final before a refusal is recorded, and only then (#2516)", () => {
+it("warns before a refusal is recorded who can correct it, and only then (#2516)", () => {
+  const ADMIN = "Only an Admin can correct this after you record it.";
   const FINAL = "This cannot be changed after you record it.";
-  expect(form(false, { line: "1" }, false)).toContain(FINAL);
+  expect(form(false, { line: "1" }, false)).toContain(ADMIN);
+  expect(form(false, { line: "1" }, false)).not.toContain(FINAL);
+  // A refused transfer is received or cancelled on the transfer; nobody corrects the stop.
   expect(form(true, {}, true)).toContain(FINAL);
-  expect(form(false, {}, false)).not.toContain(FINAL);
-  expect(form(true, {}, false)).not.toContain(FINAL);
+  expect(form(true, {}, true)).not.toContain(ADMIN);
+  for (const html of [form(false, {}, false), form(true, {}, false)]) {
+    expect(html).not.toContain(ADMIN);
+    expect(html).not.toContain(FINAL);
+  }
 });
 
 it("explains behind an ⓘ on a finished customer stop how a mistake is corrected (#2516)", () => {
-  const help = (transfer: boolean, billedAtShip: boolean) => helpTexts(createElement(DeliveryReadoutView, {
-    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, billedAtShip, invoice: "INV-0007", refused: false },
+  const help = (transfer: boolean) => helpTexts(createElement(DeliveryReadoutView, {
+    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007", refused: false },
   }))["Correct a mistake"];
-  expect(help(false, false)).toContain("Admin or Sales opens the order, selects Reorder refused beer and removes anything the customer really refused.");
-  // The invoice raised at ship already bills the refused beer: a new order would charge for it twice.
-  expect(help(false, true)).toContain("the invoice already charges for it");
-  expect(help(false, true)).not.toContain("Reorder refused beer");
+  expect(help(false)).toContain("If beer was marked refused by mistake, an Admin selects Correct a refusal on this page");
+  expect(help(false)).toContain("not checked in, credited or on a reorder that has not shipped");
+  expect(help(false)).not.toContain("cannot be changed");
   // A transfer stop links to its transfer, where the stock is received or cancelled.
-  expect(help(true, false)).toBeUndefined();
+  expect(help(true)).toBeUndefined();
 });

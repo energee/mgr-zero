@@ -8,6 +8,7 @@ import type { QboInvoiceTax, QboPushResult } from "@/lib/mgr/qbo-ui";
 import { consumeAdmission } from "@/lib/commands/admission";
 import {
   beginQboInvoiceSync,
+  beginQboPushSend,
   compareAndSwapPortalInvoicePaymentTokens,
   compareAndSwapQboTokens,
   completeQboInvoiceSync,
@@ -104,6 +105,8 @@ export type QboPushStart = {
   remoteId?: string;
   /** Only the call that first freezes a push may POST without reconciliation. Never cached for replay. */
   mayPost?: boolean;
+  /** MGR knows it has sent nothing for this push, so an Admin may start it over. */
+  neverSent?: boolean;
   alreadyPushed?: boolean;
   alreadyFinished?: boolean;
   taxWarning?: string;
@@ -659,15 +662,18 @@ export async function pushInvoiceToQbo(
       .eq("brewery_id", ctx.breweryId).eq("invoice_id", invoiceId).eq("realm_id", start.realmId).eq("status", "pushed"), "created_at");
     // A CommandError is MGR's own conflict advice; any other lookup failure may carry provider text.
     let stage = "invoice_reconcile";
-    let found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id)
-      .catch((error: unknown) => { throw error instanceof CommandError ? error : new Error(sanitizeQboError(error, stage)); });
+    const refuse = (error: unknown): never => {
+      if (!(error instanceof CommandError)) throw new Error(sanitizeQboError(error, stage));
+      if (!start.neverSent) throw error;
+      throw new CommandError(`${error.message} Nothing was sent, so an Admin can also start over and choose the customer, items, sales tax and payment options again.`, error.status, error.code);
+    };
+    let found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id).catch(refuse);
     if (!found.ok && found.status === 401 && !refreshed) {
       tokens = await refreshQboCredentials(ctx, client, tokens);
       refreshed = true;
       if (tokens.connectionId !== start.connectionId) throw new Error("QuickBooks is unavailable");
       stage = "invoice_reconcile_retry";
-      found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id)
-        .catch((error: unknown) => { throw error instanceof CommandError ? error : new Error(sanitizeQboError(error, stage)); });
+      found = await client.findInvoice(start.realmId, start.entityType, start.requestBody, tokens.accessToken, sent?.qbo_entity_id).catch(refuse);
     }
     if (!found.ok) throw new Error(sanitizeQboError({ name: "Error", status: found.status }, stage));
     if (found.transaction) {
@@ -676,6 +682,7 @@ export async function pushInvoiceToQbo(
         remoteId: found.transaction.remoteId, error: null, response: found.transaction.response,
       });
     }
+    if (start.neverSent) await beginQboPushSend(ctx, start.pushId);
   }
   let created: Awaited<ReturnType<QboOAuthClient["createTransaction"]>>;
   let stage = "invoice_push";

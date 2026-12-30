@@ -98,6 +98,7 @@ describe("row deletes go through the confirm sheet", () => {
 
   it.each([
     ["app/(app)/settings/channels/page.tsx", "delete_sale_channel", /control=\{DeleteChannelControl\} command="delete_sale_channel"/],
+    ["app/(portal)/portal/orders/[id]/page.tsx", "portal_discard_draft", /control=\{DiscardDraftControl\} command="portal_discard_draft"/],
     ["app/(app)/pricing/group-form.tsx", "delete_format", /<RemovePourControl[^]*?onDelete=\{\(\) => form\.run\("delete_format"/],
     ["app/(app)/pricing/group-form.tsx", "delete_price_group", /<DeletePriceGroupControl[^]*?onDelete=\{\(\) => form\.run\("delete_price_group"/],
     ["app/(app)/locations/bin-form.tsx", "delete_bin", /<RemoveBinControl[^]*?onDelete=\{\(\) => form\.run\("delete_bin"/],
@@ -124,7 +125,7 @@ describe("row deletes go through the confirm sheet", () => {
 
 it("a server page hands DeleteCommandButton only client-module controls", () => {
   // A function prop from a server component must be a client reference (#760 review).
-  for (const file of ["components/mgr/views/delete-channel.tsx", "components/mgr/views/delete-format.tsx"]) {
+  for (const file of ["components/mgr/views/delete-channel.tsx", "components/mgr/views/delete-format.tsx", "components/mgr/views/discard-draft.tsx"]) {
     expect(readFileSync(file, "utf8").startsWith('"use client"')).toBe(true);
   }
   expect(readFileSync("app/(app)/settings/channels/page.tsx", "utf8")).toContain('from "@/components/mgr/views/delete-channel"');
@@ -148,6 +149,18 @@ describe("each connection removal confirms, and says what is lost and how to und
     expect(confirmTrigger(own, "Unlink my Slack")).toContain('aria-haspopup="dialog"');
     const agents = renderToStaticMarkup(createElement(ConnectedAgentsView, { agents: [{ clientId: "c1", name: "Claude", connectedOn: "Dec 1" }], remove: vi.fn() }));
     expect(confirmTrigger(agents, "Remove Claude")).toContain('aria-haspopup="dialog"');
+  });
+
+  it("offers disconnect only for a previously connected bot if support turns setup off", () => {
+    const render = (channel: string | null) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
+      createElement(SlackBotControls, { settings: { channel, repliesEnabled: !!channel, agentEnabled: false, unanswered: [] },
+        configured: false, agentConfigured: false, defaultChannel: "", timeZone: "UTC" })));
+    expect(render(null)).toContain("Ask MGR support to turn it on.");
+    expect(render(null)).not.toMatch(/turn it off|disconnect|Slack channel ID/i);
+    const connected = render("C0123456789");
+    expect(connected).toContain("Disconnect MGR bot");
+    expect(connected).toContain("Bot replies and reactions");
+    expect(connected).not.toContain("Save bot channel");
   });
 
   it("disconnects the MGR bot only from the sheet", () => {

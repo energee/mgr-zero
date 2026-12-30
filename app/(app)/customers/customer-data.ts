@@ -14,7 +14,7 @@ import "@/lib/commands/all";
 export const findCustomerPageData = cache(async function findCustomerPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const snapshot = await orNull(runPageQuery("get_customer", { customerId: id }, ctx));
+  const snapshot = await orNull(runPageQuery("get_customer", { customerId: id }, ctx, "this customer"));
   return snapshot === null ? null : { brewery, ctx, snapshot };
 });
 
