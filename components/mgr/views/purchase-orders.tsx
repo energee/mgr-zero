@@ -34,7 +34,7 @@ export function PurchaseOrderRows({ rows }: { rows: PurchaseOrdersRowView[] }) {
   return rows.map((row) => (
     <Fragment key={row.key}>
       {row.verb
-        ? E.row(row.title, row.overdue ? <>{E.status("Overdue", "w")} {row.detail}</> : row.detail, E.act(row.verb, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
+        ? E.row(row.title, row.overdue ? <>{E.status("Overdue", "w")} {row.detail}</> : row.detail, E.act(<>{row.verb}<span className="sr-only"> {row.title}</span></>, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
         : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, row.href)}
     </Fragment>
   ));

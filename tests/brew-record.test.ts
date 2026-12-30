@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
 import { breweryToday, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import type { BrewMaterialSource, BrewPlan } from "@/lib/mgr/brew-day-view";
-import { timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
+import type { BrewMaterialSource, BrewPlan, BrewPull } from "@/lib/mgr/brew-day-view";
+import { brewIngredients, timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { currentFigures, fermentationState, type BatchListRow } from "@/lib/mgr/batches-view";
 
 async function plannedBrew(stock = 200) {
@@ -33,7 +33,8 @@ describe("starting gravity", () => {
     };
     const occupancyId = brew.occupancy.id;
     const at = new Date(Date.parse(brew.record.created_at) + 16 * 3_600_000).toISOString();
-    await runCommand("record_fermentation_reading", { occupancyId, at, gravityPlato: 12.4 }, f.brewer);
+    // Written as a row: the command takes no reading from tomorrow.
+    await ins("fermentation_readings", { brewery_id: f.brewer.breweryId, batch_id: f.input.batchId, occupancy_id: occupancyId, at, gravity_plato: 12.4, created_by: f.brewer.userId });
     const [batch] = await runCommand("list_batches", { readings: true }, f.brewer) as BatchListRow[];
     const recent = batch.active_occupancies[0].recent_gravity;
     expect(recent).toMatchObject([{ gravity_plato: 12.4 }, { at: brew.record.created_at, gravity_plato: 12.5 }]);
@@ -63,6 +64,22 @@ describe("starting gravity", () => {
     const f = await plannedBrew();
     const brew = await runCommand("record_brew_day", f.input, f.brewer) as { occupancy: { id: string } };
     expect(await runCommand("list_fermentation_readings", { occupancyId: brew.occupancy.id }, f.brewer)).toEqual([]);
+  });
+});
+
+describe("correcting a turn's process readings (#2715)", () => {
+  it("keeps the recorded readings when a correction leaves process out, clears them for {} and replaces them with a sent set", async () => {
+    const f = await plannedBrew();
+    const brewed = await runCommand("record_brew_day", { ...f.input, process: { targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 } }, f.brewer) as { record: { id: string } };
+    const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const correct = async (recordId: string, extra: object = {}, execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() }) =>
+      (await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 1.9, actuals: f.input.actuals, ...extra }, f.brewer, execution) as { record: { id: string; process: object } }).record;
+    const kept = await correct(brewed.record.id, {}, request);
+    expect(kept.process).toEqual({ targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 });
+    expect(await correct(brewed.record.id, {}, request)).toEqual(kept);
+    const replaced = await correct(kept.id, { process: { boilMinutes: 75 } });
+    expect(replaced.process).toEqual({ boilMinutes: 75 });
+    expect((await correct(replaced.id, { process: {} })).process).toEqual({});
   });
 });
 
@@ -169,12 +186,22 @@ describe("ingredients pending", () => {
 });
 
 describe("brew turn record revisions (#807)", () => {
+  it("reports the stored decimal precision when adding fractional turns", async () => {
+    const f = await plannedBrew(400);
+    for (const initialBbl of [1.1, 2.2]) await runCommand("record_brew_day", { ...f.input, initialBbl }, f.brewer);
+    expect(await runCommand("list_batches", { open: true }, f.brewer)).toContainEqual(
+      expect.objectContaining({ id: f.batch.id, knockout_bbl: 3.3 }),
+    );
+  });
   it("keeps each turn's materials and correction identity independent", async () => {
     const f = await plannedBrew(400);
     const first = await runCommand("record_brew_day", f.input, f.brewer) as { record: { id: string }; occupancy: { id: string } };
     const second = await runCommand("record_brew_day", { ...f.input, brewedOn: "2026-10-02" }, f.brewer) as { record: { id: string } };
     const corrected = await runCommand("correct_brew_record", { recordId: first.record.id, reason: "Reweighed first turn", initialBbl: 1.8, actuals: [{ ...f.input.actuals[0], qty: 100 }] }, f.brewer) as { record: { turn: number; corrects_id: string } };
     expect(corrected.record).toMatchObject({ turn: 1, corrects_id: first.record.id });
+    expect(await runCommand("list_batches", { open: true }, f.brewer)).toContainEqual(
+      expect.objectContaining({ id: f.batch.id, knockout_bbl: 3.8 }),
+    );
     const records = await runCommand("get_brew_record", { batchId: f.batch.id }, f.brewer) as { records: { id: string; turn: number; corrects_id: string | null }[] };
     expect(records.records).toContainEqual(expect.objectContaining({ id: second.record.id, turn: 2, corrects_id: null }));
     const stock = await admin.from("material_movements").select("qty").eq("brewery_id", f.brewery.id).throwOnError();
@@ -323,6 +350,28 @@ describe("actual brew-day record (#622)", () => {
     await runCommand(command, input, f.brewer);
     const movements = await admin.from("material_movements").select("qty").eq("material_id", gypsum).eq("type", "consumption").throwOnError();
     expect(movements.data).toEqual([{ qty: -80 }]);
+  });
+
+  it("records one recipe line from two lots, taking each from stock and into its own lot trace (#2731)", async () => {
+    const f = await plannedBrew(48.5);
+    const next = await ins("material_lots", { brewery_id: f.brewery.id, material_id: f.materialId, lot_code: "MALT-NEXT", received_on: "2026-09-02" });
+    await seedMovement(f.brewery.id, { materialId: f.materialId, locationId: f.location.id, binId: f.location.binId, lotId: next.id, qty: 100, createdBy: f.brewer.userId });
+    const pull = { ...f.input.actuals[0], stage: undefined };
+    await runCommand("save_batch_pulls", { batchId: f.batch.id, vesselId: f.vessel.id, lines: [{ ...pull, qty: 48.5 }, { ...pull, lotId: next.id, qty: 66.5 }] }, f.brewer);
+    const { plan, sources, pulls } = await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer) as { plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
+    const [command, input] = timelineRecordPayload({
+      title: "Pale", vesselId: f.vessel.id, vessels: [], brewedOn: f.input.brewedOn, initialBbl: "2", startingGravity: { text: "", unit: "plato" },
+      sources, targets: {}, later: [], process: {}, ingredients: brewIngredients(plan, pulls, sources, 2),
+    }, f.batch.id);
+    await runCommand(command, input, f.brewer);
+
+    const used = await admin.from("material_movements").select("lot_id, qty").eq("brewery_id", f.brewery.id).eq("type", "consumption").order("qty", { ascending: false }).throwOnError();
+    expect(used.data).toEqual([{ lot_id: f.lot.id, qty: -48.5 }, { lot_id: next.id, qty: -66.5 }]);
+    const { records } = await runCommand("get_brew_record", { batchId: f.batch.id }, f.brewer) as { records: { additions: { lot_code: string; confirmed_qty: number }[] }[] };
+    expect(records[0].additions.map(row => [row.lot_code, row.confirmed_qty]).sort()).toEqual([["MALT-NEXT", 66.5], ["MALT-ORIGINAL", 48.5]]);
+    for (const lot of [f.lot, next]) {
+      expect(JSON.stringify(await runCommand("trace_material_lot", { materialLotId: lot.id }, f.owner))).toContain(f.batch.id);
+    }
   });
 
   it("consumes confirmed quantities from the exact lot once, independent of recipe theory", async () => {

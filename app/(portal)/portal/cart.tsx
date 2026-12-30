@@ -16,8 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, clearWorkingCart, openWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
-import { canRetireCommandFailure } from "@/lib/commands/failure";
+import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentQty, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, clearWorkingCart, openWorkingCart, restoreWorkingCart, saveWorkingCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
  *  the package facts and pallet fit feed the summary's Pallet fit. */
@@ -69,16 +68,23 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
     catch { return { attempt: null, error: "Order recovery could not be read. Check existing orders or contact the brewery before starting another order." }; }
   });
-  // A new cart is kept in this browser between visits (#710), and so are the
-  // unsaved edits to a draft, under that draft (#2515). A pending request is
-  // not. ReadyCart renders only after hydration, so reading localStorage here
-  // cannot mismatch the server render.
   const [draftScope] = useState(() => initial && { ...scope, draft: { id: initial.draftId, version: initial.version } });
-  const keepWorking = !initial && !recovery.attempt;
+  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
+  const [draftId, setDraftId] = useState<string | null>(() => {
+    if (recovery.attempt) return "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : null;
+    return initial?.draftId ?? null;
+  });
+  // Recovery keeps its original cart owner even when opened from another page.
+  // Retiring an attempt preserves ownership for subsequent edits and sends.
+  const [ownsWorkingCart, setOwnsWorkingCart] = useState(recovery.attempt ? recovery.attempt.cart?.ownsStorage === true : !initial);
+  const keepWorking = ownsWorkingCart && !attempt && !draftId;
   // Finish a split draft in this tab before reopening the browser's independent new cart.
   const [{ working, shared }] = useState(() => {
-    if (recovery.attempt) return { working: null, shared: null };
     const now = Date.now();
+    if (recovery.attempt?.cart?.storage === "browser") {
+      return { working: null, shared: openWorkingCart(browserCart, scope, items, shipTos, now, recovery.attempt.requestId) };
+    }
+    if (recovery.attempt) return { working: null, shared: null };
     if (draftScope) return { working: restoreWorkingCart(browserCart, draftScope, items, shipTos, now), shared: null };
     const remainder = restoreWorkingCart(tabCart, scope, items, shipTos, now);
     if (remainder) return { working: remainder, shared: null };
@@ -125,8 +131,6 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const releasesClosed = either(initial?.releasesClosed.filter(name => ordered.includes(name)), working?.releasesClosed);
   // "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with. Saved with the working cart.
   const [shipWith, setShipWith] = useState<Record<string, string>>(working?.shipWith ?? {});
-  const [attempt, setAttempt] = useState<PortalAttempt | null>(recovery.attempt);
-  const [draftId, setDraftId] = useState<string | null>(recovery.attempt && "orderId" in recovery.attempt.input ? recovery.attempt.input.orderId ?? null : initial?.draftId ?? null);
   const [review, setReview] = useState(false);
   // One quote per order the cart becomes (shipGroups), in ship order.
   const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
@@ -234,7 +238,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     let placed = 0;
     let stagedRest = false;
     // Once the draft becomes an order, its remaining groups are a new cart.
-    const ownsCart = keepWorking || (initial?.draftId && !draftId);
+    const ownsCart = ownsWorkingCart && !draftId;
     const queue: (QuotedOrder | null)[] = !attempt && purpose === "submit" ? quotes! : [null];
     try {
       let id = "";
@@ -243,7 +247,17 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
           const identity = { expectedIdentity: { actorId: scope.actorId, customerId: scope.customerId } };
           if (order) {
             // A draft being submitted becomes the first order; the others are new.
-            active = { scope, purpose, fields: { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines }, command: "portal_submit_quote", requestId: crypto.randomUUID(), input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId } : {}) } };
+            const unordered = lines!.filter(line => Number(left[line.skuId]) > 0);
+            active = {
+              scope, purpose, fields: { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines },
+              command: "portal_submit_quote", requestId: crypto.randomUUID(),
+              input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId } : {}) },
+              cart: {
+                fields: { ...fields, lines: unordered }, shipWith,
+                storage: shared ? "browser" : "tab",
+                ownsStorage: Boolean(ownsCart || index > 0 || unordered.length > order.lines.length),
+              },
+            };
           } else {
             // A draft keeps the buyer's date; release floors apply to each quoted order, not the whole saved cart.
             const snapshot = { ...fields, lines: lines! };
@@ -266,8 +280,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
           if (attempt) return;
           if (keepRest) {
             const cart = { fields, qty: rest, offers, shipWith };
-            if (shared) shared.save(cart, items);
-            else saveWorkingCart(tabCart, scope, cart, items);
+            if (shared) shared.save({ ...cart, stagedBy: next.requestId }, items);
+            else saveWorkingCart(tabCart, scope, { ...cart, stagedFor: "orderId" in next.input ? next.input.orderId : undefined }, items);
             stagedRest = true;
           } else if (shared) shared.clear();
           else if (ownsCart || placed) clearWorkingCart(tabCart, scope);
@@ -298,19 +312,38 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
       }
     } catch (err) {
-      // Only a definitive first refusal can unlock edits; a later refusal
-      // cannot disprove an earlier uncertain success.
-      if (err instanceof CommandResponseError && canRetireCommandFailure(err.status, active?.requestId === attempt?.requestId, err.code)) {
-        // A definitive refusal proves no order exists, so the unlocked cart is kept again.
-        // After an order of a split cart was placed, what is left is a new cart even when it began as a draft.
+      if (err instanceof CommandResponseError && canRetirePortalFailure(active?.command, err.status, active?.requestId === attempt?.requestId, err.code, err.message)) {
         try {
           sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
-          const cart = { fields, qty: left, offers, shipWith };
-          if (shared) await shared.change(() => shared.save(cart, items), showConflict);
-          else if (ownsCart || placed) saveWorkingCart(tabCart, scope, cart, items);
-          // A refused first submit leaves the saved draft intact, including its
-          // later groups. Do not also expose those groups as a new cart.
-          else if (stagedRest) clearWorkingCart(tabCart, scope);
+          const quoted = active?.command === "portal_submit_quote";
+          const savedDraft = active && "orderId" in active.input && active.input.orderId;
+          if (quoted && active?.cart) {
+            // Restore the frozen unordered cart, never a different cart found
+            // under this tab's or browser's shared working-cart key.
+            const cart = active.cart;
+            setOwnsWorkingCart(cart.ownsStorage);
+            left = Object.fromEntries(cart.fields.lines.map(line => [line.skuId, String(line.qty)]));
+            const restoredOffers = Object.fromEntries(cart.fields.lines.map(line => [line.skuId, line.releaseId ?? ""]));
+            setFields(cart.fields); setQty(left); setOffers(restoredOffers); setShipWith(cart.shipWith);
+            if (cart.ownsStorage) {
+              const restored = { fields: cart.fields, qty: left, offers: restoredOffers, shipWith: cart.shipWith };
+              if (shared) await shared.change(() => shared.save(restored, items), showConflict);
+              else if (savedDraft) clearWorkingCart(tabCart, scope);
+              else saveWorkingCart(tabCart, scope, restored, items);
+            }
+          } else {
+            // Older recovery entries lack an origin snapshot. Leave unrelated
+            // stored carts alone rather than guessing which one they belonged to.
+            const cart = { fields, qty: left, offers, shipWith };
+            if (shared) await shared.change(() => shared.save(cart, items), showConflict);
+            else if (ownsCart || placed) saveWorkingCart(tabCart, scope, cart, items);
+            else if (stagedRest) clearWorkingCart(tabCart, scope);
+          }
+          // Only replay-first ordering refusals invalidate the review;
+          // admission refusals leave its existing quotes usable.
+          if (quoted && canRetirePortalFailure(active?.command, err.status, true, err.code, err.message)) {
+            setReview(false); setQuotes(null);
+          }
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
       }

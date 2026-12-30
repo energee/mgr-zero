@@ -9,7 +9,7 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
-import { isoDate, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
+import { isoDate, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
 
@@ -72,6 +72,12 @@ defineQuery({
   handler: (ctx) => listPools(ctx),
 });
 
+async function kegShortages(ctx: Ctx) {
+  const rows = await completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
+    .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1));
+  return rows.map(r => ({ ...r, short: Number(r.short) }));
+}
+
 // The Keg fleet page: every pool, what each bin physically holds per pool ×
 // size, each pool/size/location netting below zero, and the customers holding kegs, in total and per pool × size. Zero rows are kept so a bin that
 // emptied still shows; a customer with nothing out is not listed. Page every
@@ -83,8 +89,7 @@ defineQuery({
       listPools(ctx),
       completeRows("Keg fleet", start => ctx.db.from("keg_bin_on_hand").select("pool_id, keg_size, location_id, bin_id, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").order("bin_id").range(start, start + PAGE_SIZE - 1)),
-      completeRows("Keg shortages", start => ctx.db.from("keg_location_shortages").select("pool, keg_size, location, short", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").order("location_id").range(start, start + PAGE_SIZE - 1)),
+      kegShortages(ctx),
       completeRows("Keg fleet locations", start => ctx.db.from("locations").select("id, name", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Keg fleet bins", start => ctx.db.from("bins").select("id, name", { count: "exact" })
@@ -103,7 +108,7 @@ defineQuery({
     return {
       pools: pools ?? [],
       rows: (rows ?? []).map((r) => ({ ...r, qty: Number(r.qty), location_name: name(locations, r.location_id as string), bin_name: name(bins, r.bin_id as string) })),
-      shortages: (shortages ?? []).map((r) => ({ ...r, short: Number(r.short) })),
+      shortages,
       customers: [...kegsOut].filter(([, n]) => n !== 0).map(([customer_id, kegs_out]) => ({ customer_id, name: name(customers, customer_id), kegs_out }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       balances,
@@ -162,11 +167,12 @@ defineQuery({
 // kegs on deposit disagree with kegs out plus kegs lost (#577, kegDepositRows).
 const AGE_BUCKETS = ["0-30", "31-60", "61-90", "90+"] as const;
 defineQuery({
-  name: "get_keg_report", description: "Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
+  name: "get_keg_report", description: "Keg fleet utilization per pool and size, shell shortages by location, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service",
   input: z.object({}), roles: ROLES,
   handler: async (ctx) => {
-    const [pools, totals, aged, kegs, deposits] = await Promise.all([
+    const [pools, shortages, totals, aged, kegs, deposits] = await Promise.all([
       listPools(ctx),
+      kegShortages(ctx),
       completeRows("Keg report totals", start => ctx.db.from("keg_fleet_totals").select("pool_id, keg_size, qty", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("pool_id").order("keg_size").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.rpc("get_keg_report_aging", { p_brewery: ctx.breweryId })),
@@ -187,7 +193,7 @@ defineQuery({
     })).sort((a, b) => a.pool_name.localeCompare(b.pool_name) || a.keg_size.localeCompare(b.keg_size));
     const out = bySize.reduce((n, r) => n + r.out, 0), total = bySize.reduce((n, r) => n + r.total, 0);
     return {
-      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging,
+      fleet: { out, total, utilization: total ? out / total : null }, bySize, aging, shortages,
       activePools: (pools ?? []).filter((p) => p.active).length,
       customers: aged.customers.sort((a, b) => b.over_90 - a.over_90 || a.name.localeCompare(b.name)),
       mismatches: kegDepositRows((kegs ?? []) as KegBalanceRow[], (deposits ?? []) as DepositBalanceRow[], aged.lost)
@@ -212,9 +218,21 @@ defineQuery({
   })),
 });
 defineQuery({
-  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, prior count, movement identity and frozen depletion BBL",
+  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, current beer identity and name, prior count, movement identity and frozen depletion BBL",
   input: z.object({ countId: z.string().uuid() }), roles: [...COUNT_ROLES],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })),
+  handler: async (ctx, i) => {
+    const receipt = (await unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })))!;
+    const skus = await inChunks([...new Set(receipt.lines.map(line => line.sku_id))], chunk =>
+      completeRows("Saved count beers", start => ctx.db.from("skus")
+        .select("id, brand_id, brands(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+        .order("id").range(start, start + PAGE_SIZE - 1)));
+    const bySku = new Map(skus.map(sku => [sku.id, sku]));
+    return { ...receipt, lines: receipt.lines.map(line => {
+      const sku = bySku.get(line.sku_id);
+      // Missing catalog metadata must not remove a saved physical observation.
+      return { ...line, brand_id: sku?.brand_id ?? null, brand_name: sku?.brands?.name ?? null };
+    }) };
+  },
 });
 defineQuery({
   name: "list_taproom_counts", description: "Newest 50 logical physical-count occurrences at one owned taproom, with effective correction, observation, movement and depleted-unit totals",

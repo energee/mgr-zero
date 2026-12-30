@@ -67,6 +67,20 @@ describe("get_beer_overview", () => {
     });
   });
 
+  it("does not count a switched-off package as below par (#2878)", async () => {
+    const own = await makeBrewery();
+    const owner = await makeStaffCtx(own.id);
+    const location = await seedLocation(own.id, { uses: ["taproom"] });
+    const { skuId } = await seedCatalog(own.id);
+    await runCommand("set_taproom_par", { locationId: location.id, skuId, parQty: 3 }, owner);
+    const belowPar = async () => (await runCommand("get_beer_overview", {}, owner) as { taproomBelowPar: number }).taproomBelowPar;
+    expect(await belowPar()).toBe(1);
+    await runCommand("update_sku", { skuId, active: false }, owner);
+    expect(await belowPar()).toBe(0);
+    await runCommand("update_sku", { skuId, active: true }, owner);
+    expect(await belowPar()).toBe(1);
+  });
+
   it("aggregates more than 1000 pars, stock rows and signed customer keg balances", async () => {
     const own = await makeBrewery();
     const [owner, location, catalog, customer] = await Promise.all([
