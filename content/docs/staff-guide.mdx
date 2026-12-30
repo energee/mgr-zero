@@ -2980,7 +2980,7 @@ The **Menu** back link returns to the same Square location. The item stays open 
 
 ### Map items sold outside MGR
 
-Items MGR publishes to Square are mapped when they publish. A Square item MGR did not publish (a guest beer, food, merchandise, or anything made by hand in Square) appears under **Also in Square**, below **Publish changes**, once it has an accepted sale at any Square location, even before that location's menu is configured.
+Items MGR publishes to Square are mapped when they publish. Deleting a published item or serving size in Square does not put its old sales under **Also in Square**; MGR keeps their original mappings. A Square item MGR did not publish (a guest beer, food, merchandise, or anything made by hand in Square) appears under **Also in Square**, below **Publish changes**, once it has an accepted sale at any Square location, even before that location's menu is configured.
 
 Admin or Warehouse picks a packaged SKU or a poured format on a price group for it, so its sales count as expected consumption, or picks **Ignore this variation**. The pick saves at once, and a failed save puts it back. The item then moves to **Mapped or ignored** below; pick a different choice there to correct it or to stop ignoring it.
 
@@ -3004,7 +3004,7 @@ Admin or Warehouse can choose **Publish changes** for the selected location's wh
 | --- | --- |
 | **Published** | Square confirmed this attempt. No retry is needed. |
 | **Outcome unknown** | Choose **Retry exact attempt**. This checks or repeats the saved publication, not later edits to prices or beers. Wait for a definite result before making more changes. |
-| **Rejected** | Fix the reason shown, then choose **Start corrected attempt**. If the item changed in Square, this reloads it first. Other beers may already have published; check their results. |
+| **Rejected** | If a Square item was deleted, choose **Start corrected attempt**; no manual repair is needed. Otherwise fix the reason shown first. If the item changed in Square, the corrected attempt reloads it. Other beers may already have published; check their results. |
 | **Superseded** | The connection or catalog has changed. Check the current location and menu, then choose **Start corrected attempt**. |
 | **Reconnect required** on Point of sale | Ask an Admin to reconnect Square under **Settings → Point of sale**. Check the menu again before publishing. |
 
@@ -3012,7 +3012,9 @@ If you lose access, ask a current Admin or Warehouse member to check the result 
 
 **What changes in Square.** Each beer has its own item, with pours such as pint and taster as variations, even when beers share a price group. A new beer needs at least one stocked, priced pour. MGR changes only items it created or that you explicitly adopted, never a match by name alone. Mapping a sale does not let MGR edit the Square item. When adopting an item, use its mapped variation for the pour. If MGR already knows the variation, a different choice is refused. Publishing leaves taxes, modifiers, categories, inventory settings, unrelated variations and other locations' prices alone.
 
-You can publish even if everything is out of stock. A sold-out pour comes off the selected location only. The beer stays there if another variation is still offered. If an MGR-created item leaves its last location, MGR archives it and restores the same item when the beer returns. **Archive rather than delete** a beer you take off Square yourself. An archived item can be used again; deleting it breaks the link to its sales history.
+You can publish even if everything is out of stock. A sold-out pour comes off the selected location only. The beer stays there if another variation is still offered. If an MGR-created item leaves its last location, MGR archives it and restores the same item when the beer returns. **Archive rather than delete** a beer you take off Square yourself. An archived item keeps the same Square identity and sales history.
+
+Each deleted Square item causes one **Rejected** result. Choose **Start corrected attempt** to create it again as a new Square item if it is still on offer, or leave it out if it is sold out. If several items were deleted, repeat **Start corrected attempt** until the menu publishes. MGR keeps recorded sales and their serving sizes, but each new item has a separate identity in Square. If only a serving size was deleted, publishing keeps the beer's item and recreates that size only if it is still on offer.
 
 ## Sale channels [#channels]
 
