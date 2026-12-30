@@ -24,7 +24,7 @@ export type NewOrderViewModel = {
   kind?: "wholesale" | "taproom_transfer";
   destination?: string;
   backHref?: string;
-  /** Where customers are made, on a live page; the inventory leaves it inert. */
+  /** Where this member may create customers; absent without Admin or Pricing manager. */
   customersHref?: string;
   /** The selected, authorized customer's ship-to editor. */
   shipTosHref?: string;

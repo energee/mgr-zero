@@ -405,7 +405,7 @@ defineCommand({
   compensation: "Reverse with correct_purchase_receipt until its lots are used.",
   input: z.object({
     poId: z.string().uuid(), locationId: z.string().uuid(), binId: z.string().uuid(), receivedOn: isoDate.optional(),
-    // Only a new receipt takes a crop year: a correction keeps the lot's recorded facts.
+    // Only a new receipt takes a crop year: a correction works out the new lot's year in SQL.
     lines: z.array(receiptCountLine.extend({ cropYear: z.number().int().min(1900).max(2100).optional().describe("The lot's crop year, such as 2026; kept when the lot already has one") })).min(1),
   }),
   roles: [...PO_ROLES],
@@ -618,7 +618,7 @@ defineQuery({
 
 defineCommand({
   name: "draft_purchase_order_from_requirements",
-  description: "Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
+  description: "Draft one purchase order per vendor for the chosen material gaps, rounded up to whole purchase units and expected today plus the vendor's lead time; draws the vendor's contracts in force, soonest to end first, each at its own price, and leaves the rest unpriced; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)",
   compensation: "Reverse with cancel_purchase_order on each draft.",
   input: z.object({ materialIds: z.array(z.string().uuid()).min(1) }),
   roles: [...PO_ROLES],
@@ -694,7 +694,7 @@ const materialCountInput = z.object({
 });
 
 defineQuery({
-  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile",
+  name: "get_material_count_preview", description: "Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending or used by a started packaging run, and names the turn to reconcile or the run to close",
   input: materialCountInput, roles: [...PURCHASING],
   handler: (ctx, i) => unwrap(ctx.db.rpc("get_material_count_preview", {
     p_brewery: ctx.breweryId, p_location: i.locationId, p_bin: i.binId,
