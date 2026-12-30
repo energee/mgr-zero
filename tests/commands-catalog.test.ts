@@ -79,7 +79,7 @@ describe("catalog commands", () => {
     await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, foreign)).rejects.toBeTruthy();
   });
 
-  it("requires pricing authority for pour assignments but preserves Sales nonpricing edits and additive roles", async () => {
+  it("requires Sales and pricing authority for every pour edit and preserves additive roles", async () => {
     const groupId = await seedPriceGroup(adminCtx.breweryId, `Pour assignment ${crypto.randomUUID()}`, 3);
     const input = { name: "Assignment pint", basis: "poured", priceGroupId: groupId, ounces: 16 };
     await expect(runCommand("upsert_format", input, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
@@ -92,7 +92,8 @@ describe("catalog commands", () => {
     await expect(runCommand("upsert_format", input, manager)).rejects.toMatchObject({ code: "permission_denied" });
     const combined = await makeStaffCtx(adminCtx.breweryId, ["sales", "pricing_manager"]);
     const pour = await runCommand("upsert_format", input, combined) as { id: string };
-    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, combined)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
     await expect(runCommand("upsert_format", { id: pour.id, name: "Clear pour group", basis: "packaged" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("delete_format", { formatId: pour.id }, manager)).rejects.toMatchObject({ code: "permission_denied" });
   });

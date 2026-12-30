@@ -11,8 +11,8 @@ import { CommandForm, CommandFormFooter, CommandFormMessage, editTrigger } from 
 import { KegPoolFields } from "@/components/mgr/views/keg-fleet";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { dollarsInput, toCents } from "@/lib/mgr/money";
-import { kegPoolFieldErrors, toKegOption, type KegPoolKind, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
+import { dollarsInput } from "@/lib/mgr/money";
+import { kegPoolFieldErrors, kegPoolInput, toKegOption, type KegPoolKind, type KegPoolValue } from "@/lib/mgr/keg-fleet-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 export type Pool = { id: string; name: string; kind: KegPoolKind; per_fill_cents: number | null; deposit_cents: number; active: boolean };
@@ -33,9 +33,7 @@ export function PoolForm({ pool, vendors }: { pool?: Pool & { vendor_id: string 
   ].filter((need): need is string => Boolean(need)));
   const form = useCommandForm(pool ? "update_keg_pool" : "create_keg_pool", {
     target: pool?.id,
-    build: () => (pool
-      ? { poolId: pool.id, name: value.name, vendorId: value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit), active: value.active }
-      : { name: value.name, kind: value.kind, vendorId: value.kind === "owned" ? undefined : value.vendorId || undefined, perFillCents: toCents(value.perFill), depositCents: toCents(value.deposit) }),
+    build: () => kegPoolInput(value, pool?.id),
     reset: () => { setValue(initial()); setAttempted(false); },
     // The pool row shows the name, kind, on hand and deposit, so a changed vendor or per-fill cost leaves
     // the page looking the same.

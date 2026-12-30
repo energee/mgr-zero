@@ -5070,7 +5070,7 @@ isOneToOne: false
                   ]
                 },"refused_delivery_returns": {
                   Row: {
-                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
+                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"needs_credit": boolean | null,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5525,7 +5525,7 @@ isOneToOne: false
 { Args: { "p_disposition": string,"p_error_code": string,"p_receipt": string }; Returns: undefined
                            },
 "complete_chat_delivery":
-{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string }; Returns: undefined
+{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string,"p_resolved"?: boolean }; Returns: undefined
                            },
 "complete_invite_membership":
 { Args: { "p_request_id": string }; Returns: Json
@@ -6120,6 +6120,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"id": string,"name": string,"sale_channel_id": string
             }[]
+                           },
+"portal_discard_draft":
+{ Args: { "p_brewery": string,"p_customer": string,"p_order": string,"p_request_id": string }; Returns: Json
                            },
 "portal_invoice_rows":
 { Args: Record<PropertyKey, never>; Returns: {
