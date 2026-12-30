@@ -383,7 +383,7 @@ describe("Catalog view", () => {
     }));
     expect(html).toContain(brandOf(SKU_HAZY));
     expect(html).toMatch(/Price groups/);
-    expect(html).toMatch(/Water profiles/);
+    expect(html).not.toMatch(/Water profiles/);
     expect(html).not.toMatch(/\sdata-tap[\s>=]/);
     expect(html).not.toContain('aria-label="Open"');
     // Sort headers stay buttons; the brand name is no longer one.
@@ -522,7 +522,7 @@ describe("Brand view", () => {
       linkRows: true,
     }));
     expect(html).not.toMatch(/>Save brand</);
-    expect(html).toMatch(/href="\/pricing"/);
+    expect(html).toContain(`href="/pricing?group=${brandHazy.brand.price_group_id}"`);
   });
 
   it("live Sells as: switches follow the model, details come from the slot, and sellsDisabled locks them", () => {
@@ -821,6 +821,12 @@ describe("SKU list view", () => {
 });
 
 describe("Formats view", () => {
+  it("shows stored can and bottle cases in gallons while sorting on the actual barrel volume", () => {
+    const formats = ["can", "bottle"].map(package_type => ({ id: package_type, name: package_type,
+      basis: "packaged" as const, package_type, bbl_per_unit: "0.05806452" }));
+    const { rows } = toFormatsViewProps({ formats });
+    expect(rows.map(r => [r.cells[1], r.sort[1]])).toEqual([["1.8 gal", 0.05806452], ["1.8 gal", 0.05806452]]);
+  });
   it("shows the resolved volume and contents without treating a composed format as atomic", () => {
     const formats = [
       { id: "can", name: "16 oz can", basis: "packaged" as const, package_type: "can", bbl_per_unit: 16 / 3968 },
