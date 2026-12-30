@@ -4,9 +4,13 @@ import type * as ReactModule from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { run, push, action, stock } = vi.hoisted(() => ({ run: vi.fn(), push: vi.fn(), action: { busy: false, error: null, succeeded: null as string | null }, stock: vi.fn() }));
 vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: stock }));
-// An effect runs in the first draw only, as on a page that has just opened.
-const page = vi.hoisted(() => ({ opened: false }));
-vi.mock("react", async original => ({ ...await original<typeof ReactModule>(), useEffect: (effect: () => void) => { if (!page.opened) { page.opened = true; effect(); } } }));
+// The form's one effect runs in the first draw, and in a later one when what it depends on changed.
+const page = vi.hoisted(() => ({ deps: undefined as unknown[] | undefined }));
+vi.mock("react", async original => ({ ...await original<typeof ReactModule>(), useEffect: (effect: () => void, deps: unknown[]) => {
+  if (page.deps && deps.every((dep, index) => dep === page.deps?.[index])) return;
+  page.deps = deps;
+  effect();
+} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ run, ...action }) }));
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
@@ -15,7 +19,7 @@ import { editDraftOrder } from "./fixtures/edit-draft-order";
 import { environmentManager, focusManager, isServer, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { COMMAND_DATA_CHANGED } from "@/lib/commands/client";
 import { commandQueryOptions, createQueryClient, subscribeToCommandChanges } from "@/lib/commands/query-cache";
-beforeEach(() => { page.opened = false; stock.mockReset().mockReturnValue({ data: undefined, error: null, refetch: vi.fn() }); });
+beforeEach(() => { page.deps = undefined; stock.mockReset().mockReturnValue({ data: undefined, error: null, refetch: vi.fn() }); });
 const form = () => EditDraftForm({ orderId: "saved-order", expectedLines: { line: 3 }, timeZone: "UTC", model: editDraftOrder });
 it("mounts the shared editor and scopes its command recovery to the saved order", () => {
   const node = form();
@@ -98,6 +102,8 @@ describe("stock is read once, as the page opens", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(form().props.atp).toEqual([{ sku_id: "pils", qty: 4 }]);
     await carryOn();
+    form();
+    await vi.advanceTimersByTimeAsync(0);
     expect(reads).toHaveBeenCalledOnce();
     expect(form().props.atp).toEqual([{ sku_id: "pils", qty: 4 }]);
     expect(stock).toHaveBeenCalledWith("get_atp", {}, false);
@@ -109,12 +115,28 @@ describe("stock is read once, as the page opens", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(form().props.atp).toEqual([{ sku_id: "pils", qty: 4 }]);
   });
+  it("reads again when a save finishing in this tab cancelled the opening read", async () => {
+    answers = [answer(9), answer(4)];
+    form();
+    form(); // The page draws again while the read is under way.
+    window.dispatchEvent(new CustomEvent(COMMAND_DATA_CHANGED, { detail: { breweryId: "brewery" } }));
+    await vi.advanceTimersByTimeAsync(0);
+    form();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(form().props.atp).toEqual([{ sku_id: "pils", qty: 4 }]);
+    await carryOn();
+    form();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
   it("after a failed read, waits for Try again", async () => {
     answers = [refusal(409), answer(4)];
     form();
     await vi.advanceTimersByTimeAsync(0);
     expect(renderToStaticMarkup(form().props.feedback)).toContain("refused 409");
     await carryOn();
+    form();
+    await vi.advanceTimersByTimeAsync(0);
     expect(reads).toHaveBeenCalledOnce();
     form().props.feedback.props.retry();
     await vi.advanceTimersByTimeAsync(0);

@@ -20,7 +20,9 @@ export function EditDraftForm({ orderId, expectedLines, timeZone, model }: {
   // refused because the session ended or the role changed leaves this page, which would lose what was typed here.
   const stock = useCommandQuery<{ sku_id: string; qty: number }[]>("get_atp", {}, false);
   const { refetch } = stock;
-  useEffect(() => { void refetch(); }, [refetch]);
+  // Also true again when a save finishing in this tab cancelled the opening read (subscribeToCommandChanges).
+  const unread = !stock.isFetchedAfterMount && stock.fetchStatus === "idle";
+  useEffect(() => { if (unread) void refetch(); }, [unread, refetch]);
   // `busy` clears before the order page opens. Until then the lines here are the replaced ones, so a second save would be refused.
   return <EditDraftOrderView model={model} atp={stock.data}
     feedback={<QueryFeedback timeZone={timeZone} showCheckedAt={false} error={stock.error} paused={stock.isPaused} updatedAt={stock.dataUpdatedAt} retry={() => void refetch()} />}
