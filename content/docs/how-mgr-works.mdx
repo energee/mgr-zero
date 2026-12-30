@@ -145,9 +145,9 @@ A purchase order is what you asked a vendor for. A receipt is what you counted w
 
 ### Compliance periods and filing [#compliance]
 
-MGR builds the TTB report for a calendar month, quarter or year from the ledgers. The figures stay live until you file. Each package class must balance: begin plus in, less out, equals end.
+MGR builds the TTB report for a calendar month, quarter or year from the ledgers. The figures stay live until you file. Each package class must balance: begin plus in, less out, equals end. Begin and End must also be zero or more after rounding to two decimals, even when the figures add up. A negative figure names the class and blocks filing. Check for missing opening stock or stock entered before **Books opened on**, which reports exclude. Admin can check that date in **Settings → Brewery details**, or use **Correct reporting basis** after a filing.
 
-MGR does not file with TTB. You file there yourself, then record the filing in MGR, which saves a snapshot that never changes. A period can be filed only once, only after it ends, and only when it balances. The first filing also locks the Books opened on date and the timezone.
+MGR does not file with TTB. You file there yourself, then record the filing in MGR, which saves a snapshot that never changes. A period can be filed only once, only after it ends, and only when every class balances and has nonnegative Begin and End. The first filing also locks the Books opened on date and the timezone.
 
 A shipment counts on its Shipped on date, which is today unless you choose an earlier day. An adjustment counts on its Counted on date in the same way. Packaged beer counts on its Packaged on date, which cannot be after today, or in or before a filed period. On the default Taproom channel, a taproom sale is a taxable removal, like a wholesale sale.
 

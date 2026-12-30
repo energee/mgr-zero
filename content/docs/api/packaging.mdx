@@ -17,7 +17,9 @@ its source tank is allowed.
   Keg counts must be whole. The rule reads the format's `package_type`, not its name.
 - `bblDrawn` must be nonnegative and finite. It is stored rounded to three decimals.
 - Output may exceed the draw by at most **0.0005 bbl**; more is refused with `400 bad_request`.
-  Tank availability uses the same tolerance. The batch total may never go negative.
+  Tank availability uses the same tolerance. The batch balance treats a shortfall of up to
+  **0.0001 bbl** as package-size rounding, with zero residual and no gain or loss. Larger
+  shortfalls are refused. Baseline and packaged volume keep full precision.
 - `record_repack` requires positive, finite `parentQty` and `childQty`, each at most
   9,999,999,999.99 with no more than two decimals. The child must equal the parent times the saved
   composition exactly.

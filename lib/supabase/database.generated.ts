@@ -1333,9 +1333,9 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"credited_sale_block": string | null,"has_qbo_credit_push": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
+                    "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string | null,"id": string,"invoice_no": number | null,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"paid_at": string | null,"qbo_accountant_drift": boolean,"qbo_balance_cents": number | null,"qbo_cash_collected_cents": number,"qbo_idempotency_key": string,"qbo_invoice_id": string | null,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at": string | null,"qbo_sync_error": string | null,"qbo_sync_generation": number,"qbo_sync_status": Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token": string | null,"qbo_tax_cents": number | null,"qbo_total_cents": number | null,"refused_delivery_id": string | null,"shipment_id": string | null,"written_off_at": string | null,"written_off_by": string | null,"written_off_reason": string | null,"credited_sale_block": string | null,"has_qbo_credit_push": boolean | null,"invoice_balance_unknown": boolean | null,"invoice_has_mgr_payment": boolean | null,"invoice_has_unpaid_balance": boolean | null
                   }
-                  ComputedFields: "credited_sale_block" | "has_qbo_credit_push" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
+                  ComputedFields: "credited_sale_block" | "has_qbo_credit_push" | "invoice_balance_unknown" | "invoice_has_mgr_payment" | "invoice_has_unpaid_balance"
                   Insert: {
                     "brewery_id": string,"created_at"?: string,"customer_id": string,"due_on"?: string | null,"id"?: string,"invoice_no"?: number | null,"issued_on": string,"kind"?: Database["public"]['Enums']["invoice_kind"],"paid_at"?: string | null,"qbo_accountant_drift"?: boolean,"qbo_balance_cents"?: number | null,"qbo_cash_collected_cents"?: number,"qbo_idempotency_key"?: string,"qbo_invoice_id"?: string | null,"qbo_remote_state"?: Database["public"]['Enums']["qbo_remote_state"],"qbo_settled_at"?: string | null,"qbo_sync_error"?: string | null,"qbo_sync_generation"?: number,"qbo_sync_status"?: Database["public"]['Enums']["qbo_sync_status"],"qbo_sync_token"?: string | null,"qbo_tax_cents"?: number | null,"qbo_total_cents"?: number | null,"refused_delivery_id"?: string | null,"shipment_id"?: string | null,"written_off_at"?: string | null,"written_off_by"?: string | null,"written_off_reason"?: string | null
                   }
@@ -5938,6 +5938,9 @@ isOneToOne: false
 "import_csv_row":
 { Args: { "p_brewery": string,"p_request_id": string,"p_row_n": number }; Returns: Json
                            },
+"invoice_balance_unknown":
+{ Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.invoice_balance_unknown with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+                           },
 "invoice_has_mgr_payment":
 { Args: { "": Database["public"]['Tables']["invoices"]['Row'] }; Returns: { error: true } & "the function public.invoice_has_mgr_payment with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
                            },
@@ -6198,6 +6201,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"connection_id": string,"external_order_id": string,"source_version": number
             }[]
+                           },
+"pos_variation_was_published":
+{ Args: { "p_brewery": string,"p_connection": string,"p_item": string,"p_variation": string }; Returns: boolean
                            },
 "prepare_slack_proposal":
 { Args: { "p_actor": string,"p_brewery": string,"p_client": string,"p_command": string,"p_message": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_run": string }; Returns: string

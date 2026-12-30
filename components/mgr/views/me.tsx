@@ -4,6 +4,7 @@ import { Fragment, type ReactNode } from "react";
 import { BotIcon } from "@hugeicons/core-free-icons";
 import { E } from "@/components/mgr/e";
 import { SlackMark } from "@/components/mgr/brand-icons";
+import { SubmitButton } from "@/components/mgr/submit-button";
 import { GravityUnitControls } from "@/components/mgr/views/units";
 import { ThemeToggle } from "@/components/mgr/theme-toggle";
 import { navAbout } from "@/lib/mgr/nav";
@@ -32,7 +33,8 @@ export function MeView({ model, footer, switchAction, chatHref, agentsHref, hide
         brewery.current ? "✓" : switchAction && brewery.id ? (
           <form action={switchAction}>
             <input type="hidden" name="breweryId" value={brewery.id} />
-            {E.act("Switch")}
+            <SubmitButton label="Switch" aria-label={`Switch to ${brewery.name}`} variant="ghost" size="sm" data-row-action data-tap
+              className="bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary dark:bg-transparent dark:hover:bg-transparent" />
           </form>
         ) : E.act("Switch"),
         brewery.current ? "ok" : "",

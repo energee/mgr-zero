@@ -2,8 +2,8 @@ import type { StateTotal, StateTransaction } from "@/lib/commands/compliance";
 
 /** Export the exact facts retained alongside the state totals. Numeric cells stay numeric. */
 export function destinationStateCsv(periodStart: string, periodEnd: string, facts: StateTransaction[]): string {
-  const records: (string | number)[][] = [["period_start", "period_end", "state", "kind", "event_date", "source_id", "original_source_id", "volume_bbl", "beer_sales_cents", "source_status"],
-    ...facts.map(row => [periodStart, periodEnd, row.state, row.kind, row.eventDate, row.sourceId, row.originalSourceId ?? "", row.volumeBbl, row.salesCents, row.sourceStatus])];
+  const records: (string | number)[][] = [["period_start", "period_end", "state", "kind", "event_date", "document", "customer", "beer_sales_dollars", "source_id", "original_source_id", "volume_bbl", "beer_sales_cents", "source_status"],
+    ...facts.map(row => [periodStart, periodEnd, row.state, row.kind, row.eventDate, row.document ?? "", row.customer ?? "", row.salesCents / 100, row.sourceId, row.originalSourceId ?? "", row.volumeBbl, row.salesCents, row.sourceStatus])];
   return records.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 

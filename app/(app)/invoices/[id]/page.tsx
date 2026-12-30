@@ -19,7 +19,7 @@ import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { getInvoicePageData } from "../invoice-data";
-import { invoiceMappingRows, invoiceTitle, toInvoiceViewProps, type InvoicePaymentRecord } from "@/lib/mgr/invoice-view";
+import { invoiceMappingRows, invoiceTitle, toInvoiceViewProps, type InvoicePaymentRecord, type InvoiceSnapshot } from "@/lib/mgr/invoice-view";
 import { MarkAnswered } from "./mark-answered";
 import { qboInvoicePresentation, type QboStaffInvoiceLink } from "@/lib/mgr/qbo-ui";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
@@ -43,7 +43,7 @@ type Question = { id: string; body: string; created_at: string; answered_at: str
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, snapshot } = await getInvoicePageData(id);
-  const { invoice, lines, payments, hasPendingPush, wasPushedToQbo, pushNeverSent, localPaidCents, localCreditCents, creditedSalePaid, creditedSaleClosed, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; hasPendingPush: boolean; wasPushedToQbo: boolean; pushNeverSent: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; creditedSaleClosed: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
+  const { invoice, lines, payments, relatedDocuments, hasPendingPush, wasPushedToQbo, pushNeverSent, localPaidCents, localCreditCents, creditedSalePaid, creditedSaleClosed, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; relatedDocuments: InvoiceSnapshot["relatedDocuments"]; hasPendingPush: boolean; wasPushedToQbo: boolean; pushNeverSent: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; creditedSaleClosed: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
   const [questions, health] = (await Promise.all([
     canRun(ctx, "list_invoice_questions") ? runCommand("list_invoice_questions", { invoiceId: id }, ctx) : [],
     brewery.roles.includes("admin") || brewery.roles.includes("sales") ? runCommand("get_qbo_connection", {}, ctx) : null,
@@ -56,7 +56,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     ? invoiceMappingRows(invoice.customers, lines, realm, health, brewery.roles.includes("admin")) : [];
   const presentation = qboInvoicePresentation({ kind: invoice.kind, roles: brewery.roles, connected: Boolean(health?.connected), syncStatus: invoice.qbo_sync_status, localPaidCents, creditedSalePaid, creditedSaleClosed, hasPendingPush, pushNeverSent, syncError: invoice.qbo_sync_error, remoteState: invoice.qbo_remote_state, balanceCents: invoice.qbo_balance_cents, cashCollectedCents: invoice.qbo_cash_collected_cents, totalCents: invoice.qbo_total_cents, accountantDrift: invoice.qbo_accountant_drift, writtenOff: Boolean(invoice.written_off_at), missingMappings: requiredMappings.length > 0, canFixMappings: requiredMappings.some(row => !row.unavailable) });
   const mappings = presentation.showMappings ? requiredMappings : undefined;
-  const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
+  const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, relatedDocuments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
     ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} invoiceLabel={model.title} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;
