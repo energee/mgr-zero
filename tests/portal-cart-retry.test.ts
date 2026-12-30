@@ -1478,8 +1478,8 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
       expect(pageLoad).not.toHaveBeenCalled();
     });
 
-    it.each(["it expired", "the browser was full"])("is sent again when the kept beer is gone because %s, and that beer is kept again", async why => {
-      answers(ok, new Error("response lost"), ok);
+    it.each(["it expired", "the browser was full"].flatMap(why => (["ordered", "refused"] as const).map(outcome => ({ why, outcome }))))("is sent again when the kept beer is gone because $why, and the beer left is kept again ($outcome)", async ({ why, outcome }) => {
+      answers(ok, new Error("response lost"), outcome === "ordered" ? ok : refusal);
       const setItem = local.setItem;
       if (why === "the browser was full") local.setItem = (key, value) => { if (value.includes('"pending"')) throw new Error("full"); setItem(key, value); };
       await place(threeDates);
@@ -1492,8 +1492,9 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
       expect(reload(now).shop.props.locked).toBe(true);
       await retry(now);
       expect(sentOrders().slice(2)).toEqual([uncertain]);
-      expect(render(now).shop.props).toMatchObject({ quantities: { [lastId]: "4" }, locked: false });
-      expect(newTab(now).shop.props.quantities).toEqual({ [lastId]: "4" });
+      const left = outcome === "ordered" ? { [lastId]: "4" } : { [laterId]: "3", [lastId]: "4" };
+      expect(render(now).shop.props).toMatchObject({ quantities: left, locked: false });
+      expect(newTab(now).shop.props.quantities).toEqual(left);
     });
 
     it.each([true, false])("the draft's own order is safe to send again, and leaves what another tab did with the rest (reloaded: %s)", async reloaded => {

@@ -274,9 +274,11 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
       if (!scope.draft || stored?.leftSince || request.purpose === "draft") return;
       saveWorkingCart(storage, scope, { ...(stored ? unsentCart(stored, request) : rest), leftSince: Date.now() });
     },
-    /** A refused request ordered nothing, so its whole cart is kept again. When it was the draft's own request, that draft is still a draft. */
+    /** A refused request ordered nothing, so its whole cart is kept again. When it was the draft's own request, that draft is
+     *  still a draft. Any other request of a draft's cart comes after the draft was placed, so the cart is what is left of it. */
     refuse(request: PortalAttempt, cart: KeptCart) {
       if ("orderId" in request.input && request.input.orderId) leftSince = undefined;
+      else if (scope.draft) leftSince ??= Date.now();
       save(cart);
     },
   };
