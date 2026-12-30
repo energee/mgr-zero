@@ -412,7 +412,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       messages={<>
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* Without this the buyer's own cart seems lost. */}
-        {rest && !attempt && (lines?.length === 0
+        {rest && !attempt && !conflict && (lines?.length === 0
           ? <>{E.polite("This cart was left from an earlier order and is empty now. Beer you add here stays out of your own cart.")}<Button type="button" onClick={() => reload(!draftId)}>Open your cart</Button></>
           : E.polite("This cart is left from an earlier order that was not fully sent. To open your own cart, place it or set its quantities to 0."))}
         {/* After a reorder this may be the only sign that beer was left out, so it is scrolled to. */}

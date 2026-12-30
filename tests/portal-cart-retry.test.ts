@@ -1601,6 +1601,8 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     render().shop.props.controls!.quantity!(laterId, "8");
     render();
     expect(rest()?.qty).toEqual({ [laterId]: "4" });
+    // What the page shows is out of date and locked, so only the warning speaks.
+    expect(saysLeft(render())).toBe(false);
     press(props, "Load latest cart");
     expect(render().shop.props).toMatchObject({ quantities: { [laterId]: "4" }, locked: false });
     expect(pageLoad).not.toHaveBeenCalled();
