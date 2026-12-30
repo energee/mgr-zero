@@ -10,7 +10,7 @@ import { buildReleaseDigests, type DigestRow } from "../lib/mgr/release-digest";
 
 const row = (over: Partial<DigestRow> = {}): DigestRow => ({
   brewery_id: "b1", brewery_name: "Demo Brewing", customer_id: "c1", customer_name: "Demo Bar", user_id: "u1", digest_week: "2026-11-23", today: "2026-11-23", lift_days: 14,
-  brand: "Animal #34", package: "Sixtel", release_id: "r1", sku_id: "s1", ships_from: "2026-12-16", orders_close_on: "2026-12-09",
+  brand: "Animal #34", package: "Sixtel", release_id: "r1", batch_id: "batch-1", sku_id: "s1", ships_from: "2026-12-16", orders_close_on: "2026-12-09",
   new_this_week: true, badge: "in", bbl_per_unit: 0.1, limit_left_bbl: null, limit_lifts_on: null, suggested_qty: null, ...over,
 });
 
@@ -42,6 +42,18 @@ describe("release digest", () => {
     ], "https://mgr.test");
     // 2.2 bbl: four half-barrel units, then two 0.1 bbl cases from what is left.
     expect(digest.text).toContain("Your usual: 4 × Sixtel, 2 × Case");
+  });
+
+  it("shares the limit between a batch's two ship dates, and keeps two batches on one date apart", () => {
+    const capped = { bbl_per_unit: 0.5, limit_left_bbl: 2, limit_lifts_on: "2026-12-02" };
+    const [slipped] = buildReleaseDigests([
+      row({ ...capped, suggested_qty: 3 }),
+      row({ ...capped, package: "Case", release_id: "r2", sku_id: "s2", bbl_per_unit: 0.1, suggested_qty: 20, ships_from: "2026-12-23" }),
+    ], "https://mgr.test");
+    // 2 bbl: three half-barrel units on the first date leave five 0.1 bbl cases for the second.
+    expect(slipped.text.match(/Your usual: .*/g)).toEqual(["Your usual: 3 × Sixtel", "Your usual: 5 × Case"]);
+    const [brews] = buildReleaseDigests([row(capped), row({ ...capped, release_id: "r2", batch_id: "batch-2", limit_left_bbl: 1 })], "https://mgr.test");
+    expect(brews.text.match(/You can order .*? bbl/g)).toEqual(["You can order 2 bbl", "You can order 1 bbl"]);
   });
 
   it("keeps a usual order of sixtels that fills the limit exactly (#2701)", () => {

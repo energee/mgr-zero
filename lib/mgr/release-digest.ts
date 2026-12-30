@@ -11,23 +11,28 @@ import { bbl, packagesIn, roundBbl, shiftDays } from "./release-view";
 export type DigestRow = {
   /** digest_week is the Monday of the week, the key that keeps it to one digest a week; today is the brewery's date. */
   brewery_id: string; brewery_name: string; customer_id: string; customer_name: string; user_id: string; digest_week: string; today: string; lift_days: number;
-  brand: string; package: string; release_id: string; sku_id: string; ships_from: string; orders_close_on: string | null;
+  brand: string; package: string; release_id: string; batch_id: string; sku_id: string; ships_from: string; orders_close_on: string | null;
   new_this_week: boolean; badge: string; bbl_per_unit: number | null; limit_left_bbl: number | null; limit_lifts_on: string | null; suggested_qty: number | null;
 };
 
 /** One email to queue (queue_release_digest). */
 export type Digest = { breweryId: string; customerId: string; userId: string; week: string; subject: string; text: string };
 
-/** One beer on one ship date: the packages of a batch a customer can order. */
+/** One batch on one ship date: the packages of it a customer can order. */
 function beers(rows: DigestRow[]) {
-  return [...Map.groupBy(rows, (row) => `${row.ships_from}|${row.brand}`).values()].map((batch) => {
+  // What the buyer's limit still allows of each batch, whatever dates it ships, after the usual quantities so far.
+  const room = new Map<string, number>();
+  return [...Map.groupBy(rows, (row) => `${row.ships_from}|${row.batch_id}`).values()].map((batch) => {
     const [first] = batch;
     // The usual quantities, held to the buyer's limit on the batch as the Pre-order page holds them.
-    let room = first.limit_left_bbl;
     const usual = batch.flatMap((row) => {
       if (!row.suggested_qty) return [];
-      const qty = room == null || !row.bbl_per_unit ? row.suggested_qty : Math.min(row.suggested_qty, packagesIn(room, row.bbl_per_unit));
-      if (room != null && row.bbl_per_unit) room -= qty * row.bbl_per_unit;
+      let qty = row.suggested_qty;
+      if (row.limit_left_bbl != null && row.bbl_per_unit) {
+        const left = room.get(row.batch_id) ?? row.limit_left_bbl;
+        qty = Math.min(qty, packagesIn(left, row.bbl_per_unit));
+        room.set(row.batch_id, left - qty * row.bbl_per_unit);
+      }
       return qty > 0 ? [`${qty} × ${row.package}`] : [];
     });
     return {

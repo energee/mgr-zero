@@ -43,8 +43,9 @@ reservations or stock.
 ## Rules that hold
 
 - `projected_batch_packaging_units` owns the batch formula once. Material demand
-  and order netting both read it. `private.batch_packaged` repeats its "packaged"
-  test for releases, so keep the two equal.
+  and order netting both read it. Its "packaged" test
+  is repeated for releases in `private.batch_packaged`, `private.release_state`
+  and the view `release_batch_skus`, so change all four together.
 - `order_packaging_shortfall_rows()` is security definer because Brewers read
   Planning but not orders. It returns only brewery, SKU, quantity and date, and
   filters on the caller's staff breweries. Never add a customer, price, order or
