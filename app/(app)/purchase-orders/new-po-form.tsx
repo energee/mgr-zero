@@ -16,11 +16,19 @@
 // and a note under Expected says so until the date is changed (leadTimeNote).
 // `today` is breweryDate(timeZone): a past Expected date warns, and it decides
 // which contracts are in force.
-// Planning's Order link opens New PO with `start` filled in (#2519).
+// Planning's Order link opens New PO with `start` filled in (#2519); entries kept
+// in the tab come first, and Start over then fills in `start`.
+// New PO keeps tab-local entries with price provenance and a sent-input marker.
+// Recovery retires entries once that exact request is resolved or discarded;
+// a known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
-import { useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useCommandContext } from "@/lib/brewery-provider";
+import { poDraftKey, readPoDraft, type KeptPoDraft, type PoDraft } from "@/lib/mgr/po-draft";
+import { readRecoveries } from "@/lib/commands/recovery";
 import { E } from "@/components/mgr/e";
 import { NewPoView } from "@/components/mgr/views/new-po";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -30,79 +38,195 @@ import { PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 type Vendor = { id: string; name: string; lead_time_days: number | null };
 /** `label`: a beer's label item (list_materials). */
 export type PoMaterial = { id: string; name: string; purchase_uom: string; purchase_uom_factor: number; lot_tracked: boolean; default_vendor_id: string | null; purchase_unit_cost_cents: number | null; label: boolean };
-type PoFormLine = { materialId: string; qty: string; cost: string; lot: string };
+type PoFormLine = PoDraft["lines"][number];
 const EMPTY: PoFormLine = { materialId: "", qty: "", cost: "", lot: "" };
+const noSubscribe = () => () => {};
+const RESTORED = "Restored the purchase order you had not saved.";
+const NOT_CLEARED = "The kept purchase order could not be cleared. Try Start over again.";
+const UNANSWERED = "This purchase order was sent, but no answer came back, so it may be saved already. Use Unresolved requests to retry the saved request, or check Purchase orders before discarding it.";
 /** A saved draft Edit PO opens on; `title` is its heading. */
 type PoFormDraft = { id: string; title: string; vendorId: string; expectedOn: string; lines: PoFormLine[] };
 
-/** A new PO's first vendor, material and quantity. A vendor or material no longer offered is left blank. */
+/** A new PO's first vendor, material and quantity. */
 type PoFormStart = { vendor?: string; material?: string; qty?: string };
+
+/** What New PO shows before anything is typed: `start` with the vendor's lead time and price, or an empty form.
+ *  A vendor or material no longer offered is left blank. */
+function untouchedEntries(start: PoFormStart | undefined, vendors: Vendor[], materials: PoMaterial[], contracts: PoContract[], today: string): PoDraft {
+  const vendor = vendors.find(vendor => vendor.id === start?.vendor);
+  const material = materials.find(material => material.id === start?.material);
+  const vendorId = vendor?.id ?? "";
+  const materialId = material?.id ?? "";
+  return {
+    vendorId, expectedOn: expectedFromLeadTime(today, vendor?.lead_time_days ?? null),
+    lines: [{ ...EMPTY, materialId, qty: start?.qty ?? "", cost: prefillCost(onlyActiveContract(contracts, vendorId, materialId, today)?.unit_cost_cents, material) }],
+  };
+}
 
 export function NewPoForm({ vendors, contracts, materials, today, draft, start, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: PoMaterial[]; today: string; draft?: PoFormDraft; start?: PoFormStart; labelPrices?: LabelPrices }) {
   const router = useRouter();
-  const startVendor = vendors.find(vendor => vendor.id === start?.vendor);
-  const [vendorId, setVendorId] = useState(draft?.vendorId ?? startVendor?.id ?? "");
-  const [expectedOn, setExpectedOn] = useState(draft?.expectedOn ?? expectedFromLeadTime(today, startVendor?.lead_time_days ?? null));
+  const context = useCommandContext();
+  const key = poDraftKey(context);
+  const [edited, setEdited] = useState<KeptPoDraft | null>(null);
+  // Read after hydration, as remembered-choice does. Once editing, the form's
+  // state owns the entries; it need not read or parse storage on each keystroke.
+  const saved = useSyncExternalStore(noSubscribe, () => {
+    if (draft || edited) return null;
+    try { return sessionStorage.getItem(key); }
+    catch { return ""; } // Invalid saved text produces the restore warning below.
+  }, () => null);
+  const untouched = useMemo<KeptPoDraft>(() => draft ? { vendorId: draft.vendorId, expectedOn: draft.expectedOn, lines: draft.lines }
+    : untouchedEntries(start, vendors, materials, contracts, today), [draft, start, vendors, materials, contracts, today]);
+  const opening = useMemo(() => {
+    try {
+      const kept = draft ? null : readPoDraft(saved, vendors, materials, contracts, today);
+      if (kept?.sent !== undefined && !readRecoveries(sessionStorage, context).some(request => request.name === "create_purchase_order" && JSON.stringify(request.input) === kept.sent)) {
+        sessionStorage.removeItem(key);
+        return { entries: untouched, notice: null };
+      }
+      return { entries: kept ?? untouched, notice: kept?.sent !== undefined ? UNANSWERED : kept ? RESTORED : null };
+    } catch {
+      return { entries: untouched, notice: "The purchase order you had not saved could not be restored. Enter it again." };
+    }
+  }, [saved, draft, untouched, vendors, materials, contracts, today, key, context]);
+  const entries = edited ?? opening.entries;
+  const { vendorId, expectedOn, lines } = entries;
+  const [storageNotice, setNotice] = useState<string | null>(null);
+  const notice = entries.sent !== undefined ? UNANSWERED : storageNotice ?? (edited ? null : opening.notice);
+  const canStartOver = notice === RESTORED || notice === NOT_CLEARED;
+  function keep(next: PoDraft, sent?: string) {
+    const kept: KeptPoDraft = {
+      ...next, sent,
+      lines: next.lines.map(line => ({ ...line, prefilledCost: startCost(line.materialId, next.vendorId) })),
+    };
+    if (!draft) {
+      try {
+        const blank = !next.vendorId && !next.expectedOn && next.lines.every(line => !line.materialId && !line.qty && !line.cost && !line.lot);
+        if (blank && sent === undefined) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, JSON.stringify(kept));
+        setNotice(notice === RESTORED ? RESTORED : null);
+      }
+      catch { setNotice("This purchase order could not be kept in this tab. It is lost if you leave before saving."); }
+    }
+    setEdited(kept);
+  }
+  function change(next: PoDraft) {
+    if (saving || unsentId || entries.sent !== undefined) return;
+    keep(next);
+  }
+  function clearKept() {
+    if (!draft) sessionStorage.removeItem(key);
+  }
+  function startOver() {
+    try {
+      clearKept();
+      setEdited(untouched);
+      setNotice(null);
+    } catch { setNotice(NOT_CLEARED); }
+  }
+  // The draft Save and mark sent saved before marking it sent failed: no second save.
+  const [unsentId, setUnsentId] = useState<string | null>(null);
+  const reason = unsentId ? "The draft is saved. Open it to mark it sent." : entries.sent !== undefined ? "Resolve the unanswered purchase-order request before starting another save." : newPoReason({ vendor: vendorId, lines });
+  const action = useCommandAction();
+  // A successful save stays off until navigation replaces the form.
+  const saving = action.busy || action.succeeded !== null;
+  const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
   const startCost = (materialId: string, vendor = vendorId) => prefillCost(contractFor(materialId, vendor)?.unit_cost_cents, materialById.get(materialId));
-  const [lines, setLines] = useState<PoFormLine[]>(() => {
-    const materialId = materialById.get(start?.material ?? "")?.id ?? "";
-    return draft?.lines ?? [{ ...EMPTY, materialId, qty: start?.qty ?? "", cost: startCost(materialId) }];
+  // What Start over fills in besides an empty form.
+  const shortage = materialById.get(untouched.lines[0].materialId);
+  const lineContracts = lines.map(line => line.contractId === undefined ? contractFor(line.materialId)
+    : contracts.find(contract => contract.id === line.contractId) ?? null);
+  const contractQuantities = new Map<string, number>();
+  lines.forEach((line, index) => {
+    const contract = lineContracts[index];
+    const qty = Number(line.qty);
+    if (contract && Number.isFinite(qty) && qty > 0) contractQuantities.set(contract.id, (contractQuantities.get(contract.id) ?? 0) + qty);
   });
-  // The draft Save and mark sent saved before marking it sent failed: no second save.
-  const [unsentId, setUnsentId] = useState<string | null>(null);
-  const reason = unsentId ? "The draft is saved. Open it to mark it sent." : newPoReason({ vendor: vendorId, lines });
-  const action = useCommandAction();
-  const set = (index: number, patch: Partial<PoFormLine>) => setLines(prev => prev.map((line, i) => i === index ? { ...line, ...patch } : line));
   const input = () => ({
     ...(draft && { poId: draft.id }), vendorId, expectedOn: expectedOn || undefined,
     lines: lines.map(line => ({
       materialId: line.materialId, qtyOrdered: Number(line.qty),
       unitCostCents: toCents(line.cost, PRICE_DECIMALS),
-      contractId: contractFor(line.materialId)?.id,
+      contractId: (line.contractId === undefined ? contractFor(line.materialId)?.id : line.contractId) ?? undefined,
       expectedLotCode: line.lot.trim() || undefined,
     })),
   });
   function pickVendor(id: string) {
-    setVendorId(id);
-    setLines(prev => prev.map(line => {
-      const cost = costOnMaterialPick(line.cost, startCost(line.materialId), startCost(line.materialId, id));
-      return cost === line.cost ? line : { ...line, cost };
-    }));
-    setExpectedOn(expectedFromLeadTime(today, vendors.find(vendor => vendor.id === id)?.lead_time_days ?? null));
+    if (id === vendorId) return;
+    change({
+      vendorId: id,
+      lines: lines.map(line => {
+        const cost = costOnMaterialPick(line.cost, startCost(line.materialId), startCost(line.materialId, id));
+        return cost === line.cost && line.contractId === undefined ? line : { ...line, cost, contractId: undefined };
+      }),
+      expectedOn: expectedFromLeadTime(today, vendors.find(vendor => vendor.id === id)?.lead_time_days ?? null),
+    });
   }
   const save = draft ? "update_purchase_order" : "create_purchase_order";
-  async function saveAndSend() {
-    if (action.busy || reason) return;
+  async function savePo(andSend = false) {
+    if (saving || reason) return;
+    const payload = input();
+    const sent = JSON.stringify(payload);
+    keep(entries, sent);
+    // Retry saved request reloads the page: with the shortage still in the address, it would be offered again once ordered.
+    if (start) window.history.replaceState(null, "", "/purchase-orders/new");
     let poId = "";
-    if (!await action.run(save, input(), data => { poId = (data as { id: string }).id; }, { refresh: false })) return;
-    if (await action.run("send_purchase_order", { poId, sentVia: "mailto" }, undefined, { refresh: false })) router.push(`/purchase-orders/${poId}`);
-    else setUnsentId(poId);
+    const succeeded = await action.run(save, payload, data => {
+      // The create/update command returns the saved purchase order.
+      const saved = data as { id: string };
+      poId = saved.id;
+      setEdited({ ...entries, sent: undefined });
+      setNotice(null);
+      setUnsentId(poId);
+      try { clearKept(); }
+      catch { setNotice("The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."); }
+      if (!andSend) router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders");
+    }, { refresh: !andSend });
+    if (!succeeded) {
+      try {
+        if (!readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent)) keep(entries);
+      } catch { setNotice(UNANSWERED); }
+      return;
+    }
+    if (andSend && await action.run("send_purchase_order", { poId, sentVia: "mailto" }, undefined, { refresh: false })) router.push(`/purchase-orders/${poId}`);
   }
   return <form className="flex flex-col gap-3" onSubmit={event => {
     event.preventDefault();
-    if (action.busy || reason) return;
-    void action.run(save, input(), () => router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders"));
+    void savePo();
   }}>
     <NewPoView model={{
       title: draft?.title, vendor: vendorId, vendors, materials: vendorMaterialsFirst(materials, vendorId), expected: expectedOn, today,
       expectedNote: leadTimeNote(today, expectedOn, vendors.find(vendor => vendor.id === vendorId)),
-      lines: lines.map((line, index) => ({
-        key: String(index), materialId: line.materialId, qty: line.qty, cost: line.cost, lot: materialById.get(line.materialId)?.lot_tracked ? line.lot : undefined,
-      })),
+      lines: lines.map((line, index) => {
+        const contract = lineContracts[index];
+        const unit = materialById.get(line.materialId)?.purchase_uom ?? "purchase units";
+        const name = contract?.contract_no ? `contract ${contract.contract_no}` : "the contract";
+        const available = Math.max(contract?.qty_available ?? 0, 0);
+        const excess = contract ? Math.round(((contractQuantities.get(contract.id) ?? 0) - available) * 1e4) / 1e4 : 0;
+        return {
+          key: String(index), materialId: line.materialId, qty: line.qty, cost: line.cost, lot: materialById.get(line.materialId)?.lot_tracked ? line.lot : undefined,
+          contractNote: contract ? `${available} ${unit} left on ${name}.` : undefined,
+          contractWarning: excess > 0 ? `${excess} ${unit} more than ${name} covers. The vendor may charge a different price for it.` : undefined,
+        };
+      }),
       breakNote: labelPrices && labelBreakNote(labelPrices, lines.map(line => {
         const material = materialById.get(line.materialId);
         return { qty: Number(line.qty), costCents: toCents(line.cost, PRICE_DECIMALS), label: material?.label, factor: material?.purchase_uom_factor };
       })),
     }} controls={{
-      vendor: pickVendor, expected: setExpectedOn,
-      material: (index, materialId) => set(index, { materialId, lot: "", cost: costOnMaterialPick(lines[index].cost, startCost(lines[index].materialId), startCost(materialId)) }),
+      vendor: pickVendor, expected: expectedOn => change({ ...entries, expectedOn }),
+      material: (index, materialId) => {
+        if (materialId === lines[index].materialId) return;
+        set(index, { materialId, lot: "", contractId: undefined, cost: costOnMaterialPick(lines[index].cost, startCost(lines[index].materialId), startCost(materialId)) });
+      },
       quantity: (index, qty) => set(index, { qty }), cost: (index, cost) => set(index, { cost }), lot: (index, lot) => set(index, { lot }),
-      add: () => setLines(prev => [...prev, EMPTY]),
-      remove: index => setLines(prev => prev.filter((_, i) => i !== index)),
-      saveAndSend,
-    }} submitting={action.busy} reason={reason} messages={<>
+      add: () => change({ ...entries, lines: [...lines, EMPTY] }),
+      remove: index => change({ ...entries, lines: lines.filter((_, i) => i !== index) }),
+      saveAndSend: () => savePo(true),
+    }} submitting={saving} locked={Boolean(unsentId) || entries.sent !== undefined} reason={reason} messages={<>
+      {notice && <DraftNotice onStartOver={canStartOver ? startOver : undefined}>{notice}{notice === RESTORED && shortage && ` Start over to fill in the ${shortage.name} shortage instead.`}</DraftNotice>}
       <CommandFormMessage error={unsentId && action.error ? `The draft is saved, but it was not marked sent: ${action.error}` : action.error} />
       {unsentId && E.btn("Open the draft", "g", `/purchase-orders/${unsentId}`)}
     </>} />

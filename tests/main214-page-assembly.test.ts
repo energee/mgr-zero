@@ -220,6 +220,8 @@ it.each(["warehouse", "brewer"])("shared catalog and customers suppress denied c
 it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invite and Remove access", async () => {
   const page = await CustomerDetail({ id: "buyer" });
   expect(page.type).toBe(CustomerDetailForm);
+  // Not keyed on the saved values: the refresh after a save would then remount the form and drop what was typed since.
+  expect(page.key).toBe("buyer");
   expect(page.props.model.editValues.taxTreatment).toBe("research");
   expect(page.props.detail.shipTos[0].action.props.shipTo.is_default).toBe(true);
   // Only a non-default ship-to offers Delete: the default goes once another is the default (#1487).
