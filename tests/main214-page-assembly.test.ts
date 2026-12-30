@@ -28,7 +28,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [], pours: [{ id: "pour", name: "Pint", ounces: 16 }] }];
     case "get_format_composition": return { format: { id: "pour", name: "Pint", basis: "poured", ounces: 16, price_group_id: "group", price_groups: { name: "Core" } } };
     case "list_catalog_categories": return [{ name: "Core" }, { name: "Barrel & Wood" }];
-    case "list_skus": return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
+    case "list_skus": state.inputs[name] = input; return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
     case "list_formats": return [{ id: "keg", name: "Half keg", basis: "packaged", bbl_per_unit: ".5", brand_id: null }, { id: "pour", name: "Pint", basis: "poured", ounces: 16, brand_id: null, price_group_id: "group", price_groups: { name: "Core" } }].filter(f => !input?.basis || f.basis === input.basis);
     case "list_keg_pools": return [];
     case "list_price_groups": return [{ id: "group", name: "Core", position: 1, cost_ceiling_cents: null }];
@@ -129,6 +129,14 @@ it.each([
   const page = await PackagingPage({ searchParams: Promise.resolve({}) });
   expect(render(page.props.actions).includes(">Repack<")).toBe(allowed);
   expect(state.calls.includes("list_repack_parents")).toBe(allowed);
+});
+
+// #2759: beer packaged into a switched-off package cannot be sold. Late packaging
+// records what already happened, so it keeps reading the full list itself.
+it("offers Schedule run only the packages the brewery sells", async () => {
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(state.inputs.list_skus).toEqual({ active: true });
+  expect(page.props.pending.props).not.toHaveProperty("skus");
 });
 
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
