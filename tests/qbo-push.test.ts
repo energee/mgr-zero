@@ -29,6 +29,8 @@ const changedDocument = (document: string) => ({ status: 409, code: "conflict",
   message: `QuickBooks already has ${document} with different lines, due date, or payment options. Change it in QuickBooks to match MGR, or delete it there, then retry.` });
 const conflictingDocument = (document: string) => ({ status: 409, code: "conflict",
   message: `QuickBooks already has ${document} for a different customer or date, or more than once. Fix or delete the conflicting copy in QuickBooks, then retry.` });
+const renumberedDocument = (document: string, number: string) => ({ status: 409, code: "conflict",
+  message: `QuickBooks already has ${document}, now numbered ${number}. Change its number back in QuickBooks, or delete it there, then retry.` });
 
 async function pushFixture(kind: "invoice" | "credit_memo" = "invoice", role: "admin" | "sales" = "sales") {
   const brewery = await makeBrewery();
@@ -60,6 +62,40 @@ async function pushFixture(kind: "invoice" | "credit_memo" = "invoice", role: "a
   });
   if (line.error) throw line.error;
   return { brewery, ctx, customer, buyer, catalog, realm, connectionId: connection.data.id, invoice: invoice.data };
+}
+
+/** Connects a different QuickBooks company, which clears every document's link, then maps the customer and Beer Sales in it. */
+async function switchCompany(f: Awaited<ReturnType<typeof pushFixture>>, realm: string) {
+  const id = crypto.randomUUID();
+  await admin.from("qbo_connections").update({ id, realm_id: realm, qbo_beer_sales_item_id: "item-24" }).eq("brewery_id", f.brewery.id).throwOnError();
+  sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token)
+    values('${f.brewery.id}','qbo','${id}','access-secret','refresh-secret')`);
+  await f.ctx.db.rpc("set_qbo_customer_mapping", {
+    p_brewery: f.brewery.id, p_customer: f.customer.customerId, p_qbo_customer_id: "customer-42", p_request_id: crypto.randomUUID(),
+  }).throwOnError();
+  return id;
+}
+
+/** QuickBooks companies that keep what is posted and answer lookups from it, allowing repeated numbers.
+ *  `calls` lists each request as its method and company. */
+function fakeCompanies(entityType: "Invoice" | "CreditMemo") {
+  const documents: Record<string, Record<string, unknown>[]> = {};
+  const calls: string[] = [];
+  const client = new QboOAuthClient(config, async (input, init) => {
+    const url = new URL(String(input));
+    const realm = url.pathname.split("/")[3];
+    const held = documents[realm] ??= [];
+    calls.push(`${init?.method} ${realm}`);
+    if (init?.method === "POST") {
+      const document = { ...JSON.parse(String(init.body)), Id: `${held.length + 501}`, SyncToken: "0", TotalAmt: 9.99, Balance: 9.99 };
+      held.push(document);
+      return Response.json({ [entityType]: document });
+    }
+    const [, field, value] = new RegExp(`^select \\* from ${entityType} where (\\w+) = '([^']*)'$`).exec(url.searchParams.get("query")!)!;
+    const matches = held.filter(document => document[field] === value);
+    return Response.json({ QueryResponse: matches.length ? { [entityType]: matches } : {} });
+  });
+  return { client, documents, calls };
 }
 
 describe("QuickBooks sales tax and shared beer revenue", () => {
@@ -1346,6 +1382,63 @@ describe("QuickBooks durable outbound push", () => {
     await expect(pushInvoiceToQbo(f.ctx, f.invoice.id, failedRequest, new QboOAuthClient(config, replayFetch)))
       .rejects.toThrow("QuickBooks rejected the invoice");
     expect(replayFetch).not.toHaveBeenCalled();
+  });
+
+  describe.each([["invoice", "Invoice"], ["credit_memo", "CreditMemo"]] as const)("a pushed %s after a switch to another company and back", (kind, entityType) => {
+    /** Pushes to company A, then B, then reconnects A. A still holds its copy; MGR's link to it is gone. */
+    async function switchedBack() {
+      const f = await pushFixture(kind);
+      const companies = fakeCompanies(entityType);
+      const other = `other-${f.realm}`;
+      const push = () => pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), companies.client);
+      const first = await push();
+      await switchCompany(f, other);
+      await push();
+      // A company that never had the document takes it without a lookup.
+      expect(companies.calls).toEqual([`POST ${f.realm}`, `POST ${other}`]);
+      companies.calls.length = 0;
+      const connectionId = await switchCompany(f, f.realm);
+      expect(sql(`select qbo_sync_status || ':' || coalesce(qbo_invoice_id,'') from public.invoices where id='${f.invoice.id}'`)).toEqual(["pending:"]);
+      const name = `${kind === "invoice" ? "invoice" : "credit memo"} ${f.invoice.invoice_no}`;
+      const pushes = () => sql(`select status || ':' || coalesce(qbo_entity_id,'') from public.qbo_pushes
+        where invoice_id='${f.invoice.id}' and connection_id='${connectionId}'`);
+      return { f, companies, push, first, connectionId, name, pushes, held: companies.documents[f.realm], GET: `GET ${f.realm}`, POST: `POST ${f.realm}` };
+    }
+
+    it("links to the copy already there, and sync reads it again", async () => {
+      const { f, companies, push, first, connectionId, held, GET } = await switchedBack();
+      await expect(push()).resolves.toMatchObject({ status: "pushed", remoteId: first.remoteId });
+      expect(companies.calls).toEqual([GET]);
+      expect(held).toHaveLength(1);
+      const sync = await f.ctx.db.rpc("begin_qbo_invoice_sync", { p_brewery: f.brewery.id, p_request_id: crypto.randomUUID() }).throwOnError();
+      expect(sync.data).toMatchObject({ connectionId, realmId: f.realm, targets: [{ invoiceId: f.invoice.id, remoteId: first.remoteId, entityType }] });
+    });
+
+    it("sends it once when the copy there was deleted", async () => {
+      const { companies, push, held, GET, POST } = await switchedBack();
+      held.length = 0;
+      await expect(push()).resolves.toMatchObject({ status: "pushed" });
+      await expect(push()).resolves.toMatchObject({ status: "pushed" });
+      // Looked up by number, then by the ID of the copy sent before.
+      expect(companies.calls).toEqual([GET, GET, POST]);
+      expect(held).toHaveLength(1);
+    });
+
+    it.each(["amount", "number"] as const)("sends nothing while the copy there has an edited %s, then links it once that is changed back", async edited => {
+      const { companies, push, first, name, pushes, held, POST } = await switchedBack();
+      const original = structuredClone(held[0]);
+      if (edited === "amount") held[0].Line = [{ ...(original.Line as object[])[0], Amount: 12 }];
+      else held[0].DocNumber = "9001";
+      // The second push is the Retry of the pending attempt; it must look as carefully as the first.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(push()).rejects.toMatchObject(edited === "amount" ? changedDocument(name) : renumberedDocument(name, "9001"));
+        expect(pushes()).toEqual(["pending:"]);
+      }
+      held[0] = original;
+      await expect(push()).resolves.toMatchObject({ status: "pushed", remoteId: first.remoteId });
+      expect(companies.calls).not.toContain(POST);
+      expect(pushes()).toEqual([`pushed:${first.remoteId}`]);
+    });
   });
 
   it.each([false, true])("requires correction for a rejected push in the same company (connection replaced: %s)", async replaceConnection => {

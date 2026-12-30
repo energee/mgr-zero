@@ -117,7 +117,8 @@ A member can hold more than one staff role and gets everything each role allows:
 | Role | What you can do |
 | --- | --- |
 | **Admin** | Every staff screen and action, except [Ask MGR](#ask-mgr) and [**Switch user**](#sign-in), which no brewery role grants. |
-| **Sales** | Catalog; customers and pricing; create, submit, confirm, adjust, and cancel orders, plus credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
+| **Sales** | Catalog; edit existing customers and view prices; create, submit, confirm, adjust, and cancel orders, including orders you entered and orders buyers submitted through the portal; credits; view inventory; invoices, including recording and voiding invoice payments; replenishment suggestions and creating the replenishment order; brand approvals and state registrations, the brewery’s licenses, the monthly report and its filed snapshot, and lot trace. |
+| **Pricing manager** | Manage price groups, group barcodes, brand assignments, channel prices and Square price overrides. Create customers and change their sale channels. This role alone cannot manage orders. An Admin must assign it explicitly; Sales does not include it. |
 | **Warehouse** | View inventory and record movements; keg pools and keg events on **Keg fleet**; view orders, pick, and ship; build delivery routes, and depart, confirm each stop, and return a route you are the assigned driver of; replenishment suggestions and creating the replenishment order, but not setting pars or standing allocations; schedule, pick a tank for, start, and close packaging runs, and repack; vendors, materials and contracts; purchase orders (draft, mark sent, receive), material counts, and drafting orders from Planning. Catalog, Customers, and Invoices are not in Warehouse's navigation but open at their address. **Locations** opens from the **Beer** page or **Search**. There Warehouse can add, rename, or remove bins and move stock between them; only Admin can add a location or edit its name and uses. |
 | **Taproom** | Today links the tap board, weekly count, and four-week variance with their last observed facts. Beer shows stock at this brewery’s taproom locations and opens the same tools. **Me** holds your Chat and gravity unit settings: you can link or unlink your Slack account, mute personal reminder reasons, and select an existing verified personal delivery destination. Warehouse stock, lot history, Work, More, Search, business records, shared channels, brewery quiet-hour changes, and direct inventory writes are unavailable. |
 | **Brewer** | Today; linking your Slack account from App Home; Recipes; Batches, vessels, the Prep pull list, and recording brew day; Cellar transfers and fermentation readings; packaging runs (schedule, pick a tank, start, and close), but not **Repack**; vendors, materials, contracts and material counts, and reading Planning, but not drafting its orders. See [Navigate MGR](#navigation). |
@@ -259,7 +260,7 @@ The brewery name in the header is the brewery whose records you are looking at. 
 
 - **Beer** opens **Finished goods**, **Weekly count**, **Tap board**, **Variance by brand**, **Cellar**, **Materials on hand**, and **Keg fleet**. Warehouse also sees [**Locations**](#locations), which Admin opens from **Settings**. Most rows carry a count: taproom SKUs below par, kegs on tap, occupied tanks, and kegs out at customers. Finished-goods shortages appear only on **Finished goods**, which opens Inventory. **Materials on hand** is where each material is edited and counted. For material shortages from planned work, open **More → Planning**.
 - **Work** opens the queue, sorted by due date. A tank reading past its due time, an order past its ship day, a delivery route past its day that has not departed or still has a stop open, and a sent or partially received purchase order past its expected day are marked **Overdue**. Admin and Brewer see planned brews and open packaging runs on **Today** and **Work** from their planned day. They are **Overdue** only from the next day in the brewery's time zone. The full lists are **Orders**, **Pick**, **Replenishment**, **Transfers**, **Batches**, **Packaging**, **Purchase orders**, and **Deliveries**. Select **New order** (Admin and Sales) to start an order.
-- **More** lists your setup and office pages: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Menu** (Admin and Warehouse), **Customers**, **Price groups**, **Compliance**, **Recipes**, **Vendors**, **Planning**, and **Settings**. [**Settings**](#settings) is Admin's one home for setup and connections, such as **Import**, **Sale channels**, **Locations**, **Team**, **Accounting** (QuickBooks), and **Point of sale** (Square). **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
+- **More** lists your setup and office pages: **Invoices**, [Changes after confirm](#changes-after-confirm), **Catalog**, **Menu** (Admin, Warehouse and Pricing manager), **Customers**, **Price groups**, **Compliance**, **Recipes**, **Vendors**, **Planning**, and **Settings**. [**Settings**](#settings) is Admin's one home for setup and connections, such as **Import**, **Sale channels**, **Locations**, **Team**, **Accounting** (QuickBooks), and **Point of sale** (Square). **Chat**, [**Agents**](#agents) and your gravity unit are in **Me**, for every role.
 
 <Callout type="warn">
 **Brewer navigation:** Brewer sees Today, Beer (Cellar, Materials on hand), Work (Batches, Packaging), and More (Recipes, Vendors, Planning). Brewer cannot open Weekly count, Tap board, or Variance by brand. Repack, on the Packaging page, and each vendor's **Create purchase order** button on Planning are Admin and Warehouse only.
@@ -281,7 +282,9 @@ Only Admin and Warehouse can see purchase orders. Choose a filter to see just th
 
 **How fresh a list is.** While visible, **Orders** checks for changes every five seconds, and **New order** checks its customer, location and SKU options every 30 seconds. Checks pause in hidden tabs and resume when you return or reconnect. A slow or interrupted connection can delay them. On Orders, **Last checked** shows the most recent successful check, in the brewery's timezone, not your device's. **Updating** keeps existing data and your typed draft visible. A connection pause or failed refresh identifies **last-known data** rather than claiming it is current; failed reads offer **Try again**.
 
-**Sort a table** by selecting a column heading. The first selection sorts from lowest or earliest, the second reverses it, and the third returns the usual order. Dates and amounts sort by value, empty cells sort last, and order status sorts in lifecycle order, from Draft to Cancelled. Each table remembers its last sort on this browser and device. A phone shows a list with no headings, so it keeps any sort chosen at a wider width in the same browser. Orders and Invoices sort only the page of records shown, not their whole history. Monthly compliance, price-group tables and Finished goods keep a fixed order.
+**Sort a table** by selecting a column heading. On phone cards, open **Sort this list** to choose a column. If there are several lists, each control names its list. It shows **Default order** or the current column and direction. Select the same column again to reverse it, then once more to return to the usual order. Lists that start with a sorted column, like Recipes, switch between ascending and descending instead.
+
+Dates and amounts sort by value, empty cells sort last, and order status sorts in lifecycle order, from Draft to Cancelled. Each table remembers its last sort in this browser across screen sizes. Orders and Invoices sort only the page shown, not their whole history. Monthly compliance, price-group tables and Finished goods keep a fixed order.
 
 **Dates** read **Sep 10, 2026**, and timestamps **Sep 10, 2026, 8:10 AM**. Planned and requested dates remain calendar dates. New invoices and credit memos use the brewery's local date, including invoices created when a delivery is confirmed. An invoice made at shipping uses the order's **Shipped on** date. Payment terms count from that saved issue date. Receipts and material counts also use the brewery's local date when no date is entered. New material lots keep the receipt's saved date. Changing the brewery timezone does not move existing document dates.
 
@@ -450,7 +453,7 @@ If no eligible packaged formats exist, select **Manage formats**, create a packa
 
 **Package contents.** A format that is inside another format, such as a Four Pack inside a Case, has no switch of its own. While its parent is on, it shows as a read-only line, such as **Four Pack · 6 per Case**, with its prices. If the beer already has a SKU in that smaller format, that format keeps its switch.
 
-**Pours.** The price group's pours are listed under the packaged formats, read-only and marked **Pour**, each with its serving size and prices. Every brand on the price group shares them. **Edit pours** opens [Price groups](#pricing), where you add and edit pours and set prices. A brand with no saved price group instead asks you to choose a group and save the brand.
+**Pours.** The price group's pours are listed under the packaged formats, read-only and marked **Pour**, each with its serving size and prices. Every brand on the price group shares them. **Edit pours**, or **View pours** for Sales without pricing access, opens [Price groups](#pricing). Sales alone can read pours and prices there. Adding, editing or removing pours requires Admin or both Sales and Pricing manager; Admin or Pricing manager can set prices. A brand with no saved price group asks someone with pricing access to assign one.
 
 **One-way kegs** (disposable shells you buy and never get back) are a keg format of their own, not a keg pool. Create a format for the shell's size, add the shell as a packaging material on it (category Packaging, counted in each, with its supplier as default vendor), and choose **None** for the keg pool on each SKU. The brand's row then says **No keg pool, no deposit**, which is right for a one-way keg. Each keg packaged then draws one shell from stock, Planning orders shells from that supplier ahead of packaging runs, and no deposit is charged. Keep returnable kegs on their own format so they never draw a shell.
 
@@ -679,7 +682,7 @@ Inventory movements, picks and transfers need current server state, so MGR repor
 
 ## Customers and ship-tos [#customers]
 
-*Admin and Sales can create and edit customers and ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
+*Admin and Pricing manager can create customers and assign their sale channels. Admin and Sales can edit other customer details and manage ship-to addresses. Warehouse can read these pages at their addresses; customer, ship-to, and invitation controls are hidden.*
 
 The list shows **Customer** (the name, with its alias), **Type**, **Region** (the home state, or the country outside the US), **Channel**, and **Terms**. Select a customer's name to open the whole customer page in a sheet over the list; close it with **Close**, Escape or your browser's Back button. The address names the open customer, so refreshing the page or sharing the link opens the same customer over the same list.
 
@@ -753,7 +756,9 @@ Open **Settings** from **More**, then **Accounting**, and select **Review** on *
 
 ## Price groups [#pricing]
 
-*Admin and Sales manage prices. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+*Admin and Pricing manager manage prices. Sales can read the grid, but cannot change prices, groups or assignments. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
+
+In **Price groups**, select **Assign brand**, choose the brand and its group or **No price group**, then **Save assignment**. Sales alone can create an unpriced brand and edit its other details without changing the group. To assign a group directly in **Catalog** or add a pour to a group, you need Admin or both Sales and Pricing manager.
 
 Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid, and the page address remembers the tab you choose. Put each brand on a group (**Catalog** → **Brand** → **Price group**) and fill the cells; every SKU of that brand then sells at its format's cell on the customer's channel. An empty cell means unpriced, and an order for that SKU is refused. A group a brand sits on, a pour belongs to, or a cell is filled for, cannot be deleted.
 
@@ -761,7 +766,7 @@ A format that no group prices on the selected channel is hidden; turn on **Show 
 
 1. Open **Price groups** and select **New price group**, or select a group's name to edit it. Enter a **Group name** and a **Position**: the group's row in the grid, a whole number from 1 to 2,147,483,647 where the lowest is the top row, pre-filled after the last row. **Cost ceiling ($/bbl) · optional** shows the previous group's ceiling below it for reference. Then select **Save price group**. Name and position must each be unique within the brewery. If either is already used, the message names the duplicate: **Another price group already uses that name.** or **Another price group already uses position 2.**
 2. On that group, **Add pour** and enter **Serving size · oz** (for example 14). It takes a decimal number above 0 and under 1000, kept to four decimal places, without exponent notation such as 1e1; a size that rounds to 0 or to 1000 is refused. Expand **Rename · optional** to call it something other than the default *14 oz pour*, then **Save pour**. The grid adds a column headed **Pour ·** and the name, for example **Pour · Half**.
-   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** linking here.
+   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** or **View pours** linking here. Adding, editing or removing pours requires Admin or both Sales and Pricing manager.
    - To price the same pour on every group, give it the same name on each, with each group's own serving size. A group without that pour shows **+ add** in the column, which opens **Add pour** with the name filled in.
    - **Edit pour** changes the serving size or name later. The size is fixed once a POS mapping, menu, or sale uses it, but a rename still saves.
    - **Remove** asks you to confirm, then deletes the pour. It is refused while the pour's price cells are filled, or while a Square mapping, menu line or recorded sale uses it; clear the cells and mappings first.
@@ -850,7 +855,9 @@ Admin and Sales can check **Confirmation email** under **Order details**; Wareho
 - A blocked email says whether there was no linked portal buyer, the provider rejected it, or the retry window expired. While the order is confirmed or picked, a rejected or expired email also shows a warning at the top of the order. Read the reason, then tell the buyer yourself that the order is confirmed. If the provider rejected it, check the buyer's address under the customer's **Portal users**.
 - For **Retry pending** or **Blocked**, ask the person who manages your email setup to investigate; do not resend an uncertain email as a new message.
 
-A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. It moves the beer immediately and cannot be undone. If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+A picked taproom transfer shows **Complete transfer** on its order page: the same step a wholesale order ships with, minus the invoice. Each line defaults to the picked quantity; adjust it if needed, assign source and destination bins, then complete the transfer. Directly above the button, the page warns **Moves the beer now. This cannot be undone.** If beer needs to go back, an Admin or Warehouse member creates a new [stock transfer](#transfers) under **Work → Transfers**, from the original destination back to the original source, then receives it.
+
+Choosing a **Destination bin** fills every other source whose destination is still empty. It never replaces a bin already shown. You can change any source's destination on its own. **Add source** starts with the first destination already shown on the page, or the taproom's only bin when none has been chosen. A beer with a transfer quantity of zero does not supply this default. All destination bins stay visible beside their sources. Check them before completing the transfer.
 
 ### Order actions [#order-actions]
 
@@ -984,7 +991,7 @@ Select **Print** to print the sheet without the staff navigation. If nothing is 
 
 ## Invoices and credit memos [#invoices]
 
-Invoices show up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest invoices, while keeping the current filters. Select a page number to jump directly there, or **Previous** and **Next** to move one page, keeping the filters and chosen page size. An ellipsis marks skipped page numbers. **Show** picks **All invoices**, **Unpaid** or **Not sent to QuickBooks**; changing a filter returns to page **1**. Unpaid shows invoices with a positive balance in MGR or QuickBooks. It also keeps invoices whose QuickBooks balance is unknown until they are marked paid. It excludes written-off, voided and deleted invoices. With none left it says **No unpaid invoices**. **Not sent to QuickBooks** lists each invoice and credit memo that still has to go to QuickBooks. That includes one never pushed, one whose push failed, and one whose push result is unknown. It leaves out written-off invoices, invoices from before the books opened, and any invoice with a payment recorded in MGR, because MGR does not send those. It also leaves out a credit memo whose sale has such a payment. An invoice deleted in QuickBooks was already sent, so it is not listed unless pushing it again failed or that push's result is unknown. After a switch to another QuickBooks company, invoices sent to the earlier company are listed again, because the new company does not have them. That includes invoices already paid there. Pushing one of those creates an open invoice in the new company. With none left it says **No invoices left to send to QuickBooks**. **Open balance** on a customer's page opens the list filtered to that customer: a **Customer** line names them, **Show** keeps them, and **Clear** returns to every customer. The short QuickBooks connection status stays above the list. The QuickBooks row, with **Connect** for Admin when needed or **Sync QuickBooks** while connected, stays below the list and paging.
+Invoices show up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest invoices, while keeping the current filters. Select a page number to jump directly there, or **Previous** and **Next** to move one page, keeping the filters and chosen page size. An ellipsis marks skipped page numbers. **Show** picks **All invoices**, **Unpaid** or **Not sent to QuickBooks**; changing a filter returns to page **1**. Unpaid shows invoices with a positive balance in MGR or QuickBooks. It also keeps invoices whose QuickBooks balance is unknown until they are marked paid. It excludes written-off, voided and deleted invoices. With none left it says **No unpaid invoices**. **Not sent to QuickBooks** lists each invoice and credit memo that still has to go to QuickBooks. That includes one never pushed, one whose push failed, and one whose push result is unknown. It leaves out written-off invoices, invoices from before the books opened, and any invoice with a payment recorded in MGR, because MGR does not send those. It also leaves out a credit memo whose sale has such a payment or was written off, voided or deleted. A credit memo whose own push result is unknown stays listed even then, because that push can still be retried. An invoice deleted in QuickBooks was already sent, so it is not listed unless pushing it again failed or that push's result is unknown. After a switch to another QuickBooks company, invoices sent to the earlier company are listed again, because the new company does not have them. That includes invoices already paid there. Pushing one of those creates an open invoice in the new company, or links to the copy already there if you returned to an earlier company. With none left it says **No invoices left to send to QuickBooks**. **Open balance** on a customer's page opens the list filtered to that customer: a **Customer** line names them, **Show** keeps them, and **Clear** returns to every customer. The short QuickBooks connection status stays above the list. The QuickBooks row, with **Connect** for Admin when needed or **Sync QuickBooks** while connected, stays below the list and paging.
 
 An empty list says **No invoices yet**. An invoice appears when you ship an order, or when its stop is delivered if you shipped it **On delivery**. It does not need a QuickBooks push. MGR cannot tell whether QuickBooks emailed an invoice.
 
@@ -1032,12 +1039,13 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 
 Roles other than Admin and Sales see only **Not pushed** or **QuickBooks status available to Sales** in the Accounting column, unless the invoice is written off, voided, deleted, predates the books, or has payments recorded in MGR.
 
-**When a push result is unknown.** On retry, MGR first looks for the document by number in its original QuickBooks company. If one document matches the saved customer, dates, item descriptions, items, quantities, prices, amounts, and payment options, MGR links it and the push is complete. If no document has that number, MGR sends its saved copy. A lookup that fails, times out or returns an invalid response leaves the push pending. Retry it later rather than creating another invoice or credit memo.
+**When a push result is unknown.** On retry, MGR first looks for the document by number in its original QuickBooks company. If one document matches the saved customer, dates, item descriptions, items, quantities, prices, amounts, and payment options, MGR links it and the push is complete. If no document has that number, MGR sends its saved copy, unless the copy it sent there before now has another number. A lookup that fails, times out or returns an invalid response leaves the push pending. Retry it later rather than creating another invoice or credit memo.
 
 A conflicting document also leaves the push pending. MGR never links it or sends a second copy, and says what conflicts:
 
 - "QuickBooks already has invoice 1042 with different lines, due date, or payment options."
 - "QuickBooks already has invoice 1042 for a different customer or date, or more than once."
+- "QuickBooks already has invoice 1042, now numbered 9001." Someone changed the number of the copy MGR sent there before.
 
 To finish the push, change the QuickBooks document to match MGR, or delete it in QuickBooks, then retry. Voiding the document does not clear the conflict, except for an invoice whose only differences were amounts, quantities, or prices.
 
@@ -1046,6 +1054,12 @@ If QuickBooks voided a nonzero invoice before MGR recovered the push, MGR links 
 If QuickBooks rejects the invoice, MGR rechecks its balance against current credits. A full credit can settle the invoice. If a credit was voided or deleted while the push was pending, the invoice can reappear under **Unpaid**.
 
 **Paid is not a settlement date.** MGR shows no payment or settlement date for an invoice in QuickBooks. An invoice paid in full by payments recorded in MGR is marked paid on the day its last payment was received. A partly paid invoice remains due until the balance reaches zero.
+
+**After you return to an earlier QuickBooks company.** Each invoice and credit memo you had sent there reads **Not pushed to QuickBooks** again. Push it as usual. MGR first looks for the copy already in that company and links to it instead of sending another, and the next sync reads its payments again. If that copy was deleted, MGR sends the document once. If it was edited, MGR sends nothing and names the conflict, as above.
+
+**Check your choices before you confirm that push.** Open the copy in QuickBooks. Map the customer and items to the same QuickBooks records, and choose the same sales tax rate and payment options. MGR saves these choices when the push starts, and they are final: **Retry exact push** sends the same request, and MGR cannot change or cancel it. If a choice was wrong, MGR sends nothing and names the conflict. You can then change the copy in QuickBooks to match what MGR saved, or delete the copy, and retry. If the copy is right as it is, for example because the customer already paid it, leave the push pending. The copy stays as it is.
+
+An invoice or credit memo sent before MGR used one **Beer Sales** item for all beer also conflicts when its copy in QuickBooks lists beer under other items.
 
 Switching QuickBooks companies clears the previous balance and cash breakdown. If QuickBooks had reported a zero balance with some cash received, the register shows **Paid** and leaves the balance blank. Check the previous company to see how much was cash and how much was credit.
 
@@ -1154,6 +1168,8 @@ At a brewery connected to QuickBooks, **Record payment** warns that the invoice 
 
 A credit memo follows the invoice it credits. Until every payment on that invoice is voided, a new push of the credit memo is refused with "payments for the credited sale are recorded in MGR, so this credit is not sent to QuickBooks". For Admin and Sales, if the credit memo isn't in QuickBooks and has no pending push, its page offers no push, lists no mappings, and says **Payments recorded in MGR for the credited sale · not sent to QuickBooks**. A push of the credit memo that is still pending can be retried.
 
+The same applies when that invoice was written off in MGR, or voided or deleted in QuickBooks: QuickBooks no longer bills the sale, so it must not credit it. The push is refused with "the credited sale was written off, voided or deleted, so this credit is not sent to QuickBooks", and the page says **The credited sale was written off, voided or deleted · not sent to QuickBooks**. The credit memo also leaves **Not sent to QuickBooks** and the count on Today. If its own push result is unknown, it stays in both and you can still retry it, because QuickBooks may already have it. If the invoice was deleted by mistake, re-push it first; its credit memo can then be sent.
+
 Some invoices with no QuickBooks number still cannot take a payment, and keep an unknown balance:
 
 - An invoice whose QuickBooks push never finished (**push result unknown**). Retry the push first. If the QuickBooks company or connection changed while that push was pending, the push can never finish, so the invoice can be neither pushed nor paid in MGR.
@@ -1225,21 +1241,21 @@ Admin and Warehouse can select **Add bin**, or **Edit** on a bin, to enter a **B
 
 **Remove**, in its own **Remove bin** section below **Save bin**, asks you to confirm first. A location's last bin, its [taproom bin](#taproom-bin), a bin that has ever recorded stock, and a bin a POS menu uses cannot be removed; rename them instead. Taps are not bins: manage them on the [Tap board](#tap-intervals).
 
-**Switch a menu to another bin.** Menu has no control to change a saved bin. Admin or Warehouse can use the [configure_pos_menu API](/docs/api/team#configure_pos_menu) with the same Square location, a new bin at the mapped MGR location and the current sales channel. This keeps the public address, price overrides and website publication choices.
+**Switch a menu to another bin.** Admin or Warehouse can open [Menu](#menu), choose the mapped Square location and a new **MGR bin**, then select **Save menu settings**. This keeps the public address, price overrides and website publication choices. Warehouse alone keeps the saved **Sales channel**; changing it requires Admin or both Warehouse and Pricing manager.
 
-Without API access, rename the bin if that solves the problem. Otherwise, an Admin can [retire and replace the Square mapping](#pos). This deletes the menu, including its price overrides, website publication choices and public address, so check the website instructions there first. After mapping the location again, open [Menu](#menu), choose the new **MGR bin** and the **Sales channel**, and select **Configure menu**. Restore the overrides and publication choices you need.
-
-After either switch, open [Menu](#menu), check prices and availability against the new bin's stock, and select **Publish changes**. Changing the bin in MGR alone does not update Square. You can now remove the old bin if it has never held stock and the location has another bin.
+Check prices and availability against the new bin's stock, then select **Publish changes**. Changing the bin in MGR alone does not update Square. You can now remove the old bin if it has never held stock and the location has another bin.
 
 ## Stock transfers [#transfers]
 
 **Transfers** move stock between two of the brewery's locations without an order or an invoice. Admin and Warehouse open **Work → Transfers** to create, receive or cancel transfers. Sales alone can follow a direct link to read the list or open a transfer, but has no Transfers entry on Work and cannot change stock.
 
+The list shows the date received, or the date created if the transfer has not been received. A single SKU appears by name. Other transfers show a line count. Open a transfer to see **Created** and, after receipt, **Received** in the brewery's time zone.
+
 ### Create a transfer
 
 1. Select **New transfer**. Choose the source and destination locations. With only one other location, choosing the source also selects the destination.
 2. Check **From bin** and **To bin**. Each says **Choose a location first** until you choose its location. The source starts on the bin holding the most of one SKU, the destination on its first bin. A location with no bins links to **Locations**; choose a location with a bin before continuing.
-3. Search for a SKU on each line and enter **Qty** above zero. With no SKUs, Admin gets **Add a SKU**, which opens Catalog; Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** A wholly blank spare line is ignored. Every other line must be complete. Missing entries appear beside **Create transfer**, and leaving the quantity field marks what to fix on the line.
+3. Search for a SKU on each line and enter **Qty** above zero. Under **Qty**, check how much of that SKU is on hand in **From bin**. A warning appears if the total across all lines for that SKU exceeds the bin's stock. You can still create the transfer before the beer is packaged. With no SKUs, Admin gets **Add a SKU**, which opens Catalog; Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** A wholly blank spare line is ignored. Every other line must be complete. Missing entries appear beside **Create transfer**, and leaving the quantity field marks what to fix on the line.
 4. Select **Create transfer**. There is no draft. The new transfer (numbered TRF-0001 upward) opens ready to receive. The form moves SKUs only; materials and empty kegs can move through the API.
 
 A saved **New transfer** link opens the dialog over the list. For Sales alone it opens only the list.
@@ -1577,7 +1593,7 @@ Select a customer or mismatch row to open that customer's keg balance. With no k
 4. Edit **Transfer qty** as needed. Only positive lines are included; with every quantity at 0, **Create replenishment order** stays unavailable and says it needs a transfer quantity above zero. Whole units are required unless an Admin [allows fractional quantities](#fractional-quantities), and creating the order refuses a fraction otherwise. A third decimal place keeps the button unavailable until you correct it.
 5. Select **Create replenishment order**. MGR creates it already confirmed, ready for warehouse picking. A **Replenishment order created** message confirms it, with **Open order** to go to the new order. The new order then shows under **On order** and comes off **Suggested**, so the next person to open the page is not offered the same beer again. You can still enter a quantity and create another order.
 
-Select a column heading to sort. Tables start sorted by SKU name; your browser remembers a different sort. Sorting by **Transfer qty** uses what you have entered, and each entered quantity stays with its SKU. Clearing a quantity leaves it blank rather than restoring the suggestion. Quantities are SKU units, so a case and a keg are not a volume comparison.
+Select a column heading to sort. On a phone, open **Sort suggestions**, **Sort standing allocations** or **Sort shortfalls** above the cards. Tables start sorted by SKU name; your browser remembers a different sort. Sorting by **Transfer qty** uses what you have entered, and each entered quantity stays with its SKU. Clearing a quantity leaves it blank rather than restoring the suggestion. Quantities are SKU units, so a case and a keg are not a volume comparison.
 
 **Set taproom par** and **Set standing allocation** sit beside **Location** once a taproom is selected. Each sheet names its **Taproom** and starts with no SKU chosen. With no SKUs yet, the **SKU** picker links to **Catalog**, and saving says it needs a SKU.
 
@@ -1598,7 +1614,7 @@ Selecting **Shortfall** in Finished goods opens this section filtered to that SK
 
 **Recipes** (More tab) lists each recipe by its title. A recipe linked to a brand is called by the brand everywhere MGR names it: the brand's name with its alias, as in *Tree Newt #7 · Pond Series #7*. The recipe's own name then becomes an optional description, shown muted under the title only when it says something the brand's name and alias do not. A recipe with no brand is called by its own name and says **No brand yet**. A recipe with nothing saved yet says **Not written yet**.
 
-Tap anywhere on a row to open the recipe. **Search recipes** finds recipes whose own name, or whose brand's name or alias, contains what you type. **No recipes match** means nothing does, and **Clear search** shows every recipe again. The newest recipe comes first, by the day it was **Added**. Select the **Recipe** or **Added** heading to sort by it, and again to reverse; the list remembers your last sort on this device. **Water profiles** under the list (captioned **Manage water profiles**) opens the one list a recipe picks both its source and its target water from.
+Tap anywhere on a row to open the recipe. **Search recipes** finds recipes whose own name, or whose brand's name or alias, contains what you type. **No recipes match** means nothing does, and **Clear search** shows every recipe again. The newest recipe comes first, by the day it was **Added**. Select **Recipe** or **Added** in the headings or under **Sort this list** on a phone. Select it again to reverse the order. The list remembers your last sort on this device. **Water profiles** under the list (captioned **Manage water profiles**) opens the one list a recipe picks both its source and its target water from.
 
 The recipe page is the brew sheet, and it is always editable: there is no separate edit page. Nothing is saved until you select **Save changes**. Each save keeps a frozen copy of the recipe underneath, so a batch's **Brew day** keeps the plan it was brewed from. The page shows, in order:
 
@@ -2562,7 +2578,7 @@ If the QuickBooks list cannot load, enter the exact QuickBooks ID for a customer
 
 Without a connection the page says **Connect QuickBooks before saving mappings.** An empty section reads **No customers yet**, or **Every customer is mapped** under **Unmapped**. A company already connected to another MGR brewery must be disconnected there first.
 
-**Disconnect.** Select **Disconnect**, then **Disconnect QuickBooks** in the dialog. Invoice push, payment links and payment status updates stop. QuickBooks sync tells you whether an invoice is paid, not when it was paid. Your invoices, QuickBooks IDs and mappings stay, and reconnecting the same company restores them. Connecting a different company clears the mappings and every invoice's QuickBooks link and payment status. If QuickBooks doesn't confirm the revoke, Accounting says so: remove MGR's access in QuickBooks, or reconnect.
+**Disconnect.** Select **Disconnect**, then **Disconnect QuickBooks** in the dialog. Invoice push, payment links and payment status updates stop. QuickBooks sync tells you whether an invoice is paid, not when it was paid. Your invoices, QuickBooks IDs and mappings stay, and reconnecting the same company restores them. Connecting a different company clears the mappings and every invoice's QuickBooks link and payment status. Returning to the earlier company does not bring them back by itself: see **Connection and recovery** below. If QuickBooks doesn't confirm the revoke, Accounting says so: remove MGR's access in QuickBooks, or reconnect.
 
 ### Connection and recovery
 
@@ -2577,6 +2593,8 @@ MGR checks the company with QuickBooks before it saves a connection. If that che
 Portal review calculates QuickBooks sales tax only with permission to estimate tax, the shipping-source address, and mappings for the customer, Beer Sales and any applicable deposit and fee items. If any of these or QuickBooks is unavailable, buyers see **Tax pending** and can still order; the later invoice remains authoritative. If MGR cannot read its own tax credentials, the review fails instead. Retry the saved review request after service recovers.
 
 An invoice with a one-way keg fee line is refused with "map the one-way keg fee item" until that item is set. Credit memos use positive credited quantities and amounts, including refunds through the deposit item and fee credits through the fee item.
+
+If you connected the wrong company and then return to the right one, map its customers and items again, then push each document that was already there. MGR links it to the existing copy instead of sending a second one. See [Invoices and credit memos](#invoices).
 
 If switching QuickBooks companies resets a rejected invoice or credit memo to pending, finish mapping the connected company and use the normal push. If the document still shows **Push failed**, fix the rejection and start a corrected attempt.
 
@@ -2732,20 +2750,18 @@ Navigation hides what your role cannot open. A bookmarked address to such a page
 
 ## Menu [#menu]
 
-**Menu** (More; Admin and Warehouse) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. To set it up:
+**Menu** (More) turns one mapped Square location into a menu of poured beers and packages. A pour appears only when its bin holds active packaged keg stock. Admin or Pricing manager can set and clear price overrides. Admin or Warehouse manages availability and publication. Configuring a menu with a sale channel requires Admin or both Warehouse and Pricing manager.
 
 1. Pick the mapped Square location.
-2. If it isn't configured yet, choose its **MGR bin** and **Sales channel**, then select **Configure menu**. **Publish changes** appears after that configuration is saved, and is unavailable while the menu has no pour or package rows.
+2. If it isn't configured yet, Admin or someone with both Warehouse and Pricing manager chooses its **MGR bin** and **Sales channel**, then selects **Configure menu**. To change a configured menu, choose a new bin or channel and select **Save menu settings**. Warehouse alone can change the bin but not the saved channel. **Publish changes** appears after configuration is saved, and is unavailable while the menu has no pour or package rows.
 3. Check each pour row. **Pours from** lists the kegs in that bin. **Availability** shows **In the selected bin** or **Off register · no selected-bin stock**. Off-register beers are collapsed under **N need attention** below the current items; open it to see each one and why.
-4. To price one pour differently at this location, open the item, type a **Price override**, and select **Save and publish**. It saves the override, then publishes that beer to Square; if the save fails, nothing is published. To remove a saved override, select **Reset to format price**, which empties the field, then **Save and publish**.
+4. To price one pour differently at this location, open the item and type a **Price override**. To remove an override, select **Reset to format price**. Pricing manager selects **Save override**, then asks Admin or Warehouse to publish to Square. Admin or someone with both roles can **Save and publish** in one step. If the save fails, nothing is published.
 5. On the same item, turn on **Publish on website** to show that row on the public taproom feed. See Website publication below.
-6. Select **Publish changes** to send the whole location menu to Square, or **Save and publish** on an item to send one beer.
+6. Select **Publish changes** to send the whole location menu to Square.
 
-Once saved, the **MGR bin** and **Sales channel** cannot be changed in Menu. Admin or Warehouse can update either in place through the [configure_pos_menu API](/docs/api/team#configure_pos_menu). Use the same Square location, a bin at the mapped MGR location and the sales channel you want. This keeps the public address, price overrides and website publication choices.
+**Save menu settings** keeps the menu's public address, price overrides and website publication choices. There is no need to retire the Square mapping to change the bin or sales channel.
 
-Without API access, an Admin has to retire the mapping, map the location again and select **Configure menu** with the correct bin and sales channel. That deletes the menu, its settings and its public address immediately, so read the [Square location instructions](#pos) first.
-
-After either correction, check prices and stock, then select **Publish changes**. The register keeps the previous prices and availability until you publish.
+After changing settings, check prices and stock, then select **Publish changes**. The register keeps the previous prices and availability until you publish.
 
 **Packages** lists the smaller packages that active case SKUs sell as: a case of six four-packs is listed as its four-pack. Each row shows the package’s price on the menu’s sales channel and how many the menu’s bin holds. **Publish changes** sends the packages that have a price and stock. The rest are collapsed under a count, such as **3 without a price or stock**. Set a missing price in [Price groups](#pricing); a package has no price override or website setting here.
 
@@ -2785,7 +2801,7 @@ The public menu shows only published rows in stock. Customers see the location, 
 
 ### Publish and recover a Square menu
 
-Admin and Warehouse can choose **Publish changes** for the selected location's whole menu or **Save and publish** on a pour for that beer and all its serving sizes. Wait for the whole menu to finish before publishing one of its beers separately. Check the result and the attempt number before trying again.
+Admin or Warehouse can choose **Publish changes** for the selected location's whole menu. **Save and publish** on a pour requires Admin or both Warehouse and Pricing manager; it publishes that beer and all its serving sizes. Wait for the whole menu to finish before publishing one of its beers separately. Check the result and the attempt number before trying again.
 
 | What you see | What to do |
 | --- | --- |
@@ -2861,7 +2877,7 @@ Team, tap history and QuickBooks sync status show the account email beside any e
 
 **Personal reminders.** Every staff member can open **Me → Chat** to choose reminders, before linking Slack and after unlinking. An Admin then selects **My notification preferences**. Each reason has its own switch, which saves immediately: **Order submitted**, **Pick due**, **Restock due**, **Next delivery stop**, **Fermentation reading overdue** and **Invoice question**. Slack's **Preferences** dialog and the title of each reminder use the same names. For each reason, you can select one of your existing verified, active personal destinations; leaving the default keeps the existing delivery behavior.
 
-**Personal quiet hours.** Every staff member sees the brewery quiet hours, or **Off** when none are set. Admin, Sales, Warehouse, and Brewer can also set their own and snooze eligible reminders; Taproom cannot.
+**Personal quiet hours.** Every staff member sees the brewery quiet hours, or **Off** when none are set. Admin, Sales, Warehouse, and Brewer can also set their own and snooze eligible reminders. Pricing manager and Taproom cannot unless they also hold one of those roles.
 
 1. Enter both a start and an end. The end must differ from the start; an overnight window such as 22:00–06:00 is valid.
 2. Choose **My timezone**: type part of a name, then select the matching zone. It uses the same names as Brewery details.

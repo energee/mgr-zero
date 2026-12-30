@@ -144,6 +144,7 @@ describe("derived POS menus", () => {
     const brewery = await makeBrewery();
     const adminCtx = await makeStaffCtx(brewery.id, "admin");
     const warehouseCtx = await makeStaffCtx(brewery.id, "warehouse");
+    const pricingCtx = await makeStaffCtx(brewery.id, "pricing_manager");
     const first = await seedLocation(brewery.id, { name: "Taproom" });
     const second = await seedLocation(brewery.id, { name: "Beer garden" });
     await connectedLocation(brewery.id, "L1", first.id);
@@ -159,10 +160,10 @@ describe("derived POS menus", () => {
     for (const location of [first, second]) {
       await runCommand("record_movement", { skuId: keg.skuId, locationId: location.id, binId: location.binId, qty: 1, type: "opening_balance" }, adminCtx, execution());
     }
-    await runCommand("configure_pos_menu", { posLocationId: "L1", binId: first.binId, saleChannelId: channel }, warehouseCtx, execution());
-    await runCommand("configure_pos_menu", { posLocationId: "L2", binId: second.binId, saleChannelId: channel }, warehouseCtx, execution());
+    await runCommand("configure_pos_menu", { posLocationId: "L1", binId: first.binId, saleChannelId: channel }, adminCtx, execution());
+    await runCommand("configure_pos_menu", { posLocationId: "L2", binId: second.binId, saleChannelId: channel }, adminCtx, execution());
 
-    await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: 650 }, warehouseCtx, execution());
+    await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: 650 }, pricingCtx, execution());
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
       .toMatchObject({ formatPriceCents: 700, priceCents: 650, priceSource: "override", priceOverrideCents: 650 });
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L2", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
@@ -174,9 +175,96 @@ describe("derived POS menus", () => {
     await runCommand("set_pos_website_publication", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, published: true }, warehouseCtx, execution());
     await priceSku(brewery.id, { saleChannelId: channel, brandId: keg.brandId, formatId: pintId, cents: 700 });
 
-    await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: null }, warehouseCtx, execution());
+    await runCommand("set_pos_price_override", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId, unitPriceCents: null }, pricingCtx, execution());
     expect((await runCommand("get_pos_menu_item", { posLocationId: "L1", formatId: pintId, brandId: keg.brandId }, warehouseCtx) as unknown))
       .toMatchObject({ formatPriceCents: 700, priceCents: 700, priceSource: "format", priceOverrideCents: null });
+  });
+
+  it("separates Square prices from availability and protects channel changes at the RPC boundary", async () => {
+    const brewery = await makeBrewery();
+    const adminCtx = await makeStaffCtx(brewery.id, "admin");
+    const warehouse = await makeStaffCtx(brewery.id, "warehouse");
+    const pricing = await makeStaffCtx(brewery.id, "pricing_manager");
+    const combined = await makeStaffCtx(brewery.id, ["warehouse", "pricing_manager"]);
+    const location = await seedLocation(brewery.id, { name: "Taproom" });
+    await connectedLocation(brewery.id, "L1", location.id);
+    const channel = await channelId(brewery.id, "Taproom");
+    const alternate = await channelId(brewery.id, "Wholesale");
+    const keg = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const formatId = await pouredFormat(brewery.id, keg.brandId);
+    await priceSku(brewery.id, { saleChannelId: channel, brandId: keg.brandId, formatId, cents: 700 });
+    await runCommand("record_movement", {
+      skuId: keg.skuId, locationId: location.id, binId: location.binId, qty: 1, type: "opening_balance",
+    }, adminCtx, execution());
+
+    const config = { posLocationId: "L1", binId: location.binId, saleChannelId: channel };
+    const configureRpc = (ctx: typeof warehouse, saleChannelId: string, binId = location.binId) =>
+      ctx.db.rpc("configure_pos_menu", {
+        p_brewery: brewery.id, p_external_location: "L1", p_bin: binId,
+        p_sale_channel: saleChannelId, p_request_id: crypto.randomUUID(),
+      });
+    // Choosing even the first channel is pricing management.
+    expect((await configureRpc(warehouse, channel)).error?.code).toBe("42501");
+    await expect(runCommand("configure_pos_menu", config, pricing, execution())).rejects.toMatchObject({ status: 403 });
+    expect((await configureRpc(pricing, channel)).error?.code).toBe("42501");
+    await expect(runCommand("configure_pos_menu", config, combined, execution())).resolves.toMatchObject({ configured: true });
+
+    const override = { posLocationId: "L1", formatId, brandId: keg.brandId, unitPriceCents: 625 };
+    await expect(runCommand("set_pos_price_override", override, warehouse, execution())).rejects.toMatchObject({ status: 403 });
+    expect((await warehouse.db.rpc("set_pos_price_override", {
+      p_brewery: brewery.id, p_external_location: "L1", p_format: formatId, p_brand: keg.brandId,
+      p_unit_price_cents: 625, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
+    await runCommand("set_pos_price_override", override, pricing, execution());
+    await expect(runCommand("get_square_connected", {}, pricing)).resolves.toEqual({ connected: true });
+    await expect(runCommand("list_pos_locations", {}, pricing)).resolves.toContainEqual(expect.objectContaining({
+      externalLocationId: "L1", mgrLocationId: location.id,
+    }));
+    await expect(runCommand("get_pos_menu", { posLocationId: "L1" }, pricing)).resolves.toMatchObject({
+      items: [expect.objectContaining({ priceCents: 625 })],
+    });
+    await expect(runCommand("get_pos_menu_item", { posLocationId: "L1", formatId, brandId: keg.brandId }, pricing))
+      .resolves.toMatchObject({ formatPriceCents: 700, priceCents: 625 });
+
+    // Menu projections do not grant integration, publication, or raw stock access.
+    for (const table of ["pos_connections", "pos_menus", "pos_menu_lines", "inventory_movements"] as const) {
+      const result = await pricing.db.from(table).select("*").eq("brewery_id", brewery.id);
+      expect(result.error).toBeNull();
+      expect(result.data).toEqual([]);
+    }
+    const website = { posLocationId: "L1", formatId, brandId: keg.brandId, published: true };
+    await expect(runCommand("set_pos_website_publication", website, pricing, execution())).rejects.toMatchObject({ status: 403 });
+    expect((await pricing.db.rpc("set_pos_website_publication", {
+      p_brewery: brewery.id, p_external_location: "L1", p_format: formatId, p_brand: keg.brandId,
+      p_published: true, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
+    await runCommand("set_pos_website_publication", website, warehouse, execution());
+
+    // Warehouse still manages the stock source, but cannot select a cheaper channel.
+    const bins = await admin.from("bins").select("id").eq("location_id", location.id).neq("id", location.binId);
+    expect(bins.error).toBeNull();
+    const binId = bins.data![0].id;
+    expect((await configureRpc(warehouse, channel, binId)).error).toBeNull();
+    expect((await configureRpc(warehouse, alternate, binId)).error?.code).toBe("42501");
+    await expect(runCommand("get_pos_menu", { posLocationId: "L1" }, pricing)).resolves.toMatchObject({
+      bin: { id: binId }, channel: { id: channel },
+    });
+    await runCommand("configure_pos_menu", { ...config, saleChannelId: alternate }, combined, execution());
+    await expect(runCommand("get_pos_menu", { posLocationId: "L1" }, pricing)).resolves.toMatchObject({ channel: { id: alternate } });
+    await runCommand("set_pos_price_override", { ...override, unitPriceCents: null }, combined, execution());
+    expect((await admin.from("pos_menu_lines").select("price_override_cents,website_published_at").eq("brewery_id", brewery.id)).data)
+      .toEqual([{ price_override_cents: null, website_published_at: expect.any(String) }]);
+
+    const foreign = await makeBrewery();
+    const foreignLocation = await seedLocation(foreign.id);
+    await connectedLocation(foreign.id, "FOREIGN", foreignLocation.id);
+    expect((await pricing.db.rpc("get_square_connected", { p_brewery: foreign.id })).error?.code).toBe("42501");
+    expect((await pricing.db.rpc("get_pos_menu", { p_brewery: foreign.id, p_external_location: "L1" })).error?.code).toBe("42501");
+    expect((await pricing.db.from("pos_locations").select("*").eq("brewery_id", foreign.id)).data).toEqual([]);
+    expect((await pricing.db.rpc("set_pos_price_override", {
+      p_brewery: foreign.id, p_external_location: "L1", p_format: formatId, p_brand: keg.brandId,
+      p_unit_price_cents: 100, p_request_id: crypto.randomUUID(),
+    })).error?.code).toBe("42501");
   });
 
   it("keeps one beer's override and website publish on that beer when two beers share a pour", async () => {
@@ -226,7 +314,7 @@ describe("derived POS menus", () => {
     }));
     expect((await admin.from("formats").insert(rows)).error).toBeNull();
     await runCommand("record_movement", { skuId: keg.skuId, locationId: location.id, binId: location.binId, qty: 1, type: "opening_balance" }, adminCtx, execution());
-    await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, warehouseCtx, execution());
+    await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, adminCtx, execution());
     expect((await runCommand("get_pos_menu", { posLocationId: "L1" }, warehouseCtx) as Required<NonNullable<import("@/lib/mgr/pos-view").PosMenuSnapshot>>).items).toHaveLength(1001);
 
     expect((await admin.from("pos_catalog_variations").insert([
