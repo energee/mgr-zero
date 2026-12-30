@@ -75,6 +75,8 @@ a customer. Acquired, retired and found never carry one. Lost may name a custome
 balance. Kegs moving between bins or locations go through the transfer and movement commands, and a keg deposit
 refund is its own credit memo.
 
+To clear a pool's per-keg deposit, send `depositCents: 0` to `update_keg_pool`. Leaving `depositCents` out keeps the deposit the pool has.
+
 `get_keg_fleet` keeps empty bin balances visible and omits customers with zero kegs out. `shortages` lists each
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts
 Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count

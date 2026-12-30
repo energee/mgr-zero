@@ -161,9 +161,9 @@ sign-in, or with an access token in `Authorization: Bearer`, as in the
 
 The `breweryId` then decides which brewery the caller acts in, and the caller
 must be a member of it. A member is either staff (`brewery_users`, with one or
-more of the roles `admin`, `sales`, `warehouse`, `brewer` or `taproom`) or a
-portal user (`customer_users`, linked to one of the brewery's customers, with
-role `customer`).
+more of the roles `admin`, `sales`, `warehouse`, `brewer`, `taproom` or
+`pricing_manager`) or a portal user (`customer_users`, linked to one of the
+brewery's customers, with role `customer`).
 
 The pre-tenant operations need authentication but no membership. Their blank
 role cells below mean roles do not apply, not that access is anonymous. A
@@ -175,15 +175,18 @@ The endpoint refuses a member whose roles include none of the operation's roles
 with `403 permission_denied`, before the handler runs. A member holding several
 roles gets every permission any of them allows.
 
-Below that, Postgres row-level security scopes every query to the caller's
+Below that, the database scopes every query to the caller's
 brewery and limits what each role reads:
 
 - Customers, orders, invoices, shipments, deliveries, routes, transfers, lots,
   sale channels, prices, compliance filings and POS sales admit only the roles
   of the operations that read them.
-- Other records admit admin, sales, warehouse and brewer.
+- Other records admit admin, sales, warehouse and brewer. Price groups, styles,
+  sale channels and price-group barcodes also admit pricing_manager.
 - A member whose only role is taproom reads the catalog and, beyond it, only
-  records of taproom locations.
+  records of taproom locations. For those locations, `get_beer_overview` also
+  gives each SKU's on-hand stock, par and beer on order at each taproom, with no
+  order or transfer details.
 - A portal user reads only their own customer's records.
 
 A row that this filters out looks like one that does not exist: an empty list,

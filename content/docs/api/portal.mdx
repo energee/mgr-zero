@@ -15,6 +15,16 @@ Portal orders are wholesale orders shipped from the brewery's warehouse, with th
 same lifecycle as [staff orders](/docs/api/orders). A portal user drafts, updates and
 submits. The brewery confirms, picks and ships.
 
+A portal user can discard a saved draft of their customer's account with
+`portal_discard_draft`. The order becomes `cancelled`, stays in order history, and
+sends no email. Only a draft can be discarded. A placed order is refused with
+`400 bad_request`. The message names its status: `order is submitted`,
+`order is confirmed`, `order is picked` or `order is shipped`. An order that is already
+cancelled is refused with `order is cancelled`. An order that is not on the
+caller's customer account, or not in the caller's brewery, returns `400 bad_request`
+with `order not found`. To retry, send the same `requestId`, as in
+[Idempotency & retries](/docs/api#idempotency).
+
 `get_portal_account` returns `fulfillmentSource: null` if the brewery has not
 selected a shipping location or the selected location is no longer a warehouse.
 Do not offer a new save or submission until the brewery selects a valid source.
