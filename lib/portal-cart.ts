@@ -124,7 +124,8 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
  *    draft as it was saved: once it is saved again, edits made on the old one
  *    are not put over the newer draft.
  *  - Once its first order is sent, the beer of its later ship dates that is not
- *    ordered yet (#2871). `leftSince` is when that began. */
+ *    ordered yet (#2871). `leftSince` is when that began. With nothing left it
+ *    stays, without lines, so that every tab can tell the draft was placed. */
 export const WORKING_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 type CartScope = PortalScope & { draft?: { id: string; version?: string } };
 export const workingCartKey = (s: CartScope) => ["mgr-portal-cart", s.actorId, s.customerId, s.breweryId, ...(s.draft ? [s.draft.id] : [])].join(":");
@@ -184,17 +185,16 @@ function readCart(storage: CartStorage, key: string) {
   try { return storage().getItem(key); }
   catch { return undefined; } // Storage blocked: keep this tab in memory.
 }
-/** Whether a cart still holds a quantity, or one the buyer has yet to correct. */
-const holdsBeer = (quantities: string[]) => quantities.some(raw => Number(raw) !== 0);
+/** Whether a line holds a quantity, or one the buyer has yet to correct. */
+const holdsBeer = (qty: string) => Number(qty) !== 0;
 
 /** One mounted cart owns only the exact snapshot it opened or last wrote.
  * Compare the bytes, not just savedAt: two edits can share a millisecond. */
 export function openWorkingCart(storage: CartStorage, scope: CartScope, items: WorkingItem[], shipTos: WorkingShipTo[], now: number, retryId?: string) {
   const key = workingCartKey(scope);
   const { raw, saved, working } = readSavedCart(storage, scope, items, shipTos, now);
-  // After reload a pending request owns only the cart it was sent with, not a newer one. A draft's cart is always kept
-  // with its request, so when it is gone another tab got the answer. A new cart is gone when the request held all of it.
-  const replaced = retryId && (scope.draft ? raw !== undefined : raw != null) && saved?.stagedBy !== retryId;
+  // After reload a pending request owns only the cart it was sent with, not a newer one.
+  const replaced = retryId && raw != null && saved?.stagedBy !== retryId;
   let leftSince = saved?.leftSince;
   let snapshot = raw;
   let unsaved = false;
@@ -223,19 +223,25 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
   function clear() {
     if (snapshot !== undefined && clearWorkingCart(storage, scope) === null) snapshot = null;
   }
-  /** Keeps the cart as it now is. The rest of a split draft is not kept once it is empty, or it would hide the buyer's own cart. */
+  /** Keeps the cart as it now is. The rest of a split draft keeps only the lines with beer. */
   function save(cart: KeptCart) {
-    if (leftSince && !holdsBeer(cart.lines.map(line => line.qty))) clear();
-    else write(cart);
+    write(leftSince ? { ...cart, lines: cart.lines.filter(line => holdsBeer(line.qty)) } : cart);
   }
   return {
     key, draft: scope.draft, working, current, change, save,
-    /** The opened cart is what an already placed draft has left to order. */
-    left: leftSince !== undefined,
+    /** The cart is what an already placed draft has left to order. */
+    get left() { return leftSince !== undefined; },
     /** A split draft's order that another tab sent and that has no answer yet: this tab may only repeat it. A tab that sent
      *  its own (`retryId`) already holds it. */
     pending: retryId ? undefined : saved?.pending,
     get unsaved() { return unsaved || waiting > 0; },
+    /** Whether another tab got the answer to this later order of a split draft. Until then every tab only repeats it, so a
+     *  rest that no longer waits for it is proof. A missing rest is not: it expires, and full storage keeps none. */
+    answered(request: PortalAttempt) {
+      if (!scope.draft || !("quoteId" in request.input) || request.input.orderId) return false;
+      const stored = decodeWorkingCart(readCart(storage, key), Date.now());
+      return stored !== null && stored.stagedBy !== request.requestId;
+    },
     /** Just before a request is sent: keeps only what it does not order, so no beer is lost and none that may be ordered is offered again. */
     stage(request: PortalAttempt, cart: KeptCart) {
       const rest = unsentCart(cart, request);
@@ -249,8 +255,9 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
       // Storage is full: the older copy still offers the beer now being ordered.
       if (unsaved) clear();
     },
-    /** A draft's request went through: only `rest` is left of its cart. */
-    settle(rest: KeptCart) {
+    /** A draft's request went through. Saving leaves it a draft that holds these edits; an order leaves `rest` of its cart. */
+    settle(request: PortalAttempt, rest: KeptCart) {
+      if (request.command === "portal_update_draft_order") return clear();
       leftSince ??= Date.now();
       save(rest);
     },
@@ -272,9 +279,14 @@ function draftsLeft(browser: BrowserStorage, scope: PortalScope, now: number) {
     return keys.flatMap(key => {
       const saved = decodeWorkingCart(store.getItem(key), now);
       if (!saved) store.removeItem(key);
-      return saved?.leftSince ? [{ draft: { id: key.slice(prefix.length), version: saved.draftVersion }, since: saved.leftSince }] : [];
+      return saved?.leftSince && (saved.pending || saved.lines.length) ? [{ draft: { id: key.slice(prefix.length), version: saved.draftVersion }, since: saved.leftSince }] : [];
     }).sort((a, b) => a.since - b.since).map(({ draft }) => draft);
   } catch { return []; }
+}
+
+/** Whether this draft has beer left to order in this browser. */
+export function draftIsLeft(browser: BrowserStorage, scope: PortalScope, draftId: string) {
+  return draftsLeft(browser, scope, Date.now()).some(draft => draft.id === draftId);
 }
 
 /** Before #2871 one tab kept the rest of its last split order in tab storage. Moves it to the browser, where Order now looks for it.
@@ -290,22 +302,27 @@ function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: PortalScope
 }
 
 /** The kept cart a page opens. In turn: the one its unanswered request came from, the opened draft's, the oldest unsent rest
- *  of a split draft, the buyer's new cart. `gone` names the beer of rests that nothing can be ordered from now; they stay
- *  kept, in case that beer is sold again. */
+ *  of a split draft, the buyer's new cart. A page that is done with its draft (`draftDone`) opens only what is left of it,
+ *  as does one whose draft was placed since. `gone` names the beer of rests that nothing can be ordered from now; they
+ *  stay kept, in case that beer is sold again. */
 export function openPortalCart(
   { tab, browser }: { tab: CartStorage; browser: BrowserStorage }, scope: PortalScope,
-  { attempt, draft }: { attempt: PortalAttempt | null; draft?: { id: string; version: string } },
+  { attempt, draft, draftDone = false }: { attempt: PortalAttempt | null; draft?: { id: string; version: string }; draftDone?: boolean },
   items: WorkingItem[], shipTos: WorkingShipTo[], now = Date.now(),
 ) {
   const open = (from?: CartScope["draft"]) => openWorkingCart(browser, { ...scope, draft: from }, items, shipTos, now, attempt?.requestId);
   // An attempt an earlier version stored does not say which cart it came from, so none is touched.
   if (attempt) return { cart: attempt.cart ? open(attempt.cart.draft) : null, gone: [] };
-  if (draft) return { cart: open(draft), gone: [] };
+  const orderable = (cart: ReturnType<typeof open>) => cart.pending || Object.values(cart.working?.qty ?? {}).some(holdsBeer);
+  if (draft) {
+    const cart = open(draft);
+    if (cart.left ? orderable(cart) : !draftDone) return { cart, gone: [] };
+  }
   adoptTabCart(tab, browser, scope);
   const gone: string[] = [];
   for (const from of draftsLeft(browser, scope, now)) {
     const cart = open(from);
-    if (cart.pending || holdsBeer(Object.values(cart.working?.qty ?? {}))) return { cart, gone };
+    if (orderable(cart)) return { cart, gone };
     gone.push(...cart.working?.removed ?? []);
   }
   return { cart: open(), gone };

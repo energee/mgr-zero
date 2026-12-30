@@ -174,6 +174,12 @@ describe("the unsent rest of split drafts (#2871)", () => {
     expect(orderNow(() => store)).toMatchObject({ po: "B", qty: { "sku-lager": "2" }, gone: [] });
   });
 
+  it("passes over one whose beer was taken out, without naming beer that is no longer sold", () => {
+    const store = kept();
+    openPortalCart({ tab: browser, browser: () => store }, scope, { attempt: null }, items, shipTos, NOW).cart!.save(keepCart(cart("B", { "sku-lager": "0" }), items));
+    expect(orderNow(() => store, { catalog: [items[0]] })).toMatchObject({ po: "A", gone: [] });
+  });
+
   it("names beer whose release has closed", () => {
     const store = browser();
     saveWorkingCart(() => store, { ...scope, draft: draftA }, { ...cart("A", { "sku-ipa": "3" }), offers: { "sku-ipa": "release-1" }, leftSince: NOW }, items, NOW);

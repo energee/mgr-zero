@@ -16,7 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
+import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, draftIsLeft, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
  *  the package facts and pallet fit feed the summary's Pallet fit. */
@@ -53,30 +53,35 @@ const intoView = (node: HTMLDivElement | null) => { node?.scrollIntoView({ block
 export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   // Loading another tab's cart remounts this one. A digest link or a reorder fills the first mount only, or it would be added again.
-  const [revision, setRevision] = useState(0);
-  // Only the server knows whether a draft was saved again or ordered since, so its page loads anew.
-  const reload = () => { if (props.initial) location.reload(); else setRevision(n => n + 1); };
-  return hydrated ? <ReadyCart key={revision} {...props} autoSuggest={revision === 0 && props.autoSuggest} reorder={revision === 0 ? props.reorder : undefined} reload={reload} /> : E.info("Loading order recovery…");
+  const [{ revision, draftDone }, setMount] = useState({ revision: 0, draftDone: false });
+  /** Shows the kept cart as it is now. While the page shows its draft (`draftDone` is false), only the server knows whether
+   *  that was saved or placed since, so the page loads anew. Beer left of it opens here: the server would show the order. */
+  const reload = (draftDone: boolean) => {
+    if (props.initial && !draftDone && !draftIsLeft(storages.browser, props.scope, props.initial.draftId)) location.reload();
+    else setMount(mount => ({ revision: mount.revision + 1, draftDone }));
+  };
+  return hydrated ? <ReadyCart key={revision} {...props} autoSuggest={revision === 0 && props.autoSuggest} reorder={revision === 0 ? props.reorder : undefined} draftDone={draftDone} reload={reload} /> : E.info("Loading order recovery…");
 }
 /** The names in either list, each once. */
 const either = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
 /** One order of a split cart, quoted for Review. */
 type QuotedOrder = { shipsFrom: string; requestedShipDate: string | null; lines: { skuId: string; qty: number; releaseId?: string }[]; quote: PortalQuote };
 
-function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false, reload }: CartProps & { reload: () => void }) {
+function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false, draftDone, reload }: CartProps & { draftDone: boolean; reload: (draftDone: boolean) => void }) {
   const router = useRouter();
   const [recovery] = useState(() => {
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
     catch { return { attempt: null, error: "Order recovery could not be read. Check existing orders or contact the brewery before starting another order." }; }
   });
   const [{ cart: shared, gone }] = useState(() => openPortalCart(storages, scope,
-    { attempt: recovery.attempt, draft: initial && { id: initial.draftId, version: initial.version } }, items, shipTos));
+    { attempt: recovery.attempt, draft: initial && { id: initial.draftId, version: initial.version }, draftDone }, items, shipTos));
   // An unanswered request shows its own lines; what was not sent with it waits in the kept cart.
   const [recovered] = useState(recovery.attempt ?? shared?.pending ?? null);
   const working = recovered ? null : shared?.working;
-  // The unsent rest of a split draft. Its draft is an order now, even on a page that was opened before that.
-  const rest = !recovered && shared?.left;
-  const draft = rest ? undefined : initial;
+  // The page shows the unsent rest of a split draft: it opened one, or placed the draft's first order itself.
+  const [rest, setRest] = useState(!recovered && shared?.left);
+  // A page can still have a draft that is an order now. It then opens what is left, or another cart.
+  const draft = recovered || (shared?.draft && !rest) ? initial : undefined;
   const [attempt, setAttempt] = useState<PortalAttempt | null>(recovered);
   const [draftId, setDraftId] = useState<string | null>(() => {
     if (recovered) return "orderId" in recovered.input ? recovered.input.orderId ?? null : null;
@@ -160,7 +165,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     const refresh = () => {
       if (shared.current()) return;
       if (shared.unsaved) showConflict();
-      else reload();
+      else reload(!draftId);
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === shared.key) refresh();
@@ -236,8 +241,9 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     let leaving = false;
     const queue: (QuotedOrder | null)[] = !attempt && purpose === "submit" ? quotes! : [null];
     try {
-      // Another tab got this order's answer. Sent again, it could order beer that was changed or placed there since.
-      if (attempt?.cart?.draft && !shared!.current()) {
+      // Another tab got the answer. The server keeps nothing of an order it refused, so sent again it could still be
+      // accepted, beside what that tab ordered since.
+      if (attempt && shared?.answered(attempt)) {
         sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
         return showConflict();
       }
@@ -278,7 +284,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         // The cart on screen is left alone until the run ends: changing it here would re-save lines already ordered.
         left = rest;
         // Each later order is staged over the one before it, so only the last answer is kept here.
-        if (shared?.draft && index === queue.length - 1) await shared.change(() => shared.settle(rest), () => { if (rest.lines.length) showConflict(); });
+        if (shared?.draft && index === queue.length - 1) await shared.change(() => shared.settle(request, rest), () => { if (rest.lines.length) showConflict(); });
         setAttempt(null); active = null; placed += 1;
         // The draft is now that order; any later groups are a new cart.
         if (order && draftId && index === 0) setDraftId(null);
@@ -294,7 +300,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         // Until that page opens, a change here must not keep the ordered beer again: the buyer's own cart starts
         // empty, and a draft's cart stays locked.
         if (initial || shared?.draft) leaving = true;
-        else reload();
+        else reload(!draftId);
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
       }
     } catch (err) {
@@ -323,7 +329,10 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       // The placed orders have left the cart, so their quotes no longer match it.
       if (placed) { setReview(false); setQuotes(null); }
       setError(placed ? `${plural(placed, "order")} placed; the rest of the cart was not. ${message}` : message);
-    } finally { if (!leaving) { inFlight.current = false; setBusy(false); } }
+    } finally {
+      setRest(!leaving && shared?.left);
+      if (!leaving) { inFlight.current = false; setBusy(false); }
+    }
   }
   async function openReview() {
     if (disabled || !lines) return;
@@ -348,7 +357,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {fields.poNumber && E.fld("PO number", fields.poNumber)}
         {fields.note && E.fld("Note", fields.note)}
       </div>}
-      <Button type="button" onClick={reload}>Load latest cart</Button>
+      <Button type="button" onClick={() => reload(!draftId)}>Load latest cart</Button>
     </div>}
     {attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
@@ -382,7 +391,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     : reviews?.[0].model.placeVerb ?? "";
   const placingLabel = splitTotals ? "Placing orders…" : "Placing order…";
   return <>
-    <ShopView model={shopModel} section={section} sharedCart={!attempt && !draftId} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
+    <ShopView model={shopModel} section={section} sharedCart={!attempt && !shared?.draft} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
       brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),
@@ -403,7 +412,9 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       messages={<>
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* Without this the buyer's own cart seems lost. */}
-        {rest && E.polite("This beer is left from an earlier order that was not fully sent. Your own cart opens once you place it or set it to 0.")}
+        {rest && !attempt && (lines?.length === 0
+          ? <>{E.polite("This cart was left from an earlier order and is empty now. Beer you add here stays out of your own cart.")}<Button type="button" onClick={() => reload(!draftId)}>Open your cart</Button></>
+          : E.polite("This cart is left from an earlier order that was not fully sent. To open your own cart, place it or set its quantities to 0."))}
         {/* After a reorder this may be the only sign that beer was left out, so it is scrolled to. */}
         {dropped.removed.length || opening.reordered?.skipped.length ? <div ref={opening.reordered && intoView} className="flex scroll-mb-24 flex-col gap-3">
           {/* A cart that kept nothing has no remaining quantities to review. */}

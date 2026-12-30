@@ -38,7 +38,7 @@ vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof C
 import { Cart } from "@/app/(portal)/portal/cart";
 import { ForgetDiscardedDraft } from "@/app/(portal)/portal/orders/[id]/forget-discarded-draft";
 import { CommandResponseError } from "@/lib/commands/client";
-import { keepCart, openWorkingCart, portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, saveWorkingCart as keepWorkingCart, workingCartKey, type PortalFields } from "@/lib/portal-cart";
+import { keepCart, openWorkingCart, portalAttemptKey, reconcilePortalOrder, restorePortalAttempt, saveWorkingCart as keepWorkingCart, workingCartKey, WORKING_CART_TTL_MS, type PortalFields } from "@/lib/portal-cart";
 import type { ShopView } from "@/components/mgr/views/shop";
 
 const scope = { actorId: "00000000-0000-4000-8000-000000000001", customerId: "00000000-0000-4000-8000-000000000002", breweryId: "00000000-0000-4000-8000-000000000003" };
@@ -122,7 +122,10 @@ function quote(input: { lines: { skuId: string; qty: number }[] }) {
 
 function working() { return restoreWorkingCart(() => local, scope, items, shipTos, Date.now()); }
 /** What a split draft that was placed has left to order, or null. Its unsaved edits, from before that, do not count. */
-function rest(id = orderId, catalog: Parameters<typeof openWorkingCart>[2] = items) { return restoreWorkingCart(() => local, { ...scope, draft: { id } }, catalog, shipTos, Date.now()); }
+function rest(id = orderId, catalog: Parameters<typeof openWorkingCart>[2] = items) {
+  const kept = restoreWorkingCart(() => local, { ...scope, draft: { id } }, catalog, shipTos, Date.now());
+  return kept && Object.keys(kept.qty).length ? kept : null;
+}
 const earlierId = "00000000-0000-4000-8000-000000000013";
 /** Left by a split draft placed earlier. */
 function keepEarlier(cart: Parameters<typeof keepCart>[0], catalog: Parameters<typeof keepCart>[1] = items) {
@@ -1216,9 +1219,30 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
   }
   const settled = (input = props) => vi.waitFor(() => expect(render(input).shop.props.preparing).toBe(false));
   const sentOrders = () => transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote");
+  const restKey = workingCartKey({ ...scope, draft: { id: orderId } });
+  /** What `turnTo` needs to go back to the tab that is open now, which hears of storage changes from here on. */
+  function thisTab() {
+    const tab = { session, hooks: hooks.values, window: new EventTarget() };
+    vi.stubGlobal("window", tab.window);
+    return tab;
+  }
+  function turnTo(tab: ReturnType<typeof thisTab>) {
+    session = tab.session; hooks.values = tab.hooks; hooks.effects = [];
+    vi.stubGlobal("sessionStorage", session); vi.stubGlobal("window", tab.window);
+  }
+  /** The browser tells a tab that another one changed the unsent rest. */
+  const hear = () => window.dispatchEvent(Object.assign(new Event("storage"), { key: restKey }));
+  const button = (input: ComponentProps<typeof Cart>, label: string) => find(render(input).tree, p => p.children === label);
+  const press = (input: ComponentProps<typeof Cart>, label: string) => (button(input, label)!.props.onClick as () => void)();
+  /** Whether the page says that its cart is left from an earlier order. */
+  const saysLeft = (page: ReturnType<typeof render>) => renderToStaticMarkup(page.shop.props.messages).includes("left from an earlier order");
+  /** The page load that a draft's page asks for. The server then opens the order instead, once the draft is placed. */
+  let pageLoad: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Mine" }, qty: { [stockId]: "9" } }, items);
+    pageLoad = vi.fn();
+    vi.stubGlobal("location", { reload: pageLoad });
   });
   afterEach(() => {
     // The buyer's own cart is never written to.
@@ -1229,16 +1253,16 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     answers(ok, refusal, ok);
     await place();
     await settled();
-    const why = (page: ReturnType<typeof render>) => renderToStaticMarkup(page.shop.props.messages).includes("left from an earlier order");
     const opened = newTab();
-    expect(opened.shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: false, sharedCart: true, model: { po: "PO-7" } });
-    expect(why(opened)).toBe(true);
+    // Pre-order may open another draft's rest, so the page does not call its cart the same one.
+    expect(opened.shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: false, sharedCart: false, model: { po: "PO-7" } });
+    expect(saysLeft(opened)).toBe(true);
     await place(orderNow);
     await vi.waitFor(() => expect(transport.push).toHaveBeenCalledWith(`/portal/orders/${orderId}`));
     expect(sentOrders().at(-1)![2]).not.toHaveProperty("orderId");
     const own = newTab();
     expect(own.shop.props).toMatchObject({ quantities: { [stockId]: "9" }, sharedCart: true });
-    expect(why(own)).toBe(false);
+    expect(saysLeft(own)).toBe(false);
   });
 
   it("is kept for each draft, and the one set aside first opens first", async () => {
@@ -1274,6 +1298,7 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     const kept = [...Array(local.length).keys()].map(index => local.getItem(local.key(index)!));
     render(orderNow).shop.props.controls!.quantity!(laterId, "7");
     expect(render(orderNow).shop.props.locked).toBe(true);
+    expect(saysLeft(render(orderNow))).toBe(false);
     expect([...Array(local.length).keys()].map(index => local.getItem(local.key(index)!))).toEqual(kept);
     expect(reload().shop.props.quantities).toEqual({ [stockId]: "9" });
   });
@@ -1289,13 +1314,50 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     expect(reload(draftB).shop.props).toMatchObject({ quantities: { [stockId]: "4", [laterId]: "5" }, model: { note: "Side door" }, locked: false, sharedCart: false });
   });
 
-  it("is dropped once the buyer takes all its beer out", async () => {
+  it.each([{ page: "Order now", input: orderNow }, { page: "the draft's page", input: props }])("opens the buyer's own cart from $page once all its beer is taken out, not before the buyer asks", async ({ input }) => {
     answers(ok, refusal);
     await place();
     await settled();
-    reload().shop.props.controls!.quantity!(laterId, "0");
-    render(orderNow);
-    expect(reload().shop.props.quantities).toEqual({ [stockId]: "9" });
+    if (input === orderNow) reload();
+    const quantity = (skuId: string, value: string) => { render(input).shop.props.controls!.quantity!(skuId, value); render(input); };
+    expect(button(input, "Open your cart")).toBeUndefined();
+    // On the way to another quantity the page stays as it is, and so does whose beer it is.
+    quantity(laterId, "0");
+    expect(button(input, "Open your cart")).toBeDefined();
+    quantity(stockId, "2");
+    expect(button(input, "Open your cart")).toBeUndefined();
+    expect(rest()?.qty).toEqual({ [stockId]: "2" });
+    quantity(stockId, "0");
+    press(input, "Open your cart");
+    expect(render(input).shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(render(input).shop.props.sharedCart).toBe(true);
+    expect(newTab().shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(pageLoad).not.toHaveBeenCalled();
+  });
+
+  it("never opens the placed draft again from its own page, even when the browser keeps nothing", async () => {
+    answers(ok, refusal);
+    await place();
+    await settled();
+    render().shop.props.controls!.quantity!(laterId, "0");
+    render();
+    local.removeItem(restKey);
+    press(props, "Open your cart");
+    expect(render().shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(render().shop.props.model.po).toBe("Mine");
+  });
+
+  it.each(["place", "saveDraft"] as const)("does not open a draft again on its own page after %s of all its beer", async action => {
+    answers(ok, refusal, ok);
+    await place();
+    await settled();
+    if (action === "place") await place();
+    else render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    // Browser Back can show the page as it was loaded, with the draft in it.
+    const back = reload(props);
+    expect(back.shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(back.shop.props.model.po).toBe("Mine");
   });
 
   it("stays after Save draft gets no answer, because saving orders nothing", async () => {
@@ -1327,6 +1389,7 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
       await place(threeDates);
       await settled(threeDates);
       const uncertain = sentOrders()[1];
+      expect(saysLeft(render(threeDates))).toBe(false);
 
       const opened = newTab(now);
       expect(opened.shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: true, disabled: true });
@@ -1368,7 +1431,7 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
       answers(ok, new Error("response lost"), outcome === "ordered" ? ok : refusal, ok, ok, ok);
       await place(threeDates);
       await settled(threeDates);
-      const first = { session, hooks: hooks.values };
+      const first = thisTab();
       // The second tab gets the answer, then places all that is left.
       newTab(now);
       await retry(now);
@@ -1376,65 +1439,170 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
       await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
       const sent = sentOrders().length;
 
-      vi.stubGlobal("sessionStorage", first.session); hooks.values = first.hooks;
-      const again = () => reloaded ? now : threeDates;
+      turnTo(first);
+      const again = reloaded ? now : threeDates;
       if (reloaded) reload(now);
-      await retry(again());
+      // A refused order is not kept by the server: sent again, it could order beer the other tab has placed since.
+      await retry(again);
       expect(sentOrders()).toHaveLength(sent);
       expect(rest(orderId, catalog)).toBeNull();
-      expect(find(render(again()).tree, p => p.children === "Load latest cart")).toBeDefined();
-      expect(reload(now).shop.props).toMatchObject({ quantities: { [stockId]: "9" }, locked: false });
+      press(again, "Load latest cart");
+      expect(render(again).shop.props).toMatchObject({ quantities: { [stockId]: "9" }, locked: false });
+      expect(pageLoad).not.toHaveBeenCalled();
     });
 
-    it("follows the answer another tab gets, and never overwrites it", async () => {
+    it.each(["it expired", "the browser was full"])("is sent again when the kept beer is gone because %s, and that beer is kept again", async why => {
+      answers(ok, new Error("response lost"), ok);
+      const setItem = local.setItem;
+      if (why === "the browser was full") local.setItem = (key, value) => { if (value.includes('"pending"')) throw new Error("full"); setItem(key, value); };
+      await place(threeDates);
+      await settled(threeDates);
+      local.setItem = setItem;
+      if (why === "it expired") local.setItem(restKey, JSON.stringify({ ...JSON.parse(local.getItem(restKey)!), savedAt: Date.now() - WORKING_CART_TTL_MS - 1 }));
+      else expect(local.getItem(restKey)).toBeNull();
+      const uncertain = sentOrders()[1];
+
+      expect(reload(now).shop.props.locked).toBe(true);
+      await retry(now);
+      expect(sentOrders().slice(2)).toEqual([uncertain]);
+      expect(render(now).shop.props).toMatchObject({ quantities: { [lastId]: "4" }, locked: false });
+      expect(newTab(now).shop.props.quantities).toEqual({ [lastId]: "4" });
+    });
+
+    it.each([true, false])("the draft's own order is safe to send again, and leaves what another tab did with the rest (reloaded: %s)", async reloaded => {
+      answers(new Error("response lost"), ok, ok);
+      await place(threeDates);
+      await settled(threeDates);
+      const first = thisTab();
+      newTab(now);
+      await retry(now);
+      render(now).shop.props.controls!.quantity!(lastId, "6");
+      render(now);
+
+      turnTo(first);
+      if (reloaded) reload(threeDates);
+      await retry(threeDates);
+      expect(sentOrders()[2]).toEqual(sentOrders()[0]);
+      press(threeDates, "Load latest cart");
+      expect(render(threeDates).shop.props).toMatchObject({ quantities: { [laterId]: "3", [lastId]: "6" }, locked: false });
+      expect(pageLoad).not.toHaveBeenCalled();
+    });
+
+    it.each([{ page: "Order now", input: now }, { page: "the draft's page", input: threeDates }])("follows the answer another tab gets on $page, and never overwrites it", async ({ input }) => {
       answers(ok, new Error("response lost"), ok);
       await place(threeDates);
       await settled(threeDates);
-      const first = { session, hooks: hooks.values };
-
-      const events = new EventTarget();
-      vi.stubGlobal("window", events);
-      expect(newTab(now).shop.props.locked).toBe(true);
-      const second = { session, hooks: hooks.values };
-      // The first tab gets its answer.
-      vi.stubGlobal("window", new EventTarget());
-      vi.stubGlobal("sessionStorage", first.session); hooks.values = first.hooks;
+      const first = thisTab();
+      expect(newTab(input).shop.props.locked).toBe(true);
+      const second = thisTab();
+      render(input);
+      // The first tab gets its answer, and the second one is told.
+      turnTo(first);
       await retry(threeDates);
       expect(render(threeDates).shop.props.quantities).toEqual({ [lastId]: "4" });
-      // The second one is told.
-      vi.stubGlobal("window", events);
-      vi.stubGlobal("sessionStorage", second.session); hooks.values = second.hooks;
-      events.dispatchEvent(Object.assign(new Event("storage"), { key: workingCartKey({ ...scope, draft: { id: orderId } }) }));
-      expect(render(now).shop.props).toMatchObject({ quantities: { [lastId]: "4" }, locked: false });
+      turnTo(second);
+      hear();
+      expect(render(input).shop.props).toMatchObject({ quantities: { [lastId]: "4" }, locked: false });
       expect(sentOrders()).toHaveLength(3);
+      expect(pageLoad).not.toHaveBeenCalled();
+    });
+
+    it("locks the page that placed the draft while another tab waits for the answer", async () => {
+      answers(ok, refusal, new Error("response lost"));
+      await place(threeDates);
+      await settled(threeDates);
+      const first = thisTab();
+      render(threeDates);
+      newTab(now);
+      await place(now);
+      await settled(now);
+      turnTo(first);
+      hear();
+      expect(render(threeDates).shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: true });
+      expect(pageLoad).not.toHaveBeenCalled();
     });
   });
 
-  it("loads the draft's page anew when another tab got its answer, because it may be an order now", async () => {
-    answers(new Error("response lost"));
+  it.each([{ answer: ok, loads: 0, quantities: { [laterId]: "3" } }, { answer: refusal, loads: 1, quantities: { [stockId]: "2", [laterId]: "3" } }])("loads the draft's page anew only while it may still be a draft (page loads: $loads)", async ({ answer, loads, quantities }) => {
+    // Set aside earlier, so Order now would open this beer first.
+    keepEarlier({ fields, qty: { [stockId]: "1" } });
+    answers(new Error("response lost"), answer);
     await place();
     await settled();
-    const events = new EventTarget(); const page = { reload: vi.fn() };
-    vi.stubGlobal("window", events); vi.stubGlobal("location", page);
+    const first = thisTab();
     expect(newTab(props).shop.props.locked).toBe(true);
-    const key = workingCartKey({ ...scope, draft: { id: orderId } });
-    local.removeItem(key);
-    events.dispatchEvent(Object.assign(new Event("storage"), { key }));
-    expect(page.reload).toHaveBeenCalledOnce();
+    const second = thisTab();
+    render();
+    turnTo(first);
+    await retry();
+    turnTo(second);
+    hear();
+    expect(pageLoad).toHaveBeenCalledTimes(loads);
+    if (loads) reload(props);
+    expect(render().shop.props).toMatchObject({ quantities, locked: false });
+  });
+
+  it("loads the draft's page anew when another tab has placed the whole draft, so the buyer sees that order", async () => {
+    answers(ok, ok);
+    render().shop.props.controls!.note!("Side door");
+    render();
+    const first = thisTab();
+    newTab(props);
+    await place();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    turnTo(first);
+    render().shop.props.controls!.note!("Back door");
+    render();
+    press(props, "Load latest cart");
+    expect(pageLoad).toHaveBeenCalledOnce();
+  });
+
+  it("does not open a draft again when its order was refused in one tab and then went through in another", async () => {
+    answers(new Error("response lost"), refusal, ok);
+    await place();
+    await settled();
+    const first = thisTab();
+    newTab();
+    await retry(orderNow);
+    turnTo(first);
+    await retry();
+    press(props, "Load latest cart");
+    expect(render().shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(pageLoad).not.toHaveBeenCalled();
+  });
+
+  it.each(["edited", "placed"] as const)("stays on the draft's own page when another tab has %s it", async change => {
+    answers(ok, refusal, ok);
+    await place();
+    await settled();
+    const first = thisTab();
+    render();
+    newTab();
+    if (change === "edited") { render(orderNow).shop.props.controls!.quantity!(laterId, "4"); render(orderNow); }
+    else { await place(orderNow); await vi.waitFor(() => expect(transport.push).toHaveBeenCalled()); }
+    turnTo(first);
+    // No click: the page is told.
+    hear();
+    expect(render().shop.props.quantities).toEqual(change === "edited" ? { [laterId]: "4" } : { [stockId]: "9" });
+    expect(render().shop.props.locked).toBe(false);
+    expect(pageLoad).not.toHaveBeenCalled();
   });
 
   it("changed in two tabs shows a conflict instead of overwriting the other change", async () => {
     answers(ok, refusal);
     await place();
     await settled();
-    newTab();
-    const second = hooks.values;
+    // The page that placed the draft, still open on the draft's address.
+    const first = thisTab();
     newTab().shop.props.controls!.quantity!(laterId, "4");
     render(orderNow);
-    hooks.values = second;
-    render(orderNow).shop.props.controls!.quantity!(laterId, "8");
-    render(orderNow);
-    expect(find(render(orderNow).tree, p => p.children === "Load latest cart")).toBeDefined();
+    turnTo(first);
+    vi.stubGlobal("window", undefined);
+    render().shop.props.controls!.quantity!(laterId, "8");
+    render();
     expect(rest()?.qty).toEqual({ [laterId]: "4" });
+    press(props, "Load latest cart");
+    expect(render().shop.props).toMatchObject({ quantities: { [laterId]: "4" }, locked: false });
+    expect(pageLoad).not.toHaveBeenCalled();
   });
 });
