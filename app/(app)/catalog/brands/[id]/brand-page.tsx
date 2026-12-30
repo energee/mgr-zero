@@ -24,6 +24,7 @@ import { CatalogCategoriesControl } from "@/components/mgr/views/catalog-categor
 import { useCommandAction, useFields } from "@/lib/commands/use-command-form";
 import { sellsAsCommand, type SellsAsRow } from "@/lib/mgr/brand-sells-view";
 import { toBrandViewProps, UNPRICED, type BrandSnapshot } from "@/lib/mgr/brand-view";
+import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { brandAbvError } from "@/lib/mgr/brand-abv";
@@ -71,6 +72,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     name: brand?.name ?? "", alias: brand?.alias ?? "", style: brand?.styles?.name ?? "", abv: brand?.abv == null ? "" : String(brand.abv),
     description: brand?.description ?? "", category: brand?.category ?? "", priceGroupId: brand?.price_group_id ?? "", hops: brand?.hops ?? "",
   });
+  const [saved, setSaved] = useState(f);
   // The saved values the fields were filled from. `brand` moves on when a switch or a compliance save refreshes the
   // page and the fields do not, so a save compared with `brand` would still put someone else's change back.
   const [filledFrom, setFilledFrom] = useState(() => brand ? savedColumns(brand, BRAND_COLUMNS) : undefined);
@@ -126,13 +128,15 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       expected: filledFrom,
     }, (row) => {
       toast.success("Brand saved");
+      setSaved(f);
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (!brand) router.push(`/catalog/brands/${(row as BrandRow).id}`);
       else setFilledFrom(savedColumns(row as BrandRow, BRAND_COLUMNS));
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
   }
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    // data-unsaved: the brand sheet asks before it closes over a change (order-sheet-link.tsx).
+    <form noValidate onSubmit={submit} data-unsaved={unsavedMark(f, saved, busy)} className="flex flex-col gap-4">
       <BrandView
         model={model}
         controls={controls}
@@ -145,7 +149,8 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
           onSave={(name, previousName) => categoryAction.run("save_catalog_category", { name, previousName }, () => {
             // Only a rename follows into the form; Add never changes the brand's selection (#1495).
             if (previousName && f.category === previousName) set("category")(name);
-            // The rename also changed the saved brand.
+            // The rename is saved on every brand, this one included, so it is not an unsaved change.
+            setSaved(current => current.category === previousName ? { ...current, category: name } : current);
             setFilledFrom(from => from && from.category === previousName ? { ...from, category: name } : from);
           }, { target: previousName })}
           onDelete={name => categoryAction.run("delete_catalog_category", { name }, () => {

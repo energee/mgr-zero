@@ -448,7 +448,7 @@ export const E = {
    *  trigger shows its label as the muted placeholder with a "Tab" hint (hidden under a coarse pointer, which has no
    *  Tab key), a plain Tab on the trigger picks it, and its option in the open list reads "Hop · suggested".
    *  It needs `id`, which names its screen-reader line (`${id}-suggestion`); without an id it is ignored. */
-  pick: (label: string, value: string, options: (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
+  pick: (label: string, value: string, options: readonly (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
     const empty = controls?.empty && !options.some((o) => (typeof o === "string" ? o : o.value) !== "") ? controls.empty : undefined;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     const suggestion = controls?.suggestion && controls.id && value === "" ? controls.suggestion : undefined;

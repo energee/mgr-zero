@@ -15,11 +15,15 @@ const harness = vi.hoisted(() => ({
   states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
+  /** The address's query, which Planning's Order link fills in. */
+  search: "",
 }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
   useMemo: (compute: () => unknown) => compute(),
+  useEffect: () => {},
+  useRef: () => ({ current: {} }), // the form stays on screen
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useState: (initial: unknown) => {
     const index = harness.cursor++;
@@ -29,7 +33,7 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(harness.search) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
@@ -52,7 +56,7 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
   return { form, view, controls };
 }
 beforeEach(() => {
-  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null; harness.succeeded = null;
+  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null; harness.succeeded = null; harness.search = "";
   harness.context = { actorId: "actor", breweryId: "brewery" };
   const storage = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -60,8 +64,71 @@ beforeEach(() => {
     setItem: (key: string, value: string) => storage.set(key, value),
     removeItem: (key: string) => storage.delete(key),
   });
+  vi.stubGlobal("location", { pathname: "/purchase-orders/new" });
   harness.push.mockReset(); harness.run.mockReset();
   return () => vi.unstubAllGlobals();
+});
+
+describe("New PO opened from a late shortage on Planning (#2519)", () => {
+  const blank = { ...props, draft: undefined };
+  const shortage = "vendor=vendor&material=tracked&qty=12";
+  const filledIn = { vendor: "vendor", expected: "2027-01-04", lines: [{ materialId: "tracked", qty: "12", cost: "28.50" }] };
+  const empty = { vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] };
+  const kept = "mgr:new-po:actor:brewery";
+  const remount = () => { harness.states = []; };
+  beforeEach(() => { harness.search = shortage; });
+
+  it("fills in the vendor, its lead time and contract price, the material and the quantity", () => {
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
+  });
+
+  it("leaves blank a vendor or material the brewery no longer offers, and starts empty without a link", () => {
+    harness.search = "vendor=gone&material=gone&qty=12";
+    expect(draftForm(blank).view.props.model).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "12", cost: "" }] });
+    remount();
+    harness.search = "";
+    expect(draftForm(blank).view.props.model).toMatchObject(empty);
+  });
+
+  it("shows a PO typed earlier first, says how to get the shortage, and fills it in on Start over", () => {
+    harness.search = "";
+    draftForm(blank).controls.material(0, "untracked");
+    draftForm(blank).controls.quantity(0, "3");
+    remount();
+    expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("shortage");
+    // A material no longer offered cannot be filled in, so Start over does not promise it.
+    harness.search = "vendor=vendor&material=gone&qty=12";
+    expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("shortage");
+    harness.search = shortage;
+    const restored = draftForm(blank);
+    expect(restored.view.props.model).toMatchObject({ vendor: "", lines: [{ materialId: "untracked", qty: "3" }] });
+    expect(renderToStaticMarkup(restored.view)).toContain("Restored the purchase order you had not saved. Start over to fill in the Malt shortage instead.");
+    restored.view.props.messages.props.children[0].props.onStartOver();
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
+    expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("Restored");
+    expect(sessionStorage.getItem(kept)).toBeNull();
+  });
+
+  it("is kept in the tab only once it is edited", () => {
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
+    expect(sessionStorage.getItem(kept)).toBeNull();
+    draftForm(blank).controls.quantity(0, "13");
+    remount();
+    harness.search = "";
+    expect(draftForm(blank).view.props.model.lines[0].qty).toBe("13");
+  });
+
+  it.each([false, true])("follows the next vendor's price, or keeps one that was typed (%s)", typed => {
+    const input = { ...blank, vendors: [...props.vendors, { ...props.vendors[0], id: "next" }],
+      contracts: [...props.contracts, { ...props.contracts[0], id: "next-contract", vendor_id: "next", unit_cost_cents: 3000 }] };
+    if (typed) draftForm(input).controls.cost(0, "19.41");
+    draftForm(input).controls.vendor("next");
+    expect(draftForm(input).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "30.00");
+    // Kept and reopened after the contract price changed, the price is still known to be filled in or typed.
+    remount();
+    const changed = { ...input, contracts: input.contracts.map(contract => ({ ...contract, unit_cost_cents: 3100 })) };
+    expect(draftForm(changed).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "31.00");
+  });
 });
 
 describe("live purchase draft recovery", () => {
@@ -374,7 +441,7 @@ describe("live purchase draft recovery", () => {
       expect(markup).toMatch(/id="purchase-cost-0-error"[^>]*>Enter a cost of zero or more\./);
     } finally { edit.mockRestore(); }
   });
-  it("creates a draft from entered lines without pretending it was sent", () => {
+  it("creates a draft from entered lines without pretending it was sent", async () => {
     harness.run.mockImplementation(async (_name, _input, success) => { success?.({ id: "created" }); return true; });
     const input = { ...props, draft: undefined };
     draftForm(input).controls.vendor?.("vendor");
@@ -386,8 +453,8 @@ describe("live purchase draft recovery", () => {
       vendorId: "vendor", expectedOn: "2027-01-04",
       lines: [{ materialId: "tracked", qtyOrdered: 2.25, unitCostCents: 2850, contractId: "contract", expectedLotCode: undefined }],
     }]);
+    await vi.waitFor(() => expect(harness.push).toHaveBeenCalledWith("/purchase-orders"));
     expect(harness.run).toHaveBeenCalledTimes(1);
-    expect(harness.push).toHaveBeenCalledWith("/purchase-orders");
   });
   it("starts a label line on Edit PO at the label's own price, and notes lines priced against the break", () => {
     const label = { id: "label", name: "Label · Bird #3", purchase_uom: "each", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: "vendor", purchase_unit_cost_cents: 8.25, label: true };

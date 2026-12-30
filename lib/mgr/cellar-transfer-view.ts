@@ -5,6 +5,10 @@ import { submitReason } from "./submit-reason";
 export type TransferOccupancy = { occupancy_id: string; vessel_id: string; vessel_name: string | null; batch_no: number | null; brand_name: string | null; bbl: number; has_transfer_out: boolean };
 export type TransferVessel = { id: string; name: string; capacity_bbl: number };
 
+type TransferSide = { vessel_name: string; batch_id: string; batch_no: number | null; brand_name: string | null };
+/** A list_batch_transfers row; `moved_on` is the brewery's day. */
+export type BatchTransfer = { id: string; moved_on: string; bbl: number; from: TransferSide; to: TransferSide };
+
 /** "Pils · B-0409": how every cellar picker names an occupancy. */
 export const occupancyIdentity = (o: Pick<TransferOccupancy, "brand_name" | "batch_no">) => [o.brand_name, o.batch_no == null ? null : batNo(o.batch_no)].filter(Boolean).join(" · ");
 
