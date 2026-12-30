@@ -908,7 +908,7 @@ describe("portal cart definitive retry refusal", () => {
   ("does not absorb or clear independent carts for a single $source refusal (resumed: $resumed)", async ({ source, resumed }) => {
     const input = source === "draft" ? { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [fields.lines[0]] } } } : reordered;
     saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Browser" }, qty: { [stockId]: "9" } }, items);
-    const earlier = source === "draft" ? { [laterId]: "8" } : { [stockId]: "1" };
+    const earlier: Record<string, string> = source === "draft" ? { [laterId]: "8" } : { [stockId]: "1" };
     saveWorkingCart(() => session, scope, { fields: { ...fields, poNumber: "Earlier split" }, qty: earlier, offers: { [laterId]: releaseId } }, items);
     const refusal = new CommandResponseError("quote expired; review the order again", 409, "conflict");
     transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) => {
