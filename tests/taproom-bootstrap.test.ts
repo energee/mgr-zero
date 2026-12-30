@@ -188,8 +188,8 @@ it("Beer reads only allowed taproom stock and never queries forbidden aggregates
   for (const location of [taproom, warehouse]) await ins("inventory_movements", { brewery_id: ctx.breweryId, sku_id: cat.skuId, location_id: location.id, bin_id: location.binId, qty: 7, type: "opening_balance", created_by: ctx.userId });
   const fetch = vi.spyOn(globalThis, "fetch");
   try {
-    expect(await runCommand("get_beer_overview", {}, ctx)).toEqual({ taproomStock: [{ skuId: cat.skuId, locationId: taproom.id, sku: "IPA case", location: "Taproom", qty: 7 }] });
-    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/rest/v1/locations", "/rest/v1/on_hand", "/rest/v1/skus"]);
+    expect(await runCommand("get_beer_overview", {}, ctx)).toEqual({ taproomStock: [{ skuId: cat.skuId, locationId: taproom.id, sku: "IPA case", location: "Taproom", qty: 7, par: null }] });
+    expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual(["/rest/v1/locations", "/rest/v1/on_hand", "/rest/v1/skus", "/rest/v1/taproom_pars"]);
     expect((await ctx.db.from("inventory_movements").select("id")).data).toEqual([]);
     expect((await ctx.db.from("atp").select("sku_id")).data).toEqual([]);
     expect((await ctx.db.from("pos_sales").select("id")).data).toEqual([]);
@@ -254,6 +254,36 @@ it("rejects a real pending snooze callback after Sales becomes Taproom without c
   expect((await admin.rpc("issue_chat_action_intent", { p_installation: installation, p_external_user_id: "U-SNOOZE", p_action: "mgr_snooze", p_delivery: delivery.id })).data).toBeNull();
 });
 
+it("shows Taproom the par beside stock for its own brewery's taprooms only (#2525)", async () => {
+  const brewery = await makeBrewery(), other = await makeBrewery();
+  const staff = await makeStaffCtx(brewery.id, "taproom");
+  const taproom = await seedLocation(brewery.id, { name: "Taproom", uses: ["taproom"] });
+  const warehouse = await seedLocation(brewery.id, { name: "Warehouse" });
+  const otherTaproom = await seedLocation(other.id, { name: "Other taproom", uses: ["taproom"] });
+  const sku = async (breweryId: string, product: string) => (await seedCatalog(breweryId, { product, sku: product })).skuId;
+  const stocked = await sku(brewery.id, "Stocked"), gone = await sku(brewery.id, "Gone"), noPar = await sku(brewery.id, "No par"), zeroPar = await sku(brewery.id, "Zero par"), foreign = await sku(other.id, "Foreign");
+  const stock = (breweryId: string, skuId: string, location: { id: string; binId: string }, qty: number) =>
+    ins("inventory_movements", { brewery_id: breweryId, sku_id: skuId, location_id: location.id, bin_id: location.binId, qty, type: "opening_balance", created_by: staff.userId });
+  const par = (breweryId: string, skuId: string, locationId: string, qty: number) =>
+    ins("taproom_pars", { brewery_id: breweryId, sku_id: skuId, location_id: locationId, par_qty: qty });
+  await stock(brewery.id, stocked, taproom, 2); await par(brewery.id, stocked, taproom.id, 8);
+  await par(brewery.id, gone, taproom.id, 3);
+  await stock(brewery.id, noPar, taproom, 5);
+  // Saved before a par of zero removed the row.
+  await par(brewery.id, zeroPar, taproom.id, 0);
+  await stock(brewery.id, stocked, warehouse, 90); await par(brewery.id, stocked, warehouse.id, 40);
+  await stock(other.id, foreign, otherTaproom, 6); await par(other.id, foreign, otherTaproom.id, 9);
+
+  const { taproomStock } = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { sku: string }[] };
+  const at = { locationId: taproom.id, location: "Taproom" };
+  expect(taproomStock.toSorted((a, b) => a.sku.localeCompare(b.sku))).toEqual([
+    { ...at, skuId: gone, sku: "Gone", qty: 0, par: 3 },
+    { ...at, skuId: noPar, sku: "No par", qty: 5, par: null },
+    { ...at, skuId: stocked, sku: "Stocked", qty: 2, par: 8 },
+  ]);
+  await expect(runCommand("replenishment_suggestions", { locationId: taproom.id }, staff)).rejects.toMatchObject({ status: 403 });
+});
+
 it("loads complete Taproom stock and names SKUs beyond the catalog response cap", async () => {
   const brewery = await makeBrewery();
   const staff = await makeStaffCtx(brewery.id, "taproom");
@@ -273,7 +303,7 @@ it("loads complete Taproom stock and names SKUs beyond the catalog response cap"
     bin_id: location.binId, qty: 7, type: "opening_balance", created_by: staff.userId });
   await ins("inventory_movements", movement(outside.id));
   expect.soft(await runCommand("get_beer_overview", {}, staff)).toEqual({ taproomStock: [
-    { skuId: outside.id, locationId: location.id, sku: outside.name, location: location.name, qty: 7 },
+    { skuId: outside.id, locationId: location.id, sku: outside.name, location: location.name, qty: 7, par: null },
   ] });
   expect(() => insertFixture("inventory_movements", skus.filter(s => s.id !== outside.id).map(s => movement(s.id)))).not.toThrow();
   const result = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { skuId: string; sku: string; qty: number }[] };
