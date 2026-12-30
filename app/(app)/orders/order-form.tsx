@@ -12,6 +12,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { useCommandQuery } from "@/components/mgr/query-provider";
 import { QueryFeedback } from "@/components/mgr/query-feedback";
 import { breweryDate } from "@/lib/date-format";
+import { itemsEstimate, orderLineDetail } from "@/lib/mgr/new-order-view";
 import { orderDraftKey, readOrderDraft, writeOrderDraft, type OrderDraft } from "@/lib/mgr/order-draft";
 import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import { defaultShipToId, initialOrderChoices, isBlankLine, isUnavailableSku, orderFormReadiness, skuPickerChannel, toSkuOptions, type SkuOption } from "@/lib/order-form-rules";
@@ -23,7 +24,8 @@ export type CustomerOption = {
   shipTos: { id: string; label: string; is_default?: boolean }[];
 };
 export type LocationOption = { id: string; name: string; kind: "warehouse" | "taproom" };
-export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string; package_type: string } | null };
+/** `unit_price_cents` comes only with a list_skus narrowed to a sale channel: the price there. */
+export type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string; package_type: string } | null; unit_price_cents?: number };
 
 const RESTORED = "Restored the order you had not saved.";
 const UNANSWERED = "This order was sent, but no answer came back, so it may be saved already. Check Orders before you save it again.";
@@ -49,6 +51,7 @@ export function OrderForm({
   feedback,
   linkedCustomerId,
   fulfillmentLocationId,
+  atp,
   canCreateCustomer = false,
 }: {
   customers: CustomerOption[];
@@ -62,6 +65,8 @@ export function OrderForm({
   linkedCustomerId?: string;
   /** The brewery's portal fulfillment warehouse, Source's starting choice among several; see initialOrderChoices. */
   fulfillmentLocationId?: string | null;
+  /** get_atp for every SKU; undefined until it loads. */
+  atp?: { sku_id: string; qty: number }[];
 }) {
   const router = useRouter();
   const initial = initialOrderChoices(customers, locations, linkedCustomerId, fulfillmentLocationId);
@@ -117,6 +122,9 @@ export function OrderForm({
   // A cold channel read is not an empty list; retain inputs but block submission until it resolves.
   const skuOptionsReady = channel === undefined || priced.data !== undefined;
   const availableSkuIds = skuOptions.map(sku => sku.id);
+  // Only a customer's channel has prices, so a transfer's lines get none. A SKU this order cannot take shows
+  // neither price nor stock (`detail` below): its line already says it is unavailable.
+  const prices = new Map(channel === undefined ? [] : priced.data?.map(sku => [sku.id, sku.unit_price_cents]));
   const skuFeedback = channel === undefined ? undefined : <QueryFeedback timeZone={timeZone} showCheckedAt={false}
     error={priced.error} loading={!priced.data ? "Loading customer-priced SKUs" : undefined}
     paused={priced.isPaused} fetching={priced.isFetching} updatedAt={priced.dataUpdatedAt}
@@ -124,6 +132,7 @@ export function OrderForm({
   const orderLines = lines.map(line => {
     const sku = skuOptions.find(sku => sku.id === line.skuId) ?? skus.find(sku => sku.id === line.skuId);
     return { ...line, whole: sku?.whole, name: sku?.label ?? (line.skuId ? "Selected SKU" : ""),
+      detail: availableSkuIds.includes(line.skuId) ? orderLineDetail(line.skuId, prices.get(line.skuId), atp) : undefined,
       skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined };
   });
   const readiness = orderFormReadiness({
@@ -209,6 +218,7 @@ export function OrderForm({
         shipTos, shipTosHref: customer ? sheetHref("/customers", "", CUSTOMER_SHEET_PARAM, customer.id) : undefined,
         sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
         requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: canCreateCustomer ? "/customers" : undefined, catalogHref: "/catalog",
+        itemsEstimate: itemsEstimate(orderLines.map(line => ({ ...line, unitPriceCents: prices.get(line.skuId) }))),
         lines: orderLines,
       }} controls={{
         kind: kind => change({ kind }),

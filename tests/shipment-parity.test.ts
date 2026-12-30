@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "Pacific/Kiritimati" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["warehouse"] }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); } }));
 import ShipPage from "@/app/(app)/orders/[id]/ship/page";
@@ -41,8 +41,8 @@ it("preserves explicit bin/lot identities, decimals, transfer destinations and h
     a: [{ key: "bin:", qty: "1.5", toBinId: "destination" }],
     b: [{ key: "wrong:", qty: "2", toBinId: "" }],
   }, available)).toEqual([
-    { lineId: "a", qty: 1.5, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
-    { lineId: "b", qty: 0, sources: [] },
+    { lineId: "a", qty: 1.5, ordered: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
+    { lineId: "b", qty: 0, ordered: 2, sources: [] },
   ]);
   expect(buildShipLines(lines, { a: "1", b: "0" }, { a: [{ key: "wrong:", qty: "1", toBinId: "" }] }, available)[0].sources[0].binId).toBeUndefined();
 });
@@ -60,6 +60,7 @@ it("explains missing and invalid shipment sources before submitting (#1385)", ()
   expect(wrongTotal).toHaveLength(1);
   expect(wrongTotal[0]).toEqual(expect.stringContaining("2"));
   expect(wrongTotal[0]).toEqual(expect.stringContaining("3"));
+  expect(needs([{ key: "bin:", qty: "0.1", toBinId: "" }, { key: "bin:", qty: "0.2", toBinId: "" }])[0]).toContain("(currently 0.3)");
   expect(needs([{ key: "bin:", qty: "1", toBinId: "" }, { key: "bin:", qty: "1", toBinId: "" }])).toHaveLength(1);
   expect(needs([{ key: "bin:", qty: "2", toBinId: "" }], true)).toHaveLength(1);
   expect(submitReason(needs([{ key: "bin:", qty: "2", toBinId: "destination" }], true))).toBeNull();

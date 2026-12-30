@@ -11,8 +11,14 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
+// The sheet draws through a portal, which static markup leaves out, so this keeps the handlers RecordSheet gives it.
+const recordSheet = vi.hoisted(() => ({ props: {} as { onOpenAutoFocus?: (event: Event) => void; onCloseAutoFocus?: (event: Event) => void } }));
+vi.mock("@/components/ui/sheet", async original => ({
+  ...await original<object>(), SheetContent: (props: typeof recordSheet.props) => { recordSheet.props = props; return null; },
+}));
 import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { RecordSheet } from "@/components/mgr/record-sheet";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
 import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
@@ -166,6 +172,53 @@ describe("CommandForm focus return", () => {
   });
 });
 
+// #2724: an order, customer or brand sheet opens from a row's link, which is no Radix trigger, so closing it left
+// focus on the page body and the next Tab started at the top of the page.
+describe("RecordSheet focus return", () => {
+  function openFrom(control: { focus: () => void; isConnected: boolean }, coarse = false) {
+    vi.stubGlobal("matchMedia", () => ({ matches: coarse }));
+    vi.stubGlobal("document", { activeElement: control });
+    const order = { title: "Order", children: "ORD-0001" };
+    renderToStaticMarkup(createElement(RecordSheet, order));
+    const surface = { isConnected: true, focus: vi.fn(), querySelectorAll: () => [] };
+    const event = { target: surface, preventDefault: vi.fn() } as unknown as Event;
+    recordSheet.props.onOpenAutoFocus!(event);
+    return { surface, event, close: () => recordSheet.props.onCloseAutoFocus?.(event) };
+  }
+
+  it("gives focus back to the row link that opened the sheet", () => {
+    const link = { focus: vi.fn(), isConnected: true };
+    const { surface, event, close } = openFrom(link);
+    surface.isConnected = false; // the closed sheet has left the page
+    close();
+    expect(link.focus).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it("keeps the opener while the sheet is still on the page: Strict Mode closes and reopens it as it mounts", () => {
+    const link = { focus: vi.fn(), isConnected: true };
+    const { surface, close } = openFrom(link);
+    close();
+    expect(link.focus).not.toHaveBeenCalled();
+    surface.isConnected = false;
+    close();
+    expect(link.focus).toHaveBeenCalledOnce();
+  });
+
+  it("opens on the sheet itself under a coarse pointer, not on the record's first field", () => {
+    const { surface } = openFrom({ focus: vi.fn(), isConnected: true }, true);
+    expect(surface.focus).toHaveBeenCalledOnce();
+  });
+
+  it("focuses nothing when the row left the list while its sheet was open", () => {
+    const link = { focus: vi.fn(), isConnected: false };
+    const { surface, close } = openFrom(link);
+    surface.isConnected = false;
+    close();
+    expect(link.focus).not.toHaveBeenCalled();
+  });
+});
+
 // catalog-L275: Radix focused and selected a form's first field on open, which popped the
 // phone keyboard over an edit sheet before anything was read.
 describe("what a form focuses as it opens", () => {
@@ -198,9 +251,8 @@ describe("what a form focuses as it opens", () => {
     expect(tip.disabled).toBe(false);
   });
 
-  it("is wired into the command form and the record sheet", () => {
+  it("is wired into the command form", () => {
     expect(readFileSync("components/mgr/command-form.tsx", "utf8")).toContain("onOpenAutoFocus: (event: Event) => { rememberOpener(opener); focusOnOpen(event); }");
-    expect(readFileSync("components/mgr/record-sheet.tsx", "utf8")).toContain("onOpenAutoFocus={focusOnOpen}");
   });
 });
 

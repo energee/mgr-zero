@@ -106,7 +106,7 @@ defineCommand({
 
 defineCommand({
   name: "portal_create_order", description: "Portal: create a draft order for the caller's account",
-  compensation: "A buyer cannot delete a draft; brewery staff reverse it with cancel_order.",
+  compensation: "Reverse with portal_discard_draft while the order is still a draft.",
   roles: "customer",
   input: z.object({ shipToId: z.string().uuid(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedIdentity, lines }),
   handler: (ctx, i, execution) => {
@@ -150,6 +150,16 @@ defineCommand({
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("submit_order", { p_order: i.orderId, p_request_id: execution.requestId, p_expected_brewery: ctx.breweryId, p_expected_customer: requireCustomer(ctx) }));
   },
+});
+
+defineCommand({
+  name: "portal_discard_draft", description: "Portal: discard one of the account's saved drafts; it stays in the order history as cancelled",
+  compensation: "Cannot be undone; start again with portal_create_order.",
+  roles: "customer",
+  input: z.object({ orderId: z.string().uuid() }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("portal_discard_draft", {
+    p_brewery: ctx.breweryId, p_customer: requireCustomer(ctx), p_order: i.orderId, p_request_id: execution.requestId,
+  })),
 });
 
 defineQuery({
@@ -245,10 +255,19 @@ defineQuery({
 });
 
 defineQuery({
-  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time; use portal_order for one order's events and shipment",
+  name: "portal_orders", description: "Portal: the caller's orders, newest first, one page at a time. Each row includes invoice_timing from its shipment (null before shipping). Subtract qty_refused from qty_shipped only for on_delivery. Use portal_order for one order's events and shipment.",
   roles: "customer",
   input: numberedHistorySchema({}),
-  handler: (ctx, i) => readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i),
+  handler: async (ctx, i) => {
+    const page = await readHistory(ctx.db.from("portal_orders").select(`${ORDER_ROW}, order_lines`, { count: i.page === undefined ? undefined : "exact" })
+      .eq("brewery_id", ctx.breweryId).eq("customer_id", requireCustomer(ctx)).limit(i.limit + 1), i);
+    if (!page.rows.length) return page;
+    // shipments.order_id is unique: each order on this page contributes at most one row.
+    const shipments = await unwrap(ctx.db.from("portal_shipments").select("order_id, invoice_timing")
+      .in("order_id", page.rows.map(row => row.id)).limit(page.rows.length));
+    const timing = new Map(shipments!.map(s => [s.order_id, s.invoice_timing]));
+    return { ...page, rows: page.rows.map(row => ({ ...row, invoice_timing: timing.get(row.id) ?? null })) };
+  },
 });
 
 defineQuery({

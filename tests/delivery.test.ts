@@ -61,6 +61,12 @@ async function shipment(qty = 2, invoiceTiming: "now" | "on_delivery" = "now", s
   return sh!.id as string;
 }
 
+/** What an edit of the route sends as `expected`: the plan as list_routes returns it now. */
+async function savedPlan(routeId: string) {
+  const { routes: [route] } = await runCommand("list_routes", { id: routeId }, adminCtx) as { routes: { delivery_date: string; driver_user_id: string | null; stops: { shipment_id: string | null; stock_transfer_id: string | null; stop_no: number }[] }[] };
+  return { deliveryDate: route.delivery_date, driverUserId: route.driver_user_id, stops: Object.fromEntries(route.stops.map(s => [s.shipment_id ?? s.stock_transfer_id, s.stop_no])) };
+}
+
 /** A picked stock transfer warehouse → storage; returns its id. */
 async function transfer(qty = 1) {
   const { transferId } = await runCommand("create_stock_transfer", {
@@ -131,7 +137,7 @@ describe("save_route and list_routes", () => {
     expect(saved.routeId).toMatch(/^[0-9a-f-]{36}$/i);
 
     const listed = await runCommand("list_routes", { date: "2026-09-11" }, warehouse) as {
-      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; invoice_timing: string | null; label: string }[] }[];
+      routes: { id: string; name: string; driver_user_id: string; stops: { stop_no: number; shipment_id: string | null; stock_transfer_id: string | null; invoice_timing: string | null; customer_id: string | null; label: string }[] }[];
       unassigned: { id: string; kind: string }[];
       drivers: { user_id: string; roles: StaffRole[] }[];
     };
@@ -139,6 +145,7 @@ describe("save_route and list_routes", () => {
     expect(route.name).toBe("Route A");
     expect(route.stops.map((s) => s.stop_no)).toEqual([1, 2, 3]);
     expect(route.stops.map((s) => s.invoice_timing)).toEqual(["now", null, "now"]);
+    expect(route.stops.map((s) => s.customer_id)).toEqual([customerId, null, customerId]);
     expect(route.stops[1].stock_transfer_id).toBe(tr);
     expect(route.stops[1].label).toMatch(/TRF-\d{4}/);
     expect(route.stops[0].label).toMatch(/ORD-\d{4}/);
@@ -150,7 +157,7 @@ describe("save_route and list_routes", () => {
 
     // re-saving replaces the stops: drop stop 3 and it becomes unassigned again
     await runCommand("save_route", {
-      id: saved.routeId, name: "Route A", deliveryDate: "2026-09-11", driverUserId: warehouse.userId,
+      id: saved.routeId, expected: await savedPlan(saved.routeId), name: "Route A", deliveryDate: "2026-09-11", driverUserId: warehouse.userId,
       stops: [{ shipmentId: sh1, stopNo: 1 }, { stockTransferId: tr, stopNo: 2 }],
     }, adminCtx);
     const again = await runCommand("list_routes", { date: "2026-09-11" }, adminCtx) as typeof listed;
@@ -161,7 +168,7 @@ describe("save_route and list_routes", () => {
 
     // the same shipment cannot sit on a second open route
     await expect(runCommand("save_route", { deliveryDate: "2026-09-12", stops: [{ shipmentId: sh1, stopNo: 1 }] }, adminCtx))
-      .rejects.toThrow(/already on route/i);
+      .rejects.toThrow(/already on another route/i);
     // a stop names exactly one document, and no document twice
     await expect(runCommand("save_route", { deliveryDate: "2026-09-12", stops: [{ shipmentId: sh2, stockTransferId: tr, stopNo: 1 }] }, adminCtx))
       .rejects.toThrow();
@@ -298,6 +305,48 @@ describe("depart, confirm, and return a route", () => {
     expect(returned.find(line => line.kind === "keg_deposit")).toMatchObject({ qty_returnable: 1, qty_creditable: 1 });
   });
 
+  it("#2529 the driver records empties from a finished stop at its customer's keg balance", async () => {
+    const [driver, sales] = [await makeStaffCtx(b.id, "warehouse"), await makeStaffCtx(b.id, "sales")];
+    const shop = await seedCustomer(b.id, { name: "Hollow Oak" });
+    type Balance = { rows: { pool_id: string }[]; kegs_out: number };
+    const balance = (ctx: typeof driver) => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, ctx) as Promise<Balance>;
+    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route.
+    await runCommand("get_customer", { customerId: shop.customerId }, driver);
+    expect(await balance(driver)).toEqual({ rows: [], kegs_out: 0, deposit_cents: 0 });
+    await expect(balance(sales)).rejects.toThrow(/permission/i);
+
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-09-15", driverUserId: driver.userId, stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }],
+    }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, driver);
+    const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single()).data!.id;
+    await runCommand("confirm_delivery", { deliveryId, signedBy: "Pat" }, driver);
+    const stop = await runCommand("get_delivery_stop", { deliveryId }, driver) as { delivery: { shipments: { orders: { customers: { id: string } } } } };
+    expect(stop.delivery.shipments.orders.customers.id).toBe(shop.customerId);
+
+    const { rows: [{ pool_id: poolId }], kegs_out: before } = await balance(driver);
+    expect(before).toBe(2);
+    await runCommand("record_keg_event", { poolId, kegSize: "half_bbl", qty: 1, reason: "returned", customerId: shop.customerId, locationId: whId, binId: whBinId }, driver);
+    expect((await balance(driver)).kegs_out).toBe(1);
+  });
+
+  it("#2529 a keg marked refused by mistake is on the balance the driver records empties from, before and after its correction", async () => {
+    const shop = await seedCustomer(b.id, { name: "Juniper Hall" });
+    const balance = () => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, adminCtx) as Promise<{ rows: { pool_id: string }[]; kegs_out: number }>;
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-15", stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    const deliveryId = (await admin.from("deliveries").select("id").eq("route_id", routeId).single()).data!.id;
+    const { lines: [{ id: orderLineId }] } = await runCommand("get_delivery_stop", { deliveryId }, adminCtx) as { lines: { id: string }[] };
+    await runCommand("confirm_delivery", { deliveryId, refused: [{ orderLineId, qty: 2 }], reason: "customer_refused" }, adminCtx);
+    const { rows: [{ pool_id: poolId }], kegs_out: refused } = await balance();
+    expect(refused).toBe(2);
+
+    await runCommand("correct_refused_delivery", { deliveryId, lines: [{ orderLineId, qty: 2 }], reason: "Wrong stop" }, adminCtx);
+    expect((await balance()).kegs_out).toBe(2);
+    await runCommand("record_keg_event", { poolId, kegSize: "half_bbl", qty: 2, reason: "returned", customerId: shop.customerId, locationId: whId, binId: whBinId }, adminCtx);
+    expect((await balance()).kegs_out).toBe(0);
+  });
+
   it("walks a mixed route: the driver departs, Today names the next stop, a transfer stop confirms without an invoice, return waits for the last stop", async () => {
     const driver = await makeStaffCtx(b.id, "warehouse");
     const other = await makeStaffCtx(b.id, "warehouse");
@@ -320,7 +369,7 @@ describe("depart, confirm, and return a route", () => {
     const { data: t1 } = await admin.from("stock_transfers").select("status").eq("id", tr).single();
     expect(t1!.status).toBe("in_transit");
     // a departed route cannot be re-planned
-    await expect(runCommand("save_route", { id: routeId, deliveryDate: "2026-09-14", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/departed/i);
+    await expect(runCommand("save_route", { id: routeId, expected: await savedPlan(routeId), deliveryDate: "2026-09-14", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/departed/i);
 
     const { data: stops } = await admin.from("deliveries").select("id, stop_no").eq("route_id", routeId).order("stop_no");
     const ids = stops!.map((s) => s.id);
@@ -895,6 +944,7 @@ describe("route edges", () => {
     expect((await admin.from("keg_events").select("id").eq("shipment_id", sh!.id)).data).toEqual([]);
   });
 
+  // ship_order refuses an empty shipment since #2784, so this one is written as the older rows were.
   it.each(["now", "on_delivery"] as const)("confirms and replays an empty %s shipment without creating an invoice", async invoiceTiming => {
     const { order_id: orderId } = await runCommand("create_order", {
       kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId, qty: 4 }],
@@ -903,8 +953,9 @@ describe("route edges", () => {
     await runCommand("confirm_order", { orderId }, adminCtx);
     const { data: line } = await admin.from("order_lines").select("id").eq("order_id", orderId).single();
     await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
-    await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
-    const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    const sh = await ins("shipments", { brewery_id: b.id, order_id: orderId, invoice_timing: invoiceTiming, created_by: adminCtx.userId });
+    await admin.from("order_lines").update({ qty_shipped: 0, short_reason: "Out of stock" }).eq("id", line!.id).throwOnError();
+    await admin.from("orders").update({ status: "shipped", shipped_at: new Date().toISOString() }).eq("id", orderId).throwOnError();
     // Nothing shipped, so no invoice is owed.
     const { unassigned } = await runCommand("list_routes", {}, adminCtx) as { unassigned: { id: string; not_invoiced?: boolean }[] };
     expect(unassigned.find(document => document.id === sh!.id)).toMatchObject({ not_invoiced: false });
@@ -956,11 +1007,11 @@ describe("route edges", () => {
     const today = (await runCommand("get_today", { now: "2026-09-15T12:00:00Z" }, driver) as { subjectId: string }[]).map((t) => t.subjectId);
     expect(today).not.toContain(before!.id);
     // re-saving with the stop kept leaves its id alone (Today rows and open Confirm pages point at it)
-    await runCommand("save_route", { id: routeId, deliveryDate: "2026-09-15", driverUserId: driver.userId, name: "Renamed", stops: [{ shipmentId: sh2, stopNo: 1 }, { shipmentId: sh1, stopNo: 2 }] }, adminCtx);
+    await runCommand("save_route", { id: routeId, expected: await savedPlan(routeId), deliveryDate: "2026-09-15", driverUserId: driver.userId, name: "Renamed", stops: [{ shipmentId: sh2, stopNo: 1 }, { shipmentId: sh1, stopNo: 2 }] }, adminCtx);
     const { data: after } = await admin.from("deliveries").select("id, stop_no").eq("route_id", routeId).order("stop_no");
     expect(after!.find((d) => d.id === before!.id)?.stop_no).toBe(2);
     // two stops cannot share a number
-    await expect(runCommand("save_route", { id: routeId, deliveryDate: "2026-09-15", stops: [{ shipmentId: sh2, stopNo: 1 }, { shipmentId: sh1, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/stop number/i);
+    await expect(runCommand("save_route", { id: routeId, expected: await savedPlan(routeId), deliveryDate: "2026-09-15", stops: [{ shipmentId: sh2, stopNo: 1 }, { shipmentId: sh1, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/stop number/i);
     // another brewery's shipment is not found here, and says nothing about where it is
     const other = await makeBrewery();
     const otherCtx = await makeStaffCtx(other.id, "admin");
@@ -969,12 +1020,54 @@ describe("route edges", () => {
     // a delivered stop stays put
     await runCommand("depart_route", { routeId }, driver);
     await runCommand("confirm_delivery", { deliveryId: after![0].id, signedBy: "Pat" }, driver);
-    await expect(runCommand("save_route", { id: routeId, deliveryDate: "2026-09-15", stops: [{ shipmentId: sh1, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/departed|delivered/i);
+    await expect(runCommand("save_route", { id: routeId, expected: await savedPlan(routeId), deliveryDate: "2026-09-15", stops: [{ shipmentId: sh1, stopNo: 1 }] }, adminCtx)).rejects.toThrow(/departed|delivered/i);
+  });
+
+  // #2774: saving an open route from an older page used to take off the stops a coworker had just added.
+  it("refuses an edit from an older copy of the route, for its stops, driver or date, and keeps the saved plan", async () => {
+    const driver = await makeStaffCtx(b.id, "warehouse");
+    const [sh1, sh2] = [await shipment(), await shipment()];
+    const opened = { deliveryDate: "2026-09-21", stops: [{ shipmentId: sh1, stopNo: 1 }] };
+    const { routeId } = await runCommand("save_route", opened, adminCtx) as { routeId: string };
+    const save = (plan: object, expected?: object) => runCommand("save_route", { id: routeId, ...opened, ...plan, expected }, adminCtx);
+    const outdated = { status: 409, code: "conflict", message: "This route was changed after you opened it. Reload the page, then make your change again." };
+    const first = { deliveryDate: "2026-09-21", driverUserId: null, stops: { [sh1]: 1 } };
+    const both = { stops: [{ shipmentId: sh1, stopNo: 1 }, { shipmentId: sh2, stopNo: 2 }] };
+    await save(both, first);
+    await expect(save({ driverUserId: driver.userId }, first)).rejects.toMatchObject(outdated);
+    expect((await admin.from("deliveries").select("shipment_id, stop_no").eq("route_id", routeId).order("stop_no").throwOnError()).data)
+      .toEqual([{ shipment_id: sh1, stop_no: 1 }, { shipment_id: sh2, stop_no: 2 }]);
+    const second = { ...first, stops: { [sh1]: 1, [sh2]: 2 } };
+    await save({ ...both, driverUserId: driver.userId }, second);
+    await expect(save(both, second)).rejects.toMatchObject(outdated);
+    const third = { ...second, driverUserId: driver.userId };
+    await save({ ...both, driverUserId: driver.userId, deliveryDate: "2026-09-22" }, third);
+    await expect(save({ ...both, driverUserId: driver.userId }, third)).rejects.toMatchObject(outdated);
+    await expect(save(both)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Reload this route") });
+    await expect(runCommand("save_route", { id: crypto.randomUUID(), ...opened, expected: first }, adminCtx)).rejects.toThrow("route not found");
+    expect((await admin.from("routes").select("delivery_date, driver_user_id").eq("id", routeId).single().throwOnError()).data)
+      .toEqual({ delivery_date: "2026-09-22", driver_user_id: driver.userId });
+  });
+
+  it("names the document and the other route when a stop is already planned", async () => {
+    const [sh, tr] = [await shipment(), await transfer()];
+    await runCommand("save_route", { name: "North loop", deliveryDate: "2026-09-23", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx);
+    await runCommand("save_route", { deliveryDate: "2026-09-24", stops: [{ stockTransferId: tr, stopNo: 1 }] }, adminCtx);
+    const again = (stop: object) => runCommand("save_route", { deliveryDate: "2026-09-25", stops: [{ ...stop, stopNo: 1 }] }, adminCtx);
+    await expect(again({ shipmentId: sh })).rejects.toThrow(/^ORD-\d{4,} is already on another route: North loop · Sep 23, 2026$/);
+    await expect(again({ stockTransferId: tr })).rejects.toThrow(/^TRF-\d{4,} is already on another route: Route · Sep 24, 2026$/);
   });
 
   it("replays save_route on the same request id and rejects a changed payload", async () => {
     const sh = await shipment();
     const requestId = crypto.randomUUID();
+    // An edit completed before edits needed expected keeps its result.
+    const legacy = { id: crypto.randomUUID(), name: null, delivery_date: "2026-09-16", driver: null, vehicle: null, note: null, stops: [{ shipment_id: sh, stock_transfer_id: null, stop_no: 1 }] };
+    const legacyRequest = crypto.randomUUID();
+    sql(`select private.claim_command_request_for('${adminCtx.userId}', '${b.id}', 'save_route', '${legacyRequest}', '${JSON.stringify(legacy)}'::jsonb);
+      select private.complete_command_request_for('${adminCtx.userId}', '${legacyRequest}', '{"routeId":"legacy"}'::jsonb)`, true);
+    expect(await runCommand("save_route", { id: legacy.id, deliveryDate: "2026-09-16", stops: [{ shipmentId: sh, stopNo: 1 }] }, adminCtx, { requestId: legacyRequest, correlationId: legacyRequest }))
+      .toEqual({ routeId: "legacy" });
     const input = { p_brewery: b.id, p_id: null, p_name: "Replay", p_delivery_date: "2026-09-16", p_driver: null, p_vehicle: null, p_note: null, p_stops: [{ shipment_id: sh, stock_transfer_id: null, stop_no: 1 }] };
     const first = await adminCtx.db.rpc("save_route", { ...input, p_request_id: requestId });
     expect(first.error).toBeNull();

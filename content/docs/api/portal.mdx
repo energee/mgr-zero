@@ -116,6 +116,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "portal_create_order", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "shipToId": "00000000-0000-0000-0000-000000000000", "lines": [ { "skuId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ] } }'
 ```
 
+## portal_discard_draft [#portal_discard_draft]
+
+`command` · customer
+
+Portal: discard one of the account's saved drafts; it stays in the order history as cancelled
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `orderId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "portal_discard_draft", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## portal_invoice [#portal_invoice]
 
 `query` · customer
@@ -173,7 +190,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: the caller's orders, newest first, one page at a time; use portal_order for one order's events and shipment
+Portal: the caller's orders, newest first, one page at a time. Each row includes invoice_timing from its shipment (null before shipping). Subtract qty_refused from qty_shipped only for on_delivery. Use portal_order for one order's events and shipment.
 
 | Field | Type | Required |
 | --- | --- | --- |

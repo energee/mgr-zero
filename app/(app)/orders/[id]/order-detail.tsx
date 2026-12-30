@@ -10,7 +10,7 @@
 // back leads instead while beer is staged) and CancelOrderAction in the bottom
 // row, both inside OrderActionScope so they share one command action. Draft edits use /orders/[id]/edit. Confirming happens only
 // through Review and confirm at /orders/[id]/confirm (#713). The ship-to, requested
-// ship date and customer PO change in a sheet (order-date-and-po-form.tsx). Lines change,
+// ship date, customer PO and note change in a sheet (order-date-and-po-form.tsx). Lines change,
 // add and remove in place (order-lines-form.tsx, #1503), with list_skus for
 // an added line's picker; a taproom transfer completes at
 // /orders/[id]/complete, and Put back at /orders/[id]/restock. An unknown
@@ -31,7 +31,7 @@ import { breweryDate } from "@/lib/date-format";
 import { toSkuOptions } from "@/lib/order-form-rules";
 
 type Order = { id: string; order_no: number | null; customer_id: string | null; sale_channel_id: string; kind: "wholesale" | "taproom_transfer"; status: OrderStatus; po_number: string | null; requested_ship_date: string | null; ship_to_id: string | null; note: string | null; needs_restock: boolean; pickup: boolean; repick_since: string | null; from_location_id?: string; customers: { name: string } | null; ship_tos: { label: string; country: string; city: string | null; state: string | null } | null };
-type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: number | null; qty_shipped: number | null; qty_refused: number; unit_price_cents: number; one_way_fee_cents: number | null; short_reason: string | null; skus: { name: string } | null };
+type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: number | null; qty_shipped: number | null; qty_refused: number; qty_refusal_corrected: number; unit_price_cents: number; one_way_fee_cents: number | null; short_reason: string | null; skus: { name: string } | null };
 type OrderEvent = { id: string; event: string; actor: string; payload: Record<string, unknown>; created_at: string };
 type Atp = { sku_id: string; qty: number };
 type CustomerShipTos = Pick<ComponentProps<typeof OrderDateAndPoForm>, "shipTos">;
@@ -41,6 +41,8 @@ export async function OrderDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getOrderPageData(id);
   const { order, lines, events, eventSkus, atp, deposits, shipment } = snapshot as { order: Order; lines: OrderLine[]; events: OrderEvent[]; eventSkus: OrderSnapshot["eventSkus"]; atp: Atp[]; deposits: OrderSnapshot["deposits"]; shipment: { deliveries: { outcome: DeliveryOutcome | null }[]; invoices: NonNullable<OrderSnapshot["invoice"]>[] } | null };
   const canSell = canRun(ctx, "confirm_order"), canFulfill = canRun(ctx, "record_pick");
+  // Warehouse may cancel a taproom transfer, but not a customer's order; cancel_order refuses it in the database too.
+  const canCancel = order.kind === "taproom_transfer" ? canRun(ctx, "cancel_order") : canSell;
   // Lines change in place where adjust_order_lines may run: Admin or Sales, confirmed or picked.
   const editable = canSell && orderAllows("adjust_order_lines", order.status);
   const editsDetails = canRun(ctx, "set_order_date_and_po") && orderAllows("set_order_date_and_po", order.status);
@@ -73,9 +75,10 @@ export async function OrderDetail({ id }: { id: string }) {
         model={model}
         pickup={canRun(ctx, "set_order_pickup") && order.kind === "wholesale" && orderAllows("set_order_pickup", order.status) ? { value: order.pickup } : undefined}
         detailsEdit={editsDetails
-          ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
+          ? <OrderDateAndPoForm orderId={order.id} requestedShipDate={order.requested_ship_date} poNumber={order.po_number} note={order.note}
+            shipToId={order.ship_to_id} shipTos={customer?.shipTos ?? []} wholesale={order.kind === "wholesale"} today={breweryDate(brewery.timeZone)} /> : undefined}
         actions={<LifecycleButtons canSell={canSell} canFulfill={canFulfill} transfer={order.kind === "taproom_transfer"} restockFirst={model.putBackHref !== undefined} orderId={order.id} status={order.status} />}
-        footer={<CancelOrderAction canSell={canSell} orderId={order.id} status={order.status} />}
+        footer={<CancelOrderAction canCancel={canCancel} orderId={order.id} status={order.status} />}
       />
     </OrderActionScope>
   );
