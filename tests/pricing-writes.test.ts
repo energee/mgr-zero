@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runCommand, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, orderLineBaseline, seedCatalog, seedCustomer, seedLocation, seedPriceGroup } from "./helpers";
 import { rawDatabase } from "./raw-database";
+import { BRAND_COLUMNS, CUSTOMER_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import "@/lib/commands/all";
 
 let breweryId: string, groupId: string, formatId: string, saleChannelId: string;
@@ -100,6 +101,37 @@ describe("pricing writes authorize at the database boundary", () => {
     expect(stored.error).toBeNull();
     expect(stored.data).toEqual({ unit_price_cents: 650 });
   });
+});
+
+// A save that says what it read (`expected`) keeps the same authority: the values match, the role still may not price.
+it("refuses Sales a new customer, a changed sale channel and a changed price group when expected is sent", async () => {
+  const { customerId } = await seedCustomer(breweryId, { name: "Priced by others" });
+  const { brandId } = await seedCatalog(breweryId, { product: "Priced by others", priceGroupId: groupId });
+  const channel = await ins("sale_channels", { brewery_id: breweryId, name: "Cheaper channel" });
+  const group = await seedPriceGroup(breweryId, "Cheaper group", 50);
+  const customer = async () => savedColumns((await admin.from("customers").select("*").eq("id", customerId).single().throwOnError()).data!, CUSTOMER_COLUMNS);
+  const brand = async () => savedColumns((await admin.from("brands").select("*").eq("id", brandId).single().throwOnError()).data!, BRAND_COLUMNS);
+  const [customerBefore, brandBefore] = [await customer(), await brand()];
+  const saveCustomer = (args: object) => pricingRpc(sales, "upsert_customer", { p_id: customerId, p_name: customerBefore.name, p_type: customerBefore.type, p_state: customerBefore.state,
+    p_sale_channel: customerBefore.sale_channel_id, p_license_no: "LQ-7", p_payment_terms: "net30", p_tax_treatment: null, p_expected: customerBefore, ...args });
+  const saveBrand = (args: object) => pricingRpc(sales, "upsert_brand", { p_id: brandId, p_name: brandBefore.name, p_style: null, p_abv: null, p_description: "Crisp", p_category: null,
+    p_price_group: null, p_hops: null, p_keep_price_group: true, p_expected: brandBefore, ...args });
+
+  const refusals = {
+    newCustomer: (await saveCustomer({ p_id: null, p_name: "Created by Sales" })).error?.code,
+    saleChannel: (await saveCustomer({ p_sale_channel: channel.id })).error?.code,
+    priceGroup: (await saveBrand({ p_price_group: group, p_keep_price_group: false })).error?.code,
+    clearedPriceGroup: (await saveBrand({ p_keep_price_group: false })).error?.code,
+  };
+  expect(refusals).toEqual({ newCustomer: "42501", saleChannel: "42501", priceGroup: "42501", clearedPriceGroup: "42501" });
+  expect([await customer(), await brand()]).toEqual([customerBefore, brandBefore]);
+  expect((await admin.from("customers").select("id").eq("brewery_id", breweryId).eq("name", "Created by Sales").throwOnError()).data).toEqual([]);
+
+  // The account and catalog fields Sales does own still save, with the pricing left as it was.
+  expect((await saveCustomer({})).error).toBeNull();
+  expect((await saveBrand({})).error).toBeNull();
+  expect(await customer()).toEqual({ ...customerBefore, license_no: "LQ-7" });
+  expect(await brand()).toEqual({ ...brandBefore, description: "Crisp" });
 });
 
 it("Sales still creates, submits and confirms its own order, and adjusts a portal-submitted order without pricing writes", async () => {

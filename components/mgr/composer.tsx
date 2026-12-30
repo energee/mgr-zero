@@ -16,7 +16,7 @@ const ComposerConversation = lazy(() => import("@/components/mgr/composer-conver
 export const isComposerShortcut = (event: { key?: string; metaKey?: boolean; ctrlKey?: boolean }) =>
   event.key?.toLowerCase() === "k" && Boolean(event.metaKey || event.ctrlKey);
 
-export function Composer({ roles, chatConfigured, askMgr }: { roles: readonly StaffRole[]; chatConfigured: boolean; askMgr: boolean }) {
+export function Composer({ roles, timeZone, chatConfigured, askMgr }: { roles: readonly StaffRole[]; timeZone: string; chatConfigured: boolean; askMgr: boolean }) {
   const expectedContext = useCommandContext();
   const breweryId = expectedContext.breweryId ?? "";
   const isMobile = useIsMobile();
@@ -141,7 +141,7 @@ export function Composer({ roles, chatConfigured, askMgr }: { roles: readonly St
     {/* Keep a started conversation mounted when closed: drafts and streams survive. */}
     {hasOpened && <ComposerLoadBoundary fallback={<ComposerUnavailableView failed outboxCount={outboxEntries.length} onOutbox={openOutbox}>{outbox}</ComposerUnavailableView>}>
       <Suspense fallback={<ComposerUnavailableView outboxCount={outboxEntries.length} onOutbox={openOutbox}>{outbox}</ComposerUnavailableView>}>
-        <ComposerConversation chatConfigured={chatConfigured && askMgr} open={open} onOpenChange={changeOpen} focusRequest={focusRequest} outboxCount={outboxEntries.length} onOutbox={openOutbox}>{outbox}</ComposerConversation>
+        <ComposerConversation timeZone={timeZone} chatConfigured={chatConfigured && askMgr} open={open} onOpenChange={changeOpen} focusRequest={focusRequest} outboxCount={outboxEntries.length} onOutbox={openOutbox}>{outbox}</ComposerConversation>
       </Suspense>
     </ComposerLoadBoundary>}
   </ComposerPanelView>;

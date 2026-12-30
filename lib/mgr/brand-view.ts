@@ -27,7 +27,7 @@ export type BrandViewModel = {
   title: string;
   /** Unsaved: no SKUs or compliance can hang off it yet. */
   isNew: boolean;
-  /** Missing COLA, price group (or Unpriced), category, active SKU count; none on a new brand. */
+  /** COLA, price group, category, active SKU count and any unpriced packages; none on a new brand. */
   badges: BrandBadge[];
   name: string;
   /** Informal name, such as a series number, shown to staff and to portal buyers; "" when none. */
@@ -128,6 +128,7 @@ export function toBrandViewProps({
 }: BrandSnapshot): BrandViewModel {
   const saved = savedOrNull ?? brand;
   // "Unpriced" is a real choice: a brand on no group cannot be ordered.
+  const sellsAs = toBrandSellsModel({ brand: { ...brand, price_group_id: saved.price_group_id, pours: brand.pours ?? [] }, ...sells });
   const active = brand.skus.filter((s) => s.active).length;
   const style = brand.styles?.name ?? "";
   const styleOptions = style && !styles.includes(style) ? [style, ...styles] : styles;
@@ -140,6 +141,8 @@ export function toBrandViewProps({
   // A brand with nothing to sell yet needs no count; the SKUs section says so.
   const skus: BrandBadge[] = active || brand.pours?.length ? [{ key: "skus", label: skuList, tone: "" }] : [];
   const badges = isNew ? [] : [...cola, { key: "group", label: group?.name ?? "Unpriced", tone: group ? "" : "w" } satisfies BrandBadge, ...category, ...skus];
+  const missing = sellsAs.packages.filter(row => row.on && row.prices === "Unpriced").length;
+  if (group && missing) badges.push({ key: "unpriced", label: `${missing} of ${plural(active, "package")} unpriced`, tone: "w", href: "#sells-as" });
   return {
     backHref,
     title: isNew ? "New brand" : nameWithAlias(saved),
@@ -158,7 +161,7 @@ export function toBrandViewProps({
     suggestion: cost ? suggestPriceGroup({ ...cost, groups: priceGroups }) : null,
     description: brand.description ?? "",
     hops: brand.hops ?? "",
-    sells: toBrandSellsModel({ brand: { ...brand, price_group_id: saved.price_group_id, pours: brand.pours ?? [] }, ...sells }),
+    sells: sellsAs,
     compliance: rows,
     labels: brandLabelsRow(label),
   };

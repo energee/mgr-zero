@@ -54,7 +54,9 @@ and the API alike with `403 permission_denied`.
 
 `import_csv` accepts 1–5000 string-field rows and returns `{ committed, blocked, outcomes }`. Each outcome names its
 1-based `row`, its `status` (`committed` or `blocked`), and its original `result` or `error`. Writes within one row
-commit together, and rows commit independently.
+commit together, and rows commit independently. Duplicate records return a `blocked` row with a readable error,
+not a database constraint name. The staff upload page converts payment labels such as **Net 30** to codes before
+sending the request. API callers send the code, such as `net30`.
 
 Resend the identical kind and complete rows array with the same request ID to recover the original outcomes. Changed,
 appended or removed rows conflict. Start a new request containing only corrected blocked rows: posting committed
@@ -65,12 +67,13 @@ Required fields precede the semicolon:
 | Kind | Fields |
 | --- | --- |
 | `customers` | `name`, `type`, `state`, `saleChannelId`; `licenseNumber`, `paymentTerms` |
-| `ship_tos` | `customerId`, `label`, `address1`, `city`, `zip`, `state`; `address2` |
+| `ship_tos` | `customerId`, `label`, `state` (US only); `address1`, `address2`, `city`, `country`, `zip` |
 | `products_skus` | `product`, `formatId`; `sku_name`, `style`, `abv`, `upc` |
 | `channel_prices` | `saleChannelId`, `priceGroupId`, `formatId`, `unitPriceCents` |
 | `opening_balances` | `skuId`, `locationId`, `binId`, `qty`; `note` |
 
 - An unknown column blocks the row, even when its value is blank. The row's `error` names the column.
+- Keep leading zeros. A nonblank UPC must have 8, 12, 13 or 14 digits. A US ZIP must be blank, five digits, or ZIP+4 (`15201-1234`). This ZIP check does not apply outside the US.
 - Reference ID fields accept an existing UUID or a trimmed, case-insensitive exact record name. A missing or ambiguous
   name blocks the row. Bin names resolve within the row's location; pour formats resolve within its price group. Create
   missing references before importing. Replacing a name with its UUID is changed input, not a retry.
@@ -304,7 +307,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, the address printed on invoices, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -1244,7 +1247,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, and how many hours until a fermentation reading is overdue (omit to keep the current value)
+Edit the brewery's name and timezone from Settings (admin). Omit the TTB registry number, customer-facing phone or invoice address to keep it, or send a blank to clear it. Buyers see this phone in the portal and order confirmation emails. The invoice address prints under the brewery's name on invoices and credit memos. Omit the hours until a fermentation reading is overdue to keep the current value.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -1252,6 +1255,7 @@ Edit the brewery's basics from Settings (admin): name, timezone, TTB registry nu
 | `timezone` | string | yes |
 | `ttbRegistryNo` | string | no |
 | `customerPhone` | string | no |
+| `invoiceAddress` | string | no |
 | `readingDueHours` | integer | no |
 
 ```bash

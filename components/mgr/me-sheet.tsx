@@ -29,11 +29,11 @@ export function MeSheet({ children }: { children: ReactNode }) {
       <DialogTrigger asChild>
         <Button variant="ghost" size="sm" aria-label="Me"><Icon icon={UserCircleIcon} />Me</Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); title.current?.focus(); }}>
-        <DialogHeader>
+      <DialogContent className="flex max-h-[90svh] flex-col sm:max-w-md" onOpenAutoFocus={(e) => { e.preventDefault(); title.current?.focus(); }}>
+        <DialogHeader className="shrink-0">
           <DialogTitle ref={title} tabIndex={-1}>Me</DialogTitle>
         </DialogHeader>
-        {children}
+        <div className="-mx-4 grid min-h-0 flex-1 gap-4 overflow-y-auto px-4 py-1">{children}</div>
       </DialogContent>
     </Dialog>
   );

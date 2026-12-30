@@ -17,12 +17,14 @@ vi.mock("react", async importOriginal => ({
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: undefined, error: null }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
   busy: harness.busy, error: null, run: harness.run, setError: harness.setError,
 }) }));
 
+import { ConfirmOrderForm } from "@/app/(app)/orders/[id]/confirm/confirm-buttons";
 import { OrderLinesEditor } from "@/app/(app)/orders/[id]/order-lines-form";
-import { orderConfirmedWholesale } from "./fixtures/orders";
+import { orderConfirmedWholesale, orderSubmittedRidgeline } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 
 beforeEach(() => { harness.values = []; harness.setters = []; harness.busy = false; vi.clearAllMocks(); });
@@ -32,7 +34,7 @@ const lines = [{ id: "line", sku_id: "sku", qty_ordered: 5 }, { id: "gone", sku_
 /** OrderLinesEditor's state, in its useState order: the kept-changes notice, then useLineQuantities' edits. The Order
  *  page edits only confirmed or picked orders, so a change there names a reason code. */
 function submit(state: { qtys?: Record<string, string>; reason?: string; code?: string; added?: { key: string; skuId: string }[]; removed?: string[] }, nested = false) {
-  const form = {};
+  const form = { querySelector: () => null };
   const event = { preventDefault: vi.fn(), target: nested ? {} : form, currentTarget: form } as unknown as FormEvent<HTMLFormElement>;
   harness.values = [null, { qtys: state.qtys ?? { line: "2", gone: "1" }, reason: state.reason ?? "", added: state.added ?? [], removed: state.removed ?? [], reasonCode: state.code ?? "customer_request" }];
   OrderLinesEditor({
@@ -102,6 +104,15 @@ describe("order line edit submit boundaries", () => {
     submit({ reason: "Customer cut" }, true);
     expect(harness.run).not.toHaveBeenCalled();
   });
+});
+
+it("confirms the lines the page shows, so a coworker's change is refused (#2755)", () => {
+  const { footer } = ConfirmOrderForm({ snapshot: orderSubmittedRidgeline }).props.children.props;
+  const [, confirm] = footer.props.children[0].props.children;
+  confirm.props.onClick();
+  expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["confirm_order", {
+    orderId: orderSubmittedRidgeline.order.id, expectedLines: Object.fromEntries(orderSubmittedRidgeline.lines.map(line => [line.id, line.qty_ordered])),
+  }]);
 });
 
 /** The Pickup switch's state, after the notice and useLineQuantities' two: seeded from the order, held locally so a click

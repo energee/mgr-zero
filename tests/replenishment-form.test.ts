@@ -60,7 +60,7 @@ it.each([
 ])("suggests par %d less %d on hand, fractions allowed %s, as exactly %d", async (par, onHand, fractional, suggested) => {
   const suggestions = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
     breweries: [{ id: brewery, fractional_order_quantities: fractional }],
-    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: par, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: par, "skus.active": true, skus: { name: "Pils case", formats: { package_type: "case" } } }],
     on_hand: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, qty: onHand }],
   })) as { skuId: string; suggested: number }[];
   expect(suggestions[0]!.suggested).toBe(suggested);
@@ -71,7 +71,7 @@ it("subtracts what is on order as exactly as what is on hand", async () => {
     "orders.kind": "taproom_transfer", "orders.to_location_id": taproom, "orders.status": status });
   const [row] = await runCommand("replenishment_suggestions", { locationId: taproom }, warehouse({
     breweries: [{ id: brewery, fractional_order_quantities: false }],
-    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.7, skus: { name: "Pils case", formats: { package_type: "case" } } }],
+    taproom_pars: [{ brewery_id: brewery, location_id: taproom, sku_id: sku, par_qty: 4.7, "skus.active": true, skus: { name: "Pils case", formats: { package_type: "case" } } }],
     order_lines: [line("a", .7, null, "confirmed"), line("b", 2, .7, "picked"), line("c", 9, 9, "shipped"),
       // Lowered after its pick: the extra goes back to the shelf, not to the taproom.
       line("d", .3, .5, "picked")],

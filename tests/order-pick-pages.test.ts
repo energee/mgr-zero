@@ -1,17 +1,25 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
+import type * as Registry from "@/lib/commands/registry";
+const { query, permission, ctx, warehouseMayCancel } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn(), ctx: { breweryId: "brewery", roles: ["warehouse"] }, warehouseMayCancel: { value: false } }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ctx }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
+// The real role check, with cancel_order opened to Warehouse on demand, as #2879 will.
+vi.mock("@/lib/commands/registry", async importOriginal => {
+  const registry = await importOriginal<typeof Registry>();
+  return { ...registry, canRun: (current: Registry.Ctx, name: string) => registry.canRun(current, name) || (warehouseMayCancel.value && name === "cancel_order" && current.roles.includes("warehouse")) };
+});
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import PickPage from "@/app/(app)/orders/[id]/pick/page";
 import { PickForm } from "@/app/(app)/orders/[id]/pick-form";
+import ShipPage from "@/app/(app)/orders/[id]/ship/page";
+import CompleteTransferPage from "@/app/(app)/orders/[id]/complete/page";
 
 const params = Promise.resolve({ id: "order" });
 const order = { id: "order", order_no: 42, status: "confirmed", from_location_id: "source", customers: { name: "Customer" } };
 const line = { id: "line", sku_id: "sku", qty_ordered: 5, qty_picked: null, skus: { name: "Exact SKU" } };
 beforeEach(() => {
-  query.mockReset(); permission.mockReset();
+  query.mockReset(); permission.mockReset(); warehouseMayCancel.value = false;
   query.mockImplementation(async name => name === "get_order" ? { order, lines: [line] } : [{ id: "source", name: "Actual cooler" }]);
 });
 
@@ -47,4 +55,25 @@ it("maps the latest existing short_pick event to only its matching line", async 
 it("redirects terminal orders", async () => {
   query.mockImplementation(async name => name === "get_order" ? { order: { ...order, status: "shipped" }, lines: [line] } : []);
   await expect(PickPage({ params })).rejects.toThrow("/orders/order");
+});
+
+/** Whether the order's Ship or Complete transfer page treats someone with these roles as able to cancel it. */
+async function mayCancel(kind: "wholesale" | "taproom_transfer", roles: string[]) {
+  ctx.roles = roles;
+  query.mockImplementation(async name => name === "get_order" ? { order: { ...order, kind, status: "picked" }, lines: [{ ...line, qty_picked: 0 }], events: [], shipment: null } : []);
+  const page = kind === "wholesale" ? await ShipPage({ params }) : await CompleteTransferPage({ params });
+  return page.props.canCancel;
+}
+
+it("tells Admin and Sales they may cancel a customer's order from Ship, and Warehouse that it may not (#2784)", async () => {
+  expect(await mayCancel("wholesale", ["admin"])).toBe(true);
+  expect(await mayCancel("wholesale", ["warehouse", "sales"])).toBe(true);
+  expect(await mayCancel("wholesale", ["warehouse"])).toBe(false);
+});
+
+it("follows cancel_order's own roles on a transfer, without opening customers' orders to Warehouse (#2784, #2879)", async () => {
+  expect(await mayCancel("taproom_transfer", ["admin"])).toBe(true);
+  warehouseMayCancel.value = true;
+  expect(await mayCancel("taproom_transfer", ["warehouse"])).toBe(true);
+  expect(await mayCancel("wholesale", ["warehouse"])).toBe(false);
 });

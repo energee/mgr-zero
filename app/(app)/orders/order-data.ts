@@ -12,7 +12,7 @@ import "@/lib/commands/all";
 export const findOrderPageData = cache(async function findOrderPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const snapshot = await orNull(runPageQuery("get_order", { orderId: id }, ctx));
+  const snapshot = await orNull(runPageQuery("get_order", { orderId: id }, ctx, "this order"));
   return snapshot === null ? null : { brewery, ctx, snapshot };
 });
 
