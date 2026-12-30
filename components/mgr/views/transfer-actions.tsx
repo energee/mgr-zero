@@ -12,12 +12,16 @@ export type TransferActionBindings = {
   blocked?: boolean;
   cancelBlockedReason?: string;
   error?: string | null;
+  /** The pick is recorded, so Add to route no longer needs the quantities. */
+  picked?: boolean;
   onReceive?: (lines: TransferReceiveLine[]) => void;
+  /** Opens the route builder with this transfer; absent when it already has a stop. */
+  onAddToRoute?: (lines: TransferReceiveLine[]) => void;
   onCancel?: (reason: string) => Promise<boolean>;
 };
 
 /** The lot quantities, next verb, and cancellation surface have one drawing. */
-export function TransferActionsView({ lines, busy = false, blocked = false, cancelBlockedReason, error, onReceive, onCancel }: TransferActionBindings & { lines: TransferSourceLine[] }) {
+export function TransferActionsView({ lines, busy = false, blocked = false, cancelBlockedReason, error, picked = false, onReceive, onAddToRoute, onCancel }: TransferActionBindings & { lines: TransferSourceLine[] }) {
   const [quantities, setQuantities] = useState<Record<string, Record<string, string>>>({});
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -56,6 +60,7 @@ export function TransferActionsView({ lines, busy = false, blocked = false, canc
       {cancelBlockedReason && E.note(cancelBlockedReason)}
       {E.pin(<>
         <IrreversibleSubmit label="Receive" type="button" disabled={disabled} reason={receiveReason} onClick={() => onReceive?.(transferReceiveSources(lines, quantities))} />
+        {onAddToRoute && E.btn("Add to route", disabled || (!picked && receiveReason) ? "g disabled" : "g", undefined, () => onAddToRoute(transferReceiveSources(lines, quantities)))}
         <CommandForm open={cancelOpen} onOpenChange={changeCancelOpen} title="Cancel transfer" trigger={E.btn("Cancel transfer", disabled || cancelBlockedReason ? "g disabled" : "g")}>
           <form className="flex flex-col gap-4" onSubmit={async event => {
             event.preventDefault();

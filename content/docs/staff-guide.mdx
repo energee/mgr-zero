@@ -1280,6 +1280,7 @@ A saved **New transfer** link opens the dialog over the list. For Sales alone it
 Select a row in **Transfers**. Check **From**, **To** and **Status**. Lines appear in entry order, in **units** for SKUs, **kegs** for keg pools or the material's base unit.
 
 - For a new **Submitted** transfer, enter up to the requested quantity. There is no separate Pick button. **Receive** records what you entered as the pick, then receives it.
+- If a driver will carry the transfer, select **Add to route** instead of **Receive**. It records what you entered as the pick and opens [New route](#deliveries) with the transfer ticked. Receive the transfer here after the drop: the driver's **Delivered** moves no stock. **Add to route** is gone once the transfer has a stop, and returns if that stop is taken off the route or left for later.
 - If a transfer already shows *picked of requested*, enter up to the picked amount. For example, **3 of 5 units** means receive 3 or fewer. A line picked at zero moves nothing.
 - If the transfer is on a planned route, depart the route or remove the stop before receiving it.
 
@@ -1354,7 +1355,7 @@ Select anywhere on a row to open the route. The row also names its next action:
 - **Depart** (Work only): open the route and choose **Depart route**.
 - **Resume**, for the driver or an Admin: it departed and a stop is still open.
 - **Return**, for the driver or an Admin: every stop has an outcome. It opens the route, where the driver selects **Return route** once the truck is back.
-- **Add to route**: opens **New route** with that document already ticked as stop 1. The Shipped page offers it too, after you ship a delivery order.
+- **Add to route**: opens **New route** with that document already ticked as stop 1. The Shipped page offers it too, after you ship a delivery order, and so does the page of a [transfer](#transfers) that is not received yet. A new transfer is listed here only after **Add to route** on its page has recorded its pick.
 - **View route** (Work only): you cannot run this route.
 
 **Plan a route**
@@ -1377,7 +1378,7 @@ A departed route lists its stops with their delivered times. The lowest open sto
 
 Once the route departs and its delivery date arrives, **Today** shows the next open stop to the assigned driver and Admin, with its route name, stop number, **Next stop** and the order or transfer it delivers. If no driver is assigned, all Warehouse members see that row. **Resume** opens the same confirmation. Today does not show the other stops or the return; open the route from Deliveries for those.
 
-**Confirm delivery** lists every shipped line. Review all of them first: any shipped quantity you don't mark as refused counts as accepted. Confirming a customer stop stamps it and, for a shipment saved as invoice on delivery, raises the invoice for the accepted quantities. Confirming a transfer stop only stamps it: nothing is invoiced, and the stock moves when the transfer is received on its own page. The page then returns to the route.
+**Confirm delivery** lists every shipped line. Review all of them first: any shipped quantity you don't mark as refused counts as accepted. Confirming a customer stop stamps it and, for a shipment saved as invoice on delivery, raises the invoice for the accepted quantities. Confirming a transfer stop only stamps it: nothing is invoiced, and the stock moves when the transfer is received on its own page. The page then returns to the route. Going back skips the stop you closed.
 
 **Ship to** shows the recorded destination label, both street lines, city, state or region, and postal code, and the country when it is outside the US. Missing street or postal details read **not recorded**. A missing postal code does not mean every country requires one. Confirm any missing directions with the route planner before travelling. The stop reads the ship-to's current details, not a saved historical address. Internal transfer stops show their destination location.
 
@@ -1385,7 +1386,7 @@ Enter each **refused** quantity from **0** to that line's shipped amount; keep *
 
 If you did not attempt an open stop, select **Not delivered · leave for a later route** on its page. It leaves this route and becomes available for another. If the customer rejected the delivery, record a refusal instead.
 
-A completed transfer stop says its stock remains in transit until received or cancelled. Beer still waiting to come back shows *awaiting check-in* on the route, even after the route has returned. You see **Check in** only if your roles allow you to record that return.
+A completed transfer stop says its stock remains in transit until received or cancelled. Admin or Warehouse opens it from **Work → Transfers** to receive it. A refused transfer cannot go on another route: receive it, or cancel it and create a new one. Beer still waiting to come back shows *awaiting check-in* on the route, even after the route has returned. You see **Check in** only if your roles allow you to record that return.
 
 **Return route** is available once no open stops remain. Until then the page shows how many are still open, and the reason appears beside the button. The return time is when the driver records it, not when the last stop closed. Recording it moves the route from **Open** to **Returned**.
 

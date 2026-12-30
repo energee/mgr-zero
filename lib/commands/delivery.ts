@@ -7,6 +7,7 @@
 import { lineLabel, type BrandedSku } from "@/lib/mgr/brand-lines";
 import { z } from "zod";
 import { docNo, trfNo } from "@/lib/mgr/doc-no";
+import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ROUTE_STATUSES } from "@/lib/mgr/routes-view";
@@ -166,10 +167,10 @@ defineQuery({
       };
     }
     const picked = await completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
-      .select("id, qty_picked, skus(name), materials(name), keg_pools(name)", { count: "exact" })
+      .select("id, qty_picked, keg_size, skus(name), materials(name), keg_pools(name)", { count: "exact" })
       .eq("transfer_id", stock_transfers!.id).order("seq").range(start, start + PAGE_SIZE - 1)
-    ) as unknown as { id: string; qty_picked: number | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
-    return { delivery, lines: picked.map((l) => ({ id: l.id, name: (l.skus ?? l.materials ?? l.keg_pools)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [], corrections: [] };
+    ) as unknown as { id: string; qty_picked: number | null; keg_size: string | null; skus: { name: string } | null; materials: { name: string } | null; keg_pools: { name: string } | null }[];
+    return { delivery, lines: picked.map((l) => ({ id: l.id, name: l.keg_pools ? `${l.keg_pools.name} · ${SIZE_LABEL[l.keg_size!]}` : (l.skus ?? l.materials)?.name ?? "Line", qty: Number(l.qty_picked ?? 0) })), invoice: null, signers: [], corrections: [] };
   },
 });
 

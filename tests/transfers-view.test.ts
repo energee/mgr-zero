@@ -9,8 +9,11 @@ import { toTransferDetailViewProps, transferReceiveReason, transferLineStatus, t
 import { singleTransferSku, toTransfersViewProps } from "../lib/mgr/transfers-view";
 import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
+import { TransferActionsView } from "../components/mgr/views/transfer-actions";
 
 const run = vi.hoisted(() => vi.fn<(name: string, input: unknown) => Promise<boolean>>(async () => true));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, pending: null, error: null, run }) }));
 
 describe("receiving from the transfer page", () => {
@@ -20,8 +23,8 @@ describe("receiving from the transfer page", () => {
     { bin_id: "bin", kind: "sku" as const, stock_id: "sku", lot_id: "lot", keg_size: null, name: "Hazy", unit: "SKU units", lot_code: "L-1", qty: 8 },
     { bin_id: "bin", kind: "keg" as const, stock_id: "pool", lot_id: null, keg_size: "sixth_bbl", name: "Owned", unit: "empty kegs", lot_code: null, qty: 9 },
   ];
-  const page = (status: string, lines = [line, kegs]) => TransferActions({
-    model: toTransferDetailViewProps(transferDetailSubmitted), transferId: "t", status, lines, stock,
+  const page = (status: string, lines = [line, kegs], onRoute = false) => TransferActions({
+    model: toTransferDetailViewProps(transferDetailSubmitted), transferId: "t", status, onRoute, lines, stock,
   }).props as Parameters<typeof import("../components/mgr/views/transfer-detail").TransferDetailView>[0];
 
   it("offers a zero for a line whose bin holds none of it", () => {
@@ -42,6 +45,44 @@ describe("receiving from the transfer page", () => {
     run.mockClear();
     page("in_transit", [{ ...line, qtyPicked: 10 }]).actions!.onReceive!(received);
     await vi.waitFor(() => expect(run.mock.calls).toEqual([["receive_stock_transfer", { transferId: "t", lines: received }]]));
+  });
+
+  // Only a picked transfer can be a stop, so this is the way onto a route from the screen (#2779).
+  it("records the entered pick, then opens the route builder with the transfer ticked", async () => {
+    const entered = [{ lineId: "beer", qty: 8, sources: [{ lotId: "lot", qty: 8 }] }, { lineId: "kegs", qty: 0, sources: [] }];
+    run.mockClear(); router.push.mockClear();
+    page("submitted").actions!.onAddToRoute!(entered);
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith("/routes/new?add=t"));
+    expect(run.mock.calls).toEqual([["record_stock_transfer_pick", { transferId: "t", picks: [{ lineId: "beer", qty: 8 }, { lineId: "kegs", qty: 0 }] }]]);
+  });
+
+  it("stays on the transfer when the pick is refused", async () => {
+    run.mockClear(); router.push.mockClear();
+    run.mockResolvedValueOnce(false);
+    page("submitted").actions!.onAddToRoute!([]);
+    await new Promise(resolve => setTimeout(resolve));
+    expect(run).toHaveBeenCalledOnce();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it.each(["picked", "in_transit"])("opens the route builder for a %s transfer without picking it again", async status => {
+    run.mockClear(); router.push.mockClear();
+    page(status).actions!.onAddToRoute!([]);
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith("/routes/new?add=t"));
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("offers no route to a transfer that already has a stop", () => {
+    expect(page("in_transit", [line], true).actions!.onAddToRoute).toBeUndefined();
+  });
+
+  it("waits for each line's quantity only while Add to route still has to record the pick", () => {
+    const twoLots = [{ id: "beer", qty: 10, step: 0.01, sources: ["a", "b"].map(lotId => ({ lotId, name: "Hazy", lotCode: lotId, qty: 9 })) }];
+    const button = (props: Partial<Parameters<typeof TransferActionsView>[0]>) => renderToStaticMarkup(createElement(TransferActionsView, { lines: twoLots, onAddToRoute: () => {}, ...props })).match(/<button[^>]*>Add to route/)?.[0];
+    expect(button({})).toContain('disabled=""');
+    expect(button({ picked: true })).not.toContain('disabled=""');
+    expect(button({ picked: true, blocked: true })).toContain('disabled=""');
+    expect(button({ onAddToRoute: undefined })).toBeUndefined();
   });
 });
 

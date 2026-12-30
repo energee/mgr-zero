@@ -264,6 +264,21 @@ describe("save_route and list_routes", () => {
     expect(stop.lines.map((l) => l.qty)).toEqual([3]);
     expect(stop.invoice).toBeNull();
   });
+
+  it("tells a driver the size of empty kegs, since one pool holds several", async () => {
+    const pool = await ins("keg_pools", { brewery_id: b.id, name: "Float", kind: "owned" });
+    const sizes = ["half_bbl", "sixth_bbl"];
+    for (const kegSize of sizes) await runCommand("record_keg_event", { poolId: pool.id, kegSize, locationId: whId, binId: whBinId, qty: 5, reason: "acquired" }, adminCtx);
+    const { transferId } = await runCommand("create_stock_transfer", {
+      fromLocationId: whId, toLocationId: storageId, lines: sizes.map((kegSize, i) => ({ kegPoolId: pool.id, kegSize, qty: i + 1, fromBinId: whBinId, toBinId: storageBinId })),
+    }, adminCtx) as { transferId: string };
+    const { data: lines } = await admin.from("stock_transfer_lines").select("id, qty").eq("transfer_id", transferId);
+    await runCommand("record_stock_transfer_pick", { transferId, picks: lines!.map(line => ({ lineId: line.id, qty: line.qty })) }, adminCtx);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-13", stops: [{ stockTransferId: transferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    const { data: d } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const stop = await runCommand("get_delivery_stop", { deliveryId: d!.id }, adminCtx) as { lines: { name: string; qty: number }[] };
+    expect(stop.lines).toMatchObject([{ name: "Float · ½ bbl", qty: 1 }, { name: "Float · ⅙ bbl", qty: 2 }]);
+  });
 });
 
 describe("depart, confirm, and return a route", () => {

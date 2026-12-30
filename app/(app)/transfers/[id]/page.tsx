@@ -71,6 +71,7 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
       stock={stock}
       transferId={transfer.id}
       status={transfer.status}
+      onRoute={transfer.deliveries.length > 0}
       lines={lines.map((line) => ({
         id: line.id,
         name: what(line).name,
