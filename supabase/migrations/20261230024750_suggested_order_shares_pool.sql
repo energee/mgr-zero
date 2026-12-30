@@ -1,4 +1,4 @@
--- 20261230024747_suggested_order_shares_pool.sql: each package of a batch was
+-- 20261230024750_suggested_order_shares_pool.sql: each package of a batch was
 -- suggested as if it had the batch's barrels to itself, so together they could
 -- ask for more than was left and the order was refused (#2714). Packages of one
 -- batch now share what its pool holds. The rest is the body after 20261225160000.

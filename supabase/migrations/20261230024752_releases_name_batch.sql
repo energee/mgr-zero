@@ -1,4 +1,4 @@
--- 20261230024749_releases_name_batch.sql: a buyer's limit is per batch, but the
+-- 20261230024752_releases_name_batch.sql: a buyer's limit is per batch, but the
 -- rows behind the shop and the weekly email did not say which releases share one,
 -- so both told batches apart by ship date (#2787). A batch released under two
 -- dates then showed its limit twice. Both functions now also return batch_id
