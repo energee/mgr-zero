@@ -168,9 +168,16 @@ it("restores nothing over a copy of the page that is not checked yet, and leaves
 it.each(["received", "cancelled"])("drops them and says so once the order is %s", state => {
   enter();
   const over = { ...page, model: { ...page.model, state } };
-  expect(load(over).said).toContain("no longer waiting for goods, so what you had entered was dropped");
+  // Retry saved request may have recorded this very count, so the message must not claim that it is lost.
+  expect(load(over).said).toContain("no longer waiting for goods, so what you had entered was dropped. If you had sent it, it may be a receipt below.");
   expect(tab.size).toBe(0);
   expect(load(over).said).toBe("");
+});
+
+it("drops a record that cannot be read on a received order, so it is not checked at every visit", () => {
+  tab.set(key, "{");
+  load({ ...page, model: { ...page.model, state: "received" } });
+  expect(tab.size).toBe(0);
 });
 
 it("asks nobody to enter a count again on a received order when storage is blocked", () => {

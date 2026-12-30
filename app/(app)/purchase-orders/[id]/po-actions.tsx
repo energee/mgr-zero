@@ -30,8 +30,9 @@ type Location = { id: string; name: string };
 type Bin = { id: string; location_id: string; name: string };
 
 const RESTORED = "Restored what you had entered. Check it before you receive.";
-const CHANGED = "This order changed since you counted, so the page starts over.";
-const OVER = "This order is no longer waiting for goods, so what you had entered was dropped.";
+// Retry saved request can record the count without this form hearing of it, so the first two allow for that.
+const CHANGED = "This order changed since you counted, so the page starts over. If you had sent this count, it may be a receipt below.";
+const OVER = "This order is no longer waiting for goods, so what you had entered was dropped. If you had sent it, it may be a receipt below.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before receiving.";
 
@@ -81,15 +82,22 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   useEffect(() => {
     function restore() {
       try {
-        const draft = readReceiveDraft(sessionStorage.getItem(key), basis, places);
-        if (draft === "changed" || (draft && !kept)) {
+        const saved = sessionStorage.getItem(key);
+        if (!kept) {
+          // Not read first: a record that cannot be read would stay, and be checked again at every visit.
           sessionStorage.removeItem(key);
-          setNotice(kept ? CHANGED : OVER);
+          if (saved !== null) setNotice(OVER);
+          return;
+        }
+        const draft = readReceiveDraft(saved, basis, places);
+        if (draft === "changed") {
+          sessionStorage.removeItem(key);
+          setNotice(CHANGED);
         } else if (draft) {
           setEntries(draft);
           setNotice(RESTORED);
         }
-      } catch { if (kept) setNotice(NOT_RESTORED); }
+      } catch { if (kept) setNotice(NOT_RESTORED); /* Otherwise the order takes no count, so there is nothing to enter again. */ }
     }
     // A correction is another form on the same order, so it leaves a kept receipt alone.
     if (!correcting && checked) restore();

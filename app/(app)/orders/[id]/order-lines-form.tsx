@@ -151,7 +151,10 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
   useEffect(() => {
     function restore() {
       try {
-        const kept = readLinesDraft(sessionStorage.getItem(key), basis);
+        const saved = sessionStorage.getItem(key);
+        // Removed before it is read: a record that cannot be read would stay, and be checked again at every visit.
+        if (!editable) sessionStorage.removeItem(key);
+        const kept = readLinesDraft(saved, basis);
         if (kept === null) return;
         if (editable && typeof kept === "object") {
           setEdits(kept);
@@ -160,7 +163,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
         }
         sessionStorage.removeItem(key);
         if (kept !== "saved") setNotice(editable ? CHANGED : OVER);
-      } catch { if (editable) setNotice(UNREADABLE); }
+      } catch { if (editable) setNotice(UNREADABLE); /* Otherwise the lines take no change, so there is nothing to enter again. */ }
     }
     if (checked) restore();
   }, [key, basis, editable, checked, setEdits]);

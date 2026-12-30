@@ -21,7 +21,7 @@ vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
-import { OrderLinesEditor, SaveLinesActions, type useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { OrderLinesEditor, OrderLinesForm, SaveLinesActions, type useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
@@ -196,4 +196,18 @@ it("says nothing when an order that can no longer be changed already holds the c
 it("asks nobody to enter changes again on an order that can no longer be changed when storage is blocked", () => {
   vi.stubGlobal("sessionStorage", { getItem() { throw new Error("blocked"); } });
   expect(visit(lines, false).bar).toBeUndefined();
+});
+
+it("drops a record that cannot be read when the lines can no longer be changed, so it is not checked at every visit", () => {
+  tab.set("mgr:order-lines:actor:brewery:order", "{");
+  visit(lines, false);
+  expect(kept()).toEqual([]);
+});
+
+it("draws the lines afresh once they can no longer be changed, so changes on screen go too", () => {
+  const editor = (editable: boolean) => {
+    harness.next = 0;
+    return OrderLinesForm({ orderId: "order", lines, editable, skus: [], model: toOrderViewProps(orderConfirmedWholesale) });
+  };
+  expect(editor(false).key).not.toBe(editor(true).key);
 });
