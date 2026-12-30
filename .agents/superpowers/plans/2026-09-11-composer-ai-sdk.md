@@ -15,7 +15,7 @@
 2. **More previewed writes, batch by batch** (next section).
 3. **Resume after commit.** The model does not see the committed result, so a follow-up starts without it. Feed it the server-recorded outcome. Never replay the original request as a new instruction.
 4. **Save proposals, tool outcomes and choices** through registered operations. Today a reload loses an uncommitted proposal. Keep old text conversations readable. Do not use localStorage or process memory as the record.
-5. **History.** Ask MGR opens only the latest conversation. Add a visible way to reopen earlier ones.
+5. **History (shipped).** Recent chats reopens the signed-in person’s earlier conversations in this brewery as text only.
 6. **One active turn per conversation**, in order. The server does not enforce this today.
 7. **Shared per-brewery rate and spend admission.** Reserve budget atomically before generation and settle usage after. Counters inside one process do not count. The spend part waits until a second brewery uses Ask MGR (owner, 2026-12-26).
 8. **Provider data handling.** Make Ask MGR use only providers that keep none of its data, before staff can use it (owner, 2026-12-26). The code does not ask for this yet.

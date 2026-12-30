@@ -21,8 +21,9 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
   busy: harness.busy, error: null, run: harness.run, setError: harness.setError,
 }) }));
 
+import { ConfirmOrderForm } from "@/app/(app)/orders/[id]/confirm/confirm-buttons";
 import { OrderLinesEditor } from "@/app/(app)/orders/[id]/order-lines-form";
-import { orderConfirmedWholesale } from "./fixtures/orders";
+import { orderConfirmedWholesale, orderSubmittedRidgeline } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 
 beforeEach(() => { harness.values = []; harness.setters = []; harness.busy = false; vi.clearAllMocks(); });
@@ -102,6 +103,15 @@ describe("order line edit submit boundaries", () => {
     submit({ reason: "Customer cut" }, true);
     expect(harness.run).not.toHaveBeenCalled();
   });
+});
+
+it("confirms the lines the page shows, so a coworker's change is refused (#2755)", () => {
+  const { footer } = ConfirmOrderForm({ snapshot: orderSubmittedRidgeline }).props.children.props;
+  const [, confirm] = footer.props.children[0].props.children;
+  confirm.props.onClick();
+  expect(harness.run.mock.calls[0].slice(0, 2)).toEqual(["confirm_order", {
+    orderId: orderSubmittedRidgeline.order.id, expectedLines: Object.fromEntries(orderSubmittedRidgeline.lines.map(line => [line.id, line.qty_ordered])),
+  }]);
 });
 
 /** The Pickup switch's state, after the notice and useLineQuantities' two: seeded from the order, held locally so a click
