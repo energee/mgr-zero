@@ -24,7 +24,7 @@ export const PACK_NAMES = ["bag", "sack", "box", "bottle", "pitch", "pail", "dru
 export type PackName = (typeof PACK_NAMES)[number];
 
 /** Every staff role, in the database enum's display order. */
-export const STAFF_ROLES = ["admin", "sales", "warehouse", "brewer", "taproom"] as const;
+export const STAFF_ROLES = ["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"] as const;
 
 /** The package_type enum, in the order Shop lists a brand's packages. The Format form keeps its own order. */
 export const PACKAGE_TYPES = ["keg", "can", "bottle"] as const;

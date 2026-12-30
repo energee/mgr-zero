@@ -28,20 +28,27 @@ it("offers no pick once a packaged batch has a brand, was packaged as two, or co
   expect(batchBrandOptions({ ...open, closed_at: "2026-12-01" }, [], brands)).toBeNull();
 });
 
-// The Recipe pick, mirroring set_batch_recipe: only a batch that started from a transfer (get_brew_day's startedFrom,
-// which a brewed batch never has) and is not completed or cancelled; it offers the recipes with a saved version.
+// The Recipe pick, mirroring set_batch_recipe: a planned batch (no brew day), or one that started from a transfer
+// (get_brew_day's startedFrom, which a brewed batch never has); never a completed or cancelled one.
 describe("batchRecipeOptions", () => {
   const recipes = [
-    { id: "sour", title: "Sour Base", latest_version_id: "sour-v1" },
-    { id: "draft", title: "Draft", latest_version_id: null },
+    { id: "sour", title: "Sour Base", latest_version_id: "sour-v1", base_recipe_id: null },
+    { id: "draft", title: "Draft", latest_version_id: null, base_recipe_id: null },
+    { id: "cherry", title: "Cherry Sour", latest_version_id: "cherry-v1", base_recipe_id: "sour" },
   ];
+  const brewed = { ...open, brewed_on: "2026-11-20" }, planned = { ...open, brewed_on: null };
+  const sour = { value: "sour", label: "Sour Base", versionId: "sour-v1" };
   const started = { label: "Sour Base · B-0203", bbl: 8 };
   it("offers each recipe with a saved version, by title, carrying its latest version", () => {
-    expect(batchRecipeOptions(open, started, recipes)).toEqual([{ value: "sour", label: "Sour Base", versionId: "sour-v1" }]);
+    expect(batchRecipeOptions(brewed, started, recipes)).toEqual([sour, { value: "cherry", label: "Cherry Sour", versionId: "cherry-v1" }]);
+  });
+  it("offers a planned batch each recipe that can be brewed, so not one that starts from a base (#2729)", () => {
+    expect(batchRecipeOptions(planned, null, recipes)).toEqual([sour]);
+    expect(batchRecipeOptions({ ...planned, cancelled_at: "2026-12-01" }, null, recipes)).toBeNull();
   });
   it("offers no pick on a brewed, completed or cancelled batch", () => {
-    expect(batchRecipeOptions(open, undefined, recipes)).toBeNull();
-    expect(batchRecipeOptions({ ...open, closed_at: "2026-12-01" }, started, recipes)).toBeNull();
-    expect(batchRecipeOptions({ ...open, cancelled_at: "2026-12-01" }, started, recipes)).toBeNull();
+    expect(batchRecipeOptions(brewed, undefined, recipes)).toBeNull();
+    expect(batchRecipeOptions({ ...brewed, closed_at: "2026-12-01" }, started, recipes)).toBeNull();
+    expect(batchRecipeOptions({ ...brewed, cancelled_at: "2026-12-01" }, started, recipes)).toBeNull();
   });
 });

@@ -16,6 +16,21 @@ import { money } from "../lib/mgr/money";
 const htmlOf = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement("div", null, node));
 
+it.each(["submitted", "confirmed", "picked", "cancelled", "draft", "shipped"])("offers help changing a %s order only while it can be changed", status => {
+  const model = toPortalOrderViewProps({
+    ...portalOrderShipped, order: { ...portalOrderShipped.order, status }, shipment: null,
+    breweryName: "Demo Brewing", breweryPhone: "6105550142",
+  });
+  const html = htmlOf(createElement(PortalOrderView, { model }));
+  if (["submitted", "confirmed", "picked"].includes(status)) {
+    expect(html).toContain("To change this order, contact Demo Brewing.");
+    expect(html).toContain('href="tel:6105550142"');
+  } else {
+    expect(html).not.toContain("To change this order");
+    expect(html).not.toContain("tel:");
+  }
+});
+
 describe("Order history view", () => {
   it("maps portal_orders rows through buyerStatus, Reorder on shipped, nav elsewhere", () => {
     const model = toPortalOrdersViewProps(portalOrdersList);
@@ -31,6 +46,17 @@ describe("Order history view", () => {
     expect(model.rows[2]?.detail).toMatch(/adjusted · 2 cases short/);
     expect(model.rows[2]?.verb).toBe("Reorder");
     expect(model.info).toMatch(/Demo Brewing/);
+  });
+
+  it("names two distinct beers, not two formats of one beer, and counts the rest", () => {
+    const order = { ...portalOrdersList.orders[1], order_lines: ["Orchard Row", "Orchard Row", "Slow Comet", "Ruby", "Pale"].map((name, i) => ({
+      id: String(i), qty_ordered: 1, qty_shipped: 1, skus: { name: `Package ${i}`, brands: { name } },
+    })) };
+    const model = toPortalOrdersViewProps({ ...portalOrdersList, orders: [order, { ...order, id: "second", status: "confirmed", order_lines: order.order_lines.slice(0, 2) }] });
+    const html = htmlOf(createElement(PortalOrdersView, { model, linkRows: true }));
+    expect(html).toContain("Orchard Row, Slow Comet + 2 more");
+    expect(html).toContain(">Orchard Row<");
+    expect(html).not.toContain("Package 0");
   });
 
   it("sums line money when unit_price_cents is present and omits it otherwise", () => {
@@ -132,7 +158,7 @@ describe("Order detail view", () => {
     expect(model.shipTo).toBe("Main · Japan");
   });
 
-  it("puts PO, note, and adjusted copy on the model when present, and hides invoice/Reorder otherwise", () => {
+  it("puts PO, note, and adjusted copy on the model when present, and hides the invoice otherwise", () => {
     const model = toPortalOrderViewProps({
       order: {
         ...portalOrderShipped.order,
@@ -150,7 +176,6 @@ describe("Order detail view", () => {
     expect(model.note).toBe("dock closed Mondays");
     expect(model.adjusted).toMatch(/adjusted this order.*what ships/);
     expect(model.invoice).toBeUndefined();
-    expect(model.reorder).toBe(false);
   });
 
   it("keeps an adjustment in the history without promising shipment after cancellation", () => {
@@ -370,6 +395,11 @@ describe("Keg deposits and fees on a placed order", () => {
     const shipped = lines.map(l => ({ ...l, qty_shipped: l.id === "one-way" ? 2 : 0 }));
     expect(listed("shipped", shipped)).toBe("adjusted · 5 short · $190.00");
     const refused = shipped.map(l => ({ ...l, qty_refused: l.id === "one-way" ? 1 : 0 }));
+    const history = (invoice_timing: "now" | "on_delivery") => toPortalOrdersViewProps({
+      breweryName: "Demo Brewing", orders: [{ ...portalOrderShipped.order, invoice_timing, order_lines: refused }],
+    }).rows[0].detail;
+    expect(history("on_delivery")).toContain("$95.00");
+    expect(history("now")).toContain("$190.00");
     expect(page("shipped", { lines: refused, shipment: { id: "s", invoice_timing: "on_delivery", invoices: [] } }).totals).toEqual([
       ["Items subtotal", "$90.00"], ["One-way keg fee", "one-way · quantity 1 at $5.00 · $5.00"], ["Before tax", "$95.00"],
     ]);

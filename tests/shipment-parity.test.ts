@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "Pacific/Kiritimati" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["warehouse"] }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); } }));
 import ShipPage from "@/app/(app)/orders/[id]/ship/page";
@@ -12,7 +12,7 @@ import { ShipForm, buildShipLines, shipmentSourceNeeds, shippedLines, shortReaso
 import { toShipmentDoneViewProps } from "@/lib/mgr/shipment-done-view";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import type { ShipSources } from "@/lib/commands/orders";
-import { newShipmentSource } from "@/components/mgr/views/shipment-sources";
+import { defaultShipmentDestination, newShipmentSource, setShipmentDestination } from "@/components/mgr/views/shipment-sources";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 const params = Promise.resolve({ id: "order" });
@@ -41,8 +41,8 @@ it("preserves explicit bin/lot identities, decimals, transfer destinations and h
     a: [{ key: "bin:", qty: "1.5", toBinId: "destination" }],
     b: [{ key: "wrong:", qty: "2", toBinId: "" }],
   }, available)).toEqual([
-    { lineId: "a", qty: 1.5, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
-    { lineId: "b", qty: 0, sources: [] },
+    { lineId: "a", qty: 1.5, ordered: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
+    { lineId: "b", qty: 0, ordered: 2, sources: [] },
   ]);
   expect(buildShipLines(lines, { a: "1", b: "0" }, { a: [{ key: "wrong:", qty: "1", toBinId: "" }] }, available)[0].sources[0].binId).toBeUndefined();
 });
@@ -60,6 +60,7 @@ it("explains missing and invalid shipment sources before submitting (#1385)", ()
   expect(wrongTotal).toHaveLength(1);
   expect(wrongTotal[0]).toEqual(expect.stringContaining("2"));
   expect(wrongTotal[0]).toEqual(expect.stringContaining("3"));
+  expect(needs([{ key: "bin:", qty: "0.1", toBinId: "" }, { key: "bin:", qty: "0.2", toBinId: "" }])[0]).toContain("(currently 0.3)");
   expect(needs([{ key: "bin:", qty: "1", toBinId: "" }, { key: "bin:", qty: "1", toBinId: "" }])).toHaveLength(1);
   expect(needs([{ key: "bin:", qty: "2", toBinId: "" }], true)).toHaveLength(1);
   expect(submitReason(needs([{ key: "bin:", qty: "2", toBinId: "destination" }], true))).toBeNull();
@@ -74,6 +75,59 @@ it("prefills each added source with the edited line's remaining quantity (#1385)
   expect(newShipmentSource(3, [{ key: "bin:", qty: "1.25", toBinId: "" }])).toEqual({ key: "", qty: "1.75", toBinId: "" });
   expect(newShipmentSource(0.3, [{ key: "bin:", qty: "0.1", toBinId: "" }]).qty).toBe("0.2");
   expect(newShipmentSource(2, [{ key: "bin:", qty: "3", toBinId: "" }]).qty).toBe("0");
+});
+
+it("copies a chosen destination to empty sources without replacing another beer's choice (#2482)", () => {
+  const allocations = {
+    a: [{ key: "bin:", qty: "3", toBinId: "" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "other" }, { key: "second:", qty: "1", toBinId: "" }],
+    later: [],
+  };
+  const filled = setShipmentDestination(allocations, "a", 0, "cooler");
+  expect(filled).toEqual({
+    a: [{ key: "bin:", qty: "3", toBinId: "cooler" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "other" }, { key: "second:", qty: "1", toBinId: "cooler" }],
+    later: [],
+  });
+  expect(allocations.a[0].toBinId).toBe("");
+  expect(setShipmentDestination(filled, "b", 1, "dry")).toEqual({
+    ...filled, b: [filled.b[0], { ...filled.b[1], toBinId: "dry" }],
+  });
+  expect(setShipmentDestination(filled, "a", 0, "")).toEqual({
+    ...filled, a: [{ ...filled.a[0], toBinId: "" }],
+  });
+});
+
+it("adds a source with the destination already shown, or the transfer's only bin (#2482)", () => {
+  const bins = [{ id: "cooler" }, { id: "dry" }];
+  const allocations = setShipmentDestination({
+    a: [{ key: "bin:", qty: "3", toBinId: "" }],
+    b: [],
+  }, "a", 0, "dry");
+  const visible = [{ key: "a", qty: 3 }, { key: "b", qty: 2 }];
+  expect(newShipmentSource(2, allocations.b, defaultShipmentDestination(allocations, bins, visible)))
+    .toEqual({ key: "", qty: "2", toBinId: "dry" });
+  expect(newShipmentSource(4, allocations.a, defaultShipmentDestination(allocations, bins, visible)))
+    .toEqual({ key: "", qty: "1", toBinId: "dry" });
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [bins[0]], visible)).toBinId).toBe("cooler");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, bins, visible)).toBinId).toBe("");
+  expect(newShipmentSource(2, [], defaultShipmentDestination({}, [], visible)).toBinId).toBe("");
+});
+
+it("adds sources using only positive-quantity lines in page order, retaining hidden choices (#2482)", () => {
+  const bins = [{ id: "cooler" }, { id: "dry" }];
+  const allocations = {
+    a: [{ key: "bin:", qty: "2", toBinId: "dry" }],
+    b: [{ key: "wrong:", qty: "1", toBinId: "cooler" }],
+  };
+  const visible = [{ key: "a", qty: 0 }, { key: "b", qty: 3 }];
+  expect(newShipmentSource(3, allocations.b, defaultShipmentDestination(allocations, bins, visible)))
+    .toEqual({ key: "", qty: "2", toBinId: "cooler" });
+  expect(defaultShipmentDestination(allocations, bins, [{ key: "b", qty: 3 }, { key: "a", qty: 2 }])).toBe("cooler");
+  expect(defaultShipmentDestination(allocations, bins, [{ key: "a", qty: 2 }, { key: "b", qty: 3 }])).toBe("dry");
+  const hiddenOnly = { ...allocations, b: [] };
+  expect(defaultShipmentDestination(hiddenOnly, bins, visible)).toBe("");
+  expect(defaultShipmentDestination(hiddenOnly, [bins[0]], visible)).toBe("cooler");
 });
 
 it("sends a trimmed reason only for a line that ships short (#624)", () => {
