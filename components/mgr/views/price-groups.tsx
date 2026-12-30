@@ -71,7 +71,7 @@ export function PriceCellInput({ label, value, onChange, onCommit, onRevert, rea
 
 /** A pour column's cell on a group without that pour: opens Add pour with the name filled in. */
 export const addPourTrigger = (pour: string, group: string) => (
-  <Button variant="ghost" size="sm" className="text-muted-foreground">+ add<span className="sr-only"> {pour} pour to {group}</span></Button>
+  <Button variant="ghost" size="sm" className="text-muted-foreground">{E.verb("+ add", `${pour} pour to ${group}`)}</Button>
 );
 
 export function PriceGroupsView({
