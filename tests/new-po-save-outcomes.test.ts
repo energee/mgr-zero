@@ -113,6 +113,14 @@ function answer(answers: Record<string, Answer>, answered: Promise<void> = Promi
 const block = (name: string) => beginRecovery(sessionStorage, context, "/elsewhere", name, { another: "order" });
 const discard = () => readRecoveries(sessionStorage, context).forEach(request => discardRecovery(sessionStorage, context, request.requestId));
 
+function failDraftStorage() {
+  const { setItem } = sessionStorage;
+  sessionStorage.setItem = (key, value) => {
+    if (key.startsWith("mgr:new-po")) throw new Error("Storage full");
+    setItem(key, value);
+  };
+}
+
 beforeEach(() => {
   const storage = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -187,15 +195,36 @@ describe.each([
     expect(command.mock.calls.map(([, name]) => name)).toEqual(button === "Save draft" || answers[create] ? [create] : [create, send]);
   });
 
+  it("keeps retyped entries and shows the refusal when a matching first save finishes after reopening", async () => {
+    failDraftStorage();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    answer({ [create]: "is refused" }, promise);
+    const first = open(href);
+    first.controls().quantity(0, "13");
+    await settle();
+    first.save("Save draft");
+    await settle();
+    first.leave();
+
+    const reopened = open(href);
+    reopened.controls().quantity(0, "13");
+    await settle();
+    reopened.save("Save draft");
+    await settle();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(reopened.shows()).toMatchObject({ frozen: true, qty: "13", error: expect.stringContaining("still being sent") });
+
+    resolve();
+    await settle();
+    expect(reopened.shows()).toMatchObject({ frozen: false, qty: "13", error: "Refused.", reason: null });
+    expect(readRecoveries(sessionStorage, context)).toEqual([]);
+  });
+
   it.each(["discard", "retry"])("resolves an in-memory save in place after %s", async resolution => {
     const page = open(href);
     page.controls().quantity(0, "13");
     await settle();
-    const { setItem } = sessionStorage;
-    sessionStorage.setItem = (key, value) => {
-      if (key.startsWith("mgr:new-po")) throw new Error("Storage full");
-      setItem(key, value);
-    };
+    failDraftStorage();
     answer({ [create]: "is unanswered" });
     page.save("Save draft");
     await settle();
@@ -326,11 +355,7 @@ describe("New PO", () => {
     const page = open(SHORTAGE);
     if (typed) page.controls().quantity(0, "13");
     await settle();
-    const { setItem } = sessionStorage;
-    sessionStorage.setItem = (key, value) => {
-      if (key.startsWith("mgr:new-po")) throw new Error("The quota has been exceeded.");
-      setItem(key, value);
-    };
+    failDraftStorage();
     answer(unanswered);
     page.save("Save draft");
     await settle();

@@ -27,7 +27,7 @@ export function readRecoveries(storage: RecoveryStorage, context: CommandContext
   if (attempts.some(attempt => scopeKey(attempt.expectedContext) !== scopeKey(context))) throw new Error("Saved request context does not match this account.");
   return attempts;
 }
-type Removal = { requestId: string; discarded: boolean };
+type Removal = { requestId: string; outcome: "saved" | "discarded" | { refusal: string } };
 function save(storage: RecoveryStorage, context: CommandContextExpectation, attempts: RecoveryAttempt[], removed?: Removal) {
   if (attempts.length) storage.setItem(scopeKey(context), JSON.stringify(attempts));
   else storage.removeItem(scopeKey(context));
@@ -40,7 +40,7 @@ export function recoveryOutcome(event: Event, context: CommandContextExpectation
   if (!(event instanceof CustomEvent)) return null;
   const detail = event.detail as Removal & { scope: string };
   if (detail?.scope !== scopeKey(context) || detail.requestId !== requestId) return null;
-  return detail.discarded ? "discarded" : "finished";
+  return detail.outcome;
 }
 /**
  * Which saved request a submit belongs to: the command plus the row it acts on.
@@ -88,10 +88,11 @@ export function beginRecovery(storage: RecoveryStorage, context: CommandContextE
   save(storage, context, [...attempts.filter(item => item !== previous), attempt]);
   return { attempt, resumed: false };
 }
-/** Removes a saved request after its outcome is known. */
-export function finishRecovery(storage: RecoveryStorage, attempt: RecoveryAttempt) {
+/** A definitive refusal retires the request too, but a reopened form still needs its edits and the reason. */
+export function finishRecovery(storage: RecoveryStorage, attempt: RecoveryAttempt, refusal?: string) {
   const { expectedContext, requestId } = attempt;
-  save(storage, expectedContext, readRecoveries(storage, expectedContext).filter(item => item.requestId !== requestId), { requestId, discarded: false });
+  const remaining = readRecoveries(storage, expectedContext).filter(item => item.requestId !== requestId);
+  save(storage, expectedContext, remaining, { requestId, outcome: refusal === undefined ? "saved" : { refusal } });
 }
 /**
  * The user checked the result and drops a saved request; nothing is sent.
@@ -103,6 +104,6 @@ export function discardRecovery(storage: RecoveryStorage, context: CommandContex
   const attempts = readRecoveries(storage, context);
   const remaining = attempts.filter(row => row.requestId !== requestId);
   if (remaining.length === attempts.length) return false;
-  save(storage, context, remaining, { requestId, discarded: true });
+  save(storage, context, remaining, { requestId, outcome: "discarded" });
   return true;
 }

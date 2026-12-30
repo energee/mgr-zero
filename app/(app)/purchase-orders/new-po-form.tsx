@@ -21,8 +21,9 @@
 // The shortage leaves the address once a purchase order from this form exists or
 // may exist (forgetShortage), so a reload or Back does not offer to order it again.
 // New PO keeps tab-local entries with price provenance and a sent-input marker.
-// Recovery retires entries once that exact request is resolved or discarded;
-// a known saved draft freezes the fields while Mark sent completes or fails.
+// Recovery retires that stored copy on success or discard. For edits held only
+// in memory, discard and definitive refusal leave the entries editable.
+// A known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams, type ReadonlyURLSearchParams } from "next/navigation";
@@ -153,26 +154,27 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   // A successful save stays off until navigation replaces the form.
   const saving = action.busy || action.succeeded !== null;
   useEffect(() => { if (unanswered) forgetShortage(address); }, [address, unanswered]);
-  // Edit PO and a New PO that couldn't be kept have no stored marker to retire.
-  // Discard releases their edits; a successful retry must not offer them as a second order.
+  const { setError } = action;
+  // A reopened form can be waiting for an earlier save from a now-unmounted form.
   useEffect(() => {
     if (!edited?.pendingId) return;
     const { pendingId, ...fields } = edited;
     function resolved(event: Event) {
       const outcome = recoveryOutcome(event, context, pendingId);
       if (!outcome) return;
-      if (outcome === "discarded") {
+      setError(typeof outcome === "object" ? outcome.refusal : null);
+      if (outcome === "saved") {
+        setNotice(draft ? null : clearSavedCopy(key));
+        setEdited(null);
+      } else {
         setEdited(fields);
-        return;
       }
-      setNotice(draft ? null : clearSavedCopy(key));
-      setEdited(null);
     }
     window.addEventListener(RECOVERY_CHANGED, resolved);
     return () => window.removeEventListener(RECOVERY_CHANGED, resolved);
-  }, [edited, context, draft, key]);
-  const { setError } = action;
-  useEffect(() => unanswered ? () => setError(null) : undefined, [unanswered, setError]);
+  }, [edited, context, draft, key, setError]);
+  const storedUnanswered = !edited && unanswered;
+  useEffect(() => storedUnanswered ? () => setError(null) : undefined, [storedUnanswered, setError]);
   const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
