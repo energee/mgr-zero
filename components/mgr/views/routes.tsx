@@ -18,7 +18,7 @@ export function RoutesView({ model, createAction, workHrefs }: {
     {model.empty ? E.blank(model.empty) : model.rows.map(row => {
       const detail = row.overdue ? <>{E.status("Overdue", "w")} {row.detail}</> : row.detail;
       return <Fragment key={row.key}>
-        {row.verb ? E.row(row.title, detail, E.act(row.verb, row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "") : E.nav(row.title, detail, row.warning ? "w" : "", undefined, row.href)}
+        {row.verb ? E.row(row.title, detail, E.act(E.verb(row.verb, row.title), row.tone, row.href, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "") : E.nav(row.title, detail, row.warning ? "w" : "", undefined, row.href)}
       </Fragment>;
     })}
   </>;

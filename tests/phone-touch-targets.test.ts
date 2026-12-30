@@ -27,6 +27,12 @@ describe("coarse-pointer sizing in app/globals.css", () => {
     expect(coarse).toContain('[data-slot="tabs-list"]');
     expect(coarse).toContain("summary");
   });
+  // An explicit min-height replaces a flex child's content minimum, so the floor alone lets a row shrink to 48px (#2761).
+  it("keeps a list row at least 48px and never shorter than its text", () => {
+    const [floor] = coarse.split("min-height: 48px;");
+    expect(floor).toContain('[data-slot="item"],');
+    expect(coarse).toMatch(/\[data-slot="item"\] \{\s*flex-shrink: 0;\s*\}/);
+  });
   it("leaves in-field controls and the calendar's month arrows at their own size", () => {
     const reset = coarse.split("min-height: 56px;")[1] ?? "";
     expect(reset).toContain('.group\\/button[data-slot="input-group-button"]');
