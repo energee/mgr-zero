@@ -36,7 +36,8 @@ totals at** field (`docs/plans/recipe-run-sheet.md`).
 - Prep is a draft. `save_batch_pulls` (task 4) replaces the whole list, moves no stock
   and reserves nothing. Only `record_brew_day` consumes material.
 - `save_batch_pulls` refuses a brewed or cancelled batch, a retired vessel, and a
-  recipe line pulled twice.
+  recipe line pulled twice from the same lot and bin. A line may be pulled from
+  several lots or bins; short is then judged over all its rows (#2731).
 - Once Prep is saved, a line it left off starts Brew day at zero.
 - Short is derived (pulled less than plan), not stored.
 - The timeline checks stock per lot and bin, summed over the lines that draw from it.

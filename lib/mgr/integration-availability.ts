@@ -1,4 +1,4 @@
 export const integrationUnavailableReason = {
-  quickbooks: "QuickBooks isn’t turned on in MGR yet.",
-  square: "Square isn’t turned on in MGR yet.",
+  quickbooks: "QuickBooks isn’t available for your brewery yet. Ask MGR support to turn it on.",
+  square: "Square isn’t available for your brewery yet. Ask MGR support to turn it on.",
 } as const;

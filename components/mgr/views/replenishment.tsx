@@ -28,22 +28,20 @@ export type ReplenishmentViewProps = {
   workHrefs?: Record<string, string>;
 };
 
-function TransferQuantity({ skuId, sku, value, canEdit, onQuantity }: {
+function TransferQuantity({ skuId, sku, value, onQuantity }: {
   skuId: string;
   sku: string;
   value: string;
-  canEdit: boolean;
   onQuantity?: ReplenishmentViewProps["onQuantity"];
 }) {
   const id = useId();
   return <div className="w-40 max-w-full md:ml-auto">{E.edit(`${sku} transfer quantity`, value, "number", undefined, {
     id,
     hideLabel: true,
-    disabled: !canEdit,
     error: hasAtMostTwoDecimals(Number(value)) ? undefined : "Enter at most two decimal places.",
     min: 0,
     step: "any",
-    onChange: (qty) => { if (canEdit) onQuantity?.(skuId, qty); },
+    onChange: (qty) => onQuantity?.(skuId, qty),
   })}</div>;
 }
 
@@ -81,20 +79,20 @@ export function ReplenishmentView({
     {!model.locationId ? E.blank("No taprooms yet: add one under Locations") : <>
       {model.locationName && <p className="text-sm text-muted-foreground">{model.locationName}</p>}
       <form onSubmit={(event) => {
-        if (!model.canEdit || !onSubmit) { event.preventDefault(); return; }
+        if (!onSubmit) { event.preventDefault(); return; }
         onSubmit(event);
       }} className="flex flex-col gap-4">
         <div className="md:w-64">{E.pick("From", fromLocationId, model.sources.map((source) => ({ value: source.id, label: source.name })), {
           id: sourceId,
           placeholder: "Select location",
-          disabled: !model.canEdit,
-          onChange: (id) => { if (model.canEdit) onSource?.(id); },
+          onChange: onSource,
           empty: {
             text: "There is no other location to send from. An admin adds one in Locations.",
             ...(model.locationsHref ? { label: "Open Locations", href: model.locationsHref } : {}),
           },
         })}</div>
         {suggestions.length ? <RecordTable
+          sortLabel="suggestions"
           headers={["SKU", "Par", "On hand", "On order", "Suggested", "Transfer qty"]}
           align={["l", "r", "r", "r", "r", "r"]}
           rows={suggestions.map((suggestion) => {
@@ -103,21 +101,22 @@ export function ReplenishmentView({
               key: suggestion.skuId,
               href: null,
               cells: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested,
-                <TransferQuantity key="quantity" skuId={suggestion.skuId} sku={suggestion.sku} value={qty} canEdit={model.canEdit} onQuantity={onQuantity} />],
+                <TransferQuantity key="quantity" skuId={suggestion.skuId} sku={suggestion.sku} value={qty} onQuantity={onQuantity} />],
               sort: [suggestion.sku, suggestion.par, suggestion.onHand, suggestion.onOrder, suggestion.suggested, qty.trim() === "" ? null : Number(qty)],
             };
           })}
-        /> : <p className="text-sm text-muted-foreground">No pars set for this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
-        {model.canEdit && workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
+        /> : <p className="text-sm text-muted-foreground">No active SKU has a par at this taproom.{model.canEdit && " Set a taproom par to get suggestions."}</p>}
+        {workflow.state === "no_replenishment_needed" && E.note("Stock on hand and on order meets the current pars. You can still enter transfer quantities.")}
         {feedback}
-        {/* With no pars there is nothing to order, so no withheld button or reason either. */}
-        {model.canEdit && suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
+        {/* With no suggestions there is nothing to order, so no withheld button or reason either. */}
+        {suggestions.length > 0 && (submitAction !== undefined ? submitAction : E.pin(E.submit("Create replenishment order", {
           reason: replenishReason(fromLocationId, replenishmentLines(model.suggestions, qtys)),
         })))}
       </form>
 
       {E.ttl("Standing allocations", "standing-allocations")}
       {allocations.length ? <RecordTable
+        sortLabel="standing allocations"
         headers={["SKU", "Reserved", <span key="release" className="sr-only">Release</span>]}
         align={["l", "r", "r"]}
         rows={allocations.map((allocation) => ({
@@ -133,6 +132,7 @@ export function ReplenishmentView({
     <p className="text-sm text-muted-foreground">Inventory and reservations across all locations, independent of the selected taproom.</p>
     {model.skuFilter && model.allShortfallsHref && <Link href={model.allShortfallsHref} className="text-sm text-muted-foreground underline">All shortfalls</Link>}
     {stockWorkflow.state === "stock_shortfalls" ? <RecordTable
+      sortLabel="shortfalls"
       headers={["SKU", "On hand", "Reserved", "Available", <span key="detail" className="sr-only">Reservations</span>]}
       align={["l", "r", "r", "r", "l"]}
       rows={shortfalls.map((shortfall) => ({

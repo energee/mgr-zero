@@ -60,6 +60,16 @@ beforeAll(async () => {
   ]).throwOnError();
 });
 
+it("lists plans soonest first without reversing the combined batch list", async () => {
+  const brewer = await makeStaffCtx((await makeBrewery()).id, "brewer");
+  const dates = ["2026-10-01", "2026-11-01", "2026-09-30"];
+  for (const plannedOn of dates) await runCommand("schedule_batch", { plannedOn, plannedBbl: 10 }, brewer);
+  const plans = await runCommand("list_batches", { open: false }, brewer) as { planned_on: string }[];
+  const combined = await runCommand("list_batches", {}, brewer) as { planned_on: string }[];
+  expect(plans.map(row => row.planned_on)).toEqual(["2026-09-30", "2026-10-01", "2026-11-01"]);
+  expect(combined.map(row => row.planned_on)).toEqual(["2026-11-01", "2026-10-01", "2026-09-30"]);
+});
+
 it("keeps current batch work separate from imported history and embeds the recipe and latest reading", async () => {
   const planned = await runCommand("list_batches", { open: false }, ctx) as Batch[];
   const active = await runCommand("list_batches", { open: true, readings: true }, ctx) as Batch[];

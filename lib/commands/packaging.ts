@@ -459,6 +459,8 @@ type RunOutputs = {
   lines: { skuId: string; qtyPlanned: number; format: string; qtyActual: number | null; bbl: number | null }[];
   planned: ByUnit[];
   outputs: ByUnit[];
+  /** The day of the run's finished stock, from Packaged on; null when it made none. */
+  packagedOn: string | null;
 };
 
 // Per run: its planned lines, and its plan and actual output grouped by
@@ -467,9 +469,9 @@ type RunOutputs = {
 // go 100 ids per read, and each read is paged past the 1000-row cap (#469).
 // The plan counts at each format's volume today, null when one has none.
 async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[]) {
-  const byRun = new Map<string, RunOutputs>(runs.map(run => [run.id, { occupancyId: run.occupancy_id, lines: [], planned: [], outputs: [] }]));
+  const byRun = new Map<string, RunOutputs>(runs.map(run => [run.id, { occupancyId: run.occupancy_id, lines: [], planned: [], outputs: [], packagedOn: null }]));
   const rows = await inChunks([...byRun.keys()], chunk => completeRows("Planned units", start => ctx.db.from("packaging_run_outputs")
-    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl), run:packaging_runs(occupancy_id)", { count: "exact" })
+    .select("run_id, sku_id, qty_planned, qty_actual, movement:inventory_movements(bbl, occurred_on), run:packaging_runs(occupancy_id)", { count: "exact" })
     .eq("brewery_id", ctx.breweryId).in("run_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
   const skus = await inChunks([...new Set(rows.map(r => r.sku_id))], async chunk => ((await unwrap(ctx.db.from("skus")
     .select("id, formats(name, package_type, units_per_case), format_volume:format_volumes(bbl_per_unit)").eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as SkuPackage[]);
@@ -487,6 +489,7 @@ async function outputsByRun(ctx: Ctx, runs: Pick<RunRow, "id" | "occupancy_id">[
     const qtyPlanned = Number(r.qty_planned);
     const qtyActual = r.qty_actual === null ? null : Number(r.qty_actual);
     const bbl = qtyActual === null ? null : outputBbl(r.movement?.bbl ?? null, qtyActual, perUnit);
+    run.packagedOn ??= r.movement?.occurred_on ?? null;
     run.lines.push({ skuId: r.sku_id, qtyPlanned, format: sku.formats.name, qtyActual, bbl });
     addToUnit(run.planned, unit, qtyPlanned, perUnit === null ? null : qtyPlanned * Number(perUnit));
     if (qtyActual !== null) addToUnit(run.outputs, unit, qtyActual, bbl);
@@ -534,13 +537,15 @@ function runLot(ctx: Ctx, runId: string) {
   return unwrap(ctx.db.rpc("get_packaging_run_lot", { p_brewery: ctx.breweryId, p_run: runId }));
 }
 
-/** Whether correct_packaging_run_outputs could ever take a closed run. It refuses late packaging, a tank still awaiting
- *  its counts, and a completed batch. Its other refusals (stock used, a filed report) are left for it to explain. */
-async function countsCorrectable(ctx: Ctx, run: RunRow, tankPending: boolean) {
-  if (!run.closed_at || !run.occupancy_id || tankPending) return false;
+/** Whether a closed run's counts and materials could ever be corrected. A completed batch refuses both.
+ *  correct_packaging_run_outputs also refuses late packaging and a tank still awaiting its counts.
+ *  Their other refusals (stock used, a filed report) are left for them to explain. */
+async function correctable(ctx: Ctx, run: RunRow, tankPending: boolean) {
+  if (!run.closed_at || !run.occupancy_id) return { counts: false, materials: false };
   const row = await unwrap(ctx.db.from("packaging_runs").select("late_physical_draw_bbl, tank:vessel_occupancies(batch:batches(closed_at))")
     .eq("brewery_id", ctx.breweryId).eq("id", run.id).single()) as unknown as { late_physical_draw_bbl: number | null; tank: { batch: { closed_at: string | null } } };
-  return row.late_physical_draw_bbl === null && row.tank.batch.closed_at === null;
+  const materials = row.tank.batch.closed_at === null;
+  return { counts: materials && !tankPending && row.late_physical_draw_bbl === null, materials };
 }
 
 /** The bin a run's finished goods went to, or null when it never made stock. A correction must keep it. */
@@ -559,7 +564,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
     list === "upcoming" ? materialShortages(ctx, runs) : null,
   ]);
   return Promise.all(runs.map(async r => {
-    const { lines, planned, outputs: actual } = outputs.get(r.id)!;
+    const { lines, planned, outputs: actual, packagedOn } = outputs.get(r.id)!;
     const lot = list === "batch" && r.closed_at ? await runLot(ctx, r.id) : null;
     return {
       ...r,
@@ -570,6 +575,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
       planned,
       outputs: actual,
       ...(shortages && { shortages: shortages.get(r.id) ?? [] }),
+      ...(list === "history" && { packaged_on: packagedOn }),
       ...(list === "batch" && {
         packaged_on: lot?.packaged_on ?? null, lot_code: lot?.code ?? null,
         formats: lines.map(({ format, qtyPlanned, qtyActual, bbl }) => ({ format, qty_planned: qtyPlanned, qty_actual: qtyActual, bbl })),
@@ -580,7 +586,7 @@ async function packagingListRows<T extends RunRow>(ctx: Ctx, runs: T[], list: "u
 
 defineQuery({
   name: "list_packaging_runs",
-  description: "Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.",
+  description: "Unfinished packaging runs by planned date, soonest first, with brand, source tank, the plan by package unit (case, keg, or each) with its barrels, and the materials the plan is short of after earlier planned runs take theirs, leaving out a brand's label (list_label_needs has those). Use list_packaging_history for closed or cancelled runs.",
   input: z.object({}), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx) => {
     const runs = await completeRows("Packaging runs", start => ctx.db.from("packaging_runs").select(RUN_COLUMNS, { count: "exact" })
@@ -640,7 +646,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "list_packaging_history", description: "One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units",
+  name: "list_packaging_history", description: "One page of closed or cancelled packaging runs, newest created first, with brand, source tank and the plan by package unit (case, keg, or each) with its barrels. A closed run adds its actual output by the same units and packaged_on, the day it was packaged. packaged_on is null for a cancelled run and one that made no stock",
   input: numberedHistorySchema({}), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const q = ctx.db.from("packaging_runs").select(`${RUN_COLUMNS}, created_at`, { count: i.page === undefined ? undefined : "exact" }).eq("brewery_id", ctx.breweryId)
@@ -652,7 +658,7 @@ defineQuery({
 
 defineQuery({
   name: "get_packaging_run",
-  description: "One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run; finished_bin is the bin its stock went to, null when it made none",
+  description: "One packaging run with planned and recorded actual outputs, committed lot and packaging dates. Each output has the current bbl_per_unit and the actual bbl frozen on its stock movement. Historical outputs without a movement use the current format volume. Unknown volumes and unrecorded actuals have null bbl. counts_correctable is false when correct_packaging_run_outputs would always refuse the run, and materials_correctable when correct_packaging_material_record would; finished_bin is the bin its stock went to, null when it made none",
   input: z.object({ runId: z.string().uuid() }), roles: ["admin", "brewer", "warehouse"],
   handler: async (ctx, i) => {
     const run = (await unwrap(ctx.db.from("packaging_runs").select(RUN_COLUMNS)
@@ -669,8 +675,8 @@ defineQuery({
     ]);
     const skus = (await unwrap(ctx.db.from("skus").select("id, name, formats(package_type), format_volume:format_volumes(bbl_per_unit)")
       .eq("brewery_id", ctx.breweryId).in("id", [...new Set(rows.map((o) => o.sku_id as string))]))) ?? [];
-    const [counts_correctable, finished_bin] = await Promise.all([
-      countsCorrectable(ctx, run, run.occupancy_id ? vessels.get(run.occupancy_id)!.pending : false),
+    const [correction, finished_bin] = await Promise.all([
+      correctable(ctx, run, run.occupancy_id ? vessels.get(run.occupancy_id)!.pending : false),
       lot ? finishedBin(ctx, (lot as { id: string }).id) : null,
     ]);
     const skuNames = new Map(skus.map((s) => [s.id as string, s.name as string]));
@@ -683,7 +689,7 @@ defineQuery({
     const kegSkus = new Set(skus.filter((s) => (s.formats as { package_type: string } | null)?.package_type === "keg").map((s) => s.id as string));
 
     return {
-      lot, counts_correctable, finished_bin,
+      lot, counts_correctable: correction.counts, materials_correctable: correction.materials, finished_bin,
       run: {
         ...run,
         brand_name: brands.get(run.brand_id) ?? null,
@@ -749,7 +755,7 @@ async function packagingTanks(ctx: Ctx) {
   const plannedIds = new Set(planned.map(run => run.occupancy_id));
   return {
     occupancies, planned,
-    ready: occupancies.filter(row => briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
+    ready: occupancies.filter(row => row.bbl > 0 && briteIds.has(row.vessel_id) && !plannedIds.has(row.occupancy_id)),
   };
 }
 

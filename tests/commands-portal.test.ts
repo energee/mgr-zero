@@ -708,6 +708,24 @@ describe("account and invoice reads", () => {
     expect(got.brewery.customer_phone).toBe("(610) 555-0142");
   });
 
+  it("gives the invoice address to staff who can open an invoice, and to no buyer, Taproom or other brewery", async () => {
+    const address = "12 Harbor Street\nPittsburgh, PA 15201";
+    await runCommand("update_brewery", { name: "Demo", timezone: "America/New_York", invoiceAddress: address }, adminCtx);
+    const { data: inv } = await admin.from("invoices").insert({ brewery_id: b.id, customer_id: customerId, kind: "invoice" }).select("id").single();
+    const input = { invoiceId: inv!.id };
+    for (const role of ["admin", "sales", "warehouse"] as const) {
+      const got = await runCommand("get_invoice", input, await makeStaffCtx(b.id, role)) as { invoice: { breweries: object } };
+      expect(got.invoice.breweries, role).toEqual({ name: "Demo", invoice_address: address });
+    }
+    const taproom = await makeStaffCtx(b.id, "taproom"), outsider = await makeStaffCtx((await makeBrewery()).id);
+    for (const ctx of [taproom, outsider]) await expect(runCommand("get_invoice", input, ctx)).rejects.toThrow();
+    for (const { db } of [taproom, outsider, custCtx]) {
+      expect(await db.from("breweries").select("invoice_address").eq("id", b.id)).toMatchObject({ error: null, data: [] });
+    }
+    expect((await custCtx.db.from("portal_brewery").select("invoice_address" as "name")).error?.code).toBe("42703");
+    expect(JSON.stringify(await runCommand("portal_invoice", input, custCtx))).not.toContain("Harbor Street");
+  });
+
   it("get_portal_account returns the caller's customer, ship-tos, membership and deposits only", async () => {
     const acct = await runCommand("get_portal_account", {}, custCtx) as {
       customer: { id: string; name: string }; shipTos: { id: string; label: string; city: string; state: string }[];

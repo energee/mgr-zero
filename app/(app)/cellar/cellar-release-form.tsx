@@ -43,7 +43,7 @@ export function CellarReleaseForm({ source, today, onClose }: { source: ReleaseS
     if (form.busy) return;
     form.setOpen(open);
     if (!open) onClose();
-  }} title={empty ? "Free tank" : "Emptied — packaging pending"}
+  }} title={empty ? "Free tank" : "Free a tank, count packages later"}
     footer={E.pin(<IrreversibleSubmit formId={formId} label={empty ? "Free tank" : "Release tank — packaging pending"} reason={reason} submitting={form.submitting} />)}>
     <form id={formId} onSubmit={event => {
       if (reason || form.submitting) { event.preventDefault(); return; }

@@ -11,7 +11,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandForm: () => ({ ope
 vi.mock("@/components/mgr/command-form", async (original) => {
   const real = await original<typeof import("@/components/mgr/command-form")>();
   return { ...real, CommandForm: (props: { title: string; trigger: unknown; children: unknown; footer: unknown }) =>
-    createElement("div", null, ...((props.title === "Emptied — packaging pending" || props.title === "Free tank") ? [props.children as never, props.footer as never] : [props.trigger as never])) };
+    createElement("div", null, ...((props.title === "Free a tank, count packages later" || props.title === "Free tank") ? [props.children as never, props.footer as never] : [props.trigger as never])) };
 });
 import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import { CellarAdditionForm } from "@/app/(app)/cellar/cellar-addition-form";

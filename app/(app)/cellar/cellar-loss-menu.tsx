@@ -18,6 +18,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
   // Freeze the reviewed balance. A refresh must never increase an acknowledged loss.
   const [source, setSource] = useState<TransferOccupancy | null>(null);
   const [releaseSource, setReleaseSource] = useState<TransferOccupancy | null>(null);
+  const releaseGroups = Map.groupBy(sources, tank => tank.bbl === 0 ? "Counted and empty" : "Free a tank, count packages later");
   const lossSources = sources.filter(tank => tank.bbl > 0 && tank.has_transfer_out);
   const [lostOn, setLostOn] = useState(today);
   const [confirmed, setConfirmed] = useState(false);
@@ -35,9 +36,9 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} onCloseAutoFocus={event => { if (form.open || releaseSource) event.preventDefault(); }}
           className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10">
-          <DropdownMenu.Group>
-            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Release empty tank</DropdownMenu.Label>
-            {sources.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
+          {[...releaseGroups].map(([label, tanks]) => <DropdownMenu.Group key={label}>
+            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">{label}</DropdownMenu.Label>
+            {tanks.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
               trigger.current?.focus();
               setReleaseSource(tank);
             }}>
@@ -45,9 +46,9 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
                 {tank.vessel_name} · {occupancyIdentity(tank)} · {tank.bbl === 0 ? "Free tank" : `${tank.bbl} bbl`}
               </Button>
             </DropdownMenu.Item>)}
-          </DropdownMenu.Group>
+          </DropdownMenu.Group>)}
           {lossSources.length > 0 && <DropdownMenu.Group>
-            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Record remaining loss</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">Record what is left as loss</DropdownMenu.Label>
             {lossSources.map(tank => <DropdownMenu.Item key={tank.occupancy_id} asChild onSelect={() => {
               trigger.current?.focus();
               setSource(tank);
@@ -65,7 +66,7 @@ export function CellarLossMenu({ sources, today }: { sources: TransferOccupancy[
       setReleaseSource(null);
       trigger.current?.focus();
     }} />}
-    {source && <CommandForm open={form.open} onOpenChange={form.setOpen} title="Record remaining loss"
+    {source && <CommandForm open={form.open} onOpenChange={form.setOpen} title="Record what is left as loss"
       footer={E.pin(<IrreversibleSubmit formId={formId} label={`Record ${source.bbl} bbl as loss`} reason={reason} submitting={form.submitting} />)}>
       <form id={formId} onSubmit={event => {
         if (reason || form.submitting) { event.preventDefault(); return; }

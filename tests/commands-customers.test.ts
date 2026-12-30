@@ -3,12 +3,13 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { admin, channelId, makeBrewery, makeStaffCtx, seedCatalog, seedPriceGroup, sql } from "./helpers";
 import { getCommandDefinition, runCommand } from "../lib/commands/registry";
 import "../lib/commands/all";
+import { rawDatabase } from "./raw-database";
 
 let b: { id: string }, ctx: Awaited<ReturnType<typeof makeStaffCtx>>, brandId: string, formatId: string, wholesale: string, group: string;
 
 beforeAll(async () => {
   b = await makeBrewery();
-  ctx = await makeStaffCtx(b.id, "sales");
+  ctx = await makeStaffCtx(b.id, "admin");
   ({ brandId, formatId } = await seedCatalog(b.id));
   wholesale = await channelId(b.id, "Wholesale");
   group = await seedPriceGroup(b.id, "1", 1);
@@ -126,6 +127,30 @@ describe("customer CRUD", () => {
     expect(updated.payment_terms).toBe("net15");
   });
 
+  // #2743: a save sends every field, so one from an older page put back what someone else had changed.
+  it("refuses a save from an older copy of the customer, and saves from a current one", async () => {
+    type Customer = Record<"name" | "alias" | "type" | "country" | "state" | "sale_channel_id" | "license_no" | "payment_terms" | "tax_treatment" | "release_delay_days" | "release_share_pct", string | number | null>;
+    const read = async (customerId: string) => {
+      const { customer } = await runCommand("get_customer", { customerId }, ctx) as { customer: Customer };
+      const { name, alias, type, country, state, sale_channel_id, license_no, payment_terms, tax_treatment, release_delay_days, release_share_pct } = customer;
+      return { name, alias, type, country, state, sale_channel_id, license_no, payment_terms, tax_treatment, release_delay_days, release_share_pct };
+    };
+    const base = { name: "Outdated account", type: "retailer", state: "PA", saleChannelId: wholesale };
+    const { id } = await runCommand("upsert_customer", { ...base, paymentTerms: "net30", releaseSharePct: 12.5 }, ctx) as { id: string };
+    const opened = await read(id);
+    expect(opened).toMatchObject({ release_share_pct: 12.5, alias: null });
+    await runCommand("upsert_customer", { ...base, id, paymentTerms: "net15", expected: opened }, ctx);
+    const stale = { ...base, id, paymentTerms: "net30", licenseNumber: "LQ-7" };
+    await expect(runCommand("upsert_customer", { ...stale, expected: opened }, ctx))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This customer was changed after you opened it. Reload the page, then make your change again." });
+    const current = await read(id);
+    expect(current).toMatchObject({ payment_terms: "net15", license_no: null });
+    // A value someone added to an empty field counts as a change too.
+    await runCommand("upsert_customer", { ...base, id, alias: "Dock 4" }, ctx);
+    await expect(runCommand("upsert_customer", { ...stale, expected: current }, ctx)).rejects.toMatchObject({ code: "conflict" });
+    await expect(runCommand("upsert_customer", { ...stale, expected: await read(id) }, ctx)).resolves.toMatchObject({ license_no: "LQ-7" });
+  });
+
   // #491: customer terms are the vendor list; the command and the table both refuse anything else.
   it("refuses a payment term outside due_on_receipt / net15 / net30", async () => {
     const input = { name: "Odd terms", type: "retailer", state: "PA", saleChannelId: wholesale };
@@ -136,6 +161,89 @@ describe("customer CRUD", () => {
       p_tax_treatment: null, p_request_id: crypto.randomUUID(),
     });
     expect(direct.error?.message).toMatch(/customers_payment_terms_check/);
+  });
+});
+
+describe("customer pricing authority", () => {
+  it("allows Pricing Manager creation and isolated channel edits, but no account or ship-to edits", async () => {
+    const pm = await makeStaffCtx(b.id, "pricing_manager");
+    const input = { name: `Pricing account ${crypto.randomUUID()}`, alias: "Pricing alias", type: "retailer", state: "PA", saleChannelId: wholesale, paymentTerms: "net15", taxTreatment: "export", releaseDelayDays: 5, releaseSharePct: 12.5 };
+    const created = await runCommand("upsert_customer", input, pm) as Record<string, unknown> & { id: string };
+    const retail = await channelId(b.id, "DTC");
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const changed = await runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, pm, execution) as Record<string, unknown>;
+    expect(changed).toEqual({ ...created, sale_channel_id: retail });
+    await runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: wholesale }, pm);
+    expect(await runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, pm, execution)).toEqual(changed);
+    const current = await runCommand("get_customer", { customerId: created.id }, pm) as { customer: { sale_channel_id: string } };
+    expect(current.customer.sale_channel_id).toBe(wholesale);
+    await expect(runCommand("upsert_customer", { ...input, id: created.id, name: "Not permitted" }, pm)).rejects.toMatchObject({ status: 403 });
+    const direct = await rawDatabase(pm.db).rpc("upsert_customer", {
+      p_brewery: b.id, p_id: created.id, p_name: "Not permitted", p_type: "retailer", p_state: "PA", p_sale_channel: wholesale,
+      p_license_no: null, p_payment_terms: null, p_tax_treatment: null, p_request_id: crypto.randomUUID(),
+    });
+    expect(direct.error?.code).toBe("42501");
+    await expect(runCommand("upsert_ship_to", { customerId: created.id, label: "Not permitted", state: "PA" }, pm)).rejects.toMatchObject({ status: 403 });
+    await expect(runCommand("find_similar_names", { kind: "customer", name: input.name }, pm)).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ id: created.id })]));
+    await expect(runCommand("find_similar_names", { kind: "vendor", name: input.name }, pm)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("restricts Sales to existing non-pricing details at both command and direct RPC boundaries", async () => {
+    const sales = await makeStaffCtx(b.id, "sales");
+    const input = { name: `Sales account ${crypto.randomUUID()}`, type: "retailer", state: "PA", saleChannelId: wholesale };
+    const created = await runCommand("upsert_customer", input, ctx) as { id: string };
+    const retail = await channelId(b.id, "DTC");
+    await expect(runCommand("upsert_customer", input, sales)).rejects.toMatchObject({ status: 403 });
+    await expect(runCommand("upsert_customer", { ...input, id: created.id, saleChannelId: retail }, sales)).rejects.toMatchObject({ status: 409, code: "conflict", message: expect.stringContaining("Sales cannot change it") });
+    await expect(runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, sales)).rejects.toMatchObject({ status: 403 });
+    const rpc = rawDatabase(sales.db);
+    const args = { p_brewery: b.id, p_id: created.id, p_name: input.name, p_type: "retailer", p_state: "PA", p_sale_channel: retail, p_license_no: null, p_payment_terms: null, p_tax_treatment: null };
+    expect((await rpc.rpc("upsert_customer", { ...args, p_request_id: crypto.randomUUID() })).error?.code).toBe("42501");
+    expect((await rpc.rpc("upsert_customer", { ...args, p_id: null, p_sale_channel: wholesale, p_request_id: crypto.randomUUID() })).error?.code).toBe("42501");
+    expect((await rpc.rpc("set_customer_sale_channel", { p_brewery: b.id, p_customer: created.id, p_sale_channel: retail, p_request_id: crypto.randomUUID() })).error?.code).toBe("42501");
+    const edited = await runCommand("upsert_customer", { ...input, id: created.id, name: "Sales renamed account", paymentTerms: "net15" }, sales) as { name: string; sale_channel_id: string; payment_terms: string };
+    expect(edited).toMatchObject({ name: "Sales renamed account", sale_channel_id: wholesale, payment_terms: "net15" });
+  });
+
+  it("tells Sales to reload a stale sale channel without reverting pricing, and preserves completed replays", async () => {
+    const sales = await makeStaffCtx(b.id, "sales");
+    const pm = await makeStaffCtx(b.id, "pricing_manager");
+    const input = { name: `Stale account ${crypto.randomUUID()}`, type: "retailer", state: "PA", saleChannelId: wholesale };
+    const created = await runCommand("upsert_customer", input, ctx) as { id: string };
+    const edit = { ...input, id: created.id, paymentTerms: "net15" };
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const saved = await runCommand("upsert_customer", edit, sales, execution);
+    const retail = await channelId(b.id, "DTC");
+    await runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: retail }, pm);
+
+    // A lost response can still be recovered with the exact old payload.
+    expect(await runCommand("upsert_customer", edit, sales, execution)).toEqual(saved);
+    await expect(runCommand("upsert_customer", { ...edit, paymentTerms: "due_on_receipt" }, sales)).rejects.toMatchObject({
+      status: 409, code: "conflict", message: expect.stringContaining("Reload the customer, then reapply your account changes and save"),
+    });
+    const reloaded = await runCommand("get_customer", { customerId: created.id }, sales) as { customer: { sale_channel_id: string; payment_terms: string } };
+    expect(reloaded.customer).toMatchObject({ sale_channel_id: retail, payment_terms: "net15" });
+    const recovered = await runCommand("upsert_customer", { ...edit, saleChannelId: reloaded.customer.sale_channel_id, paymentTerms: "due_on_receipt" }, sales) as { sale_channel_id: string; payment_terms: string };
+    expect(recovered).toMatchObject({ sale_channel_id: retail, payment_terms: "due_on_receipt" });
+  });
+
+  it("combines Sales and Pricing Manager additively and rejects cross-brewery channel/customer IDs", async () => {
+    const combined = await makeStaffCtx(b.id, ["sales", "pricing_manager"]);
+    const input = { name: `Combined account ${crypto.randomUUID()}`, type: "retailer", state: "PA", saleChannelId: wholesale };
+    const created = await runCommand("upsert_customer", input, combined) as { id: string };
+    const retail = await channelId(b.id, "DTC");
+    const changed = await runCommand("upsert_customer", { ...input, id: created.id, name: "Combined edit", saleChannelId: retail }, combined) as { name: string; sale_channel_id: string };
+    expect(changed).toMatchObject({ name: "Combined edit", sale_channel_id: retail });
+    const otherBrewery = await makeBrewery();
+    const outsider = await makeStaffCtx(otherBrewery.id, "pricing_manager");
+    const otherChannel = await channelId(otherBrewery.id, "Wholesale");
+    await expect(runCommand("set_customer_sale_channel", { customerId: created.id, saleChannelId: otherChannel }, combined)).rejects.toThrow();
+    const foreign = await rawDatabase(outsider.db).rpc("set_customer_sale_channel", { p_brewery: otherBrewery.id, p_customer: created.id, p_sale_channel: otherChannel, p_request_id: crypto.randomUUID() });
+    expect(foreign.error).not.toBeNull();
+    const nullChannel = await rawDatabase(combined.db).rpc("set_customer_sale_channel", { p_brewery: b.id, p_customer: created.id, p_sale_channel: null, p_request_id: crypto.randomUUID() });
+    expect(nullChannel.error).not.toBeNull();
+    const current = await runCommand("get_customer", { customerId: created.id }, combined) as { customer: { name: string; sale_channel_id: string } };
+    expect(current.customer).toMatchObject({ name: "Combined edit", sale_channel_id: retail });
   });
 });
 

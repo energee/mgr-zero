@@ -54,7 +54,7 @@ export function CellarTransferView({ model, onChange, messages, footer, submitti
       {target && !occupied && model.toBatchId === NEW_BATCH && E.pick("New batch's brand", model.newBrandId, brandPickOptions(model.brands, { value: "", label: "Brand" }), { onChange: onChange ? (nextValue: string) => onChange?.({ newBrandId: nextValue }) : undefined, required: true, description: model.newBrandId ? <FieldDescription>{splitRecipeLine(splitRecipe(model.newBrandId, model.recipes))}</FieldDescription> : undefined })}
       {E.edit("Transferred on", model.on, "date", undefined, { onChange: onChange ? on => onChange({ on, loss: "", keepBbl: null }) : undefined, max: model.today, required: true })}
       <Qty label="Barrels moving" value={model.volume} unit="bbl" onChange={onChange ? volume => onChange({ volume, loss: "", keepBbl: null }) : undefined} />
-      {source && target && preview.valid && E.info(`${occupied ? "Blend" : "Transfer"} preview: ${target.name} ${occupied?.bbl ?? 0} + ${preview.moving} = ${targetVolume} / ${target.capacity_bbl} bbl${occupied ? ` · keeps ${identity(occupied) || "its existing batch identity"}` : starting ? ` · starts ${starting}` : " · opens a new occupancy"}.`)}
+      {source && target && preview.valid && E.info(`${occupied ? "Blend" : "Transfer"} preview: ${target.name} ${occupied?.bbl ?? 0} + ${preview.moving} = ${targetVolume} / ${target.capacity_bbl} bbl${occupied ? ` · keeps ${identity(occupied) || "its existing batch identity"}` : starting ? ` · starts ${starting}` : ""}. This cannot be undone.`)}
       {source && E.fld(`Remainder in ${source.vessel_name ?? "source"}`, remainderText(source, preview.remainder))}
       {source && preview.valid && held !== undefined && held > 0 && <Field>
         <FieldLabel id={restId}>What happens to the remainder</FieldLabel>
@@ -67,9 +67,9 @@ export function CellarTransferView({ model, onChange, messages, footer, submitti
           <ToggleGroupItem value="hold" className={BRIGHT_ON}>Leave in {source.vessel_name ?? "source"}</ToggleGroupItem>
           <ToggleGroupItem value="loss" disabled={earlier} className={BRIGHT_ON}>Record as loss</ToggleGroupItem>
         </ToggleGroup>
-        {earlier && <FieldDescription>To record a loss on a past day, leave the beer here, then use Record remaining loss in the Transfer menu.</FieldDescription>}
+        {earlier && <FieldDescription>To record a loss on a past day, leave the beer here, then use Record what is left as loss in the Transfer menu.</FieldDescription>}
       </Field>}
-      {!earlier && E.edit("Loss (bbl) · optional", model.loss, "number", undefined, { onChange: onChange ? loss => onChange({ loss, keepBbl: null }) : undefined, min: "0", step: "any" })}
+      {!earlier && E.edit("Loss (bbl) · optional", model.loss, "number", undefined, { onChange: onChange ? loss => onChange({ loss, keepBbl: null }) : undefined, compact: true, min: "0", step: "any" })}
     </fieldset>
     {messages}
     {footer !== undefined ? footer : E.pin(<CellarTransferFooter submitting={submitting} reason={transferReason(model)} />)}

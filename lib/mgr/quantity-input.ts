@@ -4,9 +4,10 @@ function decimalPlaces(n: number): number {
   return Math.max(0, (mantissa.split(".")[1]?.length ?? 0) - Number(exponent));
 }
 
-/** Adds `change` to the typed number, in the finer decimal precision of the two. */
-export function stepQuantity(value: string, change: number, min = -Infinity, max = Infinity): string {
-  const current = Number(value) || 0;
+/** Adds `change` to the typed number. A blank field can start from a known value; null leaves it blank. */
+export function stepQuantity(value: string, change: number, min = -Infinity, max = Infinity, startingValue?: number | null): string {
+  if (!value.trim() && startingValue === null) return value;
+  const current = value.trim() ? Number(value) || 0 : startingValue ?? 0;
   // toFixed accepts at most 100 places, including for scientific-notation inputs.
   const next = Number((current + change).toFixed(Math.min(Math.max(decimalPlaces(current), decimalPlaces(change)), 100)));
   return String(Math.max(min, Math.min(max, next)));

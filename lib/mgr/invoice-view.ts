@@ -63,6 +63,8 @@ export type InvoicePaymentView = {
 export type InvoiceViewModel = {
   backHref?: string;
   title: string;
+  /** Printed at the top; the screen leaves it out. The address is null when Settings has none. */
+  letterhead: { name: string; address: string | null };
   customer: string;
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
@@ -110,6 +112,7 @@ export type InvoiceSnapshot = {
     /** Cash QuickBooks recorded against the invoice; credits and write-downs are not cash. */
     qbo_cash_collected_cents?: number;
     written_off_at?: string | null;
+    breweries: { name: string; invoice_address: string | null };
     customers: { name: string } | null;
     /** The shipment it bills and that shipment's order; null for a credit memo. */
     shipments?: { orders: { id: string; order_no: number | null } | null } | null;
@@ -215,7 +218,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     const group = kindGroup(line.kind);
     byGroup.set(group, (byGroup.get(group) ?? 0) + line.amount_cents);
   }
-  const rows = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
+  const rows: PriceSummaryModel["rows"] = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
     .filter((label) => byGroup.has(label))
     .map((label) => ({ label, value: money(byGroup.get(label)!) }));
   if (invoice.kind === "credit_memo") {
@@ -226,7 +229,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     return { rows, total: { label: "Credit memo total", value: money(totalCents) }, note };
   }
   const edited = Boolean(invoice.qbo_accountant_drift);
-  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents) });
+  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents), staffOnly: true });
   else if (invoice.qbo_tax_cents != null && invoice.qbo_tax_cents > 0) rows.push({ label: "Tax (QuickBooks)", value: money(invoice.qbo_tax_cents) });
   const cash = invoice.qbo_cash_collected_cents ?? 0;
   const showSettlement = state === "unpaid" || (state === "paid" && balance != null);
@@ -239,9 +242,10 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
   return {
     rows,
     total: { label: edited ? "Current invoice total" : "Total", value: money(totalCents) },
-    note: edited ? "Edited in QuickBooks. The original lines do not change; review the difference in QuickBooks."
+    note: edited ? "Edited in QuickBooks. The original lines do not change."
       : state === "voided" ? "Voided in QuickBooks. Nothing is owed."
       : invoice.qbo_total_cents != null ? "From QuickBooks." : "Sum of the invoice lines.",
+    staffNote: edited ? "Review the difference in QuickBooks." : undefined,
     settlement,
   };
 }
@@ -302,6 +306,7 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
   return {
     backHref,
     title: invoiceTitle(invoice),
+    letterhead: { name: invoice.breweries.name, address: invoice.breweries.invoice_address },
     customer: invoice.customers?.name ?? "—",
     state: INVOICE_STATES[state],
     facts: [
