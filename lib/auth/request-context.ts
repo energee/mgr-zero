@@ -152,6 +152,7 @@ export function createRequestAuthContext(
     if (error) throw error;
     if (breweryError) throw breweryError;
     const breweryRows = new Map((breweries ?? []).map((brewery) => [brewery.id, brewery]));
+    // In name order: the first is the brewery someone gets until they pick one.
     return (data ?? []).map(({ brewery_id, roles, gravity_unit }) => {
       const brewery = breweryRows.get(brewery_id);
       if (!brewery?.name || !brewery.timezone) throw new Error("staff membership brewery is unavailable");
@@ -160,7 +161,7 @@ export function createRequestAuthContext(
         gravityUnit: (brewery.gravity_unit ?? "plato") as GravityUnit,
         myGravityUnit: gravity_unit,
       };
-    });
+    }).sort((a, b) => a.breweryName.localeCompare(b.breweryName) || a.breweryId.localeCompare(b.breweryId));
   })());
   const getCustomerMemberships = () => (customerMemberships ??= (async () => {
     const requestIdentity = await getIdentity();

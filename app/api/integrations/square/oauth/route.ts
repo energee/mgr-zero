@@ -21,9 +21,12 @@ export async function GET(request: Request) {
     const actorId = data?.claims.sub;
     const picked = (await cookies()).get("brewery")?.value;
     const activeBrewery = await getActiveBrewery();
-    if (typeof actorId !== "string" || !activeBrewery.roles.includes("admin") || (picked && picked !== activeBrewery.id)) {
+    if (picked && picked !== activeBrewery.id) {
+      // The cookie lasts 400 days and names a brewery this person is not in: clear it, so the next attempt works.
+      (await cookies()).delete("brewery");
       throw new Error("oauth state invalid");
     }
+    if (typeof actorId !== "string" || !activeBrewery.roles.includes("admin")) throw new Error("oauth state invalid");
     stage = "oauth_complete";
     await completeSquareOAuth({
       request, actorId, selectedBreweryId: activeBrewery.id, redirectUri: config.redirectUri,
