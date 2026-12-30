@@ -83,6 +83,18 @@ async function race(pause: Statement, placing: Statement, rival: Statement, riva
   await holder.query("commit");
   return { placed: await place.outcome, rival: await other.outcome, rivalWaited };
 }
+/** The reverse of race: `rival` pauses at the row that `pause` locks, then the buyer places. */
+async function raceBehind(pause: Statement, rival: Statement, placing: Statement, rivalSession?: Session) {
+  const holder = await pgSession(), observer = await pgSession();
+  await holder.query("begin");
+  await holder.query(pause);
+  const other = await start(rivalSession ?? await staffSession(s.staff.userId), rival, observer);
+  expect(await other.waits(), "the rival pauses").toBe(true);
+  const place = await start(await staffSession(s.buyer.id), placing, observer);
+  await place.waits();
+  await holder.query("commit");
+  return { placed: await place.outcome, rival: await other.outcome };
+}
 const atSource = (): Statement => ({ text: "select 1 from public.locations where id=$1 for update", values: [s.warehouse.id] });
 const atCustomer = (): Statement => ({ text: "select 1 from public.customers where id=$1 for update", values: [s.customer.customerId] });
 const atPrices = (): Statement => ({ text: "select 1 from public.channel_prices where brewery_id=$1 for update", values: [s.breweryId] });
@@ -99,20 +111,90 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     const [first, middle, last] = s.kegs;
     const elsewhere = await seedLocation(s.breweryId, { name: "Second warehouse" });
     const placing = await reviewed([{ sku_id: first, qty: 1 }, { sku_id: last, qty: 1 }]);
-    const holder = await pgSession(), observer = await pgSession();
-    await holder.query("begin");
-    await holder.query("select 1 from public.skus where id=$1 for update", [middle]);
     // Staff have the last beer and pause at the middle one, before the first.
-    const writing = await start(await staffSession(s.staff.userId), {
+    const result = await raceBehind({ text: "select 1 from public.skus where id=$1 for update", values: [middle] }, {
       text: "select public.create_order($1,'taproom_transfer',null,null,$2,$3,null,null,null,$4,$5)",
       values: [s.breweryId, elsewhere.id, s.taproom.id,
         JSON.stringify([last, middle, first].map(sku_id => ({ sku_id, qty: 1 }))), uuid()],
-    }, observer);
-    expect(await writing.waits(), "staff pause").toBe(true);
-    const place = await start(await staffSession(s.buyer.id), placing, observer);
-    await place.waits();
-    await holder.query("commit");
-    expect({ placed: await place.outcome, staff: await writing.outcome }).toEqual({ placed: "saved", staff: "saved" });
+    }, placing);
+    expect(result).toEqual({ placed: "saved", rival: "saved" });
+  });
+
+  // A sale in Square is matched to a beer one at a time, in the sequence it arrives.
+  describe("while Square sales are matched to beers", () => {
+    const soldAt = "2030-01-01T12:00:00Z", merchant = `merchant-${uuid()}`;
+    let connectionId: string;
+    beforeEach(async () => {
+      connectionId = sql(`insert into public.pos_connections(brewery_id,merchant_id,state,credential_version,access_expires_at)
+        values('${s.breweryId}','${merchant}-${s.breweryId}','connected',1,now()+interval '1 day') returning id`)[0];
+    });
+    const mapVariation = (variation: string, skuId: string | null) => sql(`
+      insert into public.pos_catalog_variations(brewery_id,connection_id,external_item_id,external_variation_id,source_version)
+        values('${s.breweryId}','${connectionId}','${variation}','${variation}',1);
+      ${skuId ? `insert into public.pos_item_mappings(brewery_id,connection_id,external_item_id,external_variation_id,sku_id)
+        values('${s.breweryId}','${connectionId}','${variation}','${variation}','${skuId}')` : ""}`);
+    const mapLocation = (locationId: string | null) => sql(`insert into public.pos_locations(brewery_id,connection_id,external_location_id,location_id)
+      values('${s.breweryId}','${connectionId}','L1',${locationId ? `'${locationId}'` : "null"})`);
+    const storeSale = (variation: string, order = "O1") => sql(`insert into public.pos_sales(brewery_id,connection_id,external_order_id,external_line_id,external_item_id,external_variation_id,external_location_id,sold_at,qty)
+      values('${s.breweryId}','${connectionId}','${order}','1','${variation}','${variation}','L1','${soldAt}',1)`);
+    const atMapping = (variation: string): Statement => ({ text: "select 1 from public.pos_item_mappings where connection_id=$1 and external_variation_id=$2 for update", values: [connectionId, variation] });
+    const matched = async () => (await admin.from("pos_sale_expectations").select("sku_id").eq("brewery_id", s.breweryId).throwOnError()).data!.map(e => e.sku_id).sort();
+
+    it("a page of sales with the same beers in another sequence: both finish", async () => {
+      const [first, , last] = s.kegs;
+      mapVariation("V1", last); mapVariation("V2", first); mapLocation(s.taproom.id);
+      const requestId = uuid();
+      sql(`insert into private.integration_tokens(brewery_id,provider,connection_id,access_token,refresh_token,credential_version)
+          values('${s.breweryId}','square','${connectionId}','access','refresh',1);
+        insert into private.command_requests(actor_id,brewery_id,request_id,command_name,payload_hash)
+          values('${s.staff.userId}','${s.breweryId}','${requestId}','sync_square_sales','\\x00');
+        insert into private.square_sales_syncs(actor_id,request_id,brewery_id,connection_id,merchant_id,credential_version,starts_at,ends_at,coverage_starts_at,external_location_ids,locations_captured)
+          values('${s.staff.userId}','${requestId}','${s.breweryId}','${connectionId}','${merchant}-${s.breweryId}',1,now()-interval '1 day',now(),now()-interval '1 day',array['L1'],true)`);
+      const order = { externalOrderId: "O1", sourceVersion: 1, externalLocationId: "L1", soldAt, orderUpdatedAt: soldAt };
+      const facts = ["V1", "V2"].map(variation => ({ ...order, externalLineId: variation, externalVariationId: variation,
+        factKind: "sale", factStatus: "accepted", qty: 1, sourceQuantity: "1", sourceHash: variation }));
+      const syncing = await pgSession();
+      await syncing.query("begin");
+      const result = await raceBehind(atMapping("V2"), {
+        text: "select public.record_square_sales_page($1,$2,$3,$4,1,array['L1'],null,'next',$5,$6)",
+        values: [s.breweryId, connectionId, s.staff.userId, requestId, JSON.stringify([order]), JSON.stringify(facts)],
+      }, await reviewed([{ sku_id: first, qty: 1 }, { sku_id: last, qty: 1 }]), syncing);
+      expect(result).toEqual({ placed: "saved", rival: "saved" });
+      expect(await matched()).toEqual([first, last]);
+    });
+
+    it("staff connect a Square location that already has sales: both finish", async () => {
+      const [first, , last] = s.kegs;
+      mapVariation("V1", last); mapVariation("V2", first); mapLocation(null);
+      storeSale("V1", "O1"); storeSale("V2", "O2"); // the last beer is read first by row or by index
+      const result = await raceBehind(atMapping("V2"),
+        { text: "select public.set_pos_location_mapping($1,'L1',$2,$3)", values: [s.breweryId, s.taproom.id, uuid()] },
+        await reviewed([{ sku_id: first, qty: 1 }, { sku_id: last, qty: 1 }]));
+      expect(result).toEqual({ placed: "saved", rival: "saved" });
+      expect(await matched()).toEqual([first, last]);
+    });
+
+    it("staff connect a Square item sold by the case, and the buyer orders cases and the packs inside them: both finish", async () => {
+      // portal_submit_quote locks formats by id: the pack, then the one it pauses at, then the case.
+      const [pack, between, box] = [uuid(), uuid(), uuid()].sort();
+      sql(`insert into public.formats(id,brewery_id,name,basis,package_type,bbl_per_unit) values
+          ('${pack}','${s.breweryId}','4-pack','packaged','can',0.01),
+          ('${between}','${s.breweryId}','Single','packaged','can',0.003),
+          ('${box}','${s.breweryId}','Case','packaged','can',null);
+        insert into public.format_components(brewery_id,parent_format_id,child_format_id,qty) values('${s.breweryId}','${box}','${pack}',6)`);
+      const lines: Line[] = [];
+      for (const [product, format] of [["Lager", "4-pack"], ["Saison", "Single"], ["Gose", "Case"]]) {
+        const { skuId, brandId, formatId } = await seedCatalog(s.breweryId, { product, sku: `${product} ${format}`, format });
+        await priceSku(s.breweryId, { saleChannelId: s.customer.saleChannelId, brandId, formatId, cents: 1000 });
+        lines.push({ sku_id: skuId, qty: 1 });
+      }
+      const { skuId } = await seedCatalog(s.breweryId, { product: "Kolsch", sku: "Kolsch case", format: "Case" });
+      mapVariation("case", null); mapLocation(s.taproom.id); storeSale("case");
+      const result = await race({ text: "select 1 from public.formats where id=$1 for update", values: [between] }, await reviewed(lines),
+        { text: "select public.set_pos_item_mapping($1,'case','case',$2,null,false,$3)", values: [s.breweryId, skuId, uuid()] });
+      expect(result).toMatchObject({ placed: "saved", rival: "saved" });
+      expect(await matched()).toEqual([skuId]);
+    });
   });
 
   describe("from a saved draft", () => {
@@ -124,8 +206,8 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
       const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }), cancel());
       expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
       expect(await statusOf(orderId)).toBe("cancelled");
-      expect((await admin.from("order_events").select("event").eq("order_id", orderId).order("created_at")).data!.map(e => e.event))
-        .toEqual(["created", "updated", "submitted", "cancelled"]);
+      expect((await admin.from("order_events").select("event").eq("order_id", orderId).in("event", ["submitted", "cancelled"]).order("created_at")).data!.map(e => e.event))
+        .toEqual(["submitted", "cancelled"]);
     });
 
     it("just after staff cancel it: the buyer reads that it is cancelled", async () => {

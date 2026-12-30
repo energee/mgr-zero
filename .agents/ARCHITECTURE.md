@@ -413,6 +413,10 @@ also stops every insert that names the record, and that wait causes deadlocks.
 `portal_discard_draft` takes a key-share lock on the brewery before the order;
 that is safe only while no order command locks the brewery `for update`.
 
+A function that cannot lock beers and packages in that order first takes the
+brewery `for share`, which waits for a portal order being placed. Matching
+Square sales and raising an order line do this.
+
 *Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
 shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and
 `tests/portal-adjust-deadlock.test.ts` for raising an order line. Add a
