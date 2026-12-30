@@ -20,7 +20,7 @@ const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().posit
 /** An order's line IDs and ordered quantities as the caller last read them. */
 const expectedLines = z.record(z.string().uuid(), z.number().positive());
 const readRoles = ["admin", "sales", "warehouse"] as const;
-/** The ordered quantity a pick was counted against, so a line changed since is not picked by an old count. */
+/** The ordered quantity a count was made against, so a line changed since is not picked or shipped by an old count. */
 const reviewedOrdered = z.number().positive().optional().describe("The line's qty_ordered from get_order; the save is refused if it has changed since; omit to save without the check");
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
@@ -213,12 +213,12 @@ defineCommand({
     orderId: z.string().uuid(), carrier: z.string().optional(), tracking: z.string().optional(),
     ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
-      shortReason: z.string().trim().min(1).optional(),
+      shortReason: z.string().trim().min(1).optional(), ordered: reviewedOrdered,
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
     shippedOn: isoDate.optional().describe("The brewery-local day the beer left; left out means today. Wholesale orders only for an earlier day: not in the future, not before the books opened, after the end of every filed report period, and with the beer on hand that day and every day since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("ship_order", {
-    p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
+    p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, qty_ordered: s.ordered, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
     p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_shipped_on: i.shippedOn, p_request_id: execution.requestId,
   })),
 });

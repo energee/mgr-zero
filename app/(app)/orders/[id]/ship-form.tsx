@@ -29,7 +29,7 @@ export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & {
  *  each line shipped short (the server refuses one without). */
 export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, allocations: ShipmentAllocations, available: ShipSources, reasons: Record<string, string> = {}) {
   return lines.map(line => ({
-    lineId: line.id, qty: Number(qtys[line.id]),
+    lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered),
     shortReason: shipsShort(line, Number(qtys[line.id])) ? reasons[line.id]?.trim() || undefined : undefined,
     sources: Number(qtys[line.id]) === 0 ? [] : (allocations[line.id] ?? []).map(row => {
       const source = available.stock.find(stock => `${stock.bin_id}:${stock.lot_id ?? ""}` === row.key && stock.stock_id === line.sku_id);
@@ -104,42 +104,50 @@ function lineQuantities(lines: ShippingSnapshot["lines"]): string {
   return JSON.stringify(lines.map(line => [line.id, line.qty_ordered, line.qty_picked]));
 }
 
-/** What Ship opens with: the lines and stock its choices are made against, and the choices it suggests for them. */
-function openShip(lines: ShippingSnapshot["lines"], available: ShipSources): { lines: string; basis: string; initial: ShipChoices } {
-  const qtys = Object.fromEntries(lines.map(line => [line.id, String(line.qty_picked ?? 0)]));
-  return {
-    lines: lineQuantities(lines), basis: shipBasis(lines, available),
-    initial: {
-      qtys, allocations: defaultShipAllocations(lines, qtys, available),
-      reasons: Object.fromEntries(lines.map(line => [line.id, line.short_reason ?? ""])),
-      carrier: "", tracking: "", invoiceTiming: "now",
-    },
-  };
+type ShipFormProps = {
+  snapshot: ShippingSnapshot; available: ShipSources; timeZone: string;
+  /** Whether this person may cancel the order, which is what an order with nothing on it needs (#2784). */
+  canCancel: boolean;
+};
+
+/** Ship and Complete transfer. A refused ship reads the order again; when its lines or counts changed, the choices
+ *  made for the old ones cannot ship, so ShipChoicesForm is drawn afresh and never reads them against the new lines. */
+export function ShipForm(props: ShipFormProps) {
+  const action = useCommandAction();
+  const lines = lineQuantities(props.snapshot.lines);
+  const [drawn, setDrawn] = useState({ lines, startedOver: false });
+  if (drawn.lines !== lines) {
+    setDrawn({ lines, startedOver: true });
+    // The refusal beside the button is about the old quantities, and the notice may be scrolled out of view.
+    action.setError("This order was changed after you opened it. Check the current lines and counts before shipping.");
+  }
+  return <ShipChoicesForm key={lines} {...props} action={action} startedOver={drawn.startedOver} />;
 }
 
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
- *  past midnight ships on the new day. A transfer has no Shipped on. `canCancel` is whether this person may cancel
- *  the order, which is what an order with nothing on it needs (#2784). */
-export function ShipForm({ snapshot, available, timeZone, canCancel }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string; canCancel: boolean }) {
+ *  past midnight ships on the new day. A transfer has no Shipped on. */
+function ShipChoicesForm({ snapshot, available, timeZone, canCancel, action, startedOver }: ShipFormProps & {
+  action: ReturnType<typeof useCommandAction>;
+  /** The order changed while the page was open, so these are not the choices the person made. */
+  startedOver: boolean;
+}) {
   const router = useRouter();
   const transfer = snapshot.order.kind === "taproom_transfer";
-  const { busy, error, setError, run } = useCommandAction();
+  const { busy, error, setError, run } = action;
   const key = shipDraftKey(useCommandContext(), snapshot.order.id);
   // Fixed when the page loads: a later refresh of the stock must not vouch for choices made before it.
-  const [opened, setOpened] = useState(() => openShip(snapshot.lines, available));
-  const { basis, initial } = opened;
+  const [basis] = useState(() => shipBasis(snapshot.lines, available));
+  const [initial] = useState((): ShipChoices => {
+    const qtys = Object.fromEntries(snapshot.lines.map(line => [line.id, String(line.qty_picked ?? 0)]));
+    return {
+      qtys, allocations: defaultShipAllocations(snapshot.lines, qtys, available),
+      reasons: Object.fromEntries(snapshot.lines.map(line => [line.id, line.short_reason ?? ""])),
+      carrier: "", tracking: "", invoiceTiming: "now",
+    };
+  });
   const [choices, setChoices] = useState(initial);
-  const [notice, setNotice] = useState<string | null>(null);
-  // A refused ship reads the order again. Choices made for other lines or counts cannot ship, so the page starts over.
-  if (opened.lines !== lineQuantities(snapshot.lines)) {
-    const reopened = openShip(snapshot.lines, available);
-    setOpened(reopened);
-    setChoices(reopened.initial);
-    setNotice(CHANGED);
-    // The refusal beside the button is about the old quantities, and the notice may be scrolled out of view.
-    setError("This order was changed after you opened it. Check the current lines and counts before shipping.");
-  }
+  const [notice, setNotice] = useState<string | null>(startedOver ? CHANGED : null);
   const { qtys, allocations, reasons, pickedDay, carrier, tracking, invoiceTiming } = choices;
   const today = breweryDate(timeZone);
   // The server drew this page without the tab's storage, so the kept choices come in after it loads.

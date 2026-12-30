@@ -4,13 +4,14 @@ import { runCommand, type Ctx } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 let seller: Ctx, picker: Ctx;
-let customerId: string, shipToId: string, saleChannelId: string, locationId: string, binId: string, skuId: string, otherSkuId: string;
+let customerId: string, shipToId: string, saleChannelId: string, locationId: string, binId: string, taproomId: string, taproomBinId: string, skuId: string, otherSkuId: string;
 beforeAll(async () => {
   const brewery = await makeBrewery();
   seller = await makeStaffCtx(brewery.id, "sales");
   picker = await makeStaffCtx(brewery.id, "warehouse");
   ({ customerId, shipToId, saleChannelId } = await seedCustomer(brewery.id));
   ({ id: locationId, binId } = await seedLocation(brewery.id));
+  ({ id: taproomId, binId: taproomBinId } = await seedLocation(brewery.id, { name: "Taproom", uses: ["taproom"] }));
   const pool = await ins("keg_pools", { brewery_id: brewery.id, name: "Integrity fleet", kind: "owned", deposit_cents: 2500 });
   for (const name of ["Integrity", "Other integrity"]) {
     const cat = await seedCatalog(brewery.id, { product: name, sku: name, format: name, packageType: "keg", bblPerUnit: 0.5 });
@@ -21,9 +22,9 @@ beforeAll(async () => {
   }
 });
 
-async function order(status: "submitted" | "confirmed", twoLines = false) {
+async function order(status: "submitted" | "confirmed", twoLines = false, kind: "wholesale" | "taproom_transfer" = "wholesale") {
   const { order_id: orderId } = await runCommand("create_order", {
-    kind: "wholesale", customerId, shipToId, fromLocationId: locationId,
+    kind, ...(kind === "wholesale" ? { customerId, shipToId } : { toLocationId: taproomId }), fromLocationId: locationId,
     lines: [{ skuId, qty: 3 }, ...(twoLines ? [{ skuId: otherSkuId, qty: 2 }] : [])],
   }, seller) as { order_id: string };
   await runCommand("submit_order", { orderId }, seller);
@@ -141,6 +142,30 @@ describe("order integrity", () => {
     expect((await admin.from("allocations").select("qty").eq("ref", original.lines[0].id).eq("status", "open").throwOnError()).data).toEqual([{ qty: ordered }]);
     await runCommand("record_pick", pick(original, ordered, ordered), picker);
     expect(await state(original.orderId)).toEqual({ status: "picked", line: { qty_ordered: ordered, qty_picked: ordered } });
+  });
+
+  it.each(["wholesale", "taproom_transfer"] as const)("refuses to ship a %s order raised and picked again since its lines were read, and posts nothing", async kind => {
+    const original = await order("confirmed", false, kind);
+    const [line] = original.lines;
+    await runCommand("record_pick", pick(original, 3), picker);
+    await setOrdered(original.orderId, 6);
+    await runCommand("record_pick", pick(original, 6, 6), picker);
+    const ship = (qty: number, ordered?: number) => ({ orderId: original.orderId, ship: [{ lineId: line.id, qty, ordered, shortReason: qty < 6 ? "One keg dented" : undefined, sources: [{ binId, lotId: null, qty, toBinId: kind === "taproom_transfer" ? taproomBinId : undefined }] }] });
+    await expect(runCommand("ship_order", ship(3, 3), picker)).rejects.toMatchObject({
+      status: 409, code: "conflict", message: "This order was changed after you opened it. Check the current lines and counts before shipping.",
+    });
+    expect((await state(original.orderId)).status).toBe("picked");
+    expect((await admin.from("inventory_movements").select("id").eq("ref", original.orderId).throwOnError()).data).toEqual([]);
+    await runCommand("ship_order", ship(6, 6), picker);
+    const moved = (await admin.from("inventory_movements").select("qty").eq("ref", original.orderId).throwOnError()).data!.map(row => Number(row.qty)).sort((a, b) => a - b);
+    expect(moved).toEqual(kind === "wholesale" ? [-6] : [-6, 6]);
+  });
+
+  it("still ships without the reviewed quantity", async () => {
+    const original = await order("confirmed");
+    await runCommand("record_pick", pick(original), picker);
+    await runCommand("ship_order", { orderId: original.orderId, ship: [{ lineId: original.lines[0].id, qty: 3 }] }, picker);
+    expect((await state(original.orderId)).status).toBe("shipped");
   });
 
   it("refuses a short pick on a line that was taken off the order", async () => {

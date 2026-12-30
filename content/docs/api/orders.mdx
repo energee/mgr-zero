@@ -219,6 +219,9 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    `ship` array. Include every line exactly once, even if its `qty` is zero.
    At least one line must ship: with every `qty` at zero the order is refused,
    so cancel it instead.
+   Send each line's `qty_ordered` from `get_order` as `ordered`: a line
+   changed since then returns `409 conflict` and nothing ships. Without it, a
+   changed quantity is not checked.
    Each entry has `lineId`, `qty` and, for selected stock, `sources` as an
    array of `{ binId, lotId, qty }`. Use `lotId: null` for untracked stock.
    Distinct bin and lot quantities must sum to the line's shipped quantity.

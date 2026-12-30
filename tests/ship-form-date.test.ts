@@ -2,7 +2,7 @@
 // Enter in a box never ships (#2459).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, run: vi.fn() }));
 vi.mock("react", async importOriginal => ({
@@ -30,9 +30,14 @@ const available = { bins: [{ id: "bin", name: "Cold", location_id: "w" }], desti
   stock: [{ stock_id: "sku", bin_id: "bin", lot_id: null, kind: "sku" as const, keg_size: null, name: "Hazy IPA case", unit: "case", lot_code: null, qty: 9 }] };
 
 type View = { shippedOn: string; today: string; onShippedOn: (value: string) => void; reason?: string };
+/** The form ShipForm draws for the order's current lines. */
+function innerForm(props: ComponentProps<typeof ShipForm>) {
+  const inner = ShipForm(props);
+  return (inner.type as (props: unknown) => ReactElement)(inner.props);
+}
 function render() {
   harness.next = 0;
-  const form = ShipForm({ snapshot, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  const form = innerForm({ snapshot, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { view: form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 const sentDay = () => (harness.run.mock.calls[0][1] as { shippedOn?: string }).shippedOn;
@@ -68,7 +73,7 @@ it("withholds Ship order when the picked day is cleared", () => {
 
 it.each(["wholesale", "taproom_transfer"])("does not submit a %s order when Enter is pressed in a box (#2459)", kind => {
   harness.next = 0;
-  const form = ShipForm({ snapshot: { ...snapshot, order: { ...snapshot.order, kind } }, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onKeyDown?: (event: unknown) => void }>;
+  const form = innerForm({ snapshot: { ...snapshot, order: { ...snapshot.order, kind } }, available, timeZone: "America/New_York", canCancel: false }) as ReactElement<{ onKeyDown?: (event: unknown) => void }>;
   /** Whether the form stops the browser's own response to a key, which for Enter in a box is to submit. */
   const stops = (key: string, tagName: string) => {
     const preventDefault = vi.fn();

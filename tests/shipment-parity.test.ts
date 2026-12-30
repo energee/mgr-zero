@@ -41,8 +41,8 @@ it("preserves explicit bin/lot identities, decimals, transfer destinations and h
     a: [{ key: "bin:", qty: "1.5", toBinId: "destination" }],
     b: [{ key: "wrong:", qty: "2", toBinId: "" }],
   }, available)).toEqual([
-    { lineId: "a", qty: 1.5, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
-    { lineId: "b", qty: 0, sources: [] },
+    { lineId: "a", qty: 1.5, ordered: 3, sources: [{ binId: "bin", lotId: null, qty: 1.5, toBinId: "destination" }] },
+    { lineId: "b", qty: 0, ordered: 2, sources: [] },
   ]);
   expect(buildShipLines(lines, { a: "1", b: "0" }, { a: [{ key: "wrong:", qty: "1", toBinId: "" }] }, available)[0].sources[0].binId).toBeUndefined();
 });
