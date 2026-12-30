@@ -5525,7 +5525,7 @@ isOneToOne: false
 { Args: { "p_disposition": string,"p_error_code": string,"p_receipt": string }; Returns: undefined
                            },
 "complete_chat_delivery":
-{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string }; Returns: undefined
+{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string,"p_resolved"?: boolean }; Returns: undefined
                            },
 "complete_invite_membership":
 { Args: { "p_request_id": string }; Returns: Json

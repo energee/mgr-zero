@@ -145,9 +145,10 @@ to Supabase. `.agents/ARCHITECTURE.md` (iron rule 3) lists them.
 - `expired` is derived from `expires_at`, so nothing has to run when one lapses.
 - Every id on the card reads as a name (`lib/mgr/proposal-labels.ts`). An id with no
   label shows as an unrecognised record with a warning. It is never hidden.
-- The card lists a filled field an edit-by-`id` leaves out when its command clears it
-  (`CLEARED_WHEN_OMITTED`, 2026-12-11). Making those commands keep an omitted field
-  is a separate change; remove a command's entry when it does.
+- The card lists a filled field an edit leaves out when its command clears it
+  (`CLEARED_WHEN_OMITTED`). The edit can name its record by `id` or another field,
+  such as `profileId` for a water profile. Remove a field from the list when its
+  command starts keeping it on omission.
 - The card compares lines for the commands in `LINES_REPLACED` (2026-12-26), which
   replace a whole list. It lists each line approving deletes or sets to zero.
   `update_location` also drops the uses its list leaves out, and its card does not say so yet.
