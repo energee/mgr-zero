@@ -36,7 +36,7 @@ beforeAll(async () => {
   });
   orderId = order.id;
   await ins("order_events", { brewery_id: b.id, order_id: orderId, actor: staff.userId, event: "shipped", payload: { reason: "internal short-pick note" } });
-  shipmentId = (await ins("shipments", { brewery_id: b.id, order_id: orderId, created_by: staff.userId, carrier: "Truck" })).id;
+  shipmentId = (await ins("shipments", { brewery_id: b.id, order_id: orderId, created_by: staff.userId, carrier: "Truck", invoice_timing: "on_delivery" })).id;
   const route = await ins("routes", { brewery_id: b.id, delivery_date: "2026-10-08" });
   deliveryId = (await ins("deliveries", { brewery_id: b.id, route_id: route.id, shipment_id: shipmentId, stop_no: 1, note: "driver-only note" })).id;
   invoiceId = (await ins("invoices", { brewery_id: b.id, customer_id: mine.customerId, shipment_id: shipmentId, kind: "invoice" })).id;
@@ -96,6 +96,8 @@ describe("portal customers cannot read internal columns (#754)", () => {
     expect(detail.events[0]).not.toHaveProperty("payload");
     expect(detail.events[0]).not.toHaveProperty("actor");
     expect(detail.shipment.id).toBe(shipmentId);
+    const orders = await runCommand("portal_orders", { page: 1 }, custCtx) as { rows: { id: string; invoice_timing: string | null }[] };
+    expect(orders.rows).toMatchObject([{ id: orderId, invoice_timing: "on_delivery" }]);
     expect(detail.shipment.invoices.map((i) => i.id)).toEqual([invoiceId]);
     const one = await runCommand("portal_invoice", { invoiceId }, custCtx) as { invoice: Record<string, unknown>; lines: Record<string, unknown>[] };
     expect(one.invoice).not.toHaveProperty("invoice_lines");
