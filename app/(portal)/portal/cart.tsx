@@ -281,7 +281,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
           if (keepRest) {
             const cart = { fields, qty: rest, offers, shipWith };
             if (shared) shared.save({ ...cart, stagedBy: next.requestId }, items);
-            else saveWorkingCart(tabCart, scope, cart, items);
+            else saveWorkingCart(tabCart, scope, { ...cart, stagedFor: "orderId" in next.input ? next.input.orderId : undefined }, items);
             stagedRest = true;
           } else if (shared) shared.clear();
           else if (ownsCart || placed) clearWorkingCart(tabCart, scope);
