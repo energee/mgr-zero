@@ -435,5 +435,6 @@
   "20261230024649_refuse_outdated_customer_save.sql": "a93c119b7d7847fa1f4a180b4a96a8b2d37415b3045a04683682756f0f4e8e5b",
   "20261230024650_refuse_outdated_draft_save.sql": "d54a10cb1f87d2016828ad84cd13caf2a2875550236d3cd04163cc84f4420f73",
   "20261230024651_refuse_outdated_recipe_save.sql": "2d2b957e1fdef9c4f441fdcb735131b7fb51d087da1e54509f5ebb2e763e44d1",
-  "20261230024652_refuse_outdated_route_save.sql": "9b90eee2b6175e5f127747920ff52c04550e74d976644931bcb5117bb16ffaf5"
+  "20261230024652_refuse_outdated_route_save.sql": "9b90eee2b6175e5f127747920ff52c04550e74d976644931bcb5117bb16ffaf5",
+  "20261230024730_receipt_bill_purchase_unit_rounding.sql": "9aefdc8453f839c1494a4ac162b8f28361c02eeabcb7d6ec7cc67bae8268a972"
 }

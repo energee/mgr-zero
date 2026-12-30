@@ -17,6 +17,7 @@ import { PrintButton } from "@/app/(app)/pick/print-button";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
+import { BreweryProvider } from "@/lib/brewery-provider";
 import { ReplenishForm } from "@/app/(app)/replenishment/replenish-form";
 import { RepackView } from "@/components/mgr/views/repack";
 import { repackCase } from "./fixtures/packaging";
@@ -43,7 +44,7 @@ import { vendorReason } from "@/lib/mgr/vendor-view";
 // The live forms render without a router or a command round trip.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({
-  useCommandAction: () => ({ busy: false, error: null, fieldErrors: {}, run: () => {} }),
+  useCommandAction: () => ({ busy: false, succeeded: null, error: null, fieldErrors: {}, run: () => {} }),
   useCommandForm: () => ({ open: true, setOpen: () => {}, submit: () => {}, submitting: false, error: null, fieldErrors: {} }),
 }));
 
@@ -52,7 +53,7 @@ const html = (node: ReactNode) => renderToStaticMarkup(createElement("div", null
 it("changing PO vendors replaces contract prices, clears unmatched ones and keeps overrides", () => {
   const vendors = ["old", "new"].map(id => ({ id, name: id, lead_time_days: null }));
   const materials = ["malt", "hops"].map(id => ({ id, name: id, purchase_uom: "lb", purchase_uom_factor: 1, lot_tracked: false, default_vendor_id: null, purchase_unit_cost_cents: null, label: false }));
-  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200 };
+  const contract = { id: "old-malt", vendor_id: "old", material_id: "malt", starts_on: null, ends_on: null, unit_cost_cents: 200, contract_no: null, qty_available: 100 };
   const contracts = [contract, { ...contract, id: "old-hops", material_id: "hops" }, { ...contract, id: "new-malt", vendor_id: "new", unit_cost_cents: 300 }];
   const line = { materialId: "malt", cost: "2.00", qty: "10", lot: "" };
   const draft = { id: "po", title: "Edit PO", vendorId: "old", expectedOn: "", lines: [line, { ...line, materialId: "hops" }, { ...line, cost: "4.00" }] };
@@ -62,7 +63,7 @@ it("changing PO vendors replaces contract prices, clears unmatched ones and keep
     if (model.vendor === "old") controls.vendor("new");
     return form;
   }
-  const markup = html(createElement(ChangeVendor));
+  const markup = html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(ChangeVendor)));
   expect(markup).toContain("Line total $30.00");
   expect(markup).toContain("Line total $40.00");
   expect(markup).not.toContain("Line total $20.00");
@@ -527,7 +528,7 @@ describe("live forms withhold their submit with the reason", () => {
   };
 
   it("New PO, before anything is chosen", () => {
-    withheld(html(createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" })), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
+    withheld(html(createElement(BreweryProvider, { id: "brewery", actorId: "actor" }, createElement(NewPoForm, { vendors: [], contracts: [], materials: [], today: "2026-10-23" }))), "Still needed: a vendor, a material on each line, and a quantity above zero on each line.");
   });
 
   it("Add vessel, with no name or capacity (#1116)", () => {

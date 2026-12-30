@@ -19,7 +19,7 @@ import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
 import { CommandFormFooter } from "@/components/mgr/command-form";
 import { sentenceCase } from "@/lib/mgr/labels";
-import { noMaterialsPick } from "@/lib/mgr/materials-view";
+import { materialPickOptions, noMaterialsPick } from "@/lib/mgr/materials-view";
 import { hasPack } from "@/lib/mgr/pack-qty";
 import type { PackName } from "@/lib/mgr/enums";
 import { ingredientReason, INGREDIENT_STAGES, isBrewDayStage, packsFieldText, packsLabel, packsToPerBbl, timedInDays, totalEntry, totalLabel, withIngredientStage, type IngredientFields, type IngredientStage, type TimingLimits } from "@/lib/mgr/recipe-process-view";
@@ -61,7 +61,7 @@ export function IngredientView({ fields, materials, limits = DEFAULT_LIMITS, bat
   const total = batchBbl && unit ? totalEntry(unit, batchBbl) : undefined;
   const [typedTotal, setTypedTotal] = useState("");
   return <>
-    {E.searchPick("Material", fields.materialId, materials.map((m) => ({ value: m.id, label: m.category ? `${m.name} · ${m.category}` : m.name })), { id: `${id}-material`, placeholder: "Choose a material", empty: onChange ? { ...noMaterialsPick("/materials"), label: "Add a material (opens in a new tab)", target: "_blank" } : noMaterialsPick(), ...bind("materialId") })}
+    {E.searchPick("Material", fields.materialId, materialPickOptions(materials, "ingredient"), { id: `${id}-material`, placeholder: "Choose a material", empty: onChange ? { ...noMaterialsPick("/materials"), label: "Add a material (opens in a new tab)", target: "_blank" } : noMaterialsPick(), ...bind("materialId") })}
     {E.pick("Stage", fields.stage, cellarOnly ? CELLAR_STAGE_OPTIONS : INGREDIENT_STAGE_OPTIONS, {
       onChange: onChange ? (stage) => onChange(withIngredientStage(fields, stage as IngredientStage)) : undefined,
     })}
