@@ -144,7 +144,7 @@ it("keeps a refused count through a reload", async () => {
   expect(counted()).toEqual([["pils", 8], ["stout", 0]]);
 });
 
-it("brings back a count sent without an answer until its request is settled, then never offers it again", async () => {
+it("brings back a count sent without an answer until its request is settled, then clears it once and says so", async () => {
   enter();
   let attempt: Parameters<typeof finishRecovery>[1];
   h.submit.mockImplementation(async () => { ({ attempt } = beginRecovery(sessionStorage, context, "/locations/1", "record_bin_count", input(), { target: h.opts.target })); });
@@ -158,9 +158,10 @@ it("brings back a count sent without an answer until its request is settled, the
   // A change made while it waits does not make it a new count.
   draw().field("Counted · Pils").onChange("9");
   finishRecovery(sessionStorage, attempt!);
-  expect(load().notice).toBe("");
+  expect(load().notice).toContain("has been settled since");
   expect(counted()).toEqual([]);
   expect(tab.size).toBe(0);
+  expect(load().notice).toBe("");
 });
 
 it("says when a kept count cannot be read or kept, and still takes the count", () => {
@@ -170,4 +171,8 @@ it("says when a kept count cannot be read or kept, and still takes the count", (
   load().field("Counted · Pils").onChange("8");
   expect(draw().notice).toContain("could not be kept in this tab");
   expect(counted()).toEqual([["pils", 8]]);
+  // Once there is room again, the count is kept and the notice goes.
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  draw().field("Counted · Pils").onChange("9");
+  expect(draw().notice).toBe("");
 });

@@ -20,6 +20,7 @@ import { binCountSaved, toBinCount } from "@/lib/mgr/bin-count-view";
 
 const RESTORED = "Restored the count you had not saved. Any beer whose stock has changed since is blank.";
 const UNANSWERED = "This count was sent, but no answer came back, so it may be saved already. Settle it in Unresolved requests before you count again.";
+const SETTLED = "The count you sent from this sheet has been settled since, so it was cleared here. If you discarded it, count again.";
 const NOT_RESTORED = "The count you had not saved could not be restored. Count again.";
 const NOT_KEPT = "This count could not be kept in this tab. It is lost if you leave the page before saving.";
 const BLANK: BinCountEntries = { counts: {} };
@@ -54,6 +55,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
       // Cleared first: a write that fails must not leave an older count to come back.
       sessionStorage.removeItem(key);
       if (hasCounts(next)) writeBinCountDraft(sessionStorage, key, { ...next, sent });
+      if (notice === NOT_KEPT) setNotice(null);
     } catch { setNotice(NOT_KEPT); }
   }
   function clear() {
@@ -69,7 +71,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
     try {
       const kept = readBinCountDraft(sessionStorage.getItem(key));
       if (!kept) return;
-      if (kept.sent && !unanswered()) return clear();
+      if (kept.sent && !unanswered()) { clear(); return setNotice(SETTLED); }
       setEntries({ counts: kept.counts, pickedDay: kept.pickedDay }); setNotice(kept.sent ? UNANSWERED : RESTORED);
     } catch { setNotice(NOT_RESTORED); }
   }
