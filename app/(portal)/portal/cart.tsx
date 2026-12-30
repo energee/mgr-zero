@@ -284,7 +284,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         // The cart on screen is left alone until the run ends: changing it here would re-save lines already ordered.
         left = rest;
         // Each later order is staged over the one before it, so only the last answer is kept here.
-        if (shared?.draft && index === queue.length - 1) await shared.change(() => shared.settle(request, rest), () => { shared.leave(request); if (rest.lines.length) showConflict(); });
+        if (shared?.draft && index === queue.length - 1) await shared.change(() => shared.settle(request, rest), () => { shared.leave(request, rest); if (rest.lines.length) showConflict(); });
         setAttempt(null); active = null; placed += 1;
         // The draft is now that order; any later groups are a new cart.
         if (order && draftId && index === 0) setDraftId(null);

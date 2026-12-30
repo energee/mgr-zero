@@ -1602,6 +1602,22 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     expect(pageLoad).not.toHaveBeenCalled();
   });
 
+  it("opens what is left when the other tab also saved the refused draft", async () => {
+    answers(new Error("response lost"), refusal, ok);
+    await place();
+    await settled();
+    const first = thisTab();
+    newTab();
+    await retry(orderNow);
+    // Saving clears the kept entry, and the accepted order then replaces the lines of the saved draft.
+    local.removeItem(restKey);
+    turnTo(first);
+    await retry();
+    press(props, "Load latest cart");
+    expect(render().shop.props).toMatchObject({ quantities: { [laterId]: "3" }, locked: false });
+    expect(newTab().shop.props.quantities).toEqual({ [laterId]: "3" });
+  });
+
   it.each(["edited", "placed"] as const)("stays on the draft's own page when another tab has %s it", async change => {
     answers(ok, refusal, ok);
     await place();

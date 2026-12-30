@@ -267,12 +267,12 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
       leftSince ??= Date.now();
       save(rest);
     },
-    /** The draft's own order went through after another tab saw it refused, and kept the cart as a draft's again. The draft is
-     *  an order now, so that cart is what is left of it, without the lines just ordered. */
-    leave(request: PortalAttempt) {
+    /** The draft's own order went through after another tab saw it refused. The draft is an order now, so what that tab kept
+     *  as the draft's cart is left of it, without the lines just ordered. If it kept none, such as after Save draft, `rest` is. */
+    leave(request: PortalAttempt, rest: KeptCart) {
       const stored = decodeWorkingCart(readCart(storage, key), Date.now());
-      if (!scope.draft || !stored || stored.leftSince || request.purpose === "draft") return;
-      saveWorkingCart(storage, scope, { ...unsentCart(stored, request), leftSince: Date.now() });
+      if (!scope.draft || stored?.leftSince || request.purpose === "draft") return;
+      saveWorkingCart(storage, scope, { ...(stored ? unsentCart(stored, request) : rest), leftSince: Date.now() });
     },
     /** A refused request ordered nothing, so its whole cart is kept again. When it was the draft's own request, that draft is still a draft. */
     refuse(request: PortalAttempt, cart: KeptCart) {
