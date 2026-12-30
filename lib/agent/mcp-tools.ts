@@ -14,6 +14,7 @@ import { buildContextFromBearer } from "@/lib/commands/context";
 import { isProposable } from "@/lib/commands/agent-proposals";
 import { canRun, CommandError, type Ctx, getCommandDefinition, parseInput, runCommand, STAFF_ROLES, type StaffRole, unwrap } from "@/lib/commands/registry";
 import { readAppUrl } from "@/lib/env/server-parser";
+import { hasAnyRole } from "@/lib/mgr/roles";
 
 export const AGENT_INSTRUCTIONS = `MGR runs a brewery: beer, orders, inventory, production and compliance.
 You act as one person and can do only what their roles allow. Call get_started first.
@@ -58,14 +59,14 @@ async function agentOperations(token: string, choice: BreweryChoice) {
   return operationsFor(await contextFor(token, choice));
 }
 
-/** The roles that may approve a Slack proposal. cancel_order lists Warehouse, but the database lets
+/** The roles that may approve a proposal. cancel_order lists Warehouse, but the database lets
  * Warehouse cancel only a taproom transfer, so for any other order its approval would always fail. */
 async function approverRoles(ctx: Ctx, name: string, input: unknown): Promise<readonly StaffRole[]> {
   if (name === "cancel_order") {
     const { order } = await runCommand("get_order", { orderId: (input as { orderId: string }).orderId }, ctx) as { order: { kind: string } };
     if (order.kind !== "taproom_transfer") return ["admin", "sales"];
   }
-  // canRun already excluded customer-only commands for the Slack Admin.
+  // Only staff can propose, so a command without a role list is open to all of them.
   const { roles } = getCommandDefinition(name)!;
   return Array.isArray(roles) ? roles : STAFF_ROLES;
 }
@@ -76,8 +77,11 @@ export async function proposeCommand(ctx: Ctx, { name, input, slackMessageId }: 
   if (!isProposable(name)) throw new CommandError(`agents cannot propose ${name}`, 403, "agent_not_allowed");
   if (!canRun(ctx, name)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const parsed = parseInput(getCommandDefinition(name)!.input, input ?? {});
+  const approvers = await approverRoles(ctx, name, parsed);
+  // Refuse now what this person could never approve, so their agent can say so at once.
+  if (!hasAnyRole(ctx.roles, approvers)) throw new CommandError(`permission denied: ${name}`, 403, "permission_denied");
   const permit = slackMessageId || slackRunId
-    ? await prepareSlackProposal(ctx, name, await approverRoles(ctx, name, parsed), slackMessageId, slackRunId)
+    ? await prepareSlackProposal(ctx, name, approvers, slackMessageId, slackRunId)
     : undefined;
   const args = { p_brewery: ctx.breweryId, p_command: name, p_input: parsed as never, p_permit: permit };
   // Only a validated proposal may reserve the routine's single proposal slot.
