@@ -306,9 +306,8 @@ describe("request authentication", () => {
     const html = renderToStaticMarkup(await AcceptPage({ searchParams: Promise.resolve(Object.fromEntries(target.searchParams)) }));
     expect(html).toMatch(/role="alert"[^>]*>[\s\S]*?data-slot="alert-description"[^>]*>Enter your name and a password of at least 8 characters\./);
     expect(html).toContain('value="Pat Brewer"');
-    // The only quiet note says whose invitation it is.
-    expect(html.split('role="note"')).toHaveLength(2);
-    expect(html).toContain(`You are joining as ${staff.email}.`);
+    expect(html).not.toContain('role="note"');
+    expect(html).toContain(staff.email);
   });
 
   it("shows the team the name a person typed when they accepted (#2695)", async () => {

@@ -5,7 +5,7 @@ import { membershipWorkflow } from "@/lib/mgr/administration-workflow";
 export type EntryViewModel = {
   title: string;
   inputs: string[];
-  field?: { label: string; value: string };
+  fields?: { label: string; value: string }[];
   primary: string;
   pendingLabel?: string;
   secondary?: string;
@@ -49,7 +49,7 @@ export const openInviteModel: EntryViewModel = {
 
 /** `email` tells people who share a browser whose invitation this is. */
 export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[], email: string | null): EntryViewModel {
-  return { title: `Join ${breweryName}`, note: email ? `You are joining as ${email}.` : undefined, inputs: ["Your name", "Choose a password"], field: { label: "Role", value: roles.map(sentenceCase).join(", ") }, primary: `Join ${breweryName}` };
+  return { title: `Join ${breweryName}`, inputs: ["Your name", "Choose a password"], fields: [{ label: "Joining as", value: email ?? "" }, { label: "Role", value: roles.map(sentenceCase).join(", ") }], primary: `Join ${breweryName}` };
 }
 
 export const expiredInviteModel: EntryViewModel = {
@@ -112,7 +112,7 @@ export function toSetPasswordViewProps(account: string, error?: string, recovery
   return {
     title: "Change password",
     inputs: [...(recovery ? [] : ["Current password"]), "Choose a password", "Confirm new password"],
-    field: { label: "Account", value: account }, primary: "Save password", secondary: "Back to MGR",
+    fields: [{ label: "Account", value: account }], primary: "Save password", secondary: "Back to MGR",
     passwordRules: "Use at least 8 characters and choose a password different from your current one.",
     info: recovery ? "Your reset link verified this account. Choose and confirm your new password." : undefined,
     link: { label: "Need a reset link?" },

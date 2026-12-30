@@ -144,7 +144,7 @@ export function EntryView({
         <Icon icon={Alert02Icon} />
         <AlertDescription>{model.error}</AlertDescription>
       </Alert> : null}
-      {model.field ? E.fld(model.field.label, model.field.value) : null}
+      {model.fields?.map(field => <Fragment key={field.label}>{E.fld(field.label, field.value)}</Fragment>)}
       {/* A local fixture action prevents native GET submission before hydration too. */}
       {action || emailLink || passwordChange ? <form action={action ?? (() => {})} noValidate={passwordChange} onSubmit={submit}>{controls}</form> : controls}
       {model.extraPrimary ? extraAction ? <form action={extraAction}><Button type="submit" variant="outline">{model.extraPrimary}</Button></form> : E.btn(model.extraPrimary, "g") : null}

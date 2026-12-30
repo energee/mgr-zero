@@ -79,7 +79,7 @@ it("binds verified invitation display data and keeps password validation", () =>
   const model = toAcceptInviteViewProps("Actual brewery", ["customer"], "buyer@example.com");
   const html = renderToStaticMarkup(createElement(EntryView, { model, defaults: { name: "Actual buyer" } }));
   expect(html).toContain("Join Actual brewery");
-  expect(html).toContain("You are joining as buyer@example.com.");
+  expect(html).toContain("buyer@example.com");
   expect(html).toContain("Customer");
   expect(html).toContain('name="name"');
   expect(html).toContain('value="Actual buyer"');
