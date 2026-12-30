@@ -462,5 +462,6 @@
   "20261230050803_destination_state_return_labels.sql": "ec37b5973239c2877d0bfb7b5dc90371462c42d33bc403fdca9394332a51d353",
   "20261230050806_tap_board_full_closing_fill.sql": "ed4f1db4a55d3cd9c2655f7faf5c88806ec62195219631cb00bae1b300dcc20e",
   "20261230050807_batch_volume_format_rounding.sql": "17fd6f3853c9eb0c2535f2a9af91923ca03ebb392d03f027fd7a7080bc64ceb4",
-  "20261230050808_shortage_date.sql": "11c3c61d2d9e3ec2c67c24b21c52732601c22dfaf8ec0b39d0afcfd082b4285c"
+  "20261230050819_shortage_date.sql": "11c3c61d2d9e3ec2c67c24b21c52732601c22dfaf8ec0b39d0afcfd082b4285c",
+  "20261230050820_shortage_purchase_units.sql": "ce3f4e52fcd1cc8e7631afd32693476b8cb2263cfbca7568af5cc337ee2ecfa5"
 }
