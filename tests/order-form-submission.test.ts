@@ -46,20 +46,36 @@ beforeEach(() => {
   return () => { vi.unstubAllGlobals(); };
 });
 const complete = { skuId: "sku-1", qty: "12" };
-function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string; fractional?: boolean } = {}, state?: unknown) {
+function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "taproom_transfer" = "wholesale", emptyCatalog = false, typed: { to?: string; po?: string; note?: string; fractional?: boolean; canCreateCustomer?: boolean } = {}, state?: unknown) {
   harness.values = [state ?? { notice: null, order: {
     kind, customerId: "customer", shipToId: "dock", fromLocationId: "source", toLocationId: typed.to ?? "", requestedShipDate: "",
     poNumber: typed.po ?? "", pickup: false, lines, note: typed.note ?? "",
   } }, harness.unsubmitted];
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
-  try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: typed.fractional ?? true,
+  try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: typed.fractional ?? true, canCreateCustomer: typed.canCreateCustomer,
     customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }] }],
     locations: [{ id: "source", name: "Warehouse", kind: "warehouse" }],
     skus: emptyCatalog ? [] : [{ id: "sku-1", label: "One" }, { id: "sku-2", label: "Two" }],
   }); }
   finally { harness.renderingOrder = false; }
 }
+
+it.each([false, true])("shows actionable empty-customer guidance with creation access %s", canCreateCustomer => {
+  const view = render([], "wholesale", true, { canCreateCustomer }).props.children;
+  const html = renderToStaticMarkup(view);
+  expect(view.props.disabled).toBe(true);
+  expect(html).toContain('href="/catalog"');
+  expect(html.includes('href="/customers"')).toBe(canCreateCustomer);
+  if (canCreateCustomer) {
+    expect(html).toContain("Add a customer");
+    expect(html).not.toContain("Ask an Admin or Pricing manager");
+  } else {
+    expect(html).toContain("No customers yet. Ask an Admin or Pricing manager to add a customer.");
+    expect(html).toContain("Before creating an order, you need a customer and a SKU.");
+    expect(html).not.toContain("Add a customer");
+  }
+});
 
 it.each([
   { skuId: "sku-2", qty: "" }, { skuId: "", qty: "3" },
@@ -124,7 +140,7 @@ it.each(["wholesale", "taproom_transfer"] as const)("keeps untouched blank lines
 });
 
 it("shows one setup message and keeps saving disabled on an empty catalog", () => {
-  const form = render([{ skuId: "", qty: "" }], "wholesale", true);
+  const form = render([{ skuId: "", qty: "" }], "wholesale", true, { canCreateCustomer: true });
   const html = renderToStaticMarkup(form);
   expect(html).toContain("Before creating an order, add a customer and a SKU.");
   expect(html).not.toContain("Still needed:");

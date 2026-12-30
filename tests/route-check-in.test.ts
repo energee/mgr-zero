@@ -32,12 +32,12 @@ const { outputText } = ts.transpileModule(declarations, {
 type Phase = "open stops" | "all stops done" | "returned";
 type Timing = "now" | "on_delivery";
 
-async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver") {
+async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver", needsCredit = invoiceTiming === "now") {
   const refused = returnRouteA.stops[1];
   const stop: Stop = {
     id: refused.key, route_id: ROUTE_ID, stop_no: 2, label: refused.title,
     delivered_at: "2026-09-10T13:15:00Z", outcome: "partial", outstanding_qty: outstanding,
-    invoice_timing: invoiceTiming, shipment_id: "shipment", stock_transfer_id: null,
+    invoice_timing: invoiceTiming, needs_credit: needsCredit, shipment_id: "shipment", stock_transfer_id: null,
   };
   const route: Route = {
     id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: driverId, driver_email: driverId ? "sam@example.test" : null,
@@ -102,6 +102,16 @@ describe.each(["open stops", "all stops done", "returned"] as const)("route chec
       expect(html).not.toContain(RETURN_HREF);
       expect(html).not.toContain(">Check in<");
     }
+  });
+
+  it.each([
+    { roles: ["sales"], allowed: false },
+    { roles: ["warehouse"], allowed: true },
+    { roles: ["admin"], allowed: true },
+  ] satisfies { roles: StaffRole[]; allowed: boolean }[])("uses stock-only permissions for a closed invoice: $roles", async ({ roles, allowed }) => {
+    const html = await renderRoute(roles, phase, "now", 2, "driver", false);
+    expect(html.includes(`href="${RETURN_HREF}"`)).toBe(allowed);
+    expect(html).toContain("2 awaiting check-in");
   });
 
   it.each(["now", "on_delivery"] as const)("has no check-in action or outstanding warning once %s beer is settled", async timing => {

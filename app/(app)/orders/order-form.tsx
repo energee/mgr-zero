@@ -49,11 +49,13 @@ export function OrderForm({
   feedback,
   linkedCustomerId,
   fulfillmentLocationId,
+  canCreateCustomer = false,
 }: {
   customers: CustomerOption[];
   locations: LocationOption[];
   skus: SkuOption[];
   fractional: boolean;
+  canCreateCustomer?: boolean;
   timeZone: string;
   feedback?: ReactNode;
   /** `?customerId=` from the link that opened New order; see initialOrderChoices. */
@@ -125,7 +127,7 @@ export function OrderForm({
       skuError: skuOptionsReady && isUnavailableSku(line.skuId, availableSkuIds) ? "This SKU is unavailable for this order. Choose an available SKU or remove this line." : undefined };
   });
   const readiness = orderFormReadiness({
-    kind, customerId, shipToId, fromLocationId, toLocationId, lines: orderLines, availableSkuIds, fractional,
+    kind, customerId, shipToId, fromLocationId, toLocationId, lines: orderLines, availableSkuIds, fractional, canCreateCustomer,
     catalog: { customers: customers.length, locations: locations.length, skus: skus.length },
   });
   const blocked = !skuOptionsReady || !readiness.submittable;
@@ -207,7 +209,7 @@ export function OrderForm({
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
         shipTos, sources: locations.map(location => ({ id: location.id, label: location.name })), skus: skuOptions,
-        requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: "/customers", catalogHref: "/catalog",
+        requestedShip: requestedShipDate, today: breweryDate(timeZone), po: poNumber, note, pickup, backHref: "/orders", customersHref: canCreateCustomer ? "/customers" : undefined, catalogHref: "/catalog",
         lines: orderLines,
       }} controls={{
         kind: kind => change({ kind }),
