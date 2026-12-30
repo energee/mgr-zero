@@ -26,7 +26,8 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
   /** Why the trigger is held closed, e.g. the blocking report warnings from toMonthlyComplianceViewProps' fileReason; null or absent when it may open. */
   reason?: string | null;
   error?: string | null;
-  /** Resolves true when the action succeeded and the sheet may close. A caller
+  /** Resolves true when the sheet may close: the action succeeded, or the page
+   *  must be read again first. A caller
    *  may share `error` with its own form; the sheet shows it only after its own
    *  attempt failed, never a stale Save error from the form underneath. */
   onDelete?: () => Promise<boolean>;
