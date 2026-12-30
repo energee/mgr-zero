@@ -453,6 +453,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("order_packaging_shortfall_rows");
   readNames.push("list_my_agent_breweries");
   readNames.push("has_joined_staff");
+  readNames.push("pos_variation_was_published");
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
@@ -499,6 +500,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("order_packaging_shortfall_rows()");
   readSignatures.push("list_my_agent_breweries()");
   readSignatures.push("has_joined_staff(uuid)");
+  readSignatures.push("pos_variation_was_published(uuid,uuid,text,text)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
   readSignatures.push("taproom_on_order(uuid)");
