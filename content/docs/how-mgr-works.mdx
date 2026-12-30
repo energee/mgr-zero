@@ -119,7 +119,7 @@ Shipping is the moment beer leaves inventory. An invoice bills what shipped, not
 | Pickup | Always at shipping. |
 | Taproom transfer | Never. It is not a sale. |
 
-**Common mistake:** assuming refused beer returns by itself. A refusal never restores stock. Someone must check the beer in, or use Return and credit when it was invoiced at shipping.
+**Common mistake:** assuming refused beer returns by itself. A refusal never restores stock. Admin or Sales uses Return and credit when the beer was invoiced at shipping and its invoice is live and not written off, even if paid. Otherwise Admin or Warehouse checks the refused beer in without another credit, including when the invoice is voided, deleted or written off. If the beer was really delivered, an Admin corrects the refusal on the stop.
 
 ### Price groups [#price-groups]
 
@@ -180,7 +180,7 @@ Admin can take every step below that Sales, Warehouse or Brewer can.
 | To picked | Warehouse has counted every line. |
 | Back to confirmed | Sales adds or raises a line on a picked order, so it needs another pick. |
 | To shipped | Warehouse ships. Stock leaves and the [invoice timing](#shipping-and-invoicing) applies. |
-| To cancelled | Sales cancels with a reason. Reservations are released. |
+| To cancelled | Sales cancels with a reason. Warehouse can cancel only a taproom transfer. Reservations are released. |
 
 A replenishment order for a taproom starts at `confirmed`. Delivered is not a state. A shipped order's stop reads Delivered, Partly delivered or Refused.
 
@@ -269,6 +269,6 @@ Planned → Started → Closed, or Cancelled.
 
 Closing creates the [lot](#lots), posts the finished goods and uses the packaging materials in one step. Packages cannot hold more than the barrels drawn or the batch had.
 
-Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record remaining loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
+Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record what is left as loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
 
 **Cannot be undone:** a started run cannot go back to planned. Cancel it if it was started by mistake. Closed is final, and a run never reopens. Counts and materials can be corrected with a reason, but not once the lot has been sold, transferred, repacked or adjusted. The same applies after the batch completes, or once a filed period ends on or after the Packaged on date.

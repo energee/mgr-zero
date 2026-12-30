@@ -6,12 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof import("react")>(), useSyncExternalStore: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { Cart } from "@/app/(portal)/portal/cart";
-import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentQty, workingCartKey } from "@/lib/portal-cart";
+import { cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, MAX_LINE_QTY, planDraftSync, requestedDateError, sentRequestedDate, unsentCart, workingCartKey } from "@/lib/portal-cart";
 
 describe("portal cart split across orders", () => {
   it("keeps what one order did not send, so a retried order never drops the orders after it", () => {
-    expect(unsentQty({ a: "2", b: "3", c: "0" }, [{ skuId: "a" }])).toEqual({ b: "3" });
-    expect(unsentQty({ a: "2" }, [{ skuId: "a" }])).toEqual({});
+    const fields = { shipToId: "dock", poNumber: "", note: "", requestedShipDate: null };
+    const line = (skuId: string, qty: string) => ({ skuId, name: skuId, qty });
+    const order = { fields: { ...fields, lines: [{ skuId: "a", qty: 2 }] } };
+    expect(unsentCart({ fields, lines: [line("a", "2"), line("b", "3"), line("c", "0")] }, order).lines).toEqual([line("b", "3")]);
+    expect(unsentCart({ fields, lines: [line("a", "2")] }, order).lines).toEqual([]);
   });
 });
 

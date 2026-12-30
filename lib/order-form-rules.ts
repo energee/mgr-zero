@@ -6,10 +6,10 @@ import { hasAtMostTwoDecimals, isNumber, numberNotationError } from "@/lib/mgr/q
 // behind app/(app)/orders/order-form.tsx. Mirrors the create_order input schema
 // in lib/commands/orders.ts and the orders check constraint; on an empty
 // brewery it also yields the hint naming what to create first, and a "Go to"
-// sentence linking the pages where Sales can add it.
+// sentence linking the pages where the member can add it.
 import { andList, submitReason } from "@/lib/mgr/submit-reason";
 
-export type SkuOption = { id: string; label: string; whole?: "units" | "kegs" };
+export type SkuOption = { id: string; label: string; whole?: "units" | "kegs"; /** Its price on the sale channel it was read for; absent without one. */ unitPriceCents?: number };
 type OrderLine = { skuId: string; qty: string; whole?: SkuOption["whole"] };
 
 export type OrderFormReadinessInput = {
@@ -20,6 +20,8 @@ export type OrderFormReadinessInput = {
   toLocationId: string;
   lines: OrderLine[];
   fractional?: boolean;
+  /** Admin or Pricing manager can create the missing customer. */
+  canCreateCustomer?: boolean;
   /** When supplied, selected SKUs must belong to the current picker options. */
   availableSkuIds?: string[];
   /** Option counts of the selects the form renders. */
@@ -34,7 +36,7 @@ export type OrderFormReadiness = {
   hint: string | null;
   /**
    * "Go to Customers or Catalog." as text pieces and page links, in reading
-   * order; empty when nothing missing has a page Sales can add it on.
+   * order; empty when nothing missing has a page the member can add it on.
    */
   goTo: (string | { label: string; href: string })[];
 };
@@ -148,10 +150,17 @@ export function orderFormReadiness(i: OrderFormReadinessInput): OrderFormReadine
   // Only an admin can add a location (/locations offers Sales no Add), so a
   // missing location is named but not linked.
   const missing: { thing: string; link?: { label: string; href: string } }[] = [];
-  if (i.kind === "wholesale" && i.catalog.customers === 0) missing.push({ thing: "a customer", link: { label: "Customers", href: "/customers" } });
+  const missingCustomer = i.kind === "wholesale" && i.catalog.customers === 0;
+  if (missingCustomer) missing.push({ thing: "a customer", link: i.canCreateCustomer ? { label: "Customers", href: "/customers" } : undefined });
   if (i.catalog.locations === 0) missing.push({ thing: "a location" });
   if (i.catalog.skus === 0) missing.push({ thing: "a SKU", link: { label: "Catalog", href: "/catalog" } });
-  const hint = missing.length === 0 ? null : `Before creating an order, add ${andList(missing.map(m => m.thing))}.`;
+  let hint = null;
+  if (missing.length) {
+    const items = andList(missing.map(m => m.thing));
+    hint = missingCustomer && !i.canCreateCustomer
+      ? `Before creating an order, you need ${items}. Ask an Admin or Pricing manager to add the customer.`
+      : `Before creating an order, add ${items}.`;
+  }
 
   // At most two links (Customers, Catalog), so " or " between them reads as a list.
   const links = missing.flatMap(m => m.link ? [m.link] : []);
@@ -193,12 +202,13 @@ export function skuPickerChannel(kind: "wholesale" | "taproom_transfer", custome
 
 /** list_skus rows as SKU picker options, named as order lines are ("Brand · Format",
  *  lineLabel) with the brand's alias after so a search by series still finds it,
- *  in the order of the names they show. */
-export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string; formats?: { name: string; package_type?: string } | null })[], fractional?: boolean): SkuOption[] {
+ *  in the order of the names they show, each with the price it was read with. */
+export function toSkuOptions(skus: (NonNullable<BrandedSku> & { id: string; formats?: { name: string; package_type?: string } | null; unit_price_cents?: number })[], fractional?: boolean): SkuOption[] {
   return skus.map(sku => {
     const option: SkuOption = { id: sku.id, label: nameWithAlias(lineLabel(sku)) };
     if (sku.formats?.package_type === "keg") option.whole = "kegs";
     else if (fractional === false) option.whole = "units";
+    if (sku.unit_price_cents !== undefined) option.unitPriceCents = sku.unit_price_cents;
     return option;
   }).sort((a, b) => a.label.localeCompare(b.label));
 }

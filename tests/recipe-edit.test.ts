@@ -104,6 +104,26 @@ describe("create_recipe_version moves scheduled batches", () => {
     expect(left).toEqual([{ material_id: hop }]);
   });
 
+  // #2771: the second of two brewers used to save the sheet as they opened it, and the first one's change was gone.
+  it("refuses a save that started from an older copy, and leaves the scheduled batches on the newer one", async () => {
+    const malt = await seedMaterial(breweryId, { name: "Outdated malt", category: "malt" });
+    const recipe = await runCommand("create_recipe", { name: "Outdated recipe" }, brewer) as Recipe;
+    const save = (perBblQty: number, expectedVersion?: number, requestId: string = crypto.randomUUID()) => runCommand("create_recipe_version",
+      { recipeId: recipe.id, mashSchedule, brewhouseEfficiency: 0.75, yeastAttenuation: 0.8, ingredients: [{ materialId: malt, perBblQty, stage: "mash" }], expectedVersion }, brewer, once(requestId)) as Promise<{ id: string; version: number }>;
+    const outdated = { status: 409, code: "conflict", message: "This recipe was changed after you opened it. Reload the page, then make your change again." };
+    const v1 = await save(50, 0);
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-12-01", plannedBbl: 10, recipeVersionId: v1.id }, brewer) as { id: string };
+    await expect(save(51, 0)).rejects.toMatchObject(outdated);
+    const requestId = crypto.randomUUID();
+    const v2 = await save(60, 1, requestId);
+    await expect(save(50, 1)).rejects.toMatchObject(outdated);
+    expect(await save(60, 1, requestId)).toEqual(v2);
+    const versions = (await admin.from("recipe_versions").select("version").eq("recipe_id", recipe.id).order("version").throwOnError()).data!;
+    expect(versions.map(row => row.version)).toEqual([1, 2]);
+    expect(await batchVersion(batch.id)).toBe(v2.id);
+    expect((await save(50)).version).toBe(3);
+  });
+
   it("leaves a batch brewed while the recipe was being saved on the copy it was brewed from", async () => {
     const owner = await makeStaffCtx(breweryId, "admin");
     const malt = await seedMaterial(breweryId, { name: "Race malt", category: "malt" });

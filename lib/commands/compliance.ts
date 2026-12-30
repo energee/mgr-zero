@@ -13,7 +13,7 @@ import { recipientsFor } from "./recall-recipients";
 import type { MaterialLotTraceSnapshot } from "@/lib/mgr/material-lot-trace-view";
 import { getColaDetails, getColaImage, isColaImageUrl, matchColas, searchColasByPermit } from "@/lib/ttb/colas";
 import type { ColaDetails, ColaRecord } from "@/lib/ttb/colas";
-import { isoDate, breweryToday, CommandError, completeRows, defineCommand, defineQuery, PAGE_SIZE, rows, STAFF_ROLES, stateCode, unwrap } from "./registry";
+import { isoDate, breweryToday, CommandError, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, rows, STAFF_ROLES, stateCode, unwrap } from "./registry";
 import type { Ctx } from "./registry";
 import { requireAdmission } from "./admission";
 import { escapeRegex } from "@/lib/escape-regex";
@@ -367,12 +367,20 @@ defineQuery({
 export type LotRowOut = { id: string; code: string; packaged_on: string; brands: { name: string } | null };
 
 defineQuery({
-  name: "list_lots", description: "Finished-goods lots, newest packaged first and at most 50, as the entry to a lot trace",
+  name: "list_lots", description: "Finished-goods lots matching a lot code or beer name, newest packaged first and at most 50, as the entry to a lot trace",
   roles: [...ROLES],
-  input: z.object({ q: z.string().trim().max(100).optional().describe("Only lots whose code contains this text, ignoring case") }),
-  handler: (ctx, i) => {
-    const lots = ctx.db.from("lots").select("id, code, packaged_on, brands(name)").eq("brewery_id", ctx.breweryId).order("packaged_on", { ascending: false }).limit(50);
-    return rows<LotRowOut>(i.q ? lots.regexIMatch("code", escapeRegex(i.q)) : lots);
+  input: z.object({ q: z.string().trim().max(100).optional().describe("Only lots whose code or beer name contains this text, ignoring case") }),
+  handler: async (ctx, i) => {
+    const query = (select: string) => ctx.db.from("lots").select(select).eq("brewery_id", ctx.breweryId)
+      .order("packaged_on", { ascending: false }).order("id").limit(50);
+    if (!i.q) return rows<LotRowOut>(query("id, code, packaged_on, brands(name)"));
+    const pattern = escapeRegex(i.q);
+    const [byCode, byBeer] = await Promise.all([
+      rows<LotRowOut>(query("id, code, packaged_on, brands(name)").regexIMatch("code", pattern)),
+      rows<LotRowOut>(query("id, code, packaged_on, brands!inner(name)").regexIMatch("brands.name", pattern)),
+    ]);
+    return [...new Map([...byCode, ...byBeer].map(lot => [lot.id, lot])).values()]
+      .sort((a, b) => b.packaged_on.localeCompare(a.packaged_on) || a.id.localeCompare(b.id)).slice(0, 50);
   },
 });
 
@@ -440,15 +448,34 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {
-    const trace = await unwrap(ctx.db.rpc("trace_material_lot", { p_brewery: ctx.breweryId, p_material_lot: input.materialLotId })) as unknown as MaterialLotTraceSnapshot & { order_ids: string[] };
+    const trace = await unwrap(ctx.db.rpc("trace_material_lot", { p_brewery: ctx.breweryId, p_material_lot: input.materialLotId })) as unknown as Omit<MaterialLotTraceSnapshot, "lots" | "movements" | "recipients"> & {
+      lots: Omit<MaterialLotTraceSnapshot["lots"][number], "brand">[]; order_ids: string[];
+    };
     const { order_ids, ...snapshot } = trace;
+    const lotIds = snapshot.lots.map(lot => lot.id);
+    const [recipients, lots, movements] = await Promise.all([
+      recipientsFor(ctx, order_ids),
+      inChunks(lotIds, chunk => completeRows("Recall finished lots", start => ctx.db.from("lots")
+        .select("id, brands(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+        .in("id", chunk).order("id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(lotIds, chunk => completeRows("Recall shipments", start => ctx.db.from("inventory_movements")
+        .select("id, type, qty, ref, source_movement_id, occurred_on, skus(name), lots(code)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("lot_id", chunk).in("type", ["sale_removal", "return_in"])
+        .order("occurred_on").order("id").range(start, start + PAGE_SIZE - 1))),
+    ]);
+    const byId = new Map(lots.map(lot => [lot.id, lot]));
     return {
       ...snapshot,
-      recipients: await recipientsFor(ctx, order_ids),
+      lots: snapshot.lots.map(lot => ({ ...lot, brand: byId.get(lot.id)!.brands!.name })),
+      movements: movements.map(m => ({
+        id: m.id, type: m.type, qty: Number(m.qty), ref: m.ref, source_movement_id: m.source_movement_id,
+        occurred_on: m.occurred_on, sku: m.skus!.name, lot_code: m.lots!.code,
+      })),
+      recipients,
       warning: "Only recorded material identities and effective consumption are traced. Historical untracked stock cannot be assigned to a lot; recorded blend membership is not a proportional share.",
     };
   },

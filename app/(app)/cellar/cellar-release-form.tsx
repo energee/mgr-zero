@@ -1,4 +1,4 @@
-// app/(app)/cellar/cellar-release-form.tsx — Emptied — packaging pending: ends a
+// app/(app)/cellar/cellar-release-form.tsx — Free a tank, count packages later: ends a
 // tank stay on the day it emptied (release_tank_for_packaging), so the tank can be
 // reused before its packages are counted. Opened from the Transfer menu.
 "use client";
@@ -30,7 +30,7 @@ export function CellarReleaseForm({ source, today, onClose }: { source: Transfer
     if (form.busy) return;
     form.setOpen(open);
     if (!open) onClose();
-  }} title="Emptied — packaging pending"
+  }} title="Free a tank, count packages later"
     footer={E.pin(<IrreversibleSubmit formId={formId} label="Release tank — packaging pending" reason={reason} submitting={form.submitting} />)}>
     <form id={formId} onSubmit={event => {
       if (reason || form.submitting) { event.preventDefault(); return; }

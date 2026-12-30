@@ -21,7 +21,7 @@ export function SettingsForm({ brewery, hasFiledReports = false }: { brewery: Br
       // so it runs only when changed, after the basics save.
       const books = booksOpenedChange(brewery.books_opened_on ?? "", v.booksOpenedOn);
       const saved = () => toast.success("Brewery details saved");
-      void action.run("update_brewery", { name: v.name, timezone: v.timezone, ttbRegistryNo: v.ttb, customerPhone: v.phone },
+      void action.run("update_brewery", { name: v.name, timezone: v.timezone, ttbRegistryNo: v.ttb, customerPhone: v.phone, invoiceAddress: v.invoiceAddress },
         books ? () => { void action.run("set_books_opened_on", books, saved); } : saved);
     }}
   />;

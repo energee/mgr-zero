@@ -19,23 +19,24 @@ export type QueueRow = Omit<TodayRowView, "dueAt">;
 
 export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: boolean }) {
   // Columns appear only when some row fills them.
-  const customers = rows.some((row) => row.customer);
+  const counterparties = rows.some((row) => row.customer || row.supplier);
   const suppliers = rows.some((row) => row.supplier);
+  const details = rows.some((row) => row.detail);
   const states = rows.some((row) => row.state || row.overdue);
   const ships = rows.some((row) => row.ships);
   const amounts = rows.some((row) => row.amount);
   return (
+    <div className="min-w-0 shrink-0">
     <Table className="max-[20rem]:block [&_td]:py-2 md:[&_td]:py-1 [&_th]:h-8">
       <TableHeader className="max-md:sr-only">
         <TableRow>
           <TableHead />
           <TableHead>Item</TableHead>
-          {customers && <TableHead className="max-md:hidden">Customer</TableHead>}
-          {suppliers && <TableHead className="max-md:hidden">Supplier</TableHead>}
+          {counterparties && <TableHead className="max-md:hidden">{suppliers ? "Customer or supplier" : "Customer"}</TableHead>}
           {states && <TableHead className="max-md:hidden">State</TableHead>}
           {ships && <TableHead className="max-md:hidden">Ships</TableHead>}
           {amounts && <TableHead className="text-right max-md:hidden">Amount</TableHead>}
-          <TableHead className="max-md:hidden">Detail</TableHead>
+          {details && <TableHead className="max-md:hidden">Detail</TableHead>}
           <TableHead><span className="sr-only">Action</span></TableHead>
         </TableRow>
       </TableHeader>
@@ -58,8 +59,7 @@ export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: bo
                 {row.detail && <span>{row.detail}</span>}
               </span>
             </TableCell>
-            {customers && <TableCell className="whitespace-nowrap max-md:hidden">{row.customer}</TableCell>}
-            {suppliers && <TableCell className="whitespace-nowrap max-md:hidden">{row.supplier}</TableCell>}
+            {counterparties && <TableCell className="max-w-48 truncate max-md:hidden" title={row.customer || row.supplier}>{row.customer || row.supplier}</TableCell>}
             {states && (
               <TableCell className="max-md:hidden">
                 <span className="inline-flex gap-1.5">{row.state && E.status(row.state)}{row.overdue && E.status("Overdue", "w")}</span>
@@ -67,15 +67,16 @@ export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: bo
             )}
             {ships && <TableCell className="whitespace-nowrap max-md:hidden">{row.ships}</TableCell>}
             {amounts && <TableCell className="whitespace-nowrap text-right tabular-nums max-md:hidden">{row.amount}</TableCell>}
-            <TableCell className="w-full max-w-0 truncate text-muted-foreground max-md:hidden" title={row.detail}>{row.detail}</TableCell>
+            {details && <TableCell className="w-full max-w-0 truncate text-muted-foreground max-md:hidden" title={row.detail}>{row.detail}</TableCell>}
             <TableCell className="relative z-10 text-right max-[20rem]:col-start-2 max-[20rem]:pt-0! max-[20rem]:pl-2 max-[20rem]:text-left max-md:align-top">
               {row.verb
-                ? E.act(row.verb, row.tone ?? "primary", linkRows ? row.href : undefined, undefined, undefined, "max-md:h-auto max-md:min-h-7 max-md:max-w-28 max-md:whitespace-normal")
+                ? E.act(E.verb(row.verb, row.title), row.tone ?? "primary", linkRows ? row.href : undefined, undefined, undefined, "max-md:h-auto max-md:min-h-7 max-md:max-w-28 max-md:whitespace-normal")
                 : row.trailing && <span className="text-muted-foreground">{row.trailing}</span>}
             </TableCell>
           </TableRow>
         ))}
       </TableBody>
     </Table>
+    </div>
   );
 }
