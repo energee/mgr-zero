@@ -167,7 +167,7 @@ const withHelp = (name: ReactNode, help: ReactNode, className?: string) =>
   help ? <div data-help className={cn("flex items-center gap-1", className)}>{name}{help}</div> : name;
 
 /** A field's label, and the ⓘ for its `help`. */
-const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
+export const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
   withHelp(<FieldLabel {...attributes}>{label}</FieldLabel>, help && E.help(help, `About ${label}`));
 
 /** The empty note under a picker, outside the control, so a disabled or
@@ -448,7 +448,7 @@ export const E = {
    *  trigger shows its label as the muted placeholder with a "Tab" hint (hidden under a coarse pointer, which has no
    *  Tab key), a plain Tab on the trigger picks it, and its option in the open list reads "Hop · suggested".
    *  It needs `id`, which names its screen-reader line (`${id}-suggestion`); without an id it is ignored. */
-  pick: (label: string, value: string, options: (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
+  pick: (label: string, value: string, options: readonly (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
     const empty = controls?.empty && !options.some((o) => (typeof o === "string" ? o : o.value) !== "") ? controls.empty : undefined;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     const suggestion = controls?.suggestion && controls.id && value === "" ? controls.suggestion : undefined;

@@ -36,7 +36,8 @@ export type BatchesRowView = {
   plannedOn: string;
   brewedOn?: string;
   completedOn?: string;
-  plannedBbl: number;
+  /** Planned for plans and cancellations; knockout for brewed batches, null without a brew record. */
+  barrels: number | null;
   vessel: string | null;
   readings?: BatchOccupancyView[];
   abv?: string;
@@ -84,7 +85,7 @@ export function toBatchesViewProps(s: BatchesSnapshot): BatchesViewModel {
 type GravityReading = { id: string; gravity_plato: number };
 /** One of a tank's last two gravity readings, newest first (list_batches readings). */
 export type RecentGravity = GravityReading & { at: string };
-export type BatchListRow = { id: string; batch_no: number | null; planned_on: string; planned_bbl: number; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null; brand_name: string | null; recipe_name: string | null; vessel_name: string | null; og_reading?: GravityReading | null; fg_reading?: GravityReading | null; active_occupancies: { id: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[]; current_gravity?: GravityReading | null }[] };
+export type BatchListRow = { id: string; batch_no: number | null; planned_on: string; planned_bbl: number; knockout_bbl?: number | null; brewed_on: string | null; closed_at: string | null; cancelled_at: string | null; brand_name: string | null; recipe_name: string | null; vessel_name: string | null; og_reading?: GravityReading | null; fg_reading?: GravityReading | null; active_occupancies: { id: string; vessel_name: string; latest_reading?: VesselReading | null; recent_gravity?: RecentGravity[]; current_gravity?: GravityReading | null }[] };
 
 export type FermentationState = "Fermenting" | "Finished";
 /** Whether a tank's beer still looks to be fermenting, from its last two gravity readings (newest first).
@@ -119,7 +120,8 @@ export function batchesFromQuery(batches: BatchListRow[], hrefs?: { batch: (id: 
     const href = hrefs?.batch(batch.id);
     const row: BatchesRowView = {
       key: batch.id, batchNo: batNo(batch.batch_no), brand: batch.brand_name, recipe: batch.recipe_name,
-      plannedOn: formatDate(batch.planned_on), plannedBbl: Number(batch.planned_bbl), vessel: batch.vessel_name,
+      plannedOn: formatDate(batch.planned_on), vessel: batch.vessel_name,
+      barrels: group === snapshot.planned || group === snapshot.cancelled ? Number(batch.planned_bbl) : batch.knockout_bbl ?? null,
       overdue: overdue || undefined, href: href && overdue ? `${href}#${CHANGE_PLAN_ID}` : href,
       release: releaseOf.get(batch.id),
     };

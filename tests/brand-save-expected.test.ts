@@ -8,6 +8,7 @@ import type { ReactElement } from "react";
 const h = vi.hoisted(() => ({ cells: [] as unknown[], at: 0, run: vi.fn(), push: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
+  useEffect: vi.fn(),
   // State kept between draws of one page.
   useState: (initial: unknown) => {
     const i = h.at++;
@@ -16,6 +17,7 @@ vi.mock("react", async importOriginal => ({
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/components/mgr/similar-names", () => ({ useSimilarNames: () => ({ check() {}, note: null }) }));
 vi.mock("@/lib/commands/use-command-form", async importOriginal => ({
@@ -23,7 +25,7 @@ vi.mock("@/lib/commands/use-command-form", async importOriginal => ({
   useCommandAction: () => ({ busy: false, error: null, fieldErrors: {}, run: h.run }),
 }));
 import { BrandPage } from "@/app/(app)/catalog/brands/[id]/brand-page";
-import type { BrandView } from "@/components/mgr/views/brand";
+import { BrandView } from "@/components/mgr/views/brand";
 
 type Props = Parameters<typeof BrandPage>[0];
 const saved = { name: "Hazy", alias: null, style_id: "s1", abv: 6.2, description: null, category: "Core", price_group_id: "core", hops: null };
@@ -32,8 +34,8 @@ const page = { styles: [], categories: ["Core"], priceGroups: [], compliance: un
 
 function draw(now: object | null = brand, canAssignPriceGroup = true) {
   h.at = 0;
-  const form = BrandPage({ ...page, canAssignPriceGroup, brand: now } as Props) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<Parameters<typeof BrandView>[0]> }>;
-  const view = form.props.children.props;
+  const form = BrandPage({ ...page, canAssignPriceGroup, brand: now } as Props) as ReactElement<{ onSubmit: (event: unknown) => void; children: (ReactElement | null)[] }>;
+  const view = form.props.children.find(child => child?.type === BrandView)!.props as Parameters<typeof BrandView>[0];
   return {
     description: view.controls!.description as (value: string) => void,
     name: view.controls!.name as (value: string) => void,

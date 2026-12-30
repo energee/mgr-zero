@@ -7,6 +7,7 @@ import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { recordEmptiesHref } from "@/lib/mgr/record-empties-link";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
@@ -24,7 +25,7 @@ const getRouteData = cache(async function getRouteData(id: string) {
   if (!isUuid(id)) notFound();
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const list = await orNotFound(runCommand("list_routes", { id }, ctx)) as RouteList;
+  const list = await orNotFound(runCommand("list_routes", { id }, ctx, "this route")) as RouteList;
   const route = list.routes[0];
   if (!route) notFound();
   return { brewery, ctx, list, route };
@@ -68,6 +69,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}`,
               outstanding: s.outstanding_qty,
               returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.needs_credit) : undefined,
+              emptiesHref: recordEmptiesHref(ctx, s.customer_id, `/routes/${route.id}`),
             };
           }
           return { ...stop, next: s === next, deliverHref: canDeliver ? `/work/deliveries/${s.id}` : undefined };

@@ -87,6 +87,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       movements={{
         rows: movements.map(m => ({
           key: m.id,
+          href: `/inventory/${m.sku_id}?movement=${m.id}`,
           title: `${Number(m.qty) > 0 ? "+" : ""}${m.qty} ${skuLabel(skuById.get(m.sku_id) ?? { name: "—" })}`,
           detail: `${movementTypeLabel(m)} · ${locationName(m.location_id)} · ${bins.find(b => b.id === m.bin_id)?.name ?? "—"}${m.lots?.code ? ` · ${m.lots.code}` : ""} · ${movementBbl(m.bbl)}${m.dest_state ? ` · ${m.dest_state}` : ""}${m.sale_channel_id ? ` · ${channels.find(c => c.id === m.sale_channel_id)?.name ?? "—"}` : ""}${countsOn(m, brewery.timeZone)}${m.note ? ` · ${m.note}` : ""}`,
           day: formatDayHeader(m.created_at, brewery.timeZone),

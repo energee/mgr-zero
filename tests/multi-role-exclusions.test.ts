@@ -34,6 +34,7 @@ const pageState = vi.hoisted(() => ({
   failing: [] as string[],
   taps: [] as { sku_id: string; sku_name: string }[],
   priorCount: null as { id: string; counted_on: string } | null,
+  receiptLines: null as Record<string, unknown>[] | null,
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: pageState.roles, timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }),
@@ -65,10 +66,10 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => {
       case "list_taproom_counts": return [];
       case "get_taproom_count": return {
         id: "count", root_id: "count", location_id: "tap", counted_on: "2026-10-16", counted_by: "actor", created_at: "2026-10-16T12:00:00Z", correction_eligible: false,
-        lines: [{ id: "line", bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797", qty_before: 3, qty_counted: 3, movement_id: null, bbl: null }],
+        lines: pageState.receiptLines ?? [{ id: "line", bin_id: "bin", sku_id: "sku", lot_id: "lot", lot_code: "LOT-797", qty_before: 3, qty_counted: 3, movement_id: null, bbl: null }],
       };
       case "get_invoice": return {
-        invoice: { id: "invoice", kind: "invoice", invoice_no: 797, issued_on: "2026-10-16", due_on: null, paid_at: null, qbo_sync_status: "pending", qbo_remote_state: "live", customers: null },
+        invoice: { id: "invoice", kind: "invoice", invoice_no: 797, issued_on: "2026-10-16", due_on: null, paid_at: null, qbo_sync_status: "pending", qbo_remote_state: "live", breweries: { name: "Demo", invoice_address: null }, customers: null },
         lines: [], payments: [], hasPendingPush: false, wasPushedToQbo: false, localPaidCents: 0, localCreditCents: 0, quickbooksLink: null,
       };
       case "list_invoice_questions": return [];
@@ -86,7 +87,7 @@ vi.mock("@/lib/mgr/page-query", async importOriginal => {
   };
 });
 
-beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], priorCount: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
+beforeEach(() => { Object.assign(pageState, { roles: ["taproom"], calls: [], taps: [], priorCount: null, receiptLines: null, failing: [], unsent: 0, quickBooks: { connected: false, state: "disconnected", realmLabel: null } }); });
 
 function includesElement(value: unknown, type: unknown): boolean {
   if (Array.isArray(value)) return value.some(child => includesElement(child, type));
@@ -96,6 +97,28 @@ function includesElement(value: unknown, type: unknown): boolean {
 }
 
 describe("live page exclusion decisions", () => {
+  it("orders saved count packages like the worksheet while retaining printed lot row numbers and effective quantities", async () => {
+    const line = (id: string, name: string, brandId: string, brandName: string, counted: number, movementType = "depletion") => ({
+      id, sku_id: id, sku_name: name, brand_id: brandId, brand_name: brandName,
+      bin_id: "bin", bin_name: "Cold", lot_id: "lot", lot_code: "PRIVATE-LOT",
+      qty_before: 12, qty_counted: counted, excess_counted: null, movement_id: `movement-${id}`,
+      movement_type: movementType, bbl: -.38709676,
+    });
+    // Renaming a beer does not rename its old SKU, while a new package may use the new name.
+    pageState.receiptLines = [
+      line("lion-keg", "Lion · Keg", "lion", "Lion", 8),
+      line("masai-keg", "Masai Giraffe · Sixtel", "masai", "Masai Giraffe", 10, "destruction"),
+      line("masai-case", "Animal #31 · Case", "masai", "Masai Giraffe", 8),
+    ];
+    const params = { searchParams: Promise.resolve({ location: "tap", count: "count" }) };
+    const receipt = (await TaproomPage(params)).props.model.receipt;
+    expect(receipt.lines.map((row: { key: string }) => row.key)).toEqual(["lion-keg", "masai-case", "masai-keg"]);
+    expect(receipt.lines[1]).toMatchObject({ detail: "Worksheet row 3", recorded: 12, counted: 8, result: "4 sold · 0.39 bbl" });
+    expect(receipt.lines[2]).toMatchObject({ detail: "Worksheet row 2", result: "2 destroyed · 0.39 bbl" });
+    pageState.receiptLines[2] = { ...pageState.receiptLines[2], qty_counted: 11, bbl: -.09677419 };
+    expect((await TaproomPage(params)).props.model.receipt.lines[1]).toMatchObject({ counted: 11, result: "1 sold · 0.10 bbl" });
+  });
+
   it("mounts Search only when another held role permits it", async () => {
     expect(includesElement(await AppLayout({ children: null }), SearchSheet)).toBe(false);
     pageState.roles = ["taproom", "brewer"];
