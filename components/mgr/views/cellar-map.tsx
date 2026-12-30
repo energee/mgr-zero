@@ -44,8 +44,8 @@ function tileReading(tile: Tile): ReactNode {
 const vesselLink = (tile: Tile, text: ReactNode, className?: string): ReactNode =>
   <Link key={tile.name} href={tile.href ?? "#"} prefetch={tile.href ? rowLinkPrefetch(tile.href) : false} className={className}>{text}</Link>;
 
-/** A tile's first line: the tank, then its beer, quieter. */
-const tileName = (tile: Tile): ReactNode => <>{tile.name}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></>;
+/** A tile's first line: the tank, then its beer, quieter. One run of text, so it wraps between words and not inside a short tank name (#2737). */
+const tileName = (tile: Tile): ReactNode => <span className="min-w-0">{tile.name}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></span>;
 
 /** A tank as a list row: the same facts and reading actions as its tile, on one or two lines. Add reading covers the row, so a tap anywhere on it opens Reading; the tank's name sits above that cover and still opens Vessel detail. */
 const tankRow = (tile: Tile): ReactNode => <Fragment key={tile.name}>{E.row(

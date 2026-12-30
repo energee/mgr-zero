@@ -24,14 +24,14 @@ export function CustomerDetailForm({ customerId, expected, ...props }: Component
   const [filledFrom, setFilledFrom] = useState(expected);
   const similar = useSimilarNames("customer", { id: customerId, name: props.model.name });
   return <CustomerView {...props} busy={busy} error={error} onNameBlur={similar.check} nameNote={similar.note}
-    onSave={values => { void run("upsert_customer", { ...upsertCustomerInput(values, customerId), expected: filledFrom }, row => {
+    onSave={values => run("upsert_customer", { ...upsertCustomerInput(values, customerId), expected: filledFrom }, row => {
       toast.success("Customer saved");
       setFilledFrom(savedColumns(row as SavedCustomer, CUSTOMER_COLUMNS));
-    }, { target: customerId }); }}
-    onSaveSaleChannel={saleChannelId => { void run("set_customer_sale_channel", { customerId, saleChannelId }, () => {
+    }, { target: customerId })}
+    onSaveSaleChannel={saleChannelId => run("set_customer_sale_channel", { customerId, saleChannelId }, () => {
       toast.success("Sale channel saved");
       // Only the channel was saved; the rest of the row may hold someone else's change the fields do not show.
       setFilledFrom(from => ({ ...from, sale_channel_id: saleChannelId }));
-    }, { target: customerId }); }}
+    }, { target: customerId })}
   />;
 }

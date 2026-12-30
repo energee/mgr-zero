@@ -11,7 +11,7 @@ import { cache } from "react";
 
 const getItemData = cache(async function getItemData(formatId: string, locationId?: string, brandId?: string) {
   const brewery = await getActiveBrewery(), ctx = await buildContext(brewery.id);
-  const observed = await runCommand("list_pos_locations", {}, ctx) as ObservedLocation[];
+  const observed = await runCommand("list_pos_locations", {}, ctx, "this menu item") as ObservedLocation[];
   const location = locationId === undefined
     ? observed.find(row => row.mgrLocationId)
     : observed.find(row => row.mgrLocationId && row.externalLocationId === locationId);

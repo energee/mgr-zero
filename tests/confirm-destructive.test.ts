@@ -167,6 +167,18 @@ describe("each connection removal confirms, and says what is lost and how to und
     expect(confirmTrigger(agents, "Remove Claude")).toContain('aria-haspopup="dialog"');
   });
 
+  it("offers disconnect only for a previously connected bot if support turns setup off", () => {
+    const render = (channel: string | null) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
+      createElement(SlackBotControls, { settings: { channel, repliesEnabled: !!channel, agentEnabled: false, unanswered: [] },
+        configured: false, agentConfigured: false, defaultChannel: "", timeZone: "UTC" })));
+    expect(render(null)).toContain("Ask MGR support to turn it on.");
+    expect(render(null)).not.toMatch(/turn it off|disconnect|Slack channel ID/i);
+    const connected = render("C0123456789");
+    expect(connected).toContain("Disconnect MGR bot");
+    expect(connected).toContain("Bot replies and reactions");
+    expect(connected).not.toContain("Save bot channel");
+  });
+
   it("disconnects the MGR bot only from the sheet", () => {
     const settings = { channel: "C0123456789", repliesEnabled: true, agentEnabled: true, unanswered: [] };
     const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" }, createElement(SlackBotControls, { settings, configured: true, agentConfigured: true, defaultChannel: "", timeZone: "UTC" })));

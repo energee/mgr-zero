@@ -141,3 +141,22 @@ it("empties an unpriced cell on Escape, and other keys leave the typed amount (#
   press("Escape", null);
   expect(cell(null).props.value).toBe("");
 });
+
+it("keeps the keyboard in the cell while its own save runs: read-only, not disabled (#2744)", () => {
+  cell().props.onChange!("9.00");
+  action.busy = true;
+  expect(cell().props).toMatchObject({ readOnly: true, disabled: false });
+  action.busy = false;
+  expect(cell().props).toMatchObject({ readOnly: false, disabled: false });
+});
+
+it("ignores Escape while the save runs, so the amount being saved stays in the cell (#2744)", async () => {
+  const response = Promise.withResolvers<boolean>();
+  action.run.mockImplementation(() => response.promise);
+  cell().props.onChange!("9.00");
+  const save = cell().props.onCommit!();
+  press("Escape");
+  expect(cell().props).toMatchObject({ value: "9.00", status: "Saving…" });
+  response.resolve(true);
+  await save;
+});

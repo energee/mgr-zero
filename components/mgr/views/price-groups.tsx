@@ -14,7 +14,7 @@ import { TabBar } from "@/components/mgr/qty";
 import { useId, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { ArrowKeyGrid } from "@/components/mgr/views/price-grid-keys";
-import { LinkTabs } from "@/components/mgr/work-tabs";
+import { LinkTabs } from "@/components/mgr/link-tabs";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -28,14 +28,19 @@ const LINE = "max-md:items-center max-md:justify-between max-md:gap-3 max-md:bor
 // A folded column shows only while the grid's switch is on (E.sw is the one switch inside it).
 const FOLDED = "hidden group-has-[[role=switch][data-state=checked]]/grid:max-md:flex group-has-[[role=switch][data-state=checked]]/grid:md:table-cell";
 
+// The channel tabs start at the left and scroll: a centred strip hides its first tabs where no scroll reaches (#2764).
+const CHANNEL_TABS = "w-full overflow-x-auto justify-start scroll-cue md:w-fit md:max-w-full";
+
 /** One price cell: "$" and a decimal field, "—" when unpriced. Enter or leaving the input commits, Escape reverts (live only). */
-export function PriceCellInput({ label, value, onChange, onCommit, onRevert, disabled, error, status }: {
+export function PriceCellInput({ label, value, onChange, onCommit, onRevert, readOnly, disabled, error, status }: {
   /** Names the cell for assistive tech: group · format on channel. */
   label: string;
   value: string;
   onChange?: (value: string) => void;
   onCommit?: () => void | Promise<void>;
   onRevert?: () => void;
+  /** The cell's own save is running: typing is refused, and unlike disabled the field keeps the keyboard. */
+  readOnly?: boolean;
   disabled?: boolean;
   error?: string | null;
   status?: string | null;
@@ -51,7 +56,7 @@ export function PriceCellInput({ label, value, onChange, onCommit, onRevert, dis
         {/* data-quiet-field: no fill until its row is pointed at or focused (app/globals.css). */}
         <InputGroup data-quiet-field className="w-28">
           <InputGroupAddon>$</InputGroupAddon>
-          <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
+          <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" readOnly={readOnly} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
             // Left-aligned, so the amount sits beside its $ instead of across the cell.
             className="tabular-nums"
             onBlur={onCommit ? () => void onCommit() : undefined}
@@ -101,8 +106,8 @@ export function PriceGroupsView({
         : <ArrowKeyGrid data-price-grid className="group/grid flex shrink-0 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             {model.tabHrefs
-              ? <LinkTabs items={model.tabHrefs} current={channel.name} className="w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] md:w-fit" />
-              : <TabBar names={model.tabs} on={model.tab} cls="w-full overflow-x-auto overflow-y-hidden [scrollbar-width:none] md:w-fit" />}
+              ? <LinkTabs items={model.tabHrefs} current={channel.name} className={CHANNEL_TABS} />
+              : <TabBar names={model.tabs} on={model.tab} cls={CHANNEL_TABS} />}
             {showLabel && <label className="flex items-center gap-2 text-sm text-muted-foreground">{E.sw(false, showLabel)}{showLabel}</label>}
           </div>
           {/* Unsorted: the cells are price editors, and the rows are the price groups in their saved order. */}
