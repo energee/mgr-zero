@@ -111,6 +111,8 @@ describe("E.tbl column alignment", () => {
     const rowError = "Name already exists";
     const html = renderToStaticMarkup(createElement(ImportView, { model: {
       ...importPreview, step: 3, previewRows: [2, 4],
+      rows: [...importPreview.rows, { name: "Fourth cafe" }],
+      validation: [["Missing type"], [], ["Missing channel"], []],
       result: { committed: 1, blocked: 1, outcomes: [
         { row: 1, status: "committed", result: { id: "saved-record" } },
         { row: 2, status: "blocked", error: rowError },
@@ -119,12 +121,13 @@ describe("E.tbl column alignment", () => {
     // Row, Record, Result (#1497): the row number right, the record name and result text left.
     expectAlignment(html, ["r", "l", "l"]);
     const values = cells(html, "td").map(cell => cell.content);
-    expect([values[0], values[3]]).toEqual(["2", "4"]);
-    expect(values[1]).toBe("Al’s Bar");
-    expect(values[2]).toBe("Imported");
+    expect(values.filter((_, index) => index % 3 === 0)).toEqual(["1", "2", "3", "4"]);
+    expect(values[2]).toBe("Left out: Missing type");
+    expect(values[4]).toBe("Al’s Bar");
+    expect(values[5]).toBe("Imported");
     expect(values.join(" ")).not.toContain("saved-record");
-    expect(values[5]).toContain("Blocked");
-    expect(values[5]).toContain(rowError);
+    expect(values[8]).toBe("Left out: Missing channel");
+    expect(values[11]).toBe(`Blocked: ${rowError}`);
   });
 
   it("keeps every format and group of the showing channel in the scrollable price matrix", () => {

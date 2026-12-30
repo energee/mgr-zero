@@ -5,12 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 
 const seen = vi.hoisted(() => ({
-  onReschedule: undefined as undefined | ((date: string) => void), toast: vi.fn(), ran: [] as unknown[][],
+  onReschedule: undefined as undefined | ((date: string, plannedBbl?: number) => void), toast: vi.fn(), ran: [] as unknown[][],
   busy: false, blocked: false, pending: false, succeeded: null as string | null,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("sonner", () => ({ toast: { success: seen.toast } }));
-vi.mock("@/components/mgr/views/plan-actions", () => ({ PlanActions: (props: { onReschedule: (date: string) => void }) => { seen.onReschedule = props.onReschedule; return null; } }));
+vi.mock("@/components/mgr/views/plan-actions", () => ({ PlanActions: (props: { onReschedule: (date: string, plannedBbl?: number) => void }) => { seen.onReschedule = props.onReschedule; return null; } }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({
     busy: seen.busy, blocked: seen.blocked, pending: seen.pending, succeeded: seen.succeeded, error: null,
@@ -58,6 +58,13 @@ describe("Reschedule", () => {
     seen.onReschedule?.("2026-12-22");
     expect(seen.ran).toEqual([[command, { [idKey]: "p1", plannedOn: "2026-12-22" }]]);
     expect(seen.toast).toHaveBeenCalledWith("Rescheduled to Dec 22, 2026");
+  });
+
+  it("sends a batch's changed barrels and toasts the whole plan (#2729)", () => {
+    renderToStaticMarkup(createElement(ChangePlan, { kind: "batch", id: "p1", plannedOn: "2026-12-15", plannedBbl: 6 }));
+    seen.onReschedule?.("2026-12-15", 16);
+    expect(seen.ran).toEqual([["reschedule_batch", { batchId: "p1", plannedOn: "2026-12-15", plannedBbl: 16 }]]);
+    expect(seen.toast).toHaveBeenCalledWith("Planned for Dec 15, 2026 · 16 bbl");
   });
 });
 

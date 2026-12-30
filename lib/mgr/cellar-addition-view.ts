@@ -43,7 +43,7 @@ export function additionPreview(m: CellarAdditionViewModel) {
   const lot = (m.lotsByMaterial[m.materialId] ?? []).find((l) => l.lot_id === m.lotId);
   if (material.lot_tracked && !lot) return { valid: false as const, need: `a lot (${material.name} is lot-tracked)` };
   if (lot && qty > lot.qty) return { valid: false as const, need: `at most ${lot.qty} ${material.base_uom} of ${lot.lot_code}`, error: `Only ${lot.qty} ${material.base_uom} of ${lot.lot_code} on hand` };
-  return { valid: true as const, qty, text: `Preview: −${qty} ${material.base_uom} ${material.name}${lot ? ` · ${lot.lot_code}` : ""} · consumption · ${ADDITION_STAGES[m.stage]} · ${occupancyIdentity(occupancy)}` };
+  return { valid: true as const, qty, text: `Preview: −${qty} ${material.base_uom} ${material.name}${lot ? ` · ${lot.lot_code}` : ""} · consumption · ${ADDITION_STAGES[m.stage]} · ${occupancyIdentity(occupancy)}. This cannot be undone.` };
 }
 
 /** The Still needed sentence beside Record addition, or null once the sheet can post. */

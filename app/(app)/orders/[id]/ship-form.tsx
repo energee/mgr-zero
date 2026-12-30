@@ -1,6 +1,7 @@
 "use client";
 
 import { lineLabel } from "@/lib/mgr/brand-lines";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -9,6 +10,7 @@ import { breweryDate } from "@/lib/date-format";
 import type { ShipSources } from "@/lib/commands/orders";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ShipView } from "@/components/mgr/views/ship";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { CompleteTransferView } from "@/components/mgr/views/complete-transfer";
@@ -19,6 +21,7 @@ import { toShipmentDoneViewProps, type ShipmentDoneViewModel } from "@/lib/mgr/s
 import { toCompleteTransferViewProps } from "@/lib/mgr/complete-transfer-view";
 import type { KegShortage } from "@/lib/mgr/keg-fleet-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 
 export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & { kind: string; to_location_id: string | null } };
 
@@ -26,7 +29,7 @@ export type ShippingSnapshot = ShipSnapshot & { order: ShipSnapshot["order"] & {
  *  each line shipped short (the server refuses one without). */
 export function buildShipLines(lines: ShippingSnapshot["lines"], qtys: Record<string, string>, allocations: ShipmentAllocations, available: ShipSources, reasons: Record<string, string> = {}) {
   return lines.map(line => ({
-    lineId: line.id, qty: Number(qtys[line.id]),
+    lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered),
     shortReason: shipsShort(line, Number(qtys[line.id])) ? reasons[line.id]?.trim() || undefined : undefined,
     sources: Number(qtys[line.id]) === 0 ? [] : (allocations[line.id] ?? []).map(row => {
       const source = available.stock.find(stock => `${stock.bin_id}:${stock.lot_id ?? ""}` === row.key && stock.stock_id === line.sku_id);
@@ -66,7 +69,7 @@ export function shipmentSourceNeeds(lines: ShippingSnapshot["lines"], qtys: Reco
     if (transfer && rows.some(row => !row.toBinId)) missing.push(`a destination bin for ${name}`);
     if (rows.length && validQuantities) {
       const total = rows.reduce((sum, row) => sum + Number(row.qty), 0);
-      if (Math.abs(total - quantity) > 1e-9) missing.push(`source quantities totaling ${quantity} for ${name} (currently ${total})`);
+      if (Math.abs(total - quantity) > 1e-9) missing.push(`source quantities totaling ${quantity} for ${name} (currently ${fromTicks(toTicks(total))})`);
     }
     const keys = rows.map(row => row.key).filter(Boolean);
     if (new Set(keys).size !== keys.length) missing.push(`each bin and lot chosen only once for ${name}`);
@@ -86,18 +89,53 @@ export function shippedLines(lines: ShippingSnapshot["lines"], ship: ReturnType<
   return lines.map((line, i) => ({ ...line, qty_shipped: ship[i].qty, short_reason: ship[i].shortReason ?? line.short_reason ?? null }));
 }
 
+/** Every line typed as 0, which ship_order refuses. A cleared quantity is not a 0. */
+function shipsNothing(lines: ShippingSnapshot["lines"], qtys: Record<string, string>): boolean {
+  return lines.every(line => qtys[line.id].trim() !== "" && Number(qtys[line.id]) === 0);
+}
+
 const RESTORED = "Restored what you had entered. Check it before you ship.";
 const CHANGED = "This order's lines, pick, stock or bins changed since you entered bins and lots, so the page starts over.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
 const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before shipping.";
 
+/** The lines Ship is drawn from, as text to compare: which lines, how many ordered, how many picked. */
+function lineQuantities(lines: ShippingSnapshot["lines"]): string {
+  return JSON.stringify(lines.map(line => [line.id, line.qty_ordered, line.qty_picked]));
+}
+
+type ShipFormProps = {
+  snapshot: ShippingSnapshot; available: ShipSources; timeZone: string;
+  /** Whether this person may cancel the order, which is what an order with nothing on it needs (#2784). */
+  canCancel: boolean;
+  canReturn?: boolean;
+};
+
+/** Ship and Complete transfer. A refused ship reads the order again; when its lines or counts changed, the choices
+ *  made for the old ones cannot ship, so ShipChoicesForm is drawn afresh and never reads them against the new lines. */
+export function ShipForm(props: ShipFormProps) {
+  const action = useCommandAction();
+  const lines = lineQuantities(props.snapshot.lines);
+  const [drawn, setDrawn] = useState({ lines, startedOver: false });
+  if (drawn.lines !== lines) {
+    setDrawn({ lines, startedOver: true });
+    // The refusal beside the button is about the old quantities, and the notice may be scrolled out of view.
+    action.setError("This order was changed after you opened it. Check the current lines and counts before shipping.");
+  }
+  return <ShipChoicesForm key={lines} {...props} action={action} startedOver={drawn.startedOver} />;
+}
+
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
  *  past midnight ships on the new day. A transfer has no Shipped on. */
-export function ShipForm({ snapshot, available, timeZone }: { snapshot: ShippingSnapshot; available: ShipSources; timeZone: string }) {
+function ShipChoicesForm({ snapshot, available, timeZone, canCancel, canReturn = false, action, startedOver }: ShipFormProps & {
+  action: ReturnType<typeof useCommandAction>;
+  /** The order changed while the page was open, so these are not the choices the person made. */
+  startedOver: boolean;
+}) {
   const router = useRouter();
   const transfer = snapshot.order.kind === "taproom_transfer";
-  const { busy, error, setError, run } = useCommandAction();
+  const { busy, error, setError, run } = action;
   const key = shipDraftKey(useCommandContext(), snapshot.order.id);
   // Fixed when the page loads: a later refresh of the stock must not vouch for choices made before it.
   const [basis] = useState(() => shipBasis(snapshot.lines, available));
@@ -110,7 +148,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
     };
   });
   const [choices, setChoices] = useState(initial);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(startedOver ? CHANGED : null);
   const { qtys, allocations, reasons, pickedDay, carrier, tracking, invoiceTiming } = choices;
   const today = breweryDate(timeZone);
   // The server drew this page without the tab's storage, so the kept choices come in after it loads.
@@ -156,23 +194,32 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       key: `${stock.bin_id}:${stock.lot_id ?? ""}`,
       label: shipSourceLabel(stock, available.bins),
     })),
-  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} disabled={busy} />;
+  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} requiresDestination={transfer} disabled={busy} />;
   const needs = [
     ...(transfer ? [] : shortReasonNeeds(snapshot.lines, qtys, reasons)),
     ...shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer),
   ];
   // Picking the chosen day again in the calendar clears it.
   if (pickedDay === "") needs.unshift("a shipped date");
-  const reason = submitReason(needs);
+  const nothing = shipsNothing(snapshot.lines, qtys);
+  const nothingToShip = `Nothing to ship. ${canCancel ? "Cancel this order instead." : "Ask Admin or Sales to cancel this order."}`;
+  const reason = nothing ? nothingToShip : submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
-  const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
-  const messages = <CommandFormMessage error={error} />;
+  const onQuantity = (id: string, value: string) => {
+    setError(null);
+    const rows = allocations[id] ?? [];
+    change({
+      qtys: { ...qtys, [id]: value },
+      ...(rows.length === 1 ? { allocations: { ...allocations, [id]: [{ ...rows[0], qty: value }] } } : {}),
+    });
+  };
+  const messages = <>
+    <CommandFormMessage error={error} />
+    {nothing && canCancel && <Link className="text-sm underline" href={`/orders/${snapshot.order.id}#cancel-order`}>Go to Cancel order</Link>}
+  </>;
   const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
-  // Shipping cannot be undone, so only the button ships: Enter in a box does not submit (#2459).
-  return <form className="contents" onKeyDown={event => {
-    if (event.key === "Enter" && (event.target as HTMLElement).tagName === "INPUT") event.preventDefault();
-  }} onSubmit={event => {
+  return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();
     if (busy || reason) return;
     const ship = buildShipLines(snapshot.lines, qtys, allocations, available, reasons);
@@ -182,7 +229,10 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
       sessionStorage.removeItem(key);
       if (transfer) { router.push(`/orders/${snapshot.order.id}`); return; }
       const { invoice_id: invoiceId, warnings } = data as { invoice_id: string | null; warnings?: KegShortage[] };
-      setResult(toShipmentDoneViewProps({ ...proposed, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
+      setResult(toShipmentDoneViewProps({ ...proposed, canReturn, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
+    }, {
+      // The order may have changed while Ship was open: read it again, and the page opens the step it now needs.
+      onFailure: ({ kind }) => { if (kind === "definitive") router.refresh(); },
     });
   }}>
     {transfer

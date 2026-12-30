@@ -131,6 +131,8 @@ export type FieldControls = Pick<React.InputHTMLAttributes<HTMLInputElement>, "i
   /** −/+ and the arrow keys move a number field by its own `step`, not by one: for a range so narrow that one jumps
    *  across it (a malt's extract potential, 1 to 1.05). Only E.edit's number type reads it. */
   fineStep?: boolean;
+  /** Where a blank number starts stepping; null keeps it blank until typed. Undefined preserves the usual zero start. */
+  startingValue?: number | null;
   /** What is wrong with the value, shown under the field (#1121). The field is
    *  marked invalid; pass `id` too, so the message (`${id}-error`) is linked.
    *  Pass it once the user has left the field (`onBlur`), not while typing. */
@@ -167,7 +169,7 @@ const withHelp = (name: ReactNode, help: ReactNode, className?: string) =>
   help ? <div data-help className={cn("flex items-center gap-1", className)}>{name}{help}</div> : name;
 
 /** A field's label, and the ⓘ for its `help`. */
-const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
+export const fieldLabel = (label: string, help: ReactNode, attributes?: React.ComponentProps<typeof FieldLabel>) =>
   withHelp(<FieldLabel {...attributes}>{label}</FieldLabel>, help && E.help(help, `About ${label}`));
 
 /** The empty note under a picker, outside the control, so a disabled or
@@ -265,6 +267,10 @@ export const E = {
       tone === "info" && "bg-info text-info-foreground hover:bg-info/80 hover:text-info-foreground dark:hover:bg-info/80",
     )}>{href ? <Link href={href} prefetch={rowLinkPrefetch(href)}>{t}</Link> : t}</Button>
   ),
+  /** A row button's label: the verb on screen, then the row's name for a screen reader, so a list of
+   *  Pick buttons reads "Pick ORD-0042", "Pick ORD-0043". Hidden text rather than aria-label keeps the
+   *  visible verb first in the name, which voice control needs. */
+  verb: (verb: React.ReactNode, name: string) => <>{verb}<span className="sr-only"> {name}</span></>,
   /** A status word. Not a button; `href` makes it a jump to the section that explains it. */
   status: (t: React.ReactNode, tone: "ok" | "w" | "" = "", href?: string) => {
     const body = <>{tone === "ok" ? <Dot cls="ok" decorative /> : null}{t}</>;
@@ -377,7 +383,7 @@ export const E = {
   edit: (label: string, value: string, type: React.HTMLInputTypeAttribute = "text", suggestions?: string[], controls?: FieldControls) => {
     // `error` is drawn under the field (fieldError), never passed to the input.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { onChange, hideLabel, compact, fineStep, error: _error, note, help, ...rest } = controls ?? {};
+    const { onChange, hideLabel, compact, fineStep, startingValue, error: _error, note, help, ...rest } = controls ?? {};
     const error = fieldError(controls);
     const noteId = typeof note === "string" && rest.id && !error.message ? `${rest.id}-note` : undefined;
     const message = error.message ?? (typeof note === "string" ? <FieldDescription id={noteId}>{note}</FieldDescription> : note);
@@ -390,7 +396,7 @@ export const E = {
       return (
         <Field data-disabled={attributes.disabled} data-invalid={attributes["aria-invalid"]} className={hideLabel || compact ? undefined : "max-md:[&_[data-slot=button-group]]:w-full"}>
           {!hideLabel && fieldLabel(label, help, { htmlFor: attributes.id, className: compact ? "font-normal text-muted-foreground text-xs" : undefined })}
-          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, fineStep, step: controls?.step ?? "any", required: controls?.required ?? false })}
+          {E.stq(Number(value) || 0, label, { ...attributes, value, onChange, compact, fineStep, startingValue, step: controls?.step ?? "any", required: controls?.required ?? false })}
           {message}
         </Field>
       );
@@ -444,7 +450,7 @@ export const E = {
    *  trigger shows its label as the muted placeholder with a "Tab" hint (hidden under a coarse pointer, which has no
    *  Tab key), a plain Tab on the trigger picks it, and its option in the open list reads "Hop · suggested".
    *  It needs `id`, which names its screen-reader line (`${id}-suggestion`); without an id it is ignored. */
-  pick: (label: string, value: string, options: (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
+  pick: (label: string, value: string, options: readonly (string | { value: string; label: string; disabled?: boolean })[], controls?: FieldControls & { forward?: boolean; displayValue?: ReactNode; description?: ReactNode; empty?: PickEmpty; inline?: boolean; suggestion?: { value: string; label: string } }) => {
     const empty = controls?.empty && !options.some((o) => (typeof o === "string" ? o : o.value) !== "") ? controls.empty : undefined;
     const emptyId = empty && controls?.id ? `${controls.id}-empty` : undefined;
     const suggestion = controls?.suggestion && controls.id && value === "" ? controls.suggestion : undefined;

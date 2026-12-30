@@ -20,13 +20,13 @@ import { createServerClient, verifyCurrentPassword } from "@/lib/supabase/server
 import { readAppUrl } from "@/lib/env/server-parser";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
 import { stopMasquerade } from "@/lib/auth/masquerade";
+import { formAction } from "@/lib/auth/action-failure";
+import { SELECTION_COOKIE } from "@/lib/auth/selection-cookie";
 import { integrationFailureCause } from "@/lib/integration-failure";
 
 export type LoginState = { email?: string; error?: string };
 export type ResetState = LoginState & { sent?: boolean };
 
-/** The brewery and customer selection cookies share these options. */
-const SELECTION_COOKIE = { path: "/", sameSite: "lax" } as const;
 
 // Supabase reports network failures as status 0 and service failures as 5xx.
 function authUnreachable(error: { status?: number }) {
@@ -34,6 +34,10 @@ function authUnreachable(error: { status?: number }) {
 }
 
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
+  return signIn(form);
+}
+
+const signIn = formAction(async (form: FormData): Promise<LoginState> => {
   if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const failure = { email, error: "Incorrect email or password." };
@@ -50,10 +54,10 @@ export async function login(_previous: LoginState, form: FormData): Promise<Logi
   if (!identity) return failure;
   const next = form.get("next");
   redirect(await signInDestination(auth, typeof next === "string" ? next : undefined));
-}
+});
 
 /** Passwordless sign-in validates email even when browser validation is unavailable. */
-export async function emailLogin(form: FormData) {
+export const emailLogin = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const next = form.get("next");
   const destination = passwordReturnHref(typeof next === "string" ? next : undefined);
@@ -70,10 +74,10 @@ export async function emailLogin(form: FormData) {
   // account may get a 5xx: #2794 accepts that distinction to explain the failure.
   if (error && authUnreachable(error)) redirect(`/login?error=send${returnQuery}`);
   redirect(`/login?sent=1${returnQuery}`);
-}
+});
 
 /** `portal` is set by the portal's Me sheet: a buyer signs in again on the portal's page. */
-export async function logout(form: FormData) {
+export const logout = formAction(async (form: FormData) => {
   if (await hasMasquerade()) {
     try {
       await stopMasquerade();
@@ -87,22 +91,25 @@ export async function logout(form: FormData) {
   // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
   if (error) await db.auth.signOut({ scope: "local" });
   redirect(signInPath(form.has("portal")));
-}
+});
 
 /** Reset password / Portal forgot password: never confirms whether the email exists. */
-export async function sendReset(_previous: ResetState, form: FormData): Promise<ResetState> {
+export const sendReset = formAction(async (_previous: ResetState, form: FormData): Promise<ResetState> => {
   if (await hasMasquerade()) redirect("/masquerade");
   const email = String(form.get("email") ?? "");
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
   const next = form.get("portal") ? "/password?portal=1" : "/password";
   const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next })}` });
-  if (error) return { email, error: "The reset link could not be requested. Try again." };
+  // Auth limits sending only for an email that has an account, so saying so would reveal it.
+  // The limit can also be the whole project's, which only an operator can fix: log it, never the email.
+  if (error?.code === "over_email_send_rate_limit") console.error("reset_email_rate_limited");
+  else if (error) return { email, error: "The reset link could not be requested. Try again." };
   return { email, sent: true };
-}
+});
 
 /** Changing a password requires current credentials or an Auth-verified recovery grant. */
-export async function savePassword(form: FormData) {
+export const savePassword = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const next = form.get("next");
@@ -146,10 +153,10 @@ export async function savePassword(form: FormData) {
     redirect(signInPath(portal));
   }
   redirect(destination);
-}
+});
 
 /** Explicit recovery when password saved but session revocation failed. */
-export async function endPasswordSessions() {
+export const endPasswordSessions = formAction(async () => {
   if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const { data: { user }, error: identityError } = await db.auth.getUser();
@@ -158,14 +165,14 @@ export async function endPasswordSessions() {
   const { error } = await db.auth.signOut({ scope: "global" });
   if (error) redirect(savedPath(portal, "revoke_failed"));
   redirect(signInPath(portal));
-}
+});
 
 /** The Password saved outcome; `portal` only picks which sign-in page it links to. */
 function savedPath(portal: boolean, error: string) {
   return `/password?saved=1${portal ? "&portal=1" : ""}&error=${error}`;
 }
 
-export async function acceptInvite(form: FormData) {
+export const acceptInvite = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const audience = inviteAudience(form.get("audience"));
   const name = String(form.get("name") ?? "").trim();
@@ -181,7 +188,7 @@ export async function acceptInvite(form: FormData) {
   const { error } = await db.auth.updateUser({ password, data: { name, mgr_invite_accepted: true } });
   if (error) redirect(`/accept?audience=${audience}&error=1`);
   redirect(audience === "staff" ? "/" : "/portal");
-}
+});
 
 /** Me: operate as another of the caller's breweries. lib/brewery.ts reads the cookie. */
 export async function switchBrewery(form: FormData) {
@@ -190,7 +197,7 @@ export async function switchBrewery(form: FormData) {
 }
 
 /** The invitation id is also the stable acceptance request id across reloads. */
-export async function acceptAccountInvitation(form: FormData) {
+export const acceptAccountInvitation = formAction(async (form: FormData) => {
   const inviteId = String(form.get("inviteId") ?? "");
   type Accepted = { breweryId: string; kind: string; customerId: string | null };
   let result: Accepted;
@@ -206,7 +213,7 @@ export async function acceptAccountInvitation(form: FormData) {
   if (result.kind === "staff") jar.set("brewery", result.breweryId, SELECTION_COOKIE);
   if (result.customerId) jar.set("customer", result.customerId, SELECTION_COOKIE);
   redirect(result.kind === "staff" ? "/" : "/portal");
-}
+});
 
 /** Records the person's decision and sends them back to the agent. A failed decision
  *  reloads the consent page, which shows the request's true state. */
@@ -223,22 +230,22 @@ async function decideAgent(form: FormData, decide: "approveAuthorization" | "den
   redirect(error ? consent : data.redirect_url);
 }
 
-export async function approveAgent(form: FormData) {
+export const approveAgent = formAction(async (form: FormData) => {
   await decideAgent(form, "approveAuthorization");
-}
+});
 
-export async function denyAgent(form: FormData) {
+export const denyAgent = formAction(async (form: FormData) => {
   await decideAgent(form, "denyAuthorization");
-}
+});
 
-export async function revokeAgent(form: FormData) {
+export const revokeAgent = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const db = await createServerClient();
   const { error } = await db.auth.oauth.revokeGrant({ clientId: String(form.get("clientId") ?? "") });
   redirect(error ? "/settings/agents?error=1" : "/settings/agents");
-}
+});
 
-export async function switchCustomer(form: FormData) {
+export const switchCustomer = formAction(async (form: FormData) => {
   const customerId = String(form.get("customerId") ?? "");
   const auth = createRequestAuthContext();
   if (!(await auth.getCustomerMemberships()).some(m => m.customerId === customerId)) {
@@ -246,4 +253,4 @@ export async function switchCustomer(form: FormData) {
   }
   (await cookies()).set("customer", customerId, SELECTION_COOKIE);
   redirect("/portal");
-}
+});

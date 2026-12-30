@@ -30,7 +30,7 @@ async function plannedBatch() {
   const ingredient = (await admin.from("recipe_ingredients").select("id").eq("recipe_version_id", version.id).single().throwOnError()).data!;
   const maltLine: Line = { recipe_ingredient_id: ingredient.id, material_id: malt, location_id: location.id, bin_id: location.binId, lot_id: lot.id, qty: 110 };
   const saltLine: Line = { material_id: salt, location_id: location.id, bin_id: location.binId, lot_id: null, qty: 0.25 };
-  return { brewery, brewer, owner, location, malt, salt, lot, batch, vessel, ingredient, maltLine, saltLine };
+  return { brewery, brewer, owner, location, malt, salt, lot, recipe, batch, vessel, ingredient, maltLine, saltLine };
 }
 
 async function save(ctx: Ctx, batchId: string, vesselId: string | null, lines: Json) {
@@ -99,8 +99,26 @@ describe("save_batch_pulls", () => {
     await expect(save(f.brewer, f.batch.id, null, [{ ...f.maltLine, qty: -1 }])).rejects.toThrow(/four decimals/i);
     await expect(save(f.brewer, f.batch.id, null, [{ ...f.maltLine, qty: 1.00001 }])).rejects.toThrow(/four decimals/i);
     await expect(save(f.brewer, f.batch.id, null, { lines: [] })).rejects.toThrow(/array/i);
-    // Prep reads one pull per recipe line; a second would be ignored, so it is refused.
-    await expect(save(f.brewer, f.batch.id, null, [f.maltLine, f.maltLine])).rejects.toThrow(/pulled once/i);
+  });
+
+  it("saves one line from two lots, keeps both through a recipe save, and refuses the same lot and bin twice (#2731)", async () => {
+    const f = await plannedBatch();
+    const second = await ins("material_lots", { brewery_id: f.brewery.id, material_id: f.malt, lot_code: "PILS-2", received_on: "2026-10-02" });
+    await seedMovement(f.brewery.id, { materialId: f.malt, locationId: f.location.id, binId: f.location.binId, lotId: second.id, qty: 20, createdBy: f.owner.userId });
+    const fromSecond = { ...f.maltLine, lot_id: second.id, qty: 20 };
+    await expect(save(f.brewer, f.batch.id, null, [f.maltLine, { ...f.maltLine, qty: 5 }])).rejects.toThrow("a recipe line names the same lot and bin twice");
+    expect(await pullRows(f.batch.id)).toEqual([]);
+    await save(f.brewer, f.batch.id, null, [{ ...f.maltLine, qty: 80 }, fromSecond]);
+    const saved = async () => ((await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer)) as { plan: { ingredients: { id: string }[] }; pulls: { recipe_ingredient_id: string; lot_code: string; qty: number }[] });
+    expect((await saved()).pulls).toEqual([
+      expect.objectContaining({ recipe_ingredient_id: f.ingredient.id, lot_code: "PILS-1", qty: 80 }),
+      expect.objectContaining({ recipe_ingredient_id: f.ingredient.id, lot_code: "PILS-2", qty: 20 }),
+    ]);
+    // A new version of the recipe moves both pulls to its own line.
+    await runCommand("create_recipe_version", { recipeId: f.recipe.id, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 150, minutes: 60 }], ingredients: [{ materialId: f.malt, perBblQty: 60, stage: "mash" }] }, f.brewer);
+    const moved = await saved();
+    expect(moved.plan.ingredients[0].id).not.toBe(f.ingredient.id);
+    expect(moved.pulls.map(pull => [pull.recipe_ingredient_id, pull.lot_code])).toEqual([[moved.plan.ingredients[0].id, "PILS-1"], [moved.plan.ingredients[0].id, "PILS-2"]]);
   });
 
   it("refuses another brewery's batch and a role outside admin and brewer", async () => {

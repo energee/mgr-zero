@@ -65,6 +65,22 @@ describe("Slack Claude tool loop", () => {
     expect(runbook).not.toContain("private records or query results");
   });
 
+  it("returns field corrections before any part of a bad turn runs, then accepts the corrected proposal", async () => {
+    const run = setup([
+      [toolUse("run_query", { name: "get_stock", input: { sku_id: "hazy" } }, "bad-read")],
+      [toolUse("react_to_slack_message", { emoji: "eyes" }), toolUse("propose_command", { name: "move_stock", input: { sku: "hazy", quantity: 2 } }, "bad-write")],
+      [proposal()], [reply("proposal", "moving two units")], [toolUse("mark_slack_message_handled")],
+    ]);
+    await runSlackClaude(run.options);
+    expect(run.calls.map(call => call.name)).toEqual(["propose_command", "reply_in_slack_thread", "mark_slack_message_handled"]);
+    const messages = run.requests[2].body.messages as { content: unknown }[];
+    expect(messages[2].content).toEqual([expect.objectContaining({ tool_use_id: "bad-read", is_error: true, content: expect.stringContaining("Its fields are: sku.") })]);
+    expect(messages[4].content).toEqual([
+      expect.objectContaining({ tool_use_id: "call-react_to_slack_message", is_error: true }),
+      expect.objectContaining({ tool_use_id: "bad-write", is_error: true, content: expect.stringContaining("Its fields are: sku, qty.") }),
+    ]);
+  });
+
   it("reads, proposes, replies once and handles the batch without committing", async () => {
     const run = setup([
       [toolUse("react_to_slack_message", { emoji: "eyes" })],
