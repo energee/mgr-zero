@@ -92,16 +92,26 @@ describe("brewery settings (Program 10 task 4)", () => {
     expect(await saved()).toBeNull();
   });
 
-  it("caps the invoice address at 300 characters in the command and in the database", async () => {
+  it("trims and caps the invoice address in the command and in the database", async () => {
     const owner = await makeStaffCtx((await makeBrewery()).id);
     const basics = { name: "Letterhead", timezone: "America/New_York" };
     await runCommand("update_brewery", { ...basics, invoiceAddress: "a".repeat(300) }, owner);
     await expect(runCommand("update_brewery", { ...basics, invoiceAddress: "a".repeat(301) }, owner)).rejects.toThrow();
-    const direct = await owner.db.rpc("update_brewery", {
+    const direct = (address: string) => owner.db.rpc("update_brewery", {
       p_brewery: owner.breweryId, p_name: basics.name, p_timezone: basics.timezone, p_ttb_registry_no: null as unknown as string,
-      p_customer_phone: null as unknown as string, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(), p_invoice_address: "a".repeat(301),
+      p_customer_phone: null as unknown as string, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(), p_invoice_address: address,
     });
-    expect(direct.error?.code).toBe("23514");
+    expect((await direct("a".repeat(301))).error?.code).toBe("23514");
+    expect((await direct("\n 12 Harbor Street\nSuite 4 \r\n")).data).toMatchObject({ invoice_address: "12 Harbor Street\nSuite 4" });
+    expect((await direct(" \n ")).data).toMatchObject({ invoice_address: null });
+  });
+
+  it("update_brewery keeps the registry number and phone when only the invoice address is sent", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    const details = { name: "River Brewing", timezone: "America/New_York" };
+    await runCommand("update_brewery", { ...details, ttbRegistryNo: "BR-PA-20001", customerPhone: "(503) 555-0142" }, owner);
+    expect(await runCommand("update_brewery", { ...details, invoiceAddress: "12 Harbor Street" }, owner))
+      .toMatchObject({ ttb_registry_no: "BR-PA-20001", customer_phone: "(503) 555-0142", invoice_address: "12 Harbor Street" });
   });
 
   it("refuses a replayed update_brewery whose invoice address differs", async () => {
