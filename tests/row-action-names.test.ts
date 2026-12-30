@@ -94,7 +94,7 @@ describe("row actions name their row", () => {
   });
 
   it("the forms a row opens: Count, Find COLA, Release for ordering and Record payment", () => {
-    const [release] = batchReleaseForms([{ batch_id: "b", batch_no: 7, sku_id: "s", planned_bbl: 10, wholesale_bbl: null, needed_by: "2026-12-30", skus: { name: "Case", brands: { name: "Pils" } } }]);
+    const [release] = batchReleaseForms([{ batch_id: "b", batch_no: 7, sku_id: "s", planned_bbl: 10, wholesale_bbl: null, needed_by: "2026-12-30", skus: { name: "Case", brands: { name: "Pils" } } }], "2026-12-29");
     expect(names(createElement(CountForm, { materials: [{ id: "m", name: "Pale Malt", uom: "lb" }], locations: [], bins: [], onHand: [] }), "Count")).toEqual(["Count Pale Malt"]);
     expect(names(createElement(ColaReview, { brands: [{ id: "b", name: "Pils", alias: null, colas: [] }], single: true }), "Find")).toEqual(["Find COLA Pils"]);
     expect(names(createElement(ReleaseForm, { title: `Release for ordering · ${release.title}`, forms: [release] }), "Release")).toEqual([`Release for ordering · ${release.title}`]);

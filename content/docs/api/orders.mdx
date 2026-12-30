@@ -32,10 +32,11 @@ order-line IDs to `qty_ordered` described below, so a draft someone else saved a
 is refused with `409 conflict`. Every draft save gives the lines new IDs. Without the field the
 save is not checked.
 
-`cancel_order` (Admin or Sales) needs a `reason` containing non-whitespace text and
-releases the allocations. A blank reason is rejected with `invalid_input`. A shipped order
-cannot be cancelled. Retry an uncertain cancellation with its exact original reason,
-including its spacing.
+`cancel_order` (Admin or Sales, or Warehouse on a taproom transfer) needs a `reason`
+containing non-whitespace text and releases the allocations. Warehouse gets
+`403 permission_denied` on a customer's order. A blank reason is rejected with
+`invalid_input`. A shipped order cannot be cancelled. Retry an uncertain cancellation
+with its exact original reason, including its spacing.
 
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line IDs to
 their `qty_ordered` values, with the IDs exactly as `get_order` returns them. A changed or
@@ -245,7 +246,7 @@ at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery
 invoices only the quantities the customer accepts, at the order prices.
 With this timing, a fully refused delivery creates no invoice unless an Admin later corrects the refusal.
 
-To cancel before shipping, call `cancel_order` (Admin or Sales) with
+To cancel before shipping, call `cancel_order` (Admin or Sales, or Warehouse on a taproom transfer) with
 `orderId` and a `reason` containing non-whitespace text. It releases the
 allocations. A shipped order cannot be cancelled.
 
@@ -318,9 +319,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## cancel_order [#cancel_order]
 
-`command` · admin, sales
+`command` · admin, sales, warehouse
 
-Cancel an unshipped order and release its allocations
+Cancel an unshipped order and release its allocations; Warehouse may cancel only a taproom transfer
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -436,7 +437,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
+One invoice with its lines (each SKU with its brand and format), the order it bills, the brewery's name and the address it prints on invoices, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -616,7 +617,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
+Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer. With customerId, each row also includes order_lines with qty_ordered and skus (name, brands.name and formats.name); without it, order_lines is omitted
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -842,7 +843,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order
+Set the requested ship date, customer PO, ship-to and note of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; change drafts with update_draft_order
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -850,6 +851,7 @@ Set the requested ship date, customer PO and ship-to of a submitted, confirmed o
 | `requestedShipDate` | date (YYYY-MM-DD) or null | no |
 | `poNumber` | string | no |
 | `shipToId` | uuid | no |
+| `note` | string | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

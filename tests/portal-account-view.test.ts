@@ -37,9 +37,13 @@ describe("Account view", () => {
     expect(model.shipTos[0]?.detail).toBe("Japan");
   });
 
-  it("shows the place, not the street or zip get_portal_account also returns", () => {
-    const shipTos = [{ id: "m", label: "Main", country: "US", address1: "123 Bridge St", city: "Phoenixville", state: "PA", zip: "19460" }];
-    expect(toPortalAccountViewProps({ ...portalAccountRidgeline, shipTos }).shipTos[0]?.detail).toBe("Phoenixville, PA");
+  it("distinguishes ship-tos down to the unit number and gives buyers a number to call", () => {
+    const shipTos = [{ id: "m", label: "Main", country: "US", address1: "123 Bridge St", address2: "Unit 8", city: "Phoenixville", state: "PA", zip: "19460" }];
+    const model = toPortalAccountViewProps({ ...portalAccountRidgeline, shipTos });
+    const html = htmlOf(createElement(PortalAccountView, { model, breweryName: "Demo Brewing", breweryPhone: "6105550142" }));
+    expect(html).toContain("123 Bridge St, Unit 8 · Phoenixville, PA 19460");
+    expect(html).toContain("Demo Brewing. Call ");
+    expect(html).toContain('href="tel:6105550142"');
   });
 
   it("prints a stored keg size the way staff read it", () => {
@@ -50,13 +54,14 @@ describe("Account view", () => {
   it("omits keg-deposit rows when the snapshot has none", () => {
     const model = toPortalAccountViewProps({ ...portalAccountRidgeline, deposits: [] });
     expect(model.deposits).toEqual([]);
-    const html = htmlOf(createElement(PortalAccountView, { model }));
+    const html = htmlOf(createElement(PortalAccountView, { model, breweryName: "Demo Brewing", breweryPhone: null }));
+    expect(html).not.toContain("tel:");
     expect(html).toMatch(/Main ship-to/);
     expect(html).not.toMatch(/Keg deposits/);
   });
 
   it("renders Main ship-to and keg deposits from the adapter", () => {
-    const html = htmlOf(createElement(PortalAccountView, { model: toPortalAccountViewProps(portalAccountRidgeline) }));
+    const html = htmlOf(createElement(PortalAccountView, { model: toPortalAccountViewProps(portalAccountRidgeline), breweryName: "Demo Brewing", breweryPhone: null }));
     expect(html).toMatch(/Main ship-to/);
     expect(html).toMatch(/Phoenixville, PA/);
     expect(html).toMatch(/Dock ship-to/);

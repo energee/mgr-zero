@@ -6,6 +6,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
+import { defaultFilter } from "cmdk";
 import { CommandForm } from "@/components/mgr/command-form";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -14,6 +15,10 @@ import { Icon } from "@/components/mgr/icon";
 import { cn } from "@/lib/utils";
 
 export type SearchPickOption = { value: string; label: string };
+
+function filterByLabel(_value: string, search: string, keywords?: string[]) {
+  return defaultFilter(keywords?.[0] ?? "", search);
+}
 
 /** The caller supplies options and request feedback. While `optionsReady` is
  *  false nothing says "no match", so a pending read never looks empty; a
@@ -65,7 +70,7 @@ export function SearchPick({ value, label, options, onChange, title, placeholder
       </Button>
     }>
     {feedback}
-    <Command label={searchPlaceholder}><CommandInput placeholder={searchPlaceholder} /><CommandList>{optionsReady && <CommandEmpty>{options.length ? noMatchMessage : emptyMessage}</CommandEmpty>}
+    <Command label={searchPlaceholder} filter={filterByLabel}><CommandInput placeholder={searchPlaceholder} /><CommandList>{optionsReady && <CommandEmpty>{options.length ? noMatchMessage : emptyMessage}</CommandEmpty>}
       {options.map(option => <CommandItem key={option.value} value={option.value} keywords={[option.label]} onSelect={() => { onChange?.(option.value); setOpen(false); }}>{option.label}</CommandItem>)}
     </CommandList></Command>
   </CommandForm>;

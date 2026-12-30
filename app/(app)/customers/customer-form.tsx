@@ -15,6 +15,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { CustomerType, PaymentTerm } from "@/lib/mgr/enums";
 import { customerNameError, customerStateReason, type CustomerEditValues } from "@/lib/mgr/customer-view";
 import { paymentTermLabel } from "@/lib/mgr/labels";
+import { defaultChannel } from "@/lib/mgr/sale-channels-view";
 import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import type { TaxTreatment } from "@/lib/mgr/tax-treatments";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -41,11 +42,6 @@ export const upsertCustomerInput = (values: CustomerEditValues, id?: string) => 
   // The same for the release share; a blank field removes the typed share.
   ...(values.releaseSharePct === undefined ? {} : { releaseSharePct: values.releaseSharePct.trim() === "" ? null : Number(values.releaseSharePct) }),
 });
-
-/** Wholesale is the channel a wholesale account almost always sits on, so it is
- * the create-form default; the brewery's first channel stands in if it is gone. */
-const defaultChannel = (channels: { id: string; name: string }[]) =>
-  channels.find((c) => c.name === "Wholesale")?.id ?? channels[0]?.id ?? "";
 
 export function CustomerForm({ channels }: { channels: { id: string; name: string }[] }) {
   const [name, setName] = useState("");
@@ -75,12 +71,13 @@ export function CustomerForm({ channels }: { channels: { id: string; name: strin
       setPaymentTerms("net30");
       setTaxTreatment("");
     },
-    // A searched list leaves out a new customer whose name misses the search, and ship-tos are added on the
-    // customer itself, so the message opens it over the list as a row link does. The search is read at the
-    // click, so one changed while the message is up is kept.
-    onSuccess: data => toast.success("Customer created", {
-      action: { label: "Open customer", onClick: () => router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, (data as { id: string }).id), { scroll: false }) },
-    }),
+    // Open the saved record to continue setup, preserving the list's current search.
+    onSuccess: data => {
+      // The registry returns the saved customer; the shared form callback erases its type.
+      const customer = data as { id: string };
+      toast.success("Customer created");
+      router.push(sheetHref("/customers", location.search.slice(1), CUSTOMER_SHEET_PARAM, customer.id), { scroll: false });
+    },
   });
 
   const stateReason = customerStateReason({ country, state });

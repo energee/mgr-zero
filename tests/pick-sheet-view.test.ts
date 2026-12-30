@@ -22,6 +22,16 @@ it("tells the picker and the person confirming which taproom a transfer goes to"
 });
 
 describe("Pick sheet view loop", () => {
+  it("marks past and current ship dates using the brewery day, leaving future and unscheduled dates plain", () => {
+    const model = toPickSheetViewProps({ orders: ["2026-12-28", "2026-12-29", "2026-12-30", null].map((requested_ship_date, i) => ({
+      ...pickSheet.orders[0]!, id: String(i), requested_ship_date,
+    })) }, ["warehouse"], "2026-12-29");
+    expect(model.groups.map(group => group.status)).toEqual(["Overdue", "Today", undefined, undefined]);
+    const markup = html(model);
+    expect(markup).toContain(">Overdue<");
+    expect(markup).toContain(">Today<");
+  });
+
   it("maps daily_pick_sheet rows onto one ISO date with nav labels and totals", () => {
     const model = toPickSheetViewProps(pickSheet, ["warehouse"]);
     expect(model.empty).toBeUndefined();

@@ -108,6 +108,7 @@ type ShipFormProps = {
   snapshot: ShippingSnapshot; available: ShipSources; timeZone: string;
   /** Whether this person may cancel the order, which is what an order with nothing on it needs (#2784). */
   canCancel: boolean;
+  canReturn?: boolean;
 };
 
 /** Ship and Complete transfer. A refused ship reads the order again; when its lines or counts changed, the choices
@@ -127,7 +128,7 @@ export function ShipForm(props: ShipFormProps) {
 /** What is entered is kept in this tab as it changes (lib/mgr/ship-draft.ts) and cleared once the order ships.
  *  Shipped on shows the brewery's today until someone picks a day, and only a picked day is sent: a page left open
  *  past midnight ships on the new day. A transfer has no Shipped on. */
-function ShipChoicesForm({ snapshot, available, timeZone, canCancel, action, startedOver }: ShipFormProps & {
+function ShipChoicesForm({ snapshot, available, timeZone, canCancel, canReturn = false, action, startedOver }: ShipFormProps & {
   action: ReturnType<typeof useCommandAction>;
   /** The order changed while the page was open, so these are not the choices the person made. */
   startedOver: boolean;
@@ -193,7 +194,7 @@ function ShipChoicesForm({ snapshot, available, timeZone, canCancel, action, sta
       key: `${stock.bin_id}:${stock.lot_id ?? ""}`,
       label: shipSourceLabel(stock, available.bins),
     })),
-  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} disabled={busy} />;
+  }))} allocations={allocations} onChange={value => { setError(null); change({ allocations: value }); }} destinationBins={available.destinationBins} requiresDestination={transfer} disabled={busy} />;
   const needs = [
     ...(transfer ? [] : shortReasonNeeds(snapshot.lines, qtys, reasons)),
     ...shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer),
@@ -204,7 +205,14 @@ function ShipChoicesForm({ snapshot, available, timeZone, canCancel, action, sta
   const nothingToShip = `Nothing to ship. ${canCancel ? "Cancel this order instead." : "Ask Admin or Sales to cancel this order."}`;
   const reason = nothing ? nothingToShip : submitReason(needs);
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
-  const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
+  const onQuantity = (id: string, value: string) => {
+    setError(null);
+    const rows = allocations[id] ?? [];
+    change({
+      qtys: { ...qtys, [id]: value },
+      ...(rows.length === 1 ? { allocations: { ...allocations, [id]: [{ ...rows[0], qty: value }] } } : {}),
+    });
+  };
   const messages = <>
     <CommandFormMessage error={error} />
     {nothing && canCancel && <Link className="text-sm underline" href={`/orders/${snapshot.order.id}#cancel-order`}>Go to Cancel order</Link>}
@@ -221,7 +229,7 @@ function ShipChoicesForm({ snapshot, available, timeZone, canCancel, action, sta
       sessionStorage.removeItem(key);
       if (transfer) { router.push(`/orders/${snapshot.order.id}`); return; }
       const { invoice_id: invoiceId, warnings } = data as { invoice_id: string | null; warnings?: KegShortage[] };
-      setResult(toShipmentDoneViewProps({ ...proposed, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
+      setResult(toShipmentDoneViewProps({ ...proposed, canReturn, warnings, lines: shippedLines(snapshot.lines, ship), invoice: invoiceId ? { invoice_no: null } : null, invoiceHref: invoiceId ? `/invoices/${invoiceId}` : undefined }));
     }, {
       // The order may have changed while Ship was open: read it again, and the page opens the step it now needs.
       onFailure: ({ kind }) => { if (kind === "definitive") router.refresh(); },

@@ -1,5 +1,5 @@
-// tests/new-customer-confirmation.test.ts — Create customer on New customer says the customer
-// was created and offers to open it. A searched Customers list does not show a new
+// tests/new-customer-confirmation.test.ts — Create customer opens the saved record.
+// A searched Customers list does not show a new
 // customer whose name misses the search, and ship-tos are added on the customer itself.
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -24,12 +24,11 @@ import { CustomerForm } from "@/app/(app)/customers/customer-form";
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("toasts Customer created with a way to open it, keeping the search in the address at the click", () => {
+it("opens the created customer immediately, keeping the searched list underneath", () => {
+  vi.stubGlobal("location", { search: "?q=bottle" });
   renderToStaticMarkup(createElement(CustomerForm, { channels: [{ id: "ch1", name: "Wholesale" }] }));
   seen.onSuccess?.({ id: "c1" });
-  expect(seen.toast).toHaveBeenCalledWith("Customer created", { action: { label: "Open customer", onClick: expect.any(Function) } });
-  vi.stubGlobal("location", { search: "?q=bottle" });
-  seen.toast.mock.calls[0][1].action.onClick();
+  expect(seen.toast).toHaveBeenCalledWith("Customer created");
   expect(seen.push).toHaveBeenCalledWith("/customers?q=bottle&customer=c1", { scroll: false });
 });
 

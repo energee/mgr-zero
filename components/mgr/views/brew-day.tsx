@@ -117,7 +117,7 @@ export function BrewDayView({ model, busy = false, disabled = false, error, onCh
       </> : "Not in a tank")}
       {model.startedFrom
         ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
-        : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable after the occupancy closes")}
+        : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable once the beer has left the tank")}
       {E.fld(model.startedFrom ? "Started on" : "Brewed on", model.brewedOn ? formatDate(model.brewedOn) : "Unavailable")}
       {model.completion && <>
         {E.fld("Completed", model.completion.on)}

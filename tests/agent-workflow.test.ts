@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "@/lib/commands/all";
-import { describeOperation, operationsFor } from "@/lib/agent/operations";
+import { describeOperation, operationsFor, refuseUnknownFields } from "@/lib/agent/operations";
 import { boundToolResult } from "@/lib/chat/agent";
 import type { Ctx } from "@/lib/commands/registry";
 
@@ -99,6 +99,15 @@ describe("record-specific guidance", () => {
     expect(boundToolResult(Array.from({ length: 51 }, () => ({ qty: 4 })), { name: "get_atp", ctx: admin }).workflow).toBeUndefined();
     expect(boundToolResult({ ...order, note: "x".repeat(20_001) }, { name: "get_order", ctx: admin }).workflow).toBeUndefined();
     expect(boundToolResult({ connected: true }, { name: "get_qbo_connection", ctx: admin }).workflow).toBeUndefined();
+  });
+
+  it("accepts the top-level fields in every agent-visible example, including union variants", () => {
+    const operations = operationsFor(ctx(["admin", "sales", "warehouse", "brewer", "taproom"]));
+    for (const { name, inputSchema } of operations) {
+      const { example } = describeOperation(operations, name);
+      refuseUnknownFields(name, inputSchema, example);
+      expect(inputSchema.safeParse(example).success, name).toBe(true);
+    }
   });
 
   it("exposes compensation, never autonomous execution, when describing a write", () => {

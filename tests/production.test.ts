@@ -115,6 +115,25 @@ describe("recipes and immutable versions", () => {
     expect(listed.map((r) => r.id)).toContain(recipe.id);
   });
 
+  it("lists the latest saved batch size, including no size and no saved copy", async () => {
+    const recipe = await runCommand("create_recipe", { name: "Scheduling sizes" }, ctx) as { id: string };
+    const listed = async () => {
+      const recipes = await runCommand("list_recipes", { q: "Scheduling sizes" }, ctx) as { id: string; batch_bbl: number | null }[];
+      return recipes.find(r => r.id === recipe.id)!;
+    };
+    expect((await listed()).batch_bbl).toBeNull();
+    const save = (batchBbl?: number) => runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+      brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, ingredients: [{ materialId: malt, perBblQty: 60, stage: "mash" }], process: { batchBbl },
+    }, ctx);
+    await save(30);
+    expect(Number((await listed()).batch_bbl)).toBe(30);
+    await save(15);
+    expect(Number((await listed()).batch_bbl)).toBe(15);
+    await save();
+    expect((await listed()).batch_bbl).toBeNull();
+  });
+
   it("list_recipes q matches the recipe name in the query, with % and _ literal (#994)", async () => {
     const own = await makeStaffCtx((await makeBrewery()).id, "brewer");
     for (const name of ["Hazy 100% IPA", "West_Coast", "WestXCoast"]) await runCommand("create_recipe", { name }, own);

@@ -28,6 +28,11 @@ export type LoginState = { email?: string; error?: string };
 export type ResetState = LoginState & { sent?: boolean };
 
 
+// Supabase reports network failures as status 0 and service failures as 5xx.
+function authUnreachable(error: { status?: number }) {
+  return error.status === 0 || (error.status ?? 0) >= 500;
+}
+
 export async function login(_previous: LoginState, form: FormData): Promise<LoginState> {
   return signIn(form);
 }
@@ -41,11 +46,8 @@ const signIn = formAction(async (form: FormData): Promise<LoginState> => {
     email,
     password: String(form.get("password")),
   });
-  // supabase-js reports an unreachable Auth as status 0, and Auth without its database
-  // answers 5xx; neither says anything about the credentials.
   if (error) {
-    const unreachable = error.status === 0 || (error.status ?? 0) >= 500;
-    return unreachable ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
+    return authUnreachable(error) ? { email, error: "MGR cannot reach its database. Try again in a few minutes." } : failure;
   }
   const auth = createRequestAuthContext(() => Promise.resolve(db));
   const identity = await auth.getIdentity();
@@ -64,10 +66,13 @@ export const emailLogin = formAction(async (form: FormData) => {
   if (!email.success) redirect(`/login?error=email${returnQuery}`);
   const db = await createServerClient();
   const origin = new URL(readAppUrl()).origin;
-  await db.auth.signInWithOtp({
+  const { error } = await db.auth.signInWithOtp({
     email: email.data,
     options: { shouldCreateUser: false, emailRedirectTo: `${origin}/auth/confirm?${new URLSearchParams({ next: destination })}` },
   });
+  // Hide unknown addresses and rate limits. During a mail outage only a real
+  // account may get a 5xx: #2794 accepts that distinction to explain the failure.
+  if (error && authUnreachable(error)) redirect(`/login?error=send${returnQuery}`);
   redirect(`/login?sent=1${returnQuery}`);
 });
 

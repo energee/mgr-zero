@@ -199,8 +199,9 @@ it("refuses an actual count-owned depletion without changing count history", asy
   assert(snapshot.data !== null);
   const count = await runCommand("record_taproom_count", { locationId: location.id, countedOn: sql("select (now() at time zone 'America/New_York')::date")[0], revision: snapshot.data.revision,
     lines: [{ binId: location.binId, skuId: catalog.skuId, lotId: null, qtyCounted: 3 }] }, ctx) as { id: string; lines: { movement_id: string }[] };
+  const before = await runCommand("get_taproom_count", { countId: count.id }, ctx);
   await expect(reverse(ctx, count.lines[0].movement_id)).rejects.toThrow(/standalone/);
-  expect(await runCommand("get_taproom_count", { countId: count.id }, ctx)).toEqual(count);
+  expect(await runCommand("get_taproom_count", { countId: count.id }, ctx)).toEqual(before);
 });
 
 it("reads all scoped location balances beyond the API row cap", async () => {
