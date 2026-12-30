@@ -33,7 +33,7 @@ const lines = [{ id: "line", sku_id: "sku", qty_ordered: 5 }, { id: "gone", sku_
 /** OrderLinesEditor's state, in its useState order: the kept-changes notice, then useLineQuantities' edits. The Order
  *  page edits only confirmed or picked orders, so a change there names a reason code. */
 function submit(state: { qtys?: Record<string, string>; reason?: string; code?: string; added?: { key: string; skuId: string }[]; removed?: string[] }, nested = false) {
-  const form = {};
+  const form = { querySelector: () => null };
   const event = { preventDefault: vi.fn(), target: nested ? {} : form, currentTarget: form } as unknown as FormEvent<HTMLFormElement>;
   harness.values = [null, { qtys: state.qtys ?? { line: "2", gone: "1" }, reason: state.reason ?? "", added: state.added ?? [], removed: state.removed ?? [], reasonCode: state.code ?? "customer_request" }];
   OrderLinesEditor({
