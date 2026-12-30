@@ -251,6 +251,21 @@ describe("Route", () => {
     expect(page.props.model.note).toBe(shown);
   });
 
+  // One customer can have two orders on a route, so the customer's name alone does not say which stop this is.
+  it.each([
+    [231, null, "ORD-0231 · Ridgeline"], [231, "2026-09-10T15:00:00Z", "ORD-0231 · Ridgeline"], [null, null, "Order · Ridgeline"],
+  ])("heads the stop with its order, open or finished (#2778): %j", async (order_no, delivered_at, heading) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at, signed_by: null, outcome: delivered_at && "delivered", stock_transfers: null,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+        shipments: { invoice_timing: "now", orders: { order_no, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
+      },
+      lines: [], invoice: null, signers: [], corrections: [],
+    });
+    expect((await DeliveryStopPage({ params: Promise.resolve({ id: `heading-${order_no}-${delivered_at}` }) })).props.model.heading).toBe(heading);
+  });
+
   describe("a finished stop with beer marked refused", () => {
     const finished = {
       delivery: {

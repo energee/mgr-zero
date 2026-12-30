@@ -11,7 +11,7 @@ import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ROUTE_STATUSES } from "@/lib/mgr/routes-view";
 import type { TeamMember } from "./invites";
-import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, rows, runCommand, unwrap } from "./registry";
+import { isoDate, breweryToday, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, rows, runCommand, unwrap, type Ctx } from "./registry";
 import type { DeliveryOutcome } from "@/lib/mgr/order-status";
 
 const ROLES = ["admin", "warehouse"] as const;
@@ -58,6 +58,15 @@ const TRANSFER_LABEL = "transfer_no, to_location:locations!stock_transfers_to_lo
 
 const shipmentDoc = (s: ShipmentRow): StopDoc => ({ id: s.id, kind: "shipment", label: [docNo("ORD", s.orders?.order_no ?? null, "Order"), s.orders?.customers?.name, s.orders?.ship_tos?.label].filter(Boolean).join(" · ") });
 const transferDoc = (t: TransferRow): StopDoc => ({ id: t.id, kind: "transfer", label: [trfNo(t.transfer_no), t.to_location?.name].filter(Boolean).join(" · ") });
+const STOP_DOCS = `shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`;
+const stopLabel = ({ shipments, stock_transfers }: Pick<StopRow, "shipments" | "stock_transfers">) => shipments ? shipmentDoc(shipments).label : stock_transfers ? transferDoc(stock_transfers).label : "Stop";
+
+/** Each stop's document, named as its route names it. */
+export async function stopLabels(ctx: Ctx, deliveryIds: string[]): Promise<Map<string, string>> {
+  const stops = await inChunks(deliveryIds, async chunk => (await unwrap(ctx.db.from("deliveries").select(`id, ${STOP_DOCS}`)
+    .eq("brewery_id", ctx.breweryId).in("id", chunk).limit(chunk.length))) ?? []) as unknown as StopRow[];
+  return new Map(stops.map(stop => [stop.id, stopLabel(stop)]));
+}
 
 defineQuery({
   name: "list_routes", description: "Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route (not_invoiced marks an order that is invoiced on delivery); and the members who may drive, with their emails",
@@ -93,7 +102,7 @@ defineQuery({
     ]);
     const routeIds = routes.map((r) => r.id);
     const [deliveries, outstanding] = await Promise.all([inChunks(routeIds, (chunk) => completeRows("Route stops", (start) => ctx.db.from("deliveries")
-      .select(`*, shipments(id, invoice_timing, ${SHIPMENT_LABEL}), stock_transfers(id, ${TRANSFER_LABEL})`, { count: "exact" })
+      .select(`*, ${STOP_DOCS}`, { count: "exact" })
       .eq("brewery_id", ctx.breweryId).in("route_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)) as unknown as Promise<StopRow[]>),
     inChunks(routeIds, (chunk) => completeRows("Route returns", (start) => ctx.db.from("refused_delivery_returns")
       .select("delivery_id, outstanding_qty, needs_credit", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("route_id", chunk).gt("outstanding_qty", 0)
@@ -109,7 +118,7 @@ defineQuery({
         ...r,
         driver_email: r.driver_user_id ? emails.get(r.driver_user_id) ?? null : null,
         stops: (stopsByRoute.get(r.id) ?? []).map(({ shipments: sh, stock_transfers: tr, ...d }) => ({
-          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, needs_credit: creditByStop.get(d.id) ?? false, invoice_timing: sh?.invoice_timing ?? null, label: sh ? shipmentDoc(sh).label : tr ? transferDoc(tr).label : "Stop",
+          ...d, outstanding_qty: outstandingByStop.get(d.id) ?? 0, needs_credit: creditByStop.get(d.id) ?? false, invoice_timing: sh?.invoice_timing ?? null, label: stopLabel({ shipments: sh, stock_transfers: tr }),
         })),
       })),
       anyReturned: returnedRoutes.length > 0,

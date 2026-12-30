@@ -62,7 +62,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   const timing = transfer ? "None · stock transfer" : delivery.shipments?.invoice_timing === "on_delivery" ? "On delivery · saved" : "At ship";
   const heading = transfer
     ? `${docNo("TRF", transfer.transfer_no, "Transfer")} · ${transfer.to_location?.name ?? "destination"}`
-    : (order?.customers?.name ?? "Customer");
+    : `${docNo("ORD", order?.order_no ?? null, "Order")} · ${order?.customers?.name ?? "Customer"}`;
   const blockedBy = deliveryBlock(delivery, ctx);
   const names = new Map(lines.map((l) => [l.id, l.name]));
   const stillRefused = (l: Stop["lines"][number]) => fromTicks(toTicks(l.refused ?? 0) - toTicks(l.corrected ?? 0));

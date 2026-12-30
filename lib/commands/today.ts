@@ -4,6 +4,7 @@
 // This layer maps columns and rechecks role visibility. No provider code enters it. Also
 // get_first_run_state, the four facts the First-run checklist reads.
 import { z } from "zod";
+import { stopLabels } from "./delivery";
 import { canRun, defineQuery, runCommand, unwrap, type StaffRole, STAFF_ROLES } from "./registry";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import type { LatePackagingSource } from "@/lib/mgr/late-packaging";
@@ -40,7 +41,7 @@ type Row = {
 
 defineQuery({
   name: "get_today",
-  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)",
+  description: "Role-filtered work that is assigned, due, or overdue right now (submitted orders, picks, shipments and restocks due, the next delivery stop with its order or transfer, refused beer awaiting check-in or Return and credit, fermentation readings overdue outside brite tanks, planned brews and open packaging runs from their planned day, beer shipped Invoice on delivery with no invoice and no route, brew turns awaiting ingredient reconciliation even after completion, emptied tanks awaiting packaging reconciliation, buyer questions about invoices, excess stock reported on each taproom's latest count for Warehouse and Admin)",
   input: z.object({
     now: z.string().datetime({ offset: true }).optional(),
     occupancyId: z.string().uuid().optional().describe("Only the overdue fermentation reading for this occupancy"),
@@ -67,9 +68,11 @@ defineQuery({
     const rows = [...shared, ...work].sort((a, b) => (a.due_at ?? "9999").localeCompare(b.due_at ?? "9999"));
     // Uninvoiced beer links to Add to route; someone who cannot plan routes gets the order instead.
     const hrefFor = (r: Row) => r.reason === "shipped_not_invoiced" && !canRun(ctx, "save_route") ? `/orders/${r.subject_id}` : r.href;
+    // The next stop says which order or transfer it is. Slack reads the shared rows itself, so these names stay out of it.
+    const stops = await stopLabels(ctx, rows.filter((r) => r.reason === "delivery_next").map((r) => r.subject_id));
     const items: TodayItem[] = rows.map((r) => ({
       reason: r.reason, subjectType: r.subject_type, subjectId: r.subject_id, sourceVersion: r.source_version,
-      safeLabel: r.safe_label, customerName: r.customer_name, detail: r.detail, amountCents: r.amount_cents, dueAt: r.due_at, href: hrefFor(r), recipientRoles: r.recipient_roles,
+      safeLabel: r.safe_label, customerName: r.customer_name, detail: [r.detail, stops.get(r.subject_id)].filter(Boolean).join(" · "), amountCents: r.amount_cents, dueAt: r.due_at, href: hrefFor(r), recipientRoles: r.recipient_roles,
       assignedUserId: r.assigned_user_id,
     }));
     for (const row of excesses!) {

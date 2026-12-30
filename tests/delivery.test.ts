@@ -330,9 +330,10 @@ describe("depart, confirm, and return a route", () => {
 
     const { data: stops } = await admin.from("deliveries").select("id, stop_no").eq("route_id", routeId).order("stop_no");
     const ids = stops!.map((s) => s.id);
-    const today = async (ctx: typeof driver) => (await runCommand("get_today", { now: "2026-09-14T12:00:00Z" }, ctx) as { reason: string; subjectId: string; href: string }[])
+    const { routes: [{ stops: rows }] } = await runCommand("list_routes", { id: routeId }, driver) as { routes: { stops: { label: string }[] }[] };
+    const today = async (ctx: typeof driver) => (await runCommand("get_today", { now: "2026-09-14T12:00:00Z" }, ctx) as { reason: string; subjectId: string; href: string; detail: string }[])
       .filter((t) => t.reason === "delivery_next" && ids.includes(t.subjectId));
-    expect(await today(driver)).toMatchObject([{ subjectId: stops![0].id, href: `/work/deliveries/${stops![0].id}` }]);
+    expect(await today(driver)).toMatchObject([{ subjectId: stops![0].id, href: `/work/deliveries/${stops![0].id}`, detail: `next stop · ${rows[0].label}` }]);
     expect(await today(other)).toEqual([]);
 
     // the transfer stop is stamped, nothing is invoiced, and stock has not moved (receiving does that)
@@ -342,7 +343,8 @@ describe("depart, confirm, and return a route", () => {
     // the on_delivery shipment on stop 2 is still uninvoiced: stop 1 raised nothing
     expect((await admin.from("invoices").select("id").eq("shipment_id", sh)).data).toEqual([]);
     expect((await admin.from("deliveries").select("delivered_at, signed_by").eq("id", stops![0].id).single()).data).toMatchObject({ signed_by: "Sam" });
-    expect(await today(driver)).toMatchObject([{ subjectId: stops![1].id }]);
+    // Today names the stop as its route does, so a driver knows which order it is before opening it.
+    expect(await today(driver)).toMatchObject([{ subjectId: stops![1].id, detail: `next stop · ${rows[1].label}` }]);
 
     expect(await workVerb(driver)).toBe("Resume");
     expect(await workVerb(other)).toBe("View route");
