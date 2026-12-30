@@ -179,6 +179,8 @@ export type FormFigure = "beerProduced" | "returnedToBrewery" | "countOverage" |
 export type Report = {
   figures: { stateTransactions?: StateTransaction[]; jurisdiction: string; periodStart: string; periodEnd: string; lines: ReportLine[]; removals: Record<string, number>; cellarRemovals: Record<string, number>; byState: Record<string, number>; packaged: number; inProcess: number; inProcessAsOf?: string; balances: boolean } & Partial<Record<FormFigure, number>>;
   warnings: string[];
+  /** Names these exact figures for file_compliance_report's expectedVersion; a filed snapshot shown again has none. */
+  version?: string;
 };
 
 /** One row the report counts. `line` is its key in the report's figures (packaged, a form figure, or a key of removals);
@@ -303,12 +305,16 @@ defineCommand({
   compensation: "Cannot be undone; a filed report is corrected by amending it outside MGR.",
   roles: [...ROLES],
   // A partial TTB range would claim days of a real period and block its filing (#486).
-  input: period.extend({ note: z.string().optional() }).refine(
+  input: period.extend({
+    note: z.string().optional(),
+    expectedVersion: z.string().optional().describe("version from generate_compliance_report; refused when the period's figures have changed since"),
+  }).refine(
     (i) => i.jurisdiction !== "TTB" || periodKey(i.periodStart, i.periodEnd) !== null,
     { message: "a TTB filing covers one calendar month, quarter, or year", path: ["periodEnd"] },
   ),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("file_compliance_report", {
     p_brewery: ctx.breweryId, p_jurisdiction: i.jurisdiction, p_start: i.periodStart, p_end: i.periodEnd, p_note: i.note ?? null, p_request_id: execution.requestId,
+    p_expected_version: i.expectedVersion,
   })),
 });
 

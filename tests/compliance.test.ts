@@ -646,6 +646,32 @@ describe("file_compliance_report", () => {
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("refuses to save figures that changed after they were reviewed, and saves exactly the reviewed ones (#2738)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const { skuId } = await seedCatalog(brewery.id, { packageType: "keg", bblPerUnit: 0.5 });
+    const loc = await seedLocation(brewery.id);
+    const adjust = () => insertFixture("inventory_movements", { brewery_id: brewery.id, sku_id: skuId, location_id: loc.id, bin_id: loc.binId, created_by: owner.userId, qty: 6, type: "adjustment", occurred_on: "2025-09-20" });
+    const generate = () => runCommand("generate_compliance_report", SEPT, owner) as Promise<Report & { version: string }>;
+    const file = (input: object, meta = exec(crypto.randomUUID())) => runCommand("file_compliance_report", { ...SEPT, ...input }, owner, meta);
+
+    const reviewed = await generate();
+    expect((await generate()).version).toBe(reviewed.version);
+    adjust();
+    await expect(file({ expectedVersion: reviewed.version })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/figures for this period changed/) });
+    expect(sql(`select count(*) from report_filings where brewery_id='${brewery.id}'`, true)).toEqual(["0"]);
+
+    const current = await generate();
+    expect(current.version).not.toBe(reviewed.version);
+    const meta = exec(crypto.randomUUID());
+    const filed = await file({ expectedVersion: current.version }, meta) as { figures: Report["figures"] };
+    expect(filed.figures).toEqual(current.figures);
+    // A retry of the saved request returns it, even after the figures move again.
+    adjust();
+    expect((await generate()).version).not.toBe(current.version);
+    expect(await file({ expectedVersion: current.version }, meta)).toEqual(filed);
+  });
+
   it("an empty brewery files zeros: a report with nothing in it still balances", async () => {
     const empty = await makeBrewery();
     const ctx = await makeStaffCtx(empty.id, "admin");

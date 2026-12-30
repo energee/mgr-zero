@@ -161,7 +161,7 @@ const AUTHENTICATED_RPCS = [
   "draft_label_order(uuid,date,uuid)",
   "track_brand_labels(uuid,uuid,uuid)",
   "draft_purchase_order_from_requirements(uuid,uuid[],uuid)",
-  "file_compliance_report(uuid,text,date,date,text,uuid)",
+  "file_compliance_report(uuid,text,date,date,text,uuid,text)",
   "generate_compliance_report(uuid,text,date,date)",
   "get_loss_review(uuid,date,date)",
   "get_batch_completion_preview(uuid,uuid)",

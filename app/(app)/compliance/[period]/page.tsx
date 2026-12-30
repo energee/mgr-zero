@@ -47,6 +47,6 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
     model={model}
     lossAction={(loss) => <LossReviewForm loss={loss} />}
     transactionsExport={isAdmin && <TransactionsButton jurisdiction={JURISDICTION} {...range} />}
-    fileAction={filing ? undefined : <FileButton jurisdiction={JURISDICTION} {...range} reason={model.fileReason} />}
+    fileAction={filing ? undefined : <FileButton jurisdiction={JURISDICTION} {...range} expectedVersion={report.version} reason={model.fileReason} />}
   />;
 }

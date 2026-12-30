@@ -237,6 +237,8 @@ describe("Monthly compliance view", () => {
     expect(page).toMatch(/<MonthlyComplianceView\b/);
     expect(page).toMatch(/<LossReviewForm\b/);
     expect(page).toMatch(/<FileButton\b/);
+    // Save names the figures on the page, so changed ones are refused (#2738).
+    expect(page).toMatch(/expectedVersion=\{report\.version\}/);
     // The transactions download is an Admin's (#2527); Sales opens the same page without it.
     expect(page).toMatch(/isAdmin && <TransactionsButton\b/);
     expect(page).not.toMatch(/\bE\./);
