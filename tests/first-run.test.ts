@@ -2,9 +2,12 @@
 // and how a finished step reads.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { BreweryProvider } from "@/lib/brewery-provider";
 import { FirstRunChecklist, type FirstRun } from "../app/(app)/first-run";
 import { firstRunNeedsSetup } from "@/lib/mgr/administration-workflow";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const none: FirstRun = { hasLocation: false, hasBrand: false, hasMovement: false, hasStaff: false };
 
@@ -15,8 +18,18 @@ it("keeps setup open until a location and a brand both exist, not waiting on sta
   expect(firstRunNeedsSetup({ ...none, hasLocation: true, hasBrand: true })).toBe(false);
 });
 
-it("labels a finished step Done", () => {
-  const html = renderToStaticMarkup(createElement(FirstRunChecklist, { brewery: "Demo", state: { hasLocation: true, hasBrand: true, hasMovement: true, hasStaff: true } }));
-  expect(html).toContain("Done");
-  expect(html).not.toMatch(/>done</);
+it("keeps Invite staff until someone joins, then marks only that step Done", () => {
+  const render = (hasStaff: boolean) => renderToStaticMarkup(
+    createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
+      createElement(FirstRunChecklist, { brewery: "Demo", state: { ...none, hasStaff } })),
+  );
+  const pending = render(false);
+  expect(pending).toContain("Invite staff");
+  expect(pending).not.toContain("someone joined");
+  expect(pending).not.toContain(">Done<");
+
+  const joined = render(true);
+  expect(joined).toContain("someone joined");
+  expect(joined).toContain(">Done<");
+  expect(joined).not.toContain("Invite staff");
 });

@@ -106,7 +106,7 @@ defineCommand({
 
 defineCommand({
   name: "portal_create_order", description: "Portal: create a draft order for the caller's account",
-  compensation: "A buyer cannot delete a draft; brewery staff reverse it with cancel_order.",
+  compensation: "Reverse with portal_discard_draft while the order is still a draft.",
   roles: "customer",
   input: z.object({ shipToId: z.string().uuid(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedIdentity, lines }),
   handler: (ctx, i, execution) => {
@@ -150,6 +150,16 @@ defineCommand({
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("submit_order", { p_order: i.orderId, p_request_id: execution.requestId, p_expected_brewery: ctx.breweryId, p_expected_customer: requireCustomer(ctx) }));
   },
+});
+
+defineCommand({
+  name: "portal_discard_draft", description: "Portal: discard one of the account's saved drafts; it stays in the order history as cancelled",
+  compensation: "Cannot be undone; start again with portal_create_order.",
+  roles: "customer",
+  input: z.object({ orderId: z.string().uuid() }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("portal_discard_draft", {
+    p_brewery: ctx.breweryId, p_customer: requireCustomer(ctx), p_order: i.orderId, p_request_id: execution.requestId,
+  })),
 });
 
 defineQuery({
@@ -236,11 +246,10 @@ defineQuery({
   handler: async (ctx, i) => ({ dataUrl: await unwrap(ctx.db.rpc("portal_cola_label_image", { p_customer: requireCustomer(ctx), p_brand: i.brandId })) as string | null }),
 });
 
-// Pre-order's planned list: upcoming planned batches as brand + expected week (Monday), soonest
-// first, and whether the brand has a package on the buyer's list. The
-// portal_schedule view exposes nothing else about a batch.
+// Pre-order lists only weeks with a batch still unreleased to this buyer.
+// The view exposes no batch details beyond brand, week and listing status.
 defineQuery({
-  name: "portal_schedule", description: "Portal: what the brewery plans to brew next, as brand and expected week, and whether that brand is on the buyer's list",
+  name: "portal_schedule", description: "Portal: planned batches not yet open for pre-order to this buyer, grouped by brand and expected week, and whether that brand is on the buyer's list",
   roles: "customer", input: z.object({}),
   handler: (ctx) => { requireCustomer(ctx); return unwrap(ctx.db.from("portal_schedule").select("brand_id, brand_name, planned_week, listed").eq("brewery_id", ctx.breweryId).order("planned_week").order("brand_name")); },
 });

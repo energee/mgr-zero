@@ -5,6 +5,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import PosSalePage from "@/app/(app)/settings/pos/sales/[id]/page";
+import MenuPage from "@/app/(app)/menu/page";
 import { ConnectSquareView, PointOfSaleView, PosItemView, PosMenuView, PosSaleDetailView, PosSyncActions } from "@/components/mgr/views/pos";
 import { helpTexts } from "./help-texts";
 import { classifyCommandFailure } from "@/lib/commands/client";
@@ -14,7 +15,8 @@ import { integrationUnavailableReason } from "@/lib/mgr/integration-availability
 import { OUNCES_PER_BBL } from "@/lib/volume";
 
 const readSale = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["admin"], timeZone: "UTC" }) }));
+const membership = vi.hoisted(() => ({ roles: ["admin"] }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: membership.roles, timeZone: "UTC" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({}) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: readSale }));
 
@@ -94,13 +96,13 @@ describe("POS UI truth", () => {
     const model = { locations: [{ id: "taproom", label: "Taproom" }], selectedLocationId: "taproom", locationName: "Taproom",
       binName: "Cold", channelName: "Taproom", items: [], externalItems: [],
       excluded: [{ brandId: "hazy", formatId: "pint", label: "Hazy · Pint", retail: "$7.00", source: "format", destinations: "Square", available: false, reason: "out of stock", href: "#" }] };
-    const menu = renderToStaticMarkup(createElement(PosMenuView, { model }));
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model }));
     expect(menu).toContain("Publish changes");
     expect(menu).not.toMatch(/<button[^>]*disabled=""[^>]*>Publish changes/);
     // The excluded item only navigates: a row link, not an Open verb (#1026).
     expect(menu).toMatch(/<a[^>]*href="#"[^>]*>(?:(?!<\/a>)[\s\S])*Hazy · Pint/);
     expect(menu).not.toMatch(/>Open</);
-    const itemView = createElement(PosItemView, { item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: false } });
+    const itemView = createElement(PosItemView, { roles: ["admin"], item: { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: false } });
     expect(helpTexts(itemView)["Price override"]).toBe("Blank follows the format price.");
     const item = renderToStaticMarkup(itemView);
     expect(item).not.toMatch(/<button[^>]*disabled=""[^>]*>Save and publish/);
@@ -110,10 +112,10 @@ describe("POS UI truth", () => {
     const off = (formatId: string) => ({ brandId: "hazy", formatId, label: `Hazy · ${formatId}`, retail: "$7.00", source: "format", destinations: "Square", available: false, reason: "out of stock", href: "#" });
     const model = { locations: [], selectedLocationId: "taproom", locationName: "Taproom", binName: "Cold", channelName: "Taproom", externalItems: [],
       items: [{ ...off("pint"), available: true, reason: undefined }], excluded: [off("half"), off("taster")] };
-    const menu = renderToStaticMarkup(createElement(PosMenuView, { model }));
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model }));
     expect(menu).toMatch(/<details[^>]*>\s*<summary[^>]*>2 need attention<\/summary>[\s\S]*Hazy · half[\s\S]*Hazy · taster[\s\S]*<\/details>/);
     expect(menu.indexOf("Hazy · pint")).toBeLessThan(menu.indexOf("<details"));
-    const none = renderToStaticMarkup(createElement(PosMenuView, { model: { ...model, excluded: [] } }));
+    const none = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model: { ...model, excluded: [] } }));
     expect(none).not.toContain("need attention");
   });
 
@@ -126,7 +128,7 @@ describe("POS UI truth", () => {
       { key: "hazy:four", label: "Hazy · Four Pack", detail: "$16.00 · 12 in stock", publishes: true },
       { key: "pils:four", label: "Pils · Four Pack", detail: "No price · 0 in stock", publishes: false },
     ]);
-    const menu = renderToStaticMarkup(createElement(PosMenuView, { model }));
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model }));
     expect(menu).toContain("Hazy · Four Pack");
     expect(menu).toContain("$16.00 · 12 in stock");
     expect(menu).toContain("No price · 0 in stock");
@@ -148,7 +150,7 @@ describe("POS UI truth", () => {
   it("a live menu item and a live sale are row links to their detail (#1026)", () => {
     const model = { locations: [], selectedLocationId: "taproom", locationName: "Taproom", binName: "Cold", channelName: "Taproom", externalItems: [], excluded: [],
       items: [{ brandId: "hazy", formatId: "pint", label: "Hazy · Pint", retail: "$7.00", source: "format", destinations: "Square", available: true, href: "/menu/item/pint" }] };
-    const menu = renderToStaticMarkup(createElement(PosMenuView, { model }));
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model }));
     expect(menu).toMatch(/<a[^>]*href="\/menu\/item\/pint"[^>]*>(?:(?!<\/a>)[\s\S])*Hazy · Pint/);
     expect(menu).not.toMatch(/>Open</);
     const pos = renderToStaticMarkup(createElement(PointOfSaleView, { model: { connected: true, merchant: "Demo", state: "connected" },
@@ -194,17 +196,17 @@ describe("POS UI truth", () => {
 
   it("asks about queued Square items and lets a mapped or ignored one change, beside the one filled Publish verb", () => {
     const base = { locations: [], selectedLocationId: "taproom", locationName: "Taproom", binName: "Cold", channelName: "Taproom", items: [], excluded: [] };
-    const quiet = renderToStaticMarkup(createElement(PosMenuView, { model: { ...base, externalItems: [] } }));
+    const quiet = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model: { ...base, externalItems: [] } }));
     expect(quiet).not.toContain("Also in Square");
     const queued = { externalItemId: "i", externalVariationId: "v", label: "Guest cider · pint", disposition: "queued" as const, target: "" };
     const ignored = { externalItemId: "m", externalVariationId: "s", label: "Shirt · Large", disposition: "ignored" as const, target: "ignore" };
-    const sellingView = createElement(PosMenuView, { model: { ...base, externalItems: [queued, ignored] },
+    const sellingView = createElement(PosMenuView, { roles: ["admin"], model: { ...base, externalItems: [queued, ignored] },
       targets: [{ value: "format:pint", label: "Pour · House · pint" }] });
     expect(helpTexts(sellingView)["Also in Square"]).toBe("Sold in Square, but not from MGR’s menu. Map each to a SKU or pour so its sales count toward variance, or ignore it.");
     const selling = renderToStaticMarkup(sellingView);
     expect(selling).toMatch(/Also in Square[\s\S]*Guest cider · pint[\s\S]*Mapped or ignored[\s\S]*Shirt · Large/);
     // Only the row being saved shows its progress.
-    const saving = renderToStaticMarkup(createElement(PosMenuView, { model: { ...base, externalItems: [queued, ignored] }, busy: true, savingKey: "m:s" }));
+    const saving = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model: { ...base, externalItems: [queued, ignored] }, busy: true, savingKey: "m:s" }));
     expect(saving.match(/Saving…/g)).toHaveLength(1);
     expect(navFor(shippedNav(STAFF_NAV), ["warehouse"]).find(item => item.label === "More")?.children?.map(child => child.label)).not.toContain("POS mapping");
   });
@@ -212,8 +214,66 @@ describe("POS UI truth", () => {
 
 });
 
+describe("Menu role separation", () => {
+  const item = { brand: "Hazy", format: "Pint", sources: "Keg", serving: "16 oz", price: "$7.00", priceCents: 850, override: "8.50", websitePublished: false, available: true };
+  const model = { locations: [], selectedLocationId: "L1", locationName: "Taproom", binId: "cold", binName: "Cold", channelId: "retail", channelName: "Retail", items: [], excluded: [], externalItems: [] };
+
+  it("loads the pricing-only menu without operational queries", async () => {
+    membership.roles = ["pricing_manager"];
+    readSale.mockReset().mockImplementation(async (name: string) => {
+      if (name === "list_pos_locations") return [{ externalLocationId: "L1", mgrLocationId: "taproom", name: "Taproom" }];
+      if (name === "get_pos_menu") return { bin: { id: "cold", name: "Cold" }, channel: { id: "retail", name: "Retail" }, items: [], excluded: [] };
+      throw new Error(`Unexpected query ${name}`);
+    });
+    try {
+      const page = await MenuPage({ searchParams: Promise.resolve({}) });
+      expect(page.props.roles).toEqual(["pricing_manager"]);
+      expect(readSale.mock.calls.map(call => call[0])).toEqual(["list_pos_locations", "get_pos_menu"]);
+    } finally {
+      membership.roles = ["admin"];
+      readSale.mockReset();
+    }
+  });
+
+  it("shows Pricing Manager override and reset controls without operational actions", () => {
+    const html = renderToStaticMarkup(createElement(PosItemView, { roles: ["pricing_manager"], item }));
+    expect(html).toContain('id="pos-price-override"');
+    expect(html).toContain(">Reset to format price</button>");
+    expect(html).toContain(">Save override</button>");
+    expect(html).not.toContain("Save and publish");
+    expect(html).not.toContain("Publish on website");
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["pricing_manager"], model }));
+    expect(menu).not.toContain("Publish changes");
+    expect(menu).not.toContain("Save menu settings");
+    expect(menu).not.toContain('id="pos-menu-bin"');
+  });
+
+  it("keeps Warehouse availability controls without price or channel editing", () => {
+    const html = renderToStaticMarkup(createElement(PosItemView, { roles: ["warehouse"], item, onWebsite: async () => true }));
+    expect(html).toContain("Publish on website");
+    expect(html).not.toContain('id="pos-price-override"');
+    expect(html).not.toContain("Reset to format price");
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles: ["warehouse"], model }));
+    expect(menu).toContain('id="pos-menu-bin"');
+    expect(menu).toContain("Publish changes");
+    expect(menu).not.toContain('id="pos-menu-channel"');
+    expect(menu).toContain("Retail");
+  });
+
+  it("combines Warehouse operations and Pricing Manager price/channel controls", () => {
+    const roles = ["warehouse", "pricing_manager"];
+    const html = renderToStaticMarkup(createElement(PosItemView, { roles, item, onWebsite: async () => true }));
+    expect(html).toContain('id="pos-price-override"');
+    expect(html).toContain("Save and publish");
+    expect(html).toContain("Publish on website");
+    const menu = renderToStaticMarkup(createElement(PosMenuView, { roles, model: { ...model, binId: undefined, binName: undefined, channelId: undefined, channelName: undefined } }));
+    expect(menu).toContain('id="pos-menu-channel"');
+    expect(menu).toContain("Configure menu");
+  });
+});
+
 describe("Menu with no mapped Square location (#997)", () => {
-  const unmapped = (setup: Parameters<typeof toPosMenuSetup>[0]) => renderToStaticMarkup(createElement(PosMenuView, {
+  const unmapped = (setup: Parameters<typeof toPosMenuSetup>[0]) => renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"],
     model: { locations: [], selectedLocationId: "", locationName: "Square location", items: [], excluded: [], externalItems: [], setup: toPosMenuSetup(setup) },
   }));
 

@@ -18,7 +18,7 @@ const getItemData = cache(async function getItemData(formatId: string, locationI
   if (!location) notFound();
   if (!brandId) notFound();
   const row = await orNotFound(runCommand("get_pos_menu_item", { posLocationId: location.externalLocationId, formatId, brandId }, ctx)) as MenuItem;
-  return { location, row, title: `${row.brand} · ${row.format}` };
+  return { location, row, roles: brewery.roles, title: `${row.brand} · ${row.format}` };
 });
 
 type Props = { params: Promise<{ formatId: string }>; searchParams: Promise<{ location?: string; brand?: string }> };
@@ -34,9 +34,9 @@ type MenuItem = { brandId: string; formatId: string; brand: string; format: stri
 
 export default async function PosItemPage({ params, searchParams }: Props) {
   const [{ formatId }, selected] = await Promise.all([params, searchParams]);
-  const { location, row, title } = await getItemData(formatId, selected.location, selected.brand);
+  const { location, row, roles, title } = await getItemData(formatId, selected.location, selected.brand);
   const backHref = `/menu?location=${encodeURIComponent(location.externalLocationId)}`;
-  return <>{E.back("Menu", title, undefined, backHref)}<PosItemControl backHref={backHref} posLocationId={location.externalLocationId} brandId={row.brandId} formatId={row.formatId} item={{
+  return <>{E.back("Menu", title, undefined, backHref)}<PosItemControl roles={roles} backHref={backHref} posLocationId={location.externalLocationId} brandId={row.brandId} formatId={row.formatId} item={{
     brand: row.brand, format: row.format, sources: row.sources.map(source => `${source.name} · ${source.qty}`).join(" · "),
     serving: row.ounces == null ? "Defined by format" : `${row.ounces} oz`, price: row.formatPriceCents == null ? "No format price" : money(row.formatPriceCents),
     priceCents: row.priceCents, override: dollarsInput(row.priceOverrideCents), websitePublished: Boolean(row.websitePublished), available: Boolean(row.available),

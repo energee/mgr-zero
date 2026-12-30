@@ -39,7 +39,7 @@ async function fixture(twoBrands = false, sharedGroup = false) {
   };
   const first = await addBrand("Hazy");
   const second = twoBrands ? await addBrand("Pils", sharedGroup ? first : undefined) : null;
-  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, ctx, execution());
+  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, await makeStaffCtx(brewery.id, "admin"), execution());
   return { brewery, ctx, connectionId: connection.data!.id, first, second, location, channel };
 }
 
