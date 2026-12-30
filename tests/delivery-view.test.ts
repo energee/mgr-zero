@@ -281,7 +281,7 @@ describe("Route", () => {
       expect((await page(["warehouse", "sales"])).correction).toBeFalsy();
       expect((await page(["admin"], [])).correction).toBeFalsy();
       expect((await page(["admin"])).correction.props).toMatchObject({
-        deliveryId: "s1", billedAtShip: false, lines: [{ key: "pils", title: "Pils · Case", qty: "2.1" }],
+        deliveryId: "s1", billingNote: "The customer is billed for this beer on the stop's invoice. This cannot be undone.", lines: [{ key: "pils", title: "Pils · Case", qty: "2.1" }],
       });
     });
   });

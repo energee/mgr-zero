@@ -51,7 +51,9 @@ the full quantity.
   refused plus corrected.
 - It takes only beer still outstanding and not on the reorder. It moves no stock, because
   a refusal moved none.
-- **Invoice now:** the invoice already bills the beer and does not change.
+- **Invoice now:** the invoice already bills the beer and does not change. A closed one
+  (written off, voided or deleted) stays closed and the correction bills nothing, which
+  is what Delivered would have left. The form says so, because it cannot be undone.
 - **On delivery:** `private.bill_delivery`, which `confirm_delivery` also uses, creates the
   invoice or rewrites its lines. An invoice that was pushed, paid, credited, written off or
   is dated in a filed period is never changed: the correction is refused.

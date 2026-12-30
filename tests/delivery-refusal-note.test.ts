@@ -28,12 +28,18 @@ it("leaves it out of a refused transfer, which still asks why", () => {
   expect(html).not.toContain(NOTE);
 });
 
-it("warns that only an Admin can correct a refusal before it is recorded, and only then (#2516)", () => {
-  const FINAL = "Only an Admin can correct this after you record it.";
-  expect(form(false, { line: "1" }, false)).toContain(FINAL);
+it("warns before a refusal is recorded who can correct it, and only then (#2516)", () => {
+  const ADMIN = "Only an Admin can correct this after you record it.";
+  const FINAL = "This cannot be changed after you record it.";
+  expect(form(false, { line: "1" }, false)).toContain(ADMIN);
+  expect(form(false, { line: "1" }, false)).not.toContain(FINAL);
+  // A refused transfer is received or cancelled on the transfer; nobody corrects the stop.
   expect(form(true, {}, true)).toContain(FINAL);
-  expect(form(false, {}, false)).not.toContain(FINAL);
-  expect(form(true, {}, false)).not.toContain(FINAL);
+  expect(form(true, {}, true)).not.toContain(ADMIN);
+  for (const html of [form(false, {}, false), form(true, {}, false)]) {
+    expect(html).not.toContain(ADMIN);
+    expect(html).not.toContain(FINAL);
+  }
 });
 
 it("explains behind an ⓘ on a finished customer stop how a mistake is corrected (#2516)", () => {

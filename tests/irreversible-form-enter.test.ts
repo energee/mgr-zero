@@ -32,6 +32,7 @@ import { RepackForm } from "@/app/(app)/packaging/repack-form";
 import { CellarAdditionForm } from "@/app/(app)/cellar/cellar-addition-form";
 import { CellarTransferForm } from "@/app/(app)/cellar/cellar-transfer-form";
 import { CountForm } from "@/app/(app)/materials/count-form";
+import { CorrectRefusalForm } from "@/app/(app)/work/deliveries/[id]/correct-refusal-form";
 import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 import { TapBoardView } from "@/components/mgr/views/tap-board";
@@ -77,6 +78,7 @@ const repack = () => RepackForm({ locations, bins, parents: [{ id: "case", label
 const addition = () => CellarAdditionForm({ occupancies: cellarAdditionCitra.occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, today: "2026-09-08" });
 const transfer = () => CellarTransferForm({ ...cellarTransferPils, today: "2026-09-08", addVesselHref: null });
 const count = () => CountForm({ materials: [{ id: "malt", name: "Malt", uom: "lb" }], locations, bins, onHand: [{ material_id: "malt", location_id: "warehouse", bin_id: "cold", qty: 20 }] });
+const correctRefusal = () => CorrectRefusalForm({ deliveryId: "stop", billingNote: "", lines: [{ key: "line", title: "Pils keg", qty: "2" }] });
 const brewDay = () => BrewTimelineView({
   model: { ...brewTimelineQuarry, ingredients: [], waterAdditions: [], confirmEmpty: true }, onChange: vi.fn(), onRecord: () => { harness.sent.push("record_brew_day"); },
 });
@@ -109,6 +111,7 @@ it.each<[string, () => ReactNode, ((view: View) => unknown)[], string]>([
   ["Cellar addition", addition, [view => view.onChange({ occupancyId: "fv2-occupancy", materialId: "citra", lotId: "l-0790", qty: "18" })], "record_batch_addition"],
   ["Cellar transfer", transfer, [view => view.onChange({ fromId: "fv1-occupancy", toId: "bt2", volume: "3", keepBbl: 9.8 })], "record_cellar_transfer"],
   ["Material count", count, [view => view.onQuantity("malt", "18"), view => view.onPreview()], "record_material_count"],
+  ["Correct a refusal", correctRefusal, [], "correct_refused_delivery"],
   ["Record brew day", brewDay, [], "record_brew_day"],
   ["Record brew turn", brewTurn, [], "record_brew_day"],
   ["Swap keg", swap, [], "swap_keg"],

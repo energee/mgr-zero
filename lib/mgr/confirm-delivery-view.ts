@@ -45,6 +45,18 @@ function countedRows(lines: ConfirmDeliveryLineView[], typed: Record<string, str
 const countedLines = (rows: ReturnType<typeof countedRows>) =>
   rows.filter(row => !row.error && Number(row.value) > 0).map(row => ({ orderLineId: row.key, qty: Number(row.value) }));
 
+/** What a correction does to the bill, read before it is recorded. A shipment invoiced at ship whose refusal
+ *  needs no credit has a closed invoice, and a correction never opens one again. */
+export function refusalCorrectionNote(billedAtShip: boolean, needsCredit: boolean): string {
+  let billing = "The customer is billed for this beer on the stop's invoice.";
+  if (billedAtShip) {
+    billing = needsCredit
+      ? "The invoice already charges for this beer and does not change."
+      : "The invoice was written off, voided or deleted, so the customer is not billed for this beer. To bill it, check it in and ship it on a new order instead.";
+  }
+  return `${billing} This cannot be undone.`;
+}
+
 /** What Correct a refusal sends and what it still needs. Each line's `qty` is its refused beer still outstanding. */
 export function refusalCorrectionState(lines: ConfirmDeliveryLineView[], delivered: Record<string, string>, reason: string) {
   const rows = countedRows(lines, delivered, "delivered");

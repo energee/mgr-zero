@@ -5,12 +5,12 @@
 import { Fragment, useState } from "react";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { refusalCorrectionState, type ConfirmDeliveryLineView } from "@/lib/mgr/confirm-delivery-view";
 
-/** `lines`: each line with refused beer still outstanding, `qty` that amount. */
-export function CorrectRefusalForm({ deliveryId, billedAtShip, lines }: { deliveryId: string; billedAtShip: boolean; lines: ConfirmDeliveryLineView[] }) {
+/** `lines`: each line with refused beer still outstanding, `qty` that amount. `billingNote`: refusalCorrectionNote. */
+export function CorrectRefusalForm({ deliveryId, billingNote, lines }: { deliveryId: string; billingNote: string; lines: ConfirmDeliveryLineView[] }) {
   const [delivered, setDelivered] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const draft = refusalCorrectionState(lines, delivered, reason);
@@ -20,8 +20,8 @@ export function CorrectRefusalForm({ deliveryId, billedAtShip, lines }: { delive
     target: deliveryId, // an unanswered correction blocks another on this stop only
   });
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Correct a refusal" trigger={E.btn("Correct a refusal", "g")}>
-    <form onSubmit={form.submit} className="flex flex-col gap-3">
-      {E.note(`${billedAtShip ? "The invoice already charges for this beer and does not change." : "The customer is billed for this beer on the stop's invoice."} This cannot be undone.`)}
+    <form onKeyDown={stopEnterSubmit} onSubmit={form.submit} className="flex flex-col gap-3">
+      {E.note(billingNote)}
       <fieldset disabled={form.submitting} className="flex min-w-0 flex-col gap-3">
         {draft.rows.map((line) => <Fragment key={line.key}>
           {E.edit(`${line.title} · delivered`, line.value, "number", undefined, {

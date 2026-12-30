@@ -71,7 +71,13 @@ const outstanding = async (f: Fixture, stop: Stop) =>
     .map(row => [row.sku_name, Number(row.outstanding_qty)]).sort();
 const invoiceOf = async (stop: Stop) =>
   (await admin.from("invoices").select("*").eq("shipment_id", stop.shipmentId).eq("kind", "invoice").maybeSingle().throwOnError()).data;
-const billed = (stop: Stop) => sql(`select l.kind, coalesce(s.name, os.name), l.qty, l.unit_price_cents, l.amount_cents, l.description
+/** Close a stop's invoice as staff do in MGR, or as sync records a change made in QuickBooks. */
+async function closeInvoice(f: Fixture, stop: Stop, state: "written_off" | "voided" | "deleted") {
+  const { id } = (await invoiceOf(stop))!;
+  if (state === "written_off") return runCommand("write_off_invoice", { invoiceId: id, reason: "Uncollectable" }, f.ctx);
+  sql(`update public.invoices set qbo_invoice_id = 'qbo-${id}', qbo_sync_status = 'pushed', qbo_remote_state = '${state}' where id = '${id}'`, true);
+}
+const billed = (stop: Pick<Stop, "shipmentId">) => sql(`select l.kind, coalesce(s.name, os.name), l.qty, l.unit_price_cents, l.amount_cents, l.description
   from public.invoice_lines l join public.invoices i on i.id = l.invoice_id
   left join public.skus s on s.id = l.sku_id left join public.order_lines ol on ol.id = l.order_line_id left join public.skus os on os.id = ol.sku_id
   where i.shipment_id = '${stop.shipmentId}' order by 1, 2`);
@@ -130,6 +136,42 @@ describe("correct_refused_delivery", () => {
     await correct(f, stop, [{ orderLineId: stop.returnableLine, qty: 2 }]);
     expect([await invoiceOf(stop), sql(`select id, qty, amount_cents from public.invoice_lines where invoice_id = '${(await invoiceOf(stop))!.id}' order by id`)]).toEqual(before);
     expect(await outstanding(f, stop)).toEqual([]);
+    // Corrected beer that comes back later is an ordinary return: all 4 kegs, not only the 2 the driver marked accepted.
+    const beer = sql(`select l.id from public.invoice_lines l join public.invoices i on i.id = l.invoice_id where i.shipment_id = '${stop.shipmentId}' and l.sku_id = '${f.returnable}'`)[0];
+    await runCommand("return_shipment", { invoiceId: (await invoiceOf(stop))!.id, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: beer, qty: 4 }] }, f.ctx);
+  });
+
+  // A closed invoice changes how refused beer comes back (check-in, no credit), not what a correction does.
+  it.each(["written_off", "voided", "deleted"] as const)("bills nothing and ends as Delivered would have when the invoice written at ship was %s", async (state) => {
+    const [delivered, corrected] = await Promise.all([setup(), setup()]);
+    const right = await deliver(delivered, "now");
+    const wrong = await deliver(corrected, "now", { returnable: 4, oneWay: 2 });
+    await closeInvoice(delivered, right, state);
+    await closeInvoice(corrected, wrong, state);
+    expect(await runCommand("get_delivery_stop", { deliveryId: wrong.deliveryId }, corrected.ctx)).toMatchObject({ delivery: { needs_credit: false } });
+    const before = [await invoiceOf(wrong), billed(wrong)];
+    expect((await books(corrected, wrong)).today).toEqual([expect.objectContaining({ reason: "refused_return" })]);
+    await correct(corrected, wrong, [{ orderLineId: wrong.returnableLine, qty: 4 }, { orderLineId: wrong.oneWayLine, qty: 2 }]);
+    expect(await books(corrected, wrong)).toEqual(await books(delivered, right));
+    expect([await invoiceOf(wrong), billed(wrong)]).toEqual(before);
+    expect(sql(`select count(*) from public.invoices where brewery_id = '${corrected.brewery.id}'`)).toEqual(["1"]);
+  });
+
+  it("splits one refusal between a credit, a correction and a check-in after its invoice is written off", async () => {
+    const f = await setup();
+    const stop = await deliver(f, "now", { returnable: 4 });
+    const beer = sql(`select l.id from public.invoice_lines l join public.invoices i on i.id = l.invoice_id where i.shipment_id = '${stop.shipmentId}' and l.sku_id = '${f.returnable}'`)[0];
+    await runCommand("return_shipment", { invoiceId: (await invoiceOf(stop))!.id, refusedDeliveryId: stop.deliveryId, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: beer, qty: 1 }] }, f.ctx);
+    await closeInvoice(f, stop, "written_off");
+    await expect(correct(f, stop, [{ orderLineId: stop.returnableLine, qty: 4 }])).rejects.toThrow(/only 3 .* still outstanding/i);
+    await correct(f, stop, [{ orderLineId: stop.returnableLine, qty: 1 }]);
+    await expect(checkIn(f, stop, 3)).rejects.toThrow(/outstanding/i);
+    await checkIn(f, stop, 2);
+    expect(await outstanding(f, stop)).toEqual([]);
+    // 50 opened, 4 shipped, 3 came back: the customer holds the one corrected keg.
+    const after = await books(f, stop);
+    expect(after.onHand).toContain("Returnable|49.00");
+    expect(sql(`select sum(case when reason = 'shipped' then -qty else qty end) from public.keg_events where brewery_id = '${f.brewery.id}' and reason in ('shipped', 'returned')`)).toEqual(["-1"]);
   });
 
   it("keeps the driver's record and adds the correction to the order's history and the stop", async () => {
@@ -231,7 +273,7 @@ describe("correct_refused_delivery", () => {
     await expect(runCommand("reorder_refused_delivery", { orderId: whole.orderId }, f.ctx)).rejects.toThrow(/no refused delivery quantities/i);
   });
 
-  it("never changes a delivery invoice that is sent, paid, credited, written off or in a filed period", async () => {
+  it("never changes a delivery invoice that is sent, voided, deleted, paid, credited, written off or in a filed period", async () => {
     const f = await setup();
     const today = sql(`select private.brewery_today('${f.brewery.id}')`)[0];
     const connection = await ins<{ id: string; realm_id: string }>("qbo_connections", { brewery_id: f.brewery.id, realm_id: `realm-${f.brewery.id}`, state: "connected", granted_scopes: ["com.intuit.quickbooks.accounting"], credential_version: 1 });
@@ -242,6 +284,8 @@ describe("correct_refused_delivery", () => {
       ["pending push", /QuickBooks/, id => push(id, "pending")],
       ["earlier push", /QuickBooks/, id => push(id, "pushed")],
       ["QuickBooks id", /QuickBooks/, id => sql(`update public.invoices set qbo_invoice_id = 'qbo-${id}' where id = '${id}'`, true)],
+      ["void in QuickBooks", /QuickBooks/, id => sql(`update public.invoices set qbo_invoice_id = 'qbo-${id}', qbo_remote_state = 'voided' where id = '${id}'`, true)],
+      ["deletion in QuickBooks", /QuickBooks/, id => sql(`update public.invoices set qbo_invoice_id = 'qbo-${id}', qbo_remote_state = 'deleted' where id = '${id}'`, true)],
       ["part payment", /payment/, id => runCommand("record_invoice_payment", { invoiceId: id, amountCents: 100, receivedOn: today, method: "check" }, f.ctx)],
       ["credit", /credit/, id => runCommand("return_shipment", { invoiceId: id, locationId: f.wh.id, reason: "unsold", lines: [{ invoiceLineId: sql(`select id from public.invoice_lines where invoice_id = '${id}' and sku_id = '${f.returnable}'`)[0], qty: 1 }] }, f.ctx)],
       ["write-off", /written off/, id => runCommand("write_off_invoice", { invoiceId: id, reason: "Uncollectable" }, f.ctx)],
@@ -253,19 +297,27 @@ describe("correct_refused_delivery", () => {
       const invoice = (await invoiceOf(stop))!;
       await close(invoice.id);
       const before = [await invoiceOf(stop), billed(stop)];
-      await expect(correct(f, stop, [{ orderLineId: stop.returnableLine, qty: 2 }]), name).rejects.toThrow(message);
+      const refusal = await correct(f, stop, [{ orderLineId: stop.returnableLine, qty: 2 }]).then(() => "", (error: Error) => error.message);
+      expect(refusal, name).toMatch(message);
+      expect(refusal, name).toContain("Check in this beer, then ship only what was delivered on a new order");
       expect([await invoiceOf(stop), billed(stop)], name).toEqual(before);
       expect(await outstanding(f, stop), name).toEqual([["Returnable", 2]]);
     }
   });
 
-  // What the refusal message tells staff to do when the first invoice can no longer change.
-  it("ends with the same stock when a sent invoice is corrected by check-in and a reorder", async () => {
-    const [delivered, late] = await Promise.all([setup(), setup()]);
-    await deliver(delivered, "on_delivery");
-    const stop = await deliver(late, "on_delivery", { returnable: 2 });
-    await checkIn(late, stop, 2);
+  // What MGR tells staff to do to bill the beer when the first invoice can no longer bill it.
+  it.each(["on_delivery", "now"] as const)("ends with the same stock and a new invoice when a closed one is replaced by check-in and a reorder (%s)", async (timing) => {
+    // Two of four kegs were really refused. The other brewery's driver marked all four.
+    const [right, late] = await Promise.all([setup(), setup()]);
+    const refusal = await deliver(right, timing, { returnable: 2 });
+    await closeInvoice(right, refusal, "voided");
+    await checkIn(right, refusal, 2);
+    const stop = await deliver(late, timing, { returnable: 4 });
+    await closeInvoice(late, stop, "voided");
+    await checkIn(late, stop, 4);
     const { order_id: orderId } = await runCommand("reorder_refused_delivery", { orderId: stop.orderId }, late.ctx) as { order_id: string };
+    // The draft holds all four, so staff take off what the customer really refused.
+    await runCommand("update_draft_order", { orderId, shipToId: late.customer.shipToId, lines: [{ skuId: late.returnable, qty: 2 }] }, late.ctx);
     await runCommand("submit_order", { orderId }, late.ctx);
     await runCommand("confirm_order", { orderId }, late.ctx);
     const lineId = (await admin.from("order_lines").select("id").eq("order_id", orderId).single().throwOnError()).data!.id;
@@ -274,9 +326,13 @@ describe("correct_refused_delivery", () => {
     const stock = (f: Fixture) => [
       sql(`select s.name, sum(m.qty) from public.inventory_movements m join public.skus s on s.id = m.sku_id where m.brewery_id = '${f.brewery.id}' group by 1 order by 1`),
       sql(`select sum(case when reason = 'shipped' then -qty else qty end) from public.keg_events where brewery_id = '${f.brewery.id}'`),
-      sql(`select sum(l.amount_cents) from public.invoice_lines l where l.brewery_id = '${f.brewery.id}'`),
     ];
-    expect(stock(late)).toEqual(stock(delivered));
+    expect(stock(late)).toEqual(stock(right));
+    // Both on-delivery breweries bill two returnable and three one-way kegs in all. At ship, the voided invoice bills none.
+    const total = (f: Fixture) => sql(`select sum(amount_cents) from public.invoice_lines where brewery_id = '${f.brewery.id}'`);
+    if (timing === "on_delivery") expect(total(late)).toEqual(total(right));
+    const { id: shipmentId } = (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!;
+    expect(billed({ shipmentId })).toEqual(["sku|Returnable|2.00|9000|18000|Returnable", "keg_deposit|Returnable|2.00|3000|6000|Fleet deposit"]);
   });
 
   it("bills once for a repeated request and for two Admins at the same time", async () => {

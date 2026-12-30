@@ -141,7 +141,7 @@ begin
       when exists (select 1 from public.report_filings where brewery_id = o.brewery_id and filed_at is not null and period_end >= inv.issued_on) then 'is dated in a filed period'
     end;
     if v_closed is not null then
-      raise exception '% %, so it cannot change. Check in this beer, then reorder it and ship that order: the customer is billed there and stock stays right', private.doc_no('INV', inv.invoice_no), v_closed;
+      raise exception '% %, so it cannot change. Check in this beer, then ship only what was delivered on a new order, which bills it', private.doc_no('INV', inv.invoice_no), v_closed;
     end if;
     v_invoice := private.bill_delivery(sh.id);
   end if;

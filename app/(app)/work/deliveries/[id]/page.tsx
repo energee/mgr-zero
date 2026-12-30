@@ -19,6 +19,7 @@ import { docNo } from "@/lib/mgr/doc-no";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { deliveryOutcomeLabel, type DeliveryOutcome } from "@/lib/mgr/order-status";
 import { deliveryBlock } from "@/lib/mgr/fulfillment-workflow";
+import { refusalCorrectionNote } from "@/lib/mgr/confirm-delivery-view";
 import { andList } from "@/lib/mgr/submit-reason";
 import type { ShipToSnapshot } from "@/lib/mgr/ship-to-view";
 import { CorrectRefusalForm } from "./correct-refusal-form";
@@ -103,7 +104,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
         }),
       }}
       readout={readout}
-      correction={correctable.length > 0 && <CorrectRefusalForm deliveryId={delivery.id} billedAtShip={delivery.shipments?.invoice_timing === "now"}
+      correction={correctable.length > 0 && <CorrectRefusalForm deliveryId={delivery.id} billingNote={refusalCorrectionNote(delivery.shipments?.invoice_timing === "now", delivery.needs_credit)}
         lines={correctable.map((l) => ({ key: l.order_line_id, title: names.get(l.order_line_id) ?? "Beer", qty: String(l.outstanding_qty) }))} />}
       action={!readout && delivery.routes && <DeliveredForm routeId={delivery.routes.id} deliveryId={delivery.id} transfer={Boolean(transfer)} signers={signers} lines={lines.map((l) => ({ key: l.id, title: l.name, qty: String(l.qty) }))} />}
     />

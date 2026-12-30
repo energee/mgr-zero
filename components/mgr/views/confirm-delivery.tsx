@@ -111,7 +111,7 @@ export function DeliveryOutcomeForm({ lines, transfer = false, initialSignedBy =
     </>}
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: setSignedBy, required: !fullRefusal })}
     {error && E.status(error, "w")}
-    {hasRefusal && E.note("Only an Admin can correct this after you record it.")}
+    {hasRefusal && E.note(transfer ? "This cannot be changed after you record it." : "Only an Admin can correct this after you record it.")}
     <CommandFormFooter>
       {E.btn("Not delivered · leave for a later route", "g", undefined, onLeave)}
       {E.submit(fullRefusal ? "Record refusal" : hasRefusal ? "Record partial delivery" : "Delivered", {

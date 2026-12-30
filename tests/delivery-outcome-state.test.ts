@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryOutcomeState, refusalCorrectionState } from "@/lib/mgr/confirm-delivery-view";
+import { deliveryOutcomeState, refusalCorrectionNote, refusalCorrectionState } from "@/lib/mgr/confirm-delivery-view";
 
 const lines = [{ key: "kegs", title: "Fictional IPA", qty: "2" }];
 const draft = { refused: {}, signedBy: "Pat", reason: "customer_refused", note: "", transferRefused: false };
@@ -77,5 +77,14 @@ describe("a correction to a mistaken refusal", () => {
     const state = refusalCorrectionState(refused, { kegs: "3", cases: "0.5" }, "Wrong line");
     expect(state.rows[0]).toMatchObject({ value: "3", error: expect.stringContaining("delivered quantity from 0 to 2") });
     expect(state.reason).toContain("valid delivered quantities");
+  });
+
+  it("says who pays before it is recorded, and does not call a closed invoice a charge", () => {
+    expect(refusalCorrectionNote(false, false)).toContain("The customer is billed for this beer on the stop's invoice.");
+    expect(refusalCorrectionNote(true, true)).toContain("The invoice already charges for this beer");
+    const closed = refusalCorrectionNote(true, false);
+    expect(closed).toContain("written off, voided or deleted, so the customer is not billed for this beer");
+    expect(closed).toContain("check it in and ship it on a new order instead");
+    expect(closed).not.toContain("already charges");
   });
 });

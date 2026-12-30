@@ -912,7 +912,7 @@ The pending restock note (naming what to put back) and the **changed after pick*
 **Price summary** sits beside the details on a wider screen and before the lines on a phone. It is in US dollars and never includes tax:
 
 - A submitted, confirmed or picked wholesale order shows **Ordered items**, **Returnable keg deposits** and **One-way keg fees**, then **Order amount · before tax**. A keg charge row that comes to $0 is left out. This is the ordered quantities at the prices and keg charges captured on the order. It is not an invoice or a balance due.
-- A shipped order shows the same ordered amount and says the invoiced amount can differ. An invoice written at delivery bills what shipped, less anything refused at the stop. An invoice written at shipment bills everything that shipped. Refused beer uses **Return and credit** while that invoice is live and not written off; otherwise Admin or Warehouse checks it in without a credit.
+- A shipped order shows the same ordered amount and says the invoiced amount can differ. An invoice written at delivery bills what shipped, less anything refused at the stop and not [corrected to delivered](#correct-a-confirmed-delivery). An invoice written at shipment bills everything that shipped. Refused beer uses **Return and credit** while that invoice is live and not written off; otherwise Admin or Warehouse checks it in without a credit.
 - A cancelled order shows **Cancelled order amount · before tax**, as history rather than an amount to collect. A draft cancelled before it was ever submitted shows an **Items estimate** instead, because its keg charges were never set.
 - A draft shows an **Items estimate** only. Keg deposits and fees read **Not finalized until submission**. Deposits are set when the order is submitted. One-way keg fees are the sale channel's fees when the draft was last saved. To pick up a changed fee, open **Edit draft** and select **Save draft**.
 - A taproom transfer says it is not a customer charge and shows no amount.
@@ -936,7 +936,7 @@ A credit memo or checked-in refusal removes the returned beer from both cost and
 
 Shipping asks for each line's actual **source bin and lot**. When exactly one recorded bin and lot holds a line's whole picked quantity, the page starts with that source filled in; a transfer with only one destination bin also starts with that bin chosen. Check it, and change it if the beer came from somewhere else. Otherwise select **Add source** for every bin/lot used. Each new source quantity starts at what the line still needs: the edited shipped quantity minus its other sources. Choose the actual bin and lot, then adjust the source quantity if needed. The sources must sum to the shipped quantity, with each bin and lot chosen only once; zero lines have no sources. **Ship order** stays disabled until each source has a bin and lot and a positive quantity. The reason beside the button names what to complete, or shows both the current source total and the shipped quantity to match. A line with no recorded stock in any bin at the ship-from location says so, instead of asking for a source it cannot offer. Untracked legacy stock is labeled explicitly. A selected source must have enough stock when the shipment commits. An internal transfer also requires its destination bin before **Complete transfer** becomes available and preserves the same lot on both legs. Shipping keeps one invoice line per order line even when several sources supplied it. On-delivery shipping moves the beer once; delivery confirmation creates only the invoice.
 
-On **Ship order** and **Complete transfer**, only the button at the end of the page ships the order or completes the transfer. Pressing Enter in a box does nothing. The same is true of **Record movement**, **Receive purchase order**, **Correct receipt**, **Cancel purchase order**, **Close short**, **Return shipment**, **Confirm repack**, **Record addition**, **Record transfer**, **Record count** in **Materials**, **Record brew day**, **Add brew turn**, **Correct turn**, **Reconcile ingredients**, **Tap keg** and **Swap keg**: only the button records it.
+On **Ship order** and **Complete transfer**, only the button at the end of the page ships the order or completes the transfer. Pressing Enter in a box does nothing. The same is true of **Record movement**, **Receive purchase order**, **Correct receipt**, **Cancel purchase order**, **Close short**, **Return shipment**, **Confirm repack**, **Record addition**, **Record transfer**, **Record count** in **Materials**, **Record brew day**, **Add brew turn**, **Correct turn**, **Reconcile ingredients**, **Tap keg**, **Swap keg** and **Correct a refusal**: only the button records it.
 
 MGR keeps what you enter on **Ship order** and **Complete transfer** in this browser tab until the order ships. After a reload, or signing in again when your session ends, it comes back: quantities, bins, lots, short reasons, **Shipped on**, **Carrier**, **Tracking** and invoice timing. The page then says **Restored what you had entered. Check it before you ship.** **Start over** clears it. If the order's lines, its pick, the stock of its beer, or the bins it can go to changed in the meantime, nothing comes back. The page starts over and says why, because the bins and lots you chose may no longer be right.
 
@@ -1377,7 +1377,7 @@ A completed transfer stop says its stock remains in transit until received or ca
 
 ### Correct a confirmed delivery [#correct-a-confirmed-delivery]
 
-The outcome a driver records is never edited. Once any beer is marked refused, the stop says **Only an Admin can correct this after you record it.** above the button. On a finished customer stop, select the info icon beside **Outcome** to see how a mistake is corrected.
+The outcome a driver records is never edited. Once any beer is marked refused, the stop says **Only an Admin can correct this after you record it.** above the button. A refused transfer says **This cannot be changed after you record it.** instead: its stock is received or cancelled on the transfer. On a finished customer stop, select the info icon beside **Outcome** to see how a mistake is corrected.
 
 **Beer marked refused by mistake.** Only an Admin can correct this:
 
@@ -1390,11 +1390,18 @@ The stop then shows each line's new *accepted · refused* quantities and a **Cor
 What the customer is charged depends on the invoice timing:
 
 - On an **Invoice now** shipment, the invoice already charges for the beer and does not change.
+- On an **Invoice now** shipment whose invoice was written off, voided or deleted, the correction bills nothing and does not reopen that invoice. Use it when the customer has the beer and you do not mean to charge for it. To charge for it, do not correct it: check it in and ship it on a new order, as below. If the invoice was deleted in QuickBooks by mistake, you can re-push it instead, and it then charges for the beer again.
 - On an **Invoice on delivery** shipment, the beer, its keg deposits and its one-way keg fees join the stop's own invoice at the order's prices. A stop that was wholly refused gets its invoice now, dated today. An invoice already there keeps its number and dates.
 
-MGR refuses the correction when that **Invoice on delivery** invoice was sent to QuickBooks, has a payment or a credit, was written off, or is dated in a filed period. Instead, [check in the refused beer](#check-in-refused-beer), then select **Reorder refused beer** on the order and ship the new order. Stock and kegs end up right, and the customer is billed on the new invoice at current prices.
+MGR refuses the correction when that **Invoice on delivery** invoice was sent to QuickBooks, has a payment or a credit, was written off, or is dated in a filed period. Instead:
 
-MGR also refuses beer that is on the order **Reorder refused beer** created, and names that order. Take what was delivered off it, or cancel it, first. If it has shipped, it already billed the beer and took it from stock, so check in the refused beer, or use **Return and credit** on an **Invoice now** shipment, instead.
+1. [Check in the refused beer](#check-in-refused-beer), including what the customer kept.
+2. Select **Reorder refused beer** on the order. The draft holds everything marked refused, so take off what the customer really refused. An order can be reordered only once: if that was done already, enter a new order for the beer the customer kept.
+3. Ship the new order.
+
+Stock and kegs end up right, and the customer is billed on the new invoice at current prices.
+
+MGR also refuses beer that is on the order **Reorder refused beer** created, and names that order. Take what was delivered off it, or cancel it, first. If it has shipped, it already billed the beer and took it from stock, so check in the refused beer instead. While an **Invoice now** invoice is live and not written off, use **Return and credit**.
 
 **Beer that physically comes back.** Record only what returned:
 
