@@ -85,6 +85,24 @@ describe("agent proposals", () => {
     expect(body.code).toBe("invalid_input");
   });
 
+  it("checks pricing authority when proposing and again after a role change", async () => {
+    const member = await makeStaff(breweryId, ["sales", "warehouse"]);
+    const bot = await connectAgent(member.email);
+    const db = await asUser(member.email);
+    const change = { name: "upsert_price_group", input: { name: "MCP pricing", position: 77 } };
+    expect((await tool(bot.token, "propose_command", change)).body.code).toBe("permission_denied");
+    await runCommand("update_staff_role", { userId: member.id, roles: ["pricing_manager"] }, ctx);
+    const manager: Ctx = { db, userId: member.id, breweryId, roles: ["pricing_manager"] };
+    const proposed = (await tool(bot.token, "propose_command", change)).body;
+    expect(proposed.status).toBe("awaiting_approval");
+    expect(await approve(proposed.proposalId, manager)).toMatchObject({ status: "committed" });
+    const next = await tool(bot.token, "propose_command", { ...change, input: { name: "Not approved", position: 78 } });
+    expect(next.body.status).toBe("awaiting_approval");
+    await runCommand("update_staff_role", { userId: member.id, roles: ["sales", "warehouse"] }, ctx);
+    expect(await approve(next.body.proposalId, { ...manager, roles: ["sales", "warehouse"] })).toMatchObject({ status: "failed" });
+    expect(await runCommand("list_price_groups", {}, ctx)).toEqual([expect.objectContaining({ name: "MCP pricing" })]);
+  });
+
   it("refuses a command the person's roles do not allow", async () => {
     const warehouse = await connectAgent((await makeStaff(breweryId, "warehouse")).email);
     expect((await tool(warehouse.token, "propose_command", { name: "proposal_probe", input: { note: "x" } })).body.code).toBe("permission_denied");

@@ -61,6 +61,33 @@ describe("Customers list", () => {
 });
 
 describe("Customer detail", () => {
+  it("lets Pricing Manager save only the sale channel without account or activity controls", () => {
+    const model = toCustomerViewProps({ ...customerRidgeline, portalUsers: [], openBalance: undefined });
+    const markup = html(createElement(CustomerView, {
+      model, canWrite: false, canPrice: true, deleteAction: null,
+      detail: { portalUsers: null, shipTos: [] },
+    }));
+    expect(markup).toContain(">Save sale channel</button>");
+    expect(markup).not.toContain(">Save customer</button>");
+    expect(markup).not.toContain('aria-label="Customer activity"');
+    expect(markup).not.toContain('aria-label="Portal users"');
+    expect(markup).not.toContain("Delete customer");
+    const name = markup.match(/<input[^>]*aria-label="Customer name"[^>]*>/)?.[0];
+    expect(name).toContain('disabled=""');
+    const channel = markup.match(/<button[^>]*aria-label="Sale channel"[^>]*>/)?.[0];
+    expect(channel).toBeDefined();
+    expect(channel).not.toContain('disabled=""');
+  });
+
+  it("lets Sales edit account details but disables sale-channel selection", () => {
+    const markup = html(createElement(CustomerView, {
+      model: toCustomerViewProps(customerRidgeline), canWrite: true, canPrice: false, deleteAction: null,
+    }));
+    expect(markup).toContain(">Save customer</button>");
+    expect(markup.match(/<input[^>]*aria-label="Customer name"[^>]*>/)?.[0]).not.toContain('disabled=""');
+    expect(markup.match(/<button[^>]*aria-label="Sale channel"[^>]*>/)?.[0]).toContain('disabled=""');
+  });
+
   it.each(["", "   ", "\t\n", "\u00a0\u2003"])("holds Save and marks an empty customer name %j", name => {
     const model = toCustomerViewProps(customerRidgeline);
     model.editValues.name = name;

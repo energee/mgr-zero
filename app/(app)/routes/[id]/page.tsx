@@ -68,7 +68,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               ...stop,
               detail: `${deliveryOutcomeLabel(s.outcome)} ${formatTime(s.delivered_at, brewery.timeZone)}`,
               outstanding: s.outstanding_qty,
-              returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.invoice_timing) : undefined,
+              returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.needs_credit) : undefined,
               emptiesHref: recordEmptiesHref(ctx, s.customer_id, `/routes/${route.id}`),
             };
           }

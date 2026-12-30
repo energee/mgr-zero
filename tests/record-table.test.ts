@@ -106,7 +106,15 @@ it("draws a default sort as that header's arrow and orders the rows by it on the
   const [name, added] = heads(out);
   expect(name).toContain('aria-sort="none"');
   expect(added).toContain('aria-sort="descending"');
+  expect(out).toContain("Sort this list: Added descending");
   expect(out.indexOf("New")).toBeLessThan(out.indexOf("Old"));
+});
+
+it("offers only available data columns in the phone sort control", () => {
+  const out = html([{ key: "a", cells: ["Alpha", null, "Edit"] }], ["Name", "Status", ""]);
+  const phoneSort = out.slice(out.indexOf("<summary"), out.indexOf("</details>"));
+  expect(phoneSort).toContain("Sort this list: Default order");
+  expect([...phoneSort.matchAll(/<button\b[^>]*>(.*?)<\/button>/g)].map(match => match[1])).toEqual(["Name"]);
 });
 
 it("gives a column with nothing to sort (empty or component cells) a plain header", () => {
@@ -153,8 +161,9 @@ it("#1232 keeps a lazy-wrapped badge-led date on one line, as the client draws i
 });
 
 it("draws plain headers when the table is not sortable", () => {
-  const out = heads(renderToStaticMarkup(createElement(RecordTable, { headers: ["Name", "Status"], align: ["l", "l"], rows: [{ key: "a", cells: ["Alpha", "ok"] }], sortable: false })));
-  for (const head of out) {
+  const out = renderToStaticMarkup(createElement(RecordTable, { headers: ["Name", "Status"], align: ["l", "l"], rows: [{ key: "a", heading: "Today", cells: ["Alpha", "ok"] }], sortable: false }));
+  expect(out).not.toContain("Sort this list");
+  for (const head of heads(out)) {
     expect(head).not.toContain("aria-sort");
     expect(head).not.toMatch(/<button\b/);
   }
