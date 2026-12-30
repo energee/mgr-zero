@@ -18,8 +18,10 @@ export default async function AcceptPage({ searchParams }: { searchParams: Promi
   if (await hasMasquerade()) redirect("/masquerade");
   const { audience: rawAudience, error, name } = await searchParams;
   const joining = inviteAudience(rawAudience);
-  if (!joining && await openedInvite()) return <EntrySurface>
-    <EntryView model={{ ...openInviteModel, error: error ? "MGR could not check the invitation. Try again in a few minutes." : undefined }} action={openInvite} />
+  const opened = joining ? null : await openedInvite();
+  if (opened) return <EntrySurface>
+    <EntryView model={{ ...openInviteModel, error: error ? "MGR could not check the invitation. Try again in a few minutes." : undefined }} action={openInvite}
+      hidden={<><input type="hidden" name="audience" value={opened.audience} /><input type="hidden" name="code" value={opened.digest} /></>} />
   </EntrySurface>;
   const db = await createServerClient();
   const { data } = await db.auth.getUser();

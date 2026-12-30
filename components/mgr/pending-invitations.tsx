@@ -1,4 +1,4 @@
-// components/mgr/pending-invitations.tsx — the line both shells draw above the page while an
+// components/mgr/pending-invitations.tsx — the line both shells and No brewery yet draw while an
 // invitation waits for the signed-in person, who may not sign in again before it expires (#2767).
 import { E } from "@/components/mgr/e";
 import { plural } from "@/lib/mgr/plural";

@@ -1,5 +1,5 @@
 // tests/pending-invitation-line.test.ts — someone already signed in is told about a waiting
-// invitation above every staff and portal page (#2767), and an operator using Switch user is not.
+// invitation on every staff and portal page and on No brewery yet (#2767), and an operator using Switch user is not.
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,10 +19,12 @@ vi.mock("@/lib/auth/request-context", () => ({
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", name: "Brewery", roles: ["admin"], timeZone: "America/New_York", gravityUnit: "plato", myGravityUnit: null }) }));
 vi.mock("@/lib/portal", () => ({ getActiveCustomer: async () => ({ breweryId: "brewery", breweryName: "Brewery", customerId: "customer", customerName: "Willow Room" }) }));
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
-vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined, switchCustomer: async () => undefined }));
+vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined, switchCustomer: async () => undefined, logout: async () => undefined }));
+vi.mock("@/app/(auth)/masquerade/actions", () => ({ endMasquerade: async () => undefined }));
 
 import AppLayout from "@/app/(app)/layout";
 import PortalLayout from "@/app/(portal)/layout";
+import NoMembershipPage from "@/app/(auth)/no-membership/page";
 import { PendingInvitations } from "@/components/mgr/pending-invitations";
 
 /** The line inside a shell's element tree, wherever the shell puts it. */
@@ -34,7 +36,7 @@ function findLine(node: unknown): ReactElement | undefined {
 
 beforeEach(() => { vi.clearAllMocks(); state.masquerade = undefined; });
 
-describe.each([["staff", AppLayout], ["portal", PortalLayout]] as const)("the %s shell", (_name, Layout) => {
+describe.each([["the staff shell", AppLayout], ["the portal shell", PortalLayout], ["No brewery yet", NoMembershipPage]] as const)("%s", (_name, Layout) => {
   const line = async () => {
     const found = findLine(await Layout({ children: null }));
     expect(found).toBeDefined();

@@ -60,7 +60,7 @@ export async function countPendingInvitations(db: SupabaseClient<Database>, user
   return pending.length;
 }
 
-/** The count behind the line above every staff and portal page. An operator using Switch user is never
+/** The count behind the line on every staff and portal page and on No brewery yet. An operator using Switch user is never
  *  offered another person's invitations. A failed read counts none, so it cannot break every page; that
  *  is safe because signing in still opens Invitations. */
 export async function shellInvitationCount() {

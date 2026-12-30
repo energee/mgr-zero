@@ -64,11 +64,13 @@ async function openLink(link: URL) {
   return html;
 }
 
-/** Open the link and press Accept invitation; answers where that goes. */
-async function press(link: URL) {
-  await openLink(link);
-  return destination(openInvite());
+/** Press Accept invitation on a drawn page; answers where that goes. */
+async function submit(html: string) {
+  const form = new FormData();
+  for (const [, name, value] of html.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)"/g)) form.set(name, value);
+  return destination(openInvite(form));
 }
+const press = async (link: URL) => submit(await openLink(link));
 
 const destination = (result: Promise<unknown>) => result.then(
   () => { throw new Error("expected a redirect"); },
@@ -137,7 +139,6 @@ describe("invitation email", () => {
       expect(renderToStaticMarkup(await acceptPage(audience))).toContain("Your name");
       // Back to the page the email opened, now that its code is used.
       expect(await page()).toContain("Your name");
-      expect(await destination(openInvite())).toBe("/accept");
       await join(audience);
       expect(await destination(page())).toBe(home);
       expect(await press(link)).toBe(`/accept?audience=${audience}`);
@@ -212,6 +213,21 @@ describe("invitation email", () => {
     expect(await destination(acceptPage("staff"))).toBe("/");
   });
 
+  it.each(["staff", "customer"] as const)("keeps the %s invitation's pages when the button is pressed after the cookie's hour", async audience => {
+    const [pat, sam] = [await invite(audience), await invite(audience)];
+    const lapsed = async (link: URL) => { const html = await openLink(link); browser.jar.delete("mgr-invite"); return submit(html); };
+    expect(await lapsed(sam.link)).toBe(`/invite-expired?audience=${audience}`);
+    // Pressing twice sends the second press without the cookie the first one used up.
+    const html = await openLink(pat.link);
+    expect(await submit(html)).toBe(`/accept?audience=${audience}`);
+    expect(await submit(html)).toBe(`/accept?audience=${audience}`);
+    await join(audience);
+    // Not Pat's home: Pat did not use this code.
+    expect(await lapsed(sam.link)).toBe(`/invite-expired?audience=${audience}`);
+    expect(await press(sam.link)).toBe(`/accept?audience=${audience}`);
+    expect(await signedInAs()).toBe(sam.userId);
+  });
+
   it("accepts the newest of two opened links, and says whose it is", async () => {
     const [first, second] = [await invite("staff"), await invite("customer")];
     await openLink(first.link);
@@ -226,7 +242,7 @@ describe("invitation email", () => {
 
   it("opens Invite expired without a link or a session", async () => {
     expect(await destination(page())).toBe("/invite-expired");
-    expect(await destination(openInvite())).toBe("/accept");
+    expect(await destination(openInvite(new FormData()))).toBe("/invite-expired");
   });
 
   it("clears the verified session for a wrong audience", async () => {
@@ -240,7 +256,9 @@ describe("invitation email", () => {
     const { link } = await invite("staff");
     const invented = new URL(link);
     invented.searchParams.set("token_hash", "0".repeat(link.searchParams.get("token_hash")!.length));
-    expect(await openLink(invented)).toBe(await openLink(link));
+    // The hidden digest only names the code that was opened.
+    const visible = (html: string) => html.replace(/name="code" value="[0-9a-f]{64}"/, "");
+    expect(visible(await openLink(invented))).toBe(visible(await openLink(link)));
     expect(await press(invented)).toBe("/invite-expired?audience=staff");
   });
 

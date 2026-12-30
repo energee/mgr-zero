@@ -12,7 +12,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
-import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination } from "@/lib/auth/invite";
+import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination, type InviteAudience } from "@/lib/auth/invite";
 import { forgetOpenedInvite, openedInvite, rememberUsedInvite, usedInviteHere } from "@/lib/auth/invite-cookie";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
@@ -168,15 +168,22 @@ function savedPath(portal: boolean, error: string) {
   return `/password?saved=1${portal ? "&portal=1" : ""}&error=${error}`;
 }
 
+/** Where an invitation whose code no longer works leads. The person who used it in this browser
+ *  goes back to Join, or home if they joined. */
+async function usedInvitePath(db: Awaited<ReturnType<typeof createServerClient>>, audience: InviteAudience | null, digest: string) {
+  const { data: { user } } = await db.auth.getUser();
+  return audience && user && await usedInviteHere(user.id, digest) ? `/accept?audience=${audience}` : inviteExpiredPath(audience);
+}
+
 /** Accept invitation on the page the email opens. Only this press spends the emailed code: opening
  *  the link must not, because Auth counts a spent code as the person's first sign-in. */
-export const openInvite = formAction(async () => {
+export const openInvite = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const invite = await openedInvite();
-  // Already used in this browser, or opened too long ago: the page finds out which.
-  if (!invite) redirect("/accept");
-  const { audience, tokenHash } = invite;
   const db = await createServerClient();
+  // The code was used by an earlier press, or opened too long ago. The page's form still names it.
+  if (!invite) redirect(await usedInvitePath(db, inviteAudience(form.get("audience")), String(form.get("code") ?? "")));
+  const { audience, tokenHash, digest } = invite;
   const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
   // Auth is unreachable, failing or busy: the code may still be good, so keep it for another press.
   if (error && (!error.status || error.status >= 500 || error.status === 429)) {
@@ -184,13 +191,9 @@ export const openInvite = formAction(async () => {
     redirect("/accept?error=1");
   }
   await forgetOpenedInvite();
-  if (error) {
-    // The code works once. The person who used it here goes back to Join, or home if they joined.
-    const { data: { user } } = await db.auth.getUser();
-    redirect(user && await usedInviteHere(user.id, tokenHash) ? `/accept?audience=${audience}` : inviteExpiredPath(audience));
-  }
+  if (error) redirect(await usedInvitePath(db, audience, digest));
   if (data.user?.user_metadata?.mgr_invite_kind === audience) {
-    await rememberUsedInvite(data.user.id, tokenHash);
+    await rememberUsedInvite(data.user.id, digest);
     redirect(`/accept?audience=${audience}`);
   }
   const { error: signOutError } = await db.auth.signOut();

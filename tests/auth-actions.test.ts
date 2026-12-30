@@ -309,7 +309,7 @@ describe("accepting an emailed invitation (#2697)", () => {
   beforeEach(() => vi.clearAllMocks());
   const press = async (audience: string) => {
     cookieStore.get.mockImplementation(((name: string) => name === "mgr-invite" ? { value: `${audience}:synthetic` } : undefined) as typeof cookieStore.get);
-    try { return await openInvite(); } finally { cookieStore.get.mockImplementation(() => undefined); }
+    try { return await openInvite(new FormData()); } finally { cookieStore.get.mockImplementation(() => undefined); }
   };
 
   it("ends a wrong-audience session locally when Auth cannot revoke it", async () => {
