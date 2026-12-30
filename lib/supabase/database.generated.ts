@@ -6121,6 +6121,9 @@ isOneToOne: false
               "brewery_id": string,"id": string,"name": string,"sale_channel_id": string
             }[]
                            },
+"portal_discard_draft":
+{ Args: { "p_brewery": string,"p_customer": string,"p_order": string,"p_request_id": string }; Returns: Json
+                           },
 "portal_invoice_rows":
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"no_payment_due": boolean,"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"settled_without_payment": boolean,"shipment_id": string,"written_off_at": string
