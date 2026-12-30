@@ -89,7 +89,7 @@ describe("remaining named disabled-action reasons (#1122)", () => {
 
   it("explains integration setup, rather than suggesting missing form input", () => {
     const connect = renderToStaticMarkup(createElement(QboConnectionView, { configured: false }));
-    describedButton(connect, "Connect QuickBooks", /QuickBooks.*not|isn’t turned on/i);
+    describedButton(connect, "Connect QuickBooks", /QuickBooks.*Ask MGR support/i);
     expect(connect).not.toContain("Still needed:");
     const sync = renderToStaticMarkup(createElement(QboSyncView, { disabled: true }));
     describedButton(sync, "Sync QuickBooks", /connect.*QuickBooks.*sync/i);
