@@ -19,7 +19,7 @@ vi.mock("react", async importOriginal => ({
 vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => h.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: h.actorId, breweryId: "brewery" }) }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: h.run, setError: h.setError }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, succeeded: null, run: h.run, setError: h.setError }) }));
 
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";
 import type { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
@@ -27,9 +27,9 @@ import { editDraftOrder as saved } from "./fixtures/edit-draft-order";
 
 const key = "mgr:edit-draft:actor:brewery:order";
 type View = Required<Parameters<typeof EditDraftOrderView>[0]> & { notice: ReactElement<{ onStartOver?: () => void }> | null };
-function draw(model = saved, orderId = "order") {
+function draw(model = saved, orderId = "order", expectedLines: Record<string, number> = { line: 3 }) {
   h.next = 0;
-  const view = (EditDraftForm({ orderId, model }) as ReactElement<View>).props;
+  const view = (EditDraftForm({ orderId, expectedLines, model }) as ReactElement<View>).props;
   return { ...view, said: view.notice ? renderToStaticMarkup(view.notice) : "", change: (patch: object) => view.onChange({ ...view.fields, ...patch }) };
 }
 /** Load the page afresh, as a reload or Back does. */
@@ -124,4 +124,12 @@ it("restores nothing over a copy of the page that is not checked yet, and leaves
   expect(view.fields).toEqual(opened);
   expect(view.said).toBe("");
   expect([...tab.keys()]).toEqual([key]);
+});
+
+// Every save gives the lines new ids, so naming the newer ones would carry older changes past the server's check.
+it("saves against the lines it was opened on, even after a refresh with the form open", () => {
+  enter();
+  const refreshed = draw(saved, "order", { newer: 3 });
+  refreshed.onSave({ poNumber: "PO-43" } as never);
+  expect(h.run.mock.lastCall![1]).toMatchObject({ expectedLines: { line: 3 } });
 });

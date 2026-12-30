@@ -33,6 +33,7 @@ export type DraftOrderChanges = {
   shipToId?: string;
   requestedShipDate: string | null;
   poNumber: string;
+  /** Sent only when changed here: the order page's own Pickup switch may have saved it since. */
   pickup?: boolean;
   lines: { skuId: string; qty: number }[];
 };
@@ -73,7 +74,7 @@ export function EditDraftOrderView({ model, fields, onChange, notice, onSave, bu
   return <form className="contents" onSubmit={event => {
     event.preventDefault();
     if (reason || busy) return;
-    onSave?.({ shipToId: model.kind === "wholesale" ? shipToId : undefined, requestedShipDate: requestedShipDate || null, poNumber, pickup: model.kind === "wholesale" ? pickup : undefined, lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
+    onSave?.({ shipToId: model.kind === "wholesale" ? shipToId : undefined, requestedShipDate: requestedShipDate || null, poNumber, pickup: pickup === model.pickup ? undefined : pickup, lines: lines.map(line => ({ skuId: line.skuId, qty: Number(line.qty) })) });
   }}>
     {E.back("Order", "Edit draft", undefined, model.backHref)}
     {notice}

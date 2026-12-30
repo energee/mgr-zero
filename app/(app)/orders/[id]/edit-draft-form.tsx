@@ -15,7 +15,12 @@ const CHANGED = "This draft changed since you edited it, so your unsaved changes
 const NOT_RESTORED = "The changes you had not saved could not be restored. Enter them again.";
 const NOT_KEPT = "Your changes could not be kept in this tab. They are lost if you leave the page before saving.";
 
-export function EditDraftForm({ orderId, model }: { orderId: string; model: EditDraftOrderModel }) {
+export function EditDraftForm({ orderId, expectedLines, model }: {
+  orderId: string;
+  /** Line id to quantity as this page read them. Every draft save gives the lines new ids, so an older page's save is refused. */
+  expectedLines: Record<string, number>;
+  model: EditDraftOrderModel;
+}) {
   const router = useRouter();
   const action = useCommandAction();
   const key = editDraftKey(useCommandContext(), orderId);
@@ -24,6 +29,8 @@ export function EditDraftForm({ orderId, model }: { orderId: string; model: Edit
   const [saved] = useState((): EditDraftFields => ({
     shipToId: model.shipToId, requestedShipDate: model.requestedShipDate, poNumber: model.poNumber, pickup: model.pickup, lines: model.lines,
   }));
+  // Fixed too, so that a refresh cannot send older changes under the newer lines' ids.
+  const [openedLines] = useState(expectedLines);
   const [fields, setFields] = useState(saved);
   const [notice, setNotice] = useState<string | null>(null);
   // The server drew this page without the tab's storage, so the kept changes come in after it loads.
@@ -58,9 +65,10 @@ export function EditDraftForm({ orderId, model }: { orderId: string; model: Edit
     setNotice(null);
     action.setError(null);
   }
-  return <EditDraftOrderView model={model} busy={action.busy} error={action.error}
+  // `busy` clears before the order page opens. Until then the lines here are the replaced ones, so a second save would be refused.
+  return <EditDraftOrderView model={model} busy={action.busy || action.succeeded !== null} error={action.error}
     fields={fields} onChange={change} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>}
-    onSave={changes => { void action.run("update_draft_order", { orderId, ...changes }, () => {
+    onSave={changes => { void action.run("update_draft_order", { orderId, expectedLines: openedLines, ...changes }, () => {
       sessionStorage.removeItem(key);
       router.push(`/orders/${orderId}`);
     }, { target: orderId }); }} />;
