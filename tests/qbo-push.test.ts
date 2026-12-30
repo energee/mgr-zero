@@ -1300,7 +1300,7 @@ describe("QuickBooks durable outbound push", () => {
   it("still refuses a credit line that would add money", async () => {
     const credit = await pushFixture("credit_memo");
     await admin.from("invoice_lines").insert({ brewery_id: credit.brewery.id, invoice_id: credit.invoice.id, kind: "sku",
-      sku_id: credit.catalog.skuId, qty: 1, unit_price_cents: 0, description: "Not a credit" }).throwOnError();
+      sku_id: credit.catalog.skuId, qty: 1, unit_price_cents: 500, description: "Not a credit" }).throwOnError();
     const fetch = vi.fn<typeof globalThis.fetch>();
     await expect(pushInvoiceToQbo(credit.ctx, credit.invoice.id, crypto.randomUUID(), new QboOAuthClient(config, fetch)))
       .rejects.toThrow("QuickBooks does not support this invoice line shape");

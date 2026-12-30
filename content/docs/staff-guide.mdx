@@ -2624,7 +2624,7 @@ MGR checks the company with QuickBooks before it saves a connection. If that che
 
 Portal review calculates QuickBooks sales tax only with permission to estimate tax, the shipping-source address, and mappings for the customer, Beer Sales and any applicable deposit and fee items. If any of these or QuickBooks is unavailable, buyers see **Tax pending** and can still order; the later invoice remains authoritative. If MGR cannot read its own tax credentials, the review fails instead. Retry the saved review request after service recovers.
 
-An invoice with a one-way keg fee line is refused with "map the one-way keg fee item" until that item is set. Credit memos use positive credited quantities and amounts, including refunds through the deposit item and fee credits through the fee item.
+An invoice with a one-way keg fee line is refused with "map the one-way keg fee item" until that item is set. Credit memos use positive credited quantities and amounts, or $0.00 for a free line, including refunds through the deposit item and fee credits through the fee item.
 
 If you connected the wrong company and then return to the right one, map its customers and items again, then push each document that was already there. MGR links it to the existing copy instead of sending a second one. See [Invoices and credit memos](#invoices).
 
