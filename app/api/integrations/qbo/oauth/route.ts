@@ -21,8 +21,12 @@ export async function GET(request: Request) {
     const actorId = data?.claims.sub;
     const picked = (await cookies()).get("brewery")?.value;
     const activeBrewery = await getActiveBrewery();
-    if (typeof actorId !== "string" || !activeBrewery.roles.includes("admin")
-      || (picked && picked !== activeBrewery.id)) throw new Error("oauth state invalid");
+    if (picked && picked !== activeBrewery.id) {
+      // The cookie lasts 400 days and names a brewery this person is not in: clear it, so the next attempt works.
+      (await cookies()).delete("brewery");
+      throw new Error("oauth state invalid");
+    }
+    if (typeof actorId !== "string" || !activeBrewery.roles.includes("admin")) throw new Error("oauth state invalid");
     // QuickBooks can deliver a second callback for one consent. Its claim
     // fails because the first one claimed the state; if the first is still
     // exchanging or already completed, the replay is not a failure (#1034).
