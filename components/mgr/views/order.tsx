@@ -156,7 +156,7 @@ export function OrderView({
           </div>
           <FactsGrid facts={model.facts} />
           {pickup ? (
-            <div className="mt-4">
+            <div className="mt-4 print:hidden">
               <PickupSwitch on={pickup.value} onChange={pickup.onChange} disabled={pickup.busy} />
               <CommandFormMessage error={pickup.error} />
             </div>

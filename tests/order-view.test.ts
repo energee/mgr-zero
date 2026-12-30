@@ -710,6 +710,12 @@ describe("printed order (#2874)", () => {
     expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*"><h2 id="order-details"[^>]*>Order details<\/h2><button[^>]*>Edit</);
   });
 
+  // Paper cannot show the switch as off, so a delivery order would say Pickup. Ship-to says it when it is one.
+  it.each([true, false])("leaves the Pickup switch (%s) off paper", value => {
+    const drawn = renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps(orderConfirmedWholesale), pickup: { value, busy: false, error: null, onChange: () => {} } }));
+    expect(drawn).toMatch(/<div class="mt-4 print:hidden"><fieldset>(?:(?!<\/fieldset>)[\s\S])*Pickup/);
+  });
+
   it("keeps the open Ask MGR panel's own header off paper, as before", () => {
     expect(renderToStaticMarkup(createElement(ComposerConversationView, { messages: [] }))).toMatch(/<header class="[^"]*print:hidden/);
   });
