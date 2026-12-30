@@ -9,7 +9,7 @@ never pushes the PO: a QuickBooks Purchase Order does not touch the books.
 | Question | Decision | Not chosen |
 | --- | --- | --- |
 | Vendor mapping | Exact QuickBooks vendor ID, typed by Admin and tied to the connected company. MGR never matches by name. | A picker of QuickBooks vendors. |
-| Cost | The receipt movement's unit cost × its base quantity, rounded to the cent per line. A counted line with no cost blocks the Bill. | A vendor-invoice amount typed at receipt. |
+| Cost | The receipt's frozen purchase-unit price × counted purchase quantity, rounded once to the cent per line. A historical receipt without a frozen purchase price keeps its movement valuation. A counted line with no recorded cost blocks the Bill. | The PO's ordered quantity or a later material price. |
 | Account | One purchase account for all materials, as account-based expense lines. | One account per material category: add it only when asked. One QuickBooks item per material: it doubles inventory if QuickBooks also tracks quantity. |
 | Granularity | One Bill per receipt, counting its corrections as the same receipt. | One Bill per vendor invoice across receipts: MGR has no vendor-invoice record. |
 | Corrections | Correcting a receipt after its Bill posted does not touch the Bill. The receipt says **Bill posted, adjust in QuickBooks**. | A VendorCredit, or editing the posted Bill, which QuickBooks may already show as paid or edited. |
@@ -21,6 +21,8 @@ never pushes the PO: a QuickBooks Purchase Order does not touch the books.
 - `private.qbo_receipt_bills` freezes the exact body, company and request ID
   before the POST. A retry looks for the original Bill first, then resends the
   same bytes and request ID.
+  New attempts use purchase units to avoid losing a half cent when the base-unit
+  cost is a repeating decimal. Existing pending and posted Bills keep their frozen amounts.
 - Only a definite QuickBooks rejection allows a corrected attempt with a new
   snapshot. A rejected Bill never posted, so its corrected attempt goes to the
   currently connected company. A pending one stays with its original company.

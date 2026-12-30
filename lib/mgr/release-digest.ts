@@ -28,7 +28,7 @@ function beers(rows: DigestRow[]) {
       if (!row.suggested_qty) return [];
       const qty = room == null || !row.bbl_per_unit ? row.suggested_qty : Math.min(row.suggested_qty, Math.floor(room / row.bbl_per_unit + 1e-9));
       if (room != null && row.bbl_per_unit) room -= qty * row.bbl_per_unit;
-      return qty > 0 ? [`${qty} ${row.package}`] : [];
+      return qty > 0 ? [`${qty} × ${row.package}`] : [];
     });
     return {
       brand: first.brand, shipsFrom: first.ships_from,

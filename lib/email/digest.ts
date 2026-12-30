@@ -13,7 +13,7 @@ import { buildReleaseDigests, type DigestRow } from "@/lib/mgr/release-digest";
 
 const num = (value: unknown) => (value == null ? null : Number(value));
 
-/** Builds today's digests and queues them; `portalUrl` is the site's origin, for the link. Logs a fixed stage, never the error: it may hold addresses. */
+/** Builds today's digests and queues them; `portalUrl` is the site's origin, for the link. Logs a fixed stage and the error's code, never its message: that may hold addresses. */
 export async function queueReleaseDigests(db: SupabaseClient<Database>, portalUrl: string) {
   let stage = "read";
   try {
@@ -38,7 +38,7 @@ export async function queueReleaseDigests(db: SupabaseClient<Database>, portalUr
     }
     return { digests: digests.length, queued };
   } catch (error) {
-    console.error("Release digest failure", { stage });
+    console.error("Release digest failure", { stage, code: (error as { code?: string }).code });
     throw error;
   }
 }
