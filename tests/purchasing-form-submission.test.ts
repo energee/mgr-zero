@@ -9,12 +9,14 @@ import { ReceiptView } from "@/components/mgr/views/receipt";
 import { CommandForm, CommandFormFooter } from "@/components/mgr/command-form";
 import type { NewPoControls } from "@/components/mgr/views/new-po";
 import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
-import { beginRecovery, discardRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
+import { beginRecovery, discardRecovery, finishRecovery, readRecoveries, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
   states: [] as unknown[], effects: [] as (() => void)[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
+  /** The address's query, which Planning's Order link fills in. */
+  search: "",
 }));
 vi.mock("react", async original => ({
   ...await original<typeof React>(),
@@ -30,7 +32,7 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(harness.search) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
@@ -53,7 +55,7 @@ function draftForm(input: Parameters<typeof NewPoForm>[0] = props) {
   return { form, view, controls };
 }
 beforeEach(() => {
-  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null; harness.succeeded = null;
+  harness.states = []; harness.cursor = 0; harness.busy = false; harness.error = null; harness.pending = null; harness.succeeded = null; harness.search = "";
   harness.context = { actorId: "actor", breweryId: "brewery" };
   const storage = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -67,51 +69,55 @@ beforeEach(() => {
 
 describe("New PO opened from a late shortage on Planning (#2519)", () => {
   const blank = { ...props, draft: undefined };
-  const model = (start: Parameters<typeof NewPoForm>[0]["start"]) => draftForm({ ...blank, start }).view.props.model;
+  const shortage = "vendor=vendor&material=tracked&qty=12";
+  const filledIn = { vendor: "vendor", expected: "2027-01-04", lines: [{ materialId: "tracked", qty: "12", cost: "28.50" }] };
+  const empty = { vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] };
+  const kept = "mgr:new-po:actor:brewery";
+  const remount = () => { harness.states = []; };
+  beforeEach(() => { harness.search = shortage; });
 
   it("fills in the vendor, its lead time and contract price, the material and the quantity", () => {
-    expect(model({ vendor: "vendor", material: "tracked", qty: "12" })).toMatchObject({
-      vendor: "vendor", expected: "2027-01-04", lines: [{ materialId: "tracked", qty: "12", cost: "28.50" }],
-    });
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
   });
 
   it("leaves blank a vendor or material the brewery no longer offers, and starts empty without a link", () => {
-    expect(model({ vendor: "gone", material: "gone", qty: "12" })).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "12", cost: "" }] });
-    harness.states = [];
-    expect(model(undefined)).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "", cost: "" }] });
+    harness.search = "vendor=gone&material=gone&qty=12";
+    expect(draftForm(blank).view.props.model).toMatchObject({ vendor: "", expected: "", lines: [{ materialId: "", qty: "12", cost: "" }] });
+    remount();
+    harness.search = "";
+    expect(draftForm(blank).view.props.model).toMatchObject(empty);
   });
 
-  const shortage = { ...blank, start: { vendor: "vendor", material: "tracked", qty: "12" } };
-  const filledIn = { vendor: "vendor", expected: "2027-01-04", lines: [{ materialId: "tracked", qty: "12", cost: "28.50" }] };
-  const kept = "mgr:new-po:actor:brewery";
-  const remount = () => { harness.states = []; };
-
   it("shows a PO typed earlier first, says how to get the shortage, and fills it in on Start over", () => {
+    harness.search = "";
     draftForm(blank).controls.material(0, "untracked");
     draftForm(blank).controls.quantity(0, "3");
     remount();
     expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("shortage");
     // A material no longer offered cannot be filled in, so Start over does not promise it.
-    expect(renderToStaticMarkup(draftForm({ ...shortage, start: { ...shortage.start, material: "gone" } }).view)).not.toContain("shortage");
-    const restored = draftForm(shortage);
+    harness.search = "vendor=vendor&material=gone&qty=12";
+    expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("shortage");
+    harness.search = shortage;
+    const restored = draftForm(blank);
     expect(restored.view.props.model).toMatchObject({ vendor: "", lines: [{ materialId: "untracked", qty: "3" }] });
     expect(renderToStaticMarkup(restored.view)).toContain("Restored the purchase order you had not saved. Start over to fill in the Malt shortage instead.");
     restored.view.props.messages.props.children[0].props.onStartOver();
-    expect(draftForm(shortage).view.props.model).toMatchObject(filledIn);
-    expect(renderToStaticMarkup(draftForm(shortage).view)).not.toContain("Restored");
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
+    expect(renderToStaticMarkup(draftForm(blank).view)).not.toContain("Restored");
     expect(sessionStorage.getItem(kept)).toBeNull();
   });
 
   it("is kept in the tab only once it is edited", () => {
-    expect(draftForm(shortage).view.props.model).toMatchObject(filledIn);
+    expect(draftForm(blank).view.props.model).toMatchObject(filledIn);
     expect(sessionStorage.getItem(kept)).toBeNull();
-    draftForm(shortage).controls.quantity(0, "13");
+    draftForm(blank).controls.quantity(0, "13");
     remount();
+    harness.search = "";
     expect(draftForm(blank).view.props.model.lines[0].qty).toBe("13");
   });
 
   it.each([false, true])("follows the next vendor's price, or keeps one that was typed (%s)", typed => {
-    const input = { ...shortage, vendors: [...props.vendors, { ...props.vendors[0], id: "next" }],
+    const input = { ...blank, vendors: [...props.vendors, { ...props.vendors[0], id: "next" }],
       contracts: [...props.contracts, { ...props.contracts[0], id: "next-contract", vendor_id: "next", unit_cost_cents: 3000 }] };
     if (typed) draftForm(input).controls.cost(0, "19.41");
     draftForm(input).controls.vendor("next");
@@ -122,32 +128,78 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
     expect(draftForm(changed).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "31.00");
   });
 
-  it("leaves the address while its save is unanswered, so the reload after Retry saved request does not offer to order it again", async () => {
-    const replaceState = vi.fn();
-    vi.stubGlobal("window", { history: { replaceState } });
-    const open = () => {
+  describe("once a purchase order from it exists or may exist", () => {
+    const show = () => {
       harness.effects = [];
-      const { form } = draftForm(shortage);
+      const { view } = draftForm(blank);
       harness.effects.forEach(effect => effect());
-      return form;
+      return view;
     };
-    open();
-    harness.run.mockResolvedValue(false);
-    await draftForm(shortage).controls.saveAndSend();
-    open();
-    // Untouched, and after a refusal, a reload still shows the shortage.
-    expect(replaceState).not.toHaveBeenCalled();
-    harness.run.mockImplementation(async (name, payload) => {
-      beginRecovery(sessionStorage, harness.context, "/purchase-orders/new", name, payload);
-      return false;
+    /** A reload or Back: the form starts again at the address it left behind. */
+    const reopen = () => { remount(); return show(); };
+    type Answer = "answered" | "refused" | "unanswered";
+    /** Each command's answer. An unanswered one stays in Unresolved requests, as useCommandAction leaves it. */
+    const answer = (answers: Record<string, Answer>) => harness.run.mockImplementation(async (name: string, payload: unknown, success?: (data: unknown) => void) => {
+      if (answers[name] === "unanswered") beginRecovery(sessionStorage, harness.context, "/purchase-orders/new", name, payload);
+      if (answers[name] !== "answered") return false;
+      success?.({ id: "saved-id" });
+      return true;
     });
-    await draftForm(shortage).controls.saveAndSend();
-    open();
-    expect(replaceState).toHaveBeenCalledWith(null, "", "/purchase-orders/new");
-    replaceState.mockClear();
-    remount();
-    expect(renderToStaticMarkup(open())).toContain("may be saved already");
-    expect(replaceState).toHaveBeenCalledWith(null, "", "/purchase-orders/new");
+    const resolveRequests = () => readRecoveries(sessionStorage, harness.context).forEach(request => finishRecovery(sessionStorage, request));
+    beforeEach(() => {
+      vi.stubGlobal("window", { dispatchEvent() {}, history: { replaceState: (_state: unknown, _title: string, url: string) => {
+        expect(url).toBe("/purchase-orders/new");
+        harness.search = "";
+      } } });
+    });
+
+    it("stays in the address while it is untouched and after a refused save, because nothing was ordered", async () => {
+      show();
+      expect(reopen().props.model).toMatchObject(filledIn);
+      answer({ create_purchase_order: "refused" });
+      await show().props.controls.saveAndSend();
+      show();
+      expect(harness.search).toBe(shortage);
+      expect(reopen().props.model).toMatchObject(filledIn);
+    });
+
+    it("is not offered again after an unanswered save is resolved", async () => {
+      answer({ create_purchase_order: "unanswered" });
+      await show().props.controls.saveAndSend();
+      expect(renderToStaticMarkup(show())).toContain("may be saved already");
+      harness.search = shortage; // Opened from Planning again before the request is resolved.
+      expect(renderToStaticMarkup(reopen())).toContain("may be saved already");
+      resolveRequests();
+      expect(reopen().props.model).toMatchObject(empty);
+    });
+
+    it("leaves an empty form when an unanswered save is resolved without leaving the page", async () => {
+      answer({ create_purchase_order: "unanswered" });
+      await show().props.controls.saveAndSend();
+      expect(show().props.locked).toBe(true);
+      resolveRequests();
+      expect(show().props).toMatchObject({ locked: false, model: empty });
+    });
+
+    it.each(["unanswered", "refused"] as const)("is not offered again after Mark sent is %s, and the saved draft stays on screen until then", async sent => {
+      answer({ create_purchase_order: "answered", send_purchase_order: sent });
+      await show().props.controls.saveAndSend();
+      expect(show().props).toMatchObject({ locked: true, model: filledIn, reason: "The draft is saved. Open it to mark it sent." });
+      resolveRequests();
+      expect(show().props).toMatchObject({ locked: true, model: filledIn });
+      expect(reopen().props.model).toMatchObject(empty);
+    });
+
+    it("is out of the address before a save leaves the page, so Back does not offer it again", async () => {
+      answer({ create_purchase_order: "answered" });
+      let left: string | undefined;
+      harness.push.mockImplementation(() => { left = harness.search; });
+      show();
+      await draftForm(blank).form.props.onSubmit({ preventDefault() {} });
+      expect(harness.push).toHaveBeenCalledWith("/purchase-orders");
+      expect(left).toBe("");
+      expect(reopen().props.model).toMatchObject(empty);
+    });
   });
 });
 

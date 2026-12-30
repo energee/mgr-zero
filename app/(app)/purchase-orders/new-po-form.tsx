@@ -16,14 +16,16 @@
 // and a note under Expected says so until the date is changed (leadTimeNote).
 // `today` is breweryDate(timeZone): a past Expected date warns, and it decides
 // which contracts are in force.
-// Planning's Order link opens New PO with `start` filled in (#2519); entries kept
-// in the tab come first, and Start over then fills in `start`.
+// Planning's Order link names a shortage in the address, and New PO opens with it
+// filled in (#2519). Entries kept in the tab come first; Start over then fills it in.
+// The shortage leaves the address once a purchase order from this form exists or
+// may exist (forgetShortage), so a reload or Back does not offer to order it again.
 // New PO keeps tab-local entries with price provenance and a sent-input marker.
 // Recovery retires entries once that exact request is resolved or discarded;
 // a known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams, type ReadonlyURLSearchParams } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { useCommandContext } from "@/lib/brewery-provider";
@@ -47,24 +49,28 @@ const UNANSWERED = "This purchase order was sent, but no answer came back, so it
 /** A saved draft Edit PO opens on; `title` is its heading. */
 type PoFormDraft = { id: string; title: string; vendorId: string; expectedOn: string; lines: PoFormLine[] };
 
-/** A new PO's first vendor, material and quantity. */
-type PoFormStart = { vendor?: string; material?: string; qty?: string };
-
-/** What New PO shows before anything is typed: `start` with the vendor's lead time and price, or an empty form.
- *  A vendor or material no longer offered is left blank. */
-function untouchedEntries(start: PoFormStart | undefined, vendors: Vendor[], materials: PoMaterial[], contracts: PoContract[], today: string): PoDraft {
-  const vendor = vendors.find(vendor => vendor.id === start?.vendor);
-  const material = materials.find(material => material.id === start?.material);
+/** What New PO shows before anything is typed: the shortage in the address with the vendor's lead time and price, or an
+ *  empty form. A vendor or material no longer offered is left blank. */
+function untouchedEntries(address: ReadonlyURLSearchParams, vendors: Vendor[], materials: PoMaterial[], contracts: PoContract[], today: string): PoDraft {
+  const vendor = vendors.find(vendor => vendor.id === address.get("vendor"));
+  const material = materials.find(material => material.id === address.get("material"));
   const vendorId = vendor?.id ?? "";
   const materialId = material?.id ?? "";
   return {
     vendorId, expectedOn: expectedFromLeadTime(today, vendor?.lead_time_days ?? null),
-    lines: [{ ...EMPTY, materialId, qty: start?.qty ?? "", cost: prefillCost(onlyActiveContract(contracts, vendorId, materialId, today)?.unit_cost_cents, material) }],
+    lines: [{ ...EMPTY, materialId, qty: address.get("qty") ?? "", cost: prefillCost(onlyActiveContract(contracts, vendorId, materialId, today)?.unit_cost_cents, material) }],
   };
 }
 
-export function NewPoForm({ vendors, contracts, materials, today, draft, start, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: PoMaterial[]; today: string; draft?: PoFormDraft; start?: PoFormStart; labelPrices?: LabelPrices }) {
+/** Takes the shortage out of the address, which useSearchParams follows, so New PO no longer starts with it.
+ *  Call it before the router leaves the page: the entry Back returns to is the current one. */
+function forgetShortage(address: ReadonlyURLSearchParams) {
+  if (address.has("material")) window.history.replaceState(null, "", "/purchase-orders/new");
+}
+
+export function NewPoForm({ vendors, contracts, materials, today, draft, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: PoMaterial[]; today: string; draft?: PoFormDraft; labelPrices?: LabelPrices }) {
   const router = useRouter();
+  const address = useSearchParams();
   const context = useCommandContext();
   const key = poDraftKey(context);
   const [edited, setEdited] = useState<KeptPoDraft | null>(null);
@@ -76,7 +82,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, start, 
     catch { return ""; } // Invalid saved text produces the restore warning below.
   }, () => null);
   const untouched = useMemo<KeptPoDraft>(() => draft ? { vendorId: draft.vendorId, expectedOn: draft.expectedOn, lines: draft.lines }
-    : untouchedEntries(start, vendors, materials, contracts, today), [draft, start, vendors, materials, contracts, today]);
+    : untouchedEntries(address, vendors, materials, contracts, today), [draft, address, vendors, materials, contracts, today]);
   const opening = useMemo(() => {
     try {
       const kept = draft ? null : readPoDraft(saved, vendors, materials, contracts, today);
@@ -130,11 +136,9 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, start, 
   const action = useCommandAction();
   // A successful save stays off until navigation replaces the form.
   const saving = action.busy || action.succeeded !== null;
-  // Retry saved request reloads the page. With the shortage still in the address, an order just saved would be offered again.
+  // An unanswered save may have made the order, also when New PO is opened again before the request is resolved.
   const unanswered = entries.sent !== undefined && !saving;
-  useEffect(() => {
-    if (start && unanswered) window.history.replaceState(null, "", "/purchase-orders/new");
-  }, [start, unanswered]);
+  useEffect(() => { if (unanswered) forgetShortage(address); }, [address, unanswered]);
   const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
@@ -185,11 +189,15 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, start, 
       setUnsentId(poId);
       try { clearKept(); }
       catch { setNotice("The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."); }
+      forgetShortage(address);
       if (!andSend) router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders");
     }, { refresh: !andSend });
     if (!succeeded) {
       try {
-        if (!readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent)) keep(entries);
+        const unresolved = readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent);
+        if (!unresolved) keep(entries);
+        // The copy New PO keeps in the tab shows the entries until the request is resolved. Edit PO keeps no copy.
+        else if (!draft) setEdited(null);
       } catch { setNotice(UNANSWERED); }
       return;
     }
