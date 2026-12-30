@@ -54,5 +54,6 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);
   const available = await getOrderShipSources(id);
-  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canReturn={canReturn} />;
+  // The order page offers Cancel on a customer's order to whoever may sell (order-detail.tsx).
+  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} canCancel={canRun(ctx, "confirm_order")} canReturn={canReturn} />;
 }

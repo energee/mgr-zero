@@ -48,7 +48,7 @@ const ID_KINDS_BY_COMMAND: Record<string, Record<string, string[]>> = {
   readingId: { void_fermentation_reading: ["fermentation_reading", "voided_reading"] },
   recordId: { correct_packaging_material_record: ["packaging_material_record"], correct_brew_record: ["brew_record"] },
   connectionId: { disconnect_qbo: ["qbo_connection"], disconnect_square: ["pos_connection"] },
-  deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"] },
+  deliveryId: { confirm_delivery: ["delivery"], leave_delivery_for_later: ["delivery"], check_in_refused_return: ["delivery"], correct_refused_delivery: ["delivery"] },
   previousCorrectionId: { correct_packaging_run_outputs: ["packaging_output_correction"] },
   userId: { revoke_customer_user: ["customer_user"] },
   inviteId: { accept_account_invitation: ["my_invitation"] },
@@ -114,6 +114,10 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
     return new Map();
   }
 }
+
+/** Inputs that say what the agent last read, so the save is refused if the record has changed since. They change
+ * nothing, so they get no row on the card. */
+const OUTDATED_CHECKS = new Set(["expected", "expectedLines", "expectedVersion"]);
 
 /** The optional fields each edit clears when its input leaves them out, because its handler or
  * SQL replaces the column. A field a command keeps when left out is not listed. Remove an entry when its
@@ -322,8 +326,7 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
   // `id` stays null for a null id: that means "no record", not an unrecognised one.
-  // expectedLines is adjust_order_lines' own check that no line changed since the agent read them, keyed by line id.
-  const leaves = leafFields(definition.input).filter(leaf => leaf.name !== "expectedLines");
+  const leaves = leafFields(definition.input).filter(leaf => !OUTDATED_CHECKS.has(leaf.path[0]));
   const found = new Map(leaves.flatMap(field =>
     valuesAt(input, field.path).map(({ at, value }) => [at, {
       at, value, field, id: isIdField(field.name) && typeof value === "string" ? value : null,

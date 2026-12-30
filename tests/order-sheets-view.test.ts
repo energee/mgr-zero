@@ -258,7 +258,7 @@ describe("Ship view", () => {
     expect(model.title).toBe("Ship");
     expect(model.fulfillmentSource).toBe("Warehouse");
     expect(model.lines[1]).toMatchObject({ qty: 9, tone: "w", detail: "ordered 10 · picked 10" });
-    expect(model.shortNote).toMatch(/Shipping 9 of 10 Pils/);
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 1 Pils · 16 oz case.");
     expect(model.tape).toEqual([
       ["−4 Hazy IPA · ½ bbl keg · removed for sale · ships to PA", "2.00 bbl"],
       ["−9 Pils · 16 oz case · removed for sale · ships to PA", "0.87 bbl"],
@@ -271,10 +271,22 @@ describe("Ship view", () => {
     const lines = orderShipOnDelivery.lines.map(line => line.id === "l-pils" ? { ...line, qty_picked: 8, qty_shipped: 8 } : line);
     const model = toShipViewProps({ ...orderShipOnDelivery, lines });
     expect(model.lines.map(line => [line.detail, line.tone])).toEqual([["ordered 4 · picked 4", "ok"], ["ordered 10 · picked 8", "w"]]);
-    expect(model.shortNote).toMatch(/Shipping 8 of 10 Pils: the remaining 2 is cancelled/);
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 2 Pils · 16 oz case.");
     // The whole pick ships, so nothing is staged to put back.
     expect(model.tape.map(row => row[0]).join()).not.toMatch(/restock/);
     expect(html(createElement(ShipView, { model }))).toContain('aria-label="Pils · 16 oz case shortage reason"');
+  });
+
+  it("names every short line with its package in the note, in exact quantities (#2821)", () => {
+    const amber = (format: string) => ({ name: format, brands: { name: "Copper Kettle Amber", alias: null }, formats: { name: format } });
+    const [first] = orderShipInvoice.lines;
+    const model = toShipViewProps({ ...orderShipInvoice, lines: [
+      { ...first, id: "case", qty_ordered: 3, qty_picked: 1, qty_shipped: 1, skus: amber("Case") },
+      { ...first, id: "keg", qty_ordered: 2, qty_picked: 1, qty_shipped: 1, skus: amber("Sixtel keg") },
+      { ...first, id: "loose", qty_ordered: 1.3, qty_picked: 1.3, qty_shipped: 1.1, skus: { name: "Pils case" } },
+    ] });
+    expect(model.shortNote).toBe("Ships short. Cancelled, with no backorder: 2 Copper Kettle Amber · Case, 1 Copper Kettle Amber · Sixtel keg, 0.2 Pils case.");
+    expect(model.tape).toContainEqual(["0.2 Pils case released · restock", ""]);
   });
 
   it("the invoice-now drawing still shows Reason required and Ship order", () => {
@@ -287,7 +299,7 @@ describe("Ship view", () => {
     expect(markup).not.toMatch(/data-disabled="true"/);
     expect(markup).toMatch(/Reason/);
     expect(markup).toMatch(/required/);
-    expect(markup).toMatch(/Shipping 9 of 10 Pils/);
+    expect(markup).toContain("Cancelled, with no backorder: 1 Pils · 16 oz case.");
     expect(markup).toMatch(/Carrier/);
     expect(markup).toMatch(/>Now</);
     expect(markup).toContain('aria-label="Invoice"');

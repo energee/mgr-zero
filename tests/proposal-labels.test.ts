@@ -332,6 +332,15 @@ describe("a change that replaces every line of a record", () => {
     expect(rows.map(r => r.field)).not.toContain("expectedLines");
   });
 
+  it("keeps what a save expects to find off the card, whatever shape it takes", async () => {
+    const expected = { deliveryDate: "2027-01-08", driverUserId: null, stops: {} };
+    const stops = [{ shipmentId: crypto.randomUUID(), stopNo: 1 }];
+    const fields = async (command: string, value: object) => (await labelProposal(adminCtx, command, value, { before: false })).map(row => row.field);
+    expect(await fields("save_route", { id: crypto.randomUUID(), deliveryDate: "2027-01-09", stops, expected })).toEqual(["id", "deliveryDate", "stops[0].shipmentId", "stops[0].stopNo"]);
+    expect(await fields("upsert_brand", { name: "Pils", expected: { name: "Pilsner" } })).toEqual(["name"]);
+    expect(await fields("create_recipe_version", { note: "Drier", ingredients: [], expectedVersion: 3 })).not.toContain("expectedVersion");
+  });
+
   it("shows a purchase order's removed lines, old quantities and costs, and the expected date it clears", async () => {
     const yeastId = await seedMaterial(adminCtx.breweryId, { name: "House yeast", category: "yeast" });
     const po = await runCommand("create_purchase_order", { vendorId, expectedOn: "2027-02-01", lines: [

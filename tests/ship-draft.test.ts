@@ -2,10 +2,10 @@
 // only while the order's lines, its pick and the stock it draws on are what they were.
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, key: null as string | null, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), refresh: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one form; effects run once, after its first render.
@@ -16,7 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: harness.refresh }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
@@ -34,21 +34,31 @@ const available: ShipSources = { bins: [{ id: "bin", name: "Cold", location_id: 
 type View = {
   quantities: Record<string, string>; carrier: string; tracking: string; shippedOn: string; notice: ReactElement<{ onStartOver?: () => void }>;
   onQuantity: (id: string, value: string) => void; onReason: (id: string, value: string) => void; onCarrier: (value: string) => void; onShippedOn: (value: string) => void;
+  reason: string | null; messages: ReactNode;
   sources: ReactElement<{ allocations: ShipmentAllocations; onChange: (value: ShipmentAllocations) => void }>;
 };
 let tab: Map<string, string>;
-/** Draw the form on its stored state. */
-function draw(current = snapshot, stock = available, canReturn = false) {
+/** ShipForm and the form it draws, as React does: ShipForm again after it sets state, and a new key drops the inner state. */
+function renderShipForm(props: ComponentProps<typeof ShipForm>) {
   harness.next = 0;
-  const form = ShipForm({ snapshot: current, available: stock, timeZone: "UTC", canReturn }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+  ShipForm(props);
+  harness.next = 0;
+  const inner = ShipForm(props);
+  if (inner.key !== harness.key) harness.slots.length = harness.next;
+  harness.key = inner.key;
+  return (inner.type as (props: unknown) => ReactElement)(inner.props);
+}
+/** Draw the form on its stored state. */
+function draw(current = snapshot, stock = available, { canCancel = false, canReturn = false } = {}) {
+  const form = renderShipForm({ snapshot: current, available: stock, timeZone: "UTC", canCancel, canReturn }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { ...form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 /** Load the page afresh, as a reload does. */
 function load(current = snapshot, stock = available, canReturn = false) {
   harness.slots = []; harness.effects = [];
-  draw(current, stock, canReturn);
+  draw(current, stock, { canReturn });
   harness.effects.forEach(effect => effect());
-  return draw(current, stock, canReturn);
+  return draw(current, stock, { canReturn });
 }
 const notice = (view: { notice: ReactNode }) => view.notice ? renderToStaticMarkup(view.notice) : "";
 const split: ShipmentAllocations = { a: [{ key: "bin:one", qty: "3", toBinId: "" }, { key: "bin:two", qty: "2", toBinId: "" }] };
@@ -64,6 +74,7 @@ beforeEach(() => {
   tab = new Map();
   harness.run.mockReset();
   harness.setError.mockReset();
+  harness.refresh.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
 });
@@ -109,8 +120,7 @@ it.each([false, true])("preserves return permission %s on the confirmation drawn
   const stock = { ...available, stock: [lot("one", 10)] };
   load(snapshot, stock, canReturn).submit();
   harness.run.mock.calls[0][2]({ invoice_id: "invoice" });
-  harness.next = 0;
-  const result = ShipForm({ snapshot, available: stock, timeZone: "UTC", canReturn }) as ReactElement<{ model: { returnHref?: string; info: string } }>;
+  const result = renderShipForm({ snapshot, available: stock, timeZone: "UTC", canCancel: false, canReturn }) as ReactElement<{ model: { returnHref?: string; info: string } }>;
   expect(result.props.model.returnHref).toBe(canReturn ? "/invoices/invoice/return" : undefined);
   expect(result.props.model.info.includes("ask Admin or Sales")).toBe(!canReturn);
 });
@@ -230,4 +240,67 @@ it("does not bring back older entries after a later one could not be kept", () =
   form.onCarrier("Another truck");
   expect(notice(draw())).toContain("could not be kept");
   expect(tab.has(key)).toBe(false);
+});
+
+it.each(["wholesale", "taproom_transfer"])("reads a %s order again when its shipment is refused, not when the outcome is unknown (#2783)", kind => {
+  const current = { ...snapshot, order: { ...order, kind } } as ShippingSnapshot;
+  const stock = { ...available, stock: [lot("one", 9)], destinationBins: [{ id: "t", name: "t", location_id: "t" }] };
+  load(current, stock).submit();
+  const { onFailure } = harness.run.mock.calls[0][3];
+  onFailure({ kind: "unknown" });
+  expect(harness.refresh).not.toHaveBeenCalled();
+  onFailure({ kind: "definitive" });
+  expect(harness.refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps what was entered when a refused ship only finds other stock (#2783)", () => {
+  enter();
+  const view = draw(snapshot, { ...available, stock: [lot("one", 3), lot("two", 5)] });
+  expect(view).toMatchObject({ quantities: { a: "5" }, carrier: "Own truck" });
+  expect(notice(view)).toBe("");
+});
+
+it("starts over from the order's current lines when they changed while Ship was open (#2783)", () => {
+  enter();
+  const repicked = { ...snapshot, lines: [{ ...line, qty_ordered: 8, qty_picked: 8 }, { ...line, id: "b", sku_id: "other", qty_picked: 2 }] } as ShippingSnapshot;
+  draw(repicked);
+  const view = draw(repicked);
+  expect(view).toMatchObject({ quantities: { a: "8", b: "2" }, carrier: "" });
+  expect(notice(view)).toContain("changed since");
+  // Beside the button, the refusal described the old quantities; it now says what happened to them.
+  expect(harness.setError).toHaveBeenLastCalledWith("This order was changed after you opened it. Check the current lines and counts before shipping.");
+});
+
+it.each(["wholesale", "taproom_transfer"].flatMap(kind => [
+  [kind, "gained a line that sorts first", [{ ...line, id: "0", sku_id: "other", qty_picked: 2 }, line], { 0: "2", a: "6" }],
+  [kind, "had its only line swapped", [{ ...line, id: "0", sku_id: "other", qty_picked: 2 }], { 0: "2" }],
+  [kind, "lost a line", [{ ...line, id: "b", qty_picked: 4 }], { b: "4" }],
+] as const))("draws a %s order that %s while Ship was open, on a page that had other lines (#2783)", (kind, _, lines, quantities) => {
+  const opened = { ...snapshot, order: { ...order, kind }, lines: [line, { ...line, id: "b", qty_picked: 4 }].slice(0, lines[0].id === "b" ? 2 : 1) } as ShippingSnapshot;
+  load(opened);
+  expect(draw({ ...opened, lines: [...lines] } as ShippingSnapshot).quantities).toEqual(quantities);
+});
+
+it("sends the ordered quantity each shipped line was drawn with", () => {
+  load(snapshot, { ...available, stock: [lot("one", 9)] }).submit();
+  expect(harness.run.mock.calls[0][1].ship).toMatchObject([{ lineId: "a", qty: 6, ordered: 6 }]);
+});
+
+it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on it and says who can cancel it (#2784)", kind => {
+  const current = { ...snapshot, order: { ...order, kind }, lines: [line, { ...line, id: "b", qty_picked: 0 }] } as ShippingSnapshot;
+  load(current).onQuantity("a", "0");
+  const view = draw(current);
+  expect(view.reason).toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
+  expect(renderToStaticMarkup(view.messages)).not.toContain("<a");
+  const cancels = draw(current, available, { canCancel: true });
+  expect(cancels.reason).toBe("Nothing to ship. Cancel this order instead.");
+  expect(renderToStaticMarkup(cancels.messages)).toMatch(/<a[^>]*href="\/orders\/order#cancel-order"[^>]*>Go to Cancel order<\/a>/);
+  for (const drawn of [view, cancels]) drawn.submit();
+  expect(harness.run).not.toHaveBeenCalled();
+  // A cleared quantity is not a 0: the field itself asks for it. One line that ships brings back the usual needs.
+  draw(current).onQuantity("a", "");
+  expect(draw(current).reason).not.toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
+  draw(current).onQuantity("a", "1");
+  expect(draw(current).reason).toMatch(/^Still needed: /);
+  expect(renderToStaticMarkup(draw(current, available, { canCancel: true }).messages)).not.toContain("<a");
 });
