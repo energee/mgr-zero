@@ -7,7 +7,7 @@ import type { Database } from "@/lib/supabase/database";
 // An invitation's code is only passed on to /accept, never used here.
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { hasPendingInvitations, inviteAudience, inviteExpiredPath, safeNextUrl } from "@/lib/auth/invite";
+import { countPendingInvitations, inviteAudience, inviteExpiredPath, safeNextUrl } from "@/lib/auth/invite";
 import { expiredResetPath } from "@/lib/auth/password";
 import { publicEnv } from "@/lib/env/public";
 import { hasMasquerade } from "@/lib/auth/masquerade-cookie";
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await db.auth.exchangeCodeForSession(code);
     if (!error) {
       // Recovery must reach the password form before any invitation consent.
-      if (wanted.pathname !== "/password" && await hasPendingInvitations(db, data.user.id)) return redirect("/invitations");
+      if (wanted.pathname !== "/password" && await countPendingInvitations(db, data.user.id) > 0) return redirect("/invitations");
       return redirect(next);
     }
     return redirect(expired);

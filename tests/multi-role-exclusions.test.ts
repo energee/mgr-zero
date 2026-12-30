@@ -43,6 +43,7 @@ vi.mock("@/lib/auth/request-context", () => ({
   getRequestIdentity: async () => ({ userId: "actor", email: "staff@example.test" }),
   getStaffMemberships: async () => [],
 }));
+vi.mock("@/lib/auth/invite", () => ({ shellInvitationCount: async () => 0 }));
 vi.mock("@/lib/mgr/sidebar-state", () => ({ sidebarOpenFromCookie: async () => true }));
 vi.mock("@/app/(auth)/actions", () => ({ switchBrewery: async () => undefined }));
 vi.mock("@/lib/mgr/page-query", async importOriginal => {
