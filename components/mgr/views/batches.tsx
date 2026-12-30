@@ -3,7 +3,7 @@
 // md up and an unboxed list on the phone. Adapters supply the rows and every
 // destination; a fixture row has no href, so its name is an inert tap.
 // A group with a batch a portal release can draw on adds Ordering: Release for
-// ordering (live passes releaseAction, the form), or Released.
+// ordering (live passes releaseAction, the form), Released, or Ordering closed.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";
@@ -36,17 +36,18 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
 /** The live Release for ordering form for one batch's release. */
 type ReleaseAction = (release: BatchReleaseForm) => ReactNode;
 
-/** A batch's Ordering cell: Released as text once every package is open to buyers,
+/** A batch's Ordering cell: Released or Ordering closed once every package is taken,
  *  else the release form. Without `releaseAction` the button is inert, as fixtures draw it. */
 function Ordering({ release, releaseAction }: { release: BatchReleaseForm; releaseAction?: ReleaseAction }) {
-  if (release.released) return <span className="text-muted-foreground">Released</span>;
+  if (release.released) return <span className="text-muted-foreground">{release.orderingClosed ? "Ordering closed" : "Released"}</span>;
   return releaseAction?.(release) ?? E.btn("Release for ordering", "g");
 }
 
 /** The Ordering cell's sort value; a batch with nothing to release sorts last. */
 function orderingSort(release: BatchReleaseForm | undefined) {
   if (!release) return null;
-  return release.released ? "Released" : "Not released";
+  if (!release.released) return "Not released";
+  return release.orderingClosed ? "Ordering closed" : "Released";
 }
 
 /** One lifecycle group. A batch with readings lists its open occupancies in
@@ -58,7 +59,7 @@ function orderingSort(release: BatchReleaseForm | undefined) {
  *  day. The row itself is the link that opens the batch; an overdue plan's date is
  *  badged, the date last so it never breaks (as on Invoices). A group with a batch
  *  that can be released for portal ordering adds Ordering: the release form, or
- *  Released once every package of the batch is open to buyers. */
+ *  Released or Ordering closed once every package of the batch is taken. */
 function GroupTable({ title, rows, date = "plannedOn", releaseAction }: { title: string; rows: BatchesRowView[]; date?: keyof typeof DATE_HEADS; releaseAction?: ReleaseAction }) {
   const brewed = rows.some(row => row.readings || row.abv !== undefined);
   const ordering = rows.some(row => row.release);
