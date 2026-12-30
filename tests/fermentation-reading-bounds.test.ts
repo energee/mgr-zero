@@ -2,12 +2,13 @@
 // at the schema (a 400 the outbox treats as permanent), not overflow the
 // numeric columns into a 500 the outbox retries forever. The form carries the
 // same bounds so the browser stops the value before it is queued.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fermentationReadingInput, READING_BOUNDS } from "@/lib/composer/offline-policy";
 import { FermentationReadingActionsView, FermentationReadingView } from "@/components/mgr/views/fermentation-reading";
-import { gravityUnitHint, readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { correctionValues, gravityUnitHint, readingCorrection, readingTimeError, readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import type { VesselReading } from "@/lib/mgr/vessel-detail-view";
 import { parseGravity } from "@/lib/mgr/gravity-unit";
 
 const noTemp = { occupancyId: "7c9e6679-7425-40de-944b-e07fc1f90ae7", at: "2026-09-23T12:00:00.000Z" };
@@ -122,5 +123,39 @@ describe("fermentation reading bounds (#468)", () => {
     expect(input).toContain('aria-invalid="true"');
     expect(input).toContain('aria-describedby="fr-ph-error"');
     expect(html).toContain('id="fr-ph-error"');
+  });
+});
+
+describe("the observed time of a reading (#2735)", () => {
+  const tank = { timeZone: "America/New_York", startedAt: "2026-10-20T15:00:00Z" };
+  const at = (now: string, observedAt: string, more = {}) => {
+    vi.useFakeTimers({ now: new Date(now) });
+    try { return readingTimeError(observedAt, { ...tank, ...more }); } finally { vi.useRealTimers(); }
+  };
+  it("cannot be in the future, beyond ten minutes for a fast device clock", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:11:00")).toBe("Enter a time that is not in the future.");
+    // A picker leaves the seconds off.
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:10")).toBeUndefined();
+  });
+  it("takes the current time in the ten minutes before the clocks go back", () => {
+    const now = "2026-11-01T05:55:00.000Z"; // 1:55 AM, and 1:05 AM again ten minutes later
+    expect(at(now, "2026-11-01T01:55:00", { instant: now })).toBeUndefined();
+  });
+  it("cannot be before the day the tank took the beer, in the brewery's zone", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-10-19T23:00:00")).toBe("Enter a time on or after Oct 20, 2026, the day the tank took this beer.");
+    expect(at("2026-12-29T19:00:00Z", "2026-10-20T06:00:00")).toBeUndefined();
+  });
+  it("can be now in a tank whose start is dated ahead", () => {
+    expect(at("2026-12-29T19:00:00Z", "2026-12-29T14:00:00", { startedAt: "2026-12-31T15:00:00Z" })).toBeUndefined();
+  });
+  it("shows a refused time beside the field and withholds saving", () => {
+    const values = { observedAt: "2026-12-29T14:30:00", tempF: "66", gravity: "", ph: "" }, timeError = "Enter a time that is not in the future.";
+    expect(readingValidation(values, "plato", timeError)).toMatchObject({ errors: { observedAt: timeError }, reason: "Still needed: a valid observation time.", measurements: null });
+    const html = renderToStaticMarkup(createElement(FermentationReadingView, { formId: "f", unit: "plato", timeZone: "UTC", identity: { vessel: "FV3" }, timeError, values: { ...values, note: "" } }));
+    expect(html).toContain(timeError);
+  });
+  it("does not stop the correction of a reading already dated ahead", () => {
+    const reading = { id: "r", at: "2999-01-01T00:00:00Z", temp_f: 66, gravity_plato: 12, ph: null, note: null } as VesselReading;
+    expect(readingCorrection({ ...correctionValues(reading, "plato"), tempF: "67" }, reading, "plato")).toMatchObject({ reason: null, replacement: { tempF: 67 } });
   });
 });

@@ -245,6 +245,7 @@ const pureTests = [
   "tests/order-form-submission.test.ts",
   "tests/order-draft.test.ts",
   "tests/ship-draft.test.ts",
+  "tests/pick-restored-counts.test.ts",
   "tests/order-sheet.test.ts",
   "tests/work-filter-accessibility.test.ts",
   "tests/orders-review-view.test.ts",
