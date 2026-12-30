@@ -168,7 +168,7 @@ describe("Batches view", () => {
     const batches = [base, { ...base, id: "no-brand", batch_no: 14, brand_name: null }, { ...base, id: "active", batch_no: 13, brewed_on: "2026-11-20" }];
     const sku = (batch_id: string, batch_no: number): ReleaseBatchRow => ({ batch_id, batch_no, sku_id: "s-keg", planned_bbl: 17, wholesale_bbl: null, needed_by: "2026-12-04", skus: { name: "Stout · keg", brands: { name: "Stout" } } });
     const released: ReleaseRow = { id: "r1", batch_id: "active", batch_no: 13, sku_id: "s-keg", sku_name: "Stout · keg", qty: null, ships_from: "2026-12-04", orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 0 };
-    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], [released])));
+    const model = toBatchesViewProps(batchesFromQuery(batches, undefined, { unit: "plato" }, batchReleaseForms([sku("planned", 12), sku("active", 13)], "2026-11-18", [released])));
     expect(model.planned[0].release).toMatchObject({ batchId: "planned", released: false, wholesaleBbl: "12.75" });
     // A batch no release can draw on (here, no brand) has nothing to offer.
     expect(model.planned[1].release).toBeUndefined();
@@ -177,6 +177,11 @@ describe("Batches view", () => {
     expect(html).toContain("Ordering");
     expect(html).toContain("form for B-0012 · Stout");
     expect(html).toContain(">Released<");
+    const closedModel = toBatchesViewProps(batchesFromQuery([batches[2]], undefined, { unit: "plato" },
+      batchReleaseForms([sku("active", 13)], "2026-11-28", [{ ...released, open: false, orders_close_on: "2026-11-27" }])));
+    const closedHtml = htmlOf(createElement(BatchesView, { model: closedModel }));
+    expect(closedHtml).toContain("Ordering closed");
+    expect(closedHtml).not.toContain("Release for ordering");
     // Staff who cannot release load no forms, and the register has no Ordering column.
     expect(htmlOf(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery(batches)) }))).not.toContain("Ordering");
   });
@@ -415,7 +420,7 @@ describe("Brew day view", () => {
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
     expect(html).toContain("Not in a tank");
-    expect(html).toContain("Unavailable after the occupancy closes");
+    expect(html).toContain("Unavailable once the beer has left the tank");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
   });

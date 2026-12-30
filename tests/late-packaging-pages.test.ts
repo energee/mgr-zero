@@ -93,8 +93,17 @@ it.each(["admin", "brewer", "warehouse"])("offers a %s Correct counts on a close
   ]);
 });
 
+it.each(["admin", "brewer", "warehouse"])("keeps count history visible to %s after editing is locked", async role => {
+  state.roles = [role];
+  const history = [{ id: "first", created_at: "2026-12-02T12:00:00Z", reason: "Recounted cases", previous_bbl_drawn: 1, replacement_bbl_drawn: 0.8, previous_outputs: [{ sku_id: "sku", qty_actual: 10 }], replacement_outputs: [{ sku_id: "sku", qty_actual: 8 }] }];
+  state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] }, get_packaging_output_corrections: { corrections: history } };
+  const page = await RunPage({ params: Promise.resolve({ id }) });
+  expect(corrections(page)).toEqual([]);
+  expect(elements(page).find(element => element.type === RunClosedView)?.props.model).toMatchObject({ countHistory: history });
+});
+
 it("does not offer Correct counts on a closed run whose counts can never be corrected", async () => {
-  state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] } };
+  state.answers = { get_packaging_run: closedRun(false), get_packaging_tanks: { occupancies: [], planned: [] }, get_packaging_material_record: { records: [] }, get_packaging_output_corrections: { corrections: [] } };
   expect(corrections(await RunPage({ params: Promise.resolve({ id }) }))).toEqual([]);
 });
 

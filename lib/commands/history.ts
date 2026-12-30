@@ -37,7 +37,7 @@ function historyBefore(cursor: string) {
 }
 
 /** The cursor for the last displayed row, read back by historyBefore. */
-function historyCursor(row: HistoryRow) {
+export function historyCursor(row: HistoryRow) {
   return `${row.created_at}~${row.id}`;
 }
 

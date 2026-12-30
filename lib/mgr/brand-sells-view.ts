@@ -4,11 +4,11 @@
 // packaged format, the packages inside each switched-on format, and the
 // group's pours, each with its prices. sellsAsCommand turns a switch into
 // create_sku or update_sku; pours and prices are edited on /pricing.
-// list_releases({ open: true }) adds each SKU's open portal releases under its row.
+// Open releases and expired releases of unpackaged batches stay under their SKU.
 // Each row also says whether portal buyers see it (#2517), the rule portal_catalog
 // applies: a price on their sale channel, and stock ordering on or an open release.
 import { money } from "./money";
-import { releaseRowView, type ReleaseRow } from "./release-view";
+import { releaseRowView, unwithdrawnReleases, type ReleaseRow } from "./release-view";
 import { kegPoolWarning, skuCreateCommand } from "./sku-view";
 import { brandHasPriceGroup } from "./administration-workflow";
 
@@ -25,7 +25,7 @@ export type SellsAsRow = {
   portal: "On the portal" | "Not on the portal";
   /** Set on a keg SKU with no pool. The row shows it only while `on`, which a tap on the switch changes at once. */
   warning?: string;
-  /** The SKU's open portal releases, each a row under it; key is the release id. */
+  /** The SKU's unwithdrawn portal releases, each a row under it; key is the release id. */
   releases: { key: string; title: string; detail: string }[];
 };
 
@@ -52,7 +52,7 @@ export type BrandSellsSnapshot = {
   prices: { sale_channel_id: string; price_group_id: string; format_id: string; unit_price_cents: number }[];
   /** list_sale_channels, in display order. */
   channels: { id: string; name: string; system_code?: string | null }[];
-  /** list_releases({ open: true }) for the brand's SKUs; absent for a role that cannot release. */
+  /** Open releases and closed releases of unpackaged batches for these SKUs; absent for a role that cannot release. */
   releases?: ReleaseRow[];
 };
 
@@ -64,6 +64,7 @@ export function pricesByPackage(prices: BrandSellsSnapshot["prices"]) {
 
 export function toBrandSellsModel({ brand, formats, prices, channels, releases = [] }: BrandSellsSnapshot): BrandSellsModel {
   const group = brand.price_group_id;
+  const visibleReleases = unwithdrawnReleases(releases);
   const pricesFor = pricesByPackage(prices);
   function pricesOf(formatId: string) {
     const cells = pricesFor(group, formatId);
@@ -84,9 +85,9 @@ export function toBrandSellsModel({ brand, formats, prices, channels, releases =
   const packages = formats.flatMap((f): SellsAsRow[] => {
     const sku = brand.skus.find((s) => s.format_id === f.id);
     if (children.has(f.id) && !sku) return [];
-    const skuReleases = sku ? releases.filter((r) => r.sku_id === sku.id) : [];
+    const skuReleases = sku ? visibleReleases.filter((r) => r.sku_id === sku.id) : [];
     // A format's first switch-on creates a SKU that is orderable from stock.
-    const orderable = (sku?.portal_from_stock ?? true) || skuReleases.length > 0;
+    const orderable = (sku?.portal_from_stock ?? true) || skuReleases.some(r => r.open);
     return [{
       formatId: f.id, name: f.name, on: sku?.active ?? false, skuId: sku?.id, prices: pricesOf(f.id),
       portal: orderable && pricedForBuyers(f.id) ? "On the portal" : "Not on the portal",

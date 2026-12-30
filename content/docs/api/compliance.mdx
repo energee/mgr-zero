@@ -278,7 +278,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Finished-goods lots, newest packaged first and at most 50, as the entry to a lot trace
+Finished-goods lots matching a lot code or beer name, newest packaged first and at most 50, as the entry to a lot trace
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -364,7 +364,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
+One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -10,11 +10,11 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { TabBar } from "@/components/mgr/qty";
 import { Button } from "@/components/ui/button";
-import { addSource, canAddSource, CHANGE_PLAN_ID, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, rowChoices, rowTitle, showsPacks, type sourceChoices, type BrewDayStage, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
+import { addSource, canAddSource, CHANGE_PLAN_ID, UNSCALED_WATER, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, rowChoices, rowTitle, showsPacks, type sourceChoices, type BrewDayStage, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
 import { vesselOptions, type BrewMaterialSource } from "@/lib/mgr/brew-day-view";
 import { materialSourceKey } from "@/lib/mgr/material-source";
-import { BREW_DAY_STAGES } from "@/lib/mgr/recipe-process-view";
 import { sentenceCase } from "@/lib/mgr/labels";
+import { cn } from "@/lib/utils";
 
 /** Batch detail tabs use the page’s `?tab=` links. */
 export function BrewTabs({ on, hrefs }: { on: 0 | 1; hrefs?: Record<string, string> }) {
@@ -88,7 +88,9 @@ const DESK_LINE = "md:[&_[data-slot=item]]:flex-nowrap md:[&_[data-slot=item-foo
 export function SourcePick({ row, choices, onChange, disabled = false }: {
   row: BrewIngredient; choices: ReturnType<typeof sourceChoices>; onChange: (source: BrewIngredient["source"]) => void; disabled?: boolean;
 }) {
-  return E.pick("Source", row.source ? materialSourceKey(row.source) : "", choices, { onChange: key => onChange(choices.find(choice => choice.value === key)?.source ?? null), disabled, placeholder: "Choose exact source" });
+  return <div className="min-w-0 max-w-full [&_[data-slot=field]]:min-w-0 [&_[data-slot=field]]:max-w-full [&_[data-slot=select-trigger]]:w-full [&_[data-slot=select-trigger]]:min-w-0 [&_[data-slot=select-trigger]]:max-w-full [&_[data-slot=select-value]]:truncate">
+    {E.pick("Source", row.source ? materialSourceKey(row.source) : "", choices, { onChange: key => onChange(choices.find(choice => choice.value === key)?.source ?? null), disabled, placeholder: "Choose exact source" })}
+  </div>;
 }
 
 /** A row's source verbs, on both tabs: Add another source under a line whose other lots or bins can still give, and
@@ -124,7 +126,8 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
   const value = onChange ? model : draft;
   const change = (patch: Partial<BrewPrepViewModel>) => { setDraft({ ...value, ...patch }); onChange?.(patch); };
   const patchLine = (key: string, patch: Partial<BrewIngredient>) => change({ ingredients: value.ingredients.map(row => row.key === key ? { ...row, ...patch } : row) });
-  const byStage = (stage: BrewDayStage) => value.ingredients.filter(row => row.stage === stage);
+  const byStage = (stage: string) => value.ingredients.filter(row => row.stage === stage);
+  const waterByStage = (stage: string) => (value.waterAdditions ?? []).filter(row => (row.stage === "kettle" ? "boil" : row.stage) === stage);
   const reason = prepReason(value), noStock = noStockNote(value), unsourced = value.ingredients.find(needsSource);
   const lineId = (key: string) => `${id}-${key}-line`, qtyId = (key: string) => `${id}-${key}-qty`;
   const reasonTap = reason && unsourced
@@ -134,26 +137,28 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={0} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
+    {model.unscaledWater && E.note(UNSCALED_WATER)}
     {brand}
     <form className="contents" onSubmit={event => { event.preventDefault(); if (!submitting && !reason) onSave?.(); }}>
       <div className="md:max-w-sm">{E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), placeholder: "Choose vessel" })}</div>
       {noStock && E.note(noStock)}
-      <div className={DESK_LINE}>
-        {BREW_DAY_STAGES.filter(stage => byStage(stage).length).map(stage => <Fragment key={stage}>
+      <div>
+        {["mash", "sparge", "boil", "whirlpool"].filter(stage => byStage(stage).length || waterByStage(stage).length).map(stage => <Fragment key={stage}>
           {E.ttl(sentenceCase(stage))}
           {byStage(stage).map(row => {
             const choices = rowChoices(row, value.ingredients, value.sources ?? []), name = rowTitle(row, value.ingredients), fieldId = qtyId(row.key);
-            return <div key={row.key} id={lineId(row.key)}>
-              {E.row(name, <DetailParts text={pullDetail(row)} />, "", pullTone(row, value.ingredients, value.sources), undefined, <div className="flex flex-wrap items-center gap-2">
+            return <div key={row.key} id={lineId(row.key)} className={cn(choosing !== row.key && DESK_LINE, "min-w-0 [&_[data-slot=item-footer]]:min-w-0 [&_[data-slot=item-footer]]:max-w-full [&_[data-slot=item-description]]:line-clamp-none [&_[data-slot=item-description]]:wrap-anywhere")}>
+              {E.row(name, <DetailParts text={pullDetail(row)} />, "", pullTone(row, value.ingredients, value.sources), undefined, <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                 <PackQuantity row={{ ...row, name }} id={fieldId} onChange={patch => patchLine(row.key, patch)} disabled={submitting} />
                 {isShort(row, value.ingredients) && <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(fieldId)?.focus()}>Short</Button>}
                 {choosing === row.key
-                  ? <SourcePick row={row} choices={choices} disabled={submitting} onChange={source => patchLine(row.key, { source })} />
+                  ? <div className="w-full min-w-0 max-w-full"><SourcePick row={row} choices={choices} disabled={submitting} onChange={source => patchLine(row.key, { source })} /></div>
                   : !row.source && (value.sources === undefined || choices.length > 0) && E.submit("Choose lot", { type: "button", size: "sm", variant: "outline", disabled: submitting, onClick: choices.length ? () => setChoosing(row.key) : undefined })}
                 <SourceActions row={row} rows={value.ingredients} sources={value.sources} disabled={submitting} onChange={ingredients => change({ ingredients })} />
               </div>)}
             </div>;
           })}
+          {waterByStage(stage).map(row => <Fragment key={row.id}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned`)}</Fragment>)}
         </Fragment>)}
       </div>
       <CellarPlan rows={model.later} />

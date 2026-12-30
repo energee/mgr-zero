@@ -437,7 +437,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, the brewery's name and the address it prints on invoices, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
+One invoice with its lines (each SKU with its brand and format), the order it bills, the brewery's name and the address it prints on invoices, recorded payments and the customer's last unvoided payment method. relatedDocuments lists the id, kind and invoice_no of each linked credit memo or, for a credit memo, the invoice it credits. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -575,12 +575,12 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices or only documents not sent to QuickBooks
+Invoices and credit memos with current total plus frozen local subtotal and the sum of payments recorded in MGR, newest first; optionally only unpaid invoices, overdue invoices or documents not sent to QuickBooks. Overdue includes only known positive balances due before today in the brewery's time zone. Unpaid also includes unknown QuickBooks balances until marked paid.
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `customerId` | uuid | no |
-| `status` | unpaid or unsent | no |
+| `status` | unpaid or overdue or unsent | no |
 | `limit` | integer | no |
 | `cursor` | string | no |
 | `page` | integer | no |
@@ -617,7 +617,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer
+Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer. With customerId, each row also includes order_lines with qty_ordered and skus (name, brands.name and formats.name); without it, order_lines is omitted
 
 | Field | Type | Required |
 | --- | --- | --- |

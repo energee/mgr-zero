@@ -45,7 +45,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
     vehicle: "Box truck 2", note: null, departed_at: "2026-09-10T12:10:00Z",
     returned_at: phase === "returned" ? "2026-09-10T15:00:00Z" : null,
     stops: phase === "open stops" ? [stop, ...driverRouteA.stops.slice(0, 2).map((open, index) => ({
-      ...stop, id: open.key, stop_no: 3 + index, label: open.title,
+      ...stop, id: `open-${open.key}`, stop_no: 3 + index, label: open.title,
       delivered_at: null, outcome: null, outstanding_qty: 0,
     }))] : [stop],
   };
@@ -78,7 +78,7 @@ it.each([
   expect(html.match(/>Next</g)).toHaveLength(1);
   expect(html.match(/>Later</g)).toHaveLength(1);
   expect(html.includes(">Deliver<")).toBe(allowed);
-  for (const stop of driverRouteA.stops.slice(0, 2)) expect(html.includes(`href="/work/deliveries/${stop.key}"`), stop.key).toBe(allowed);
+  for (const stop of driverRouteA.stops.slice(0, 2)) expect(html.includes(`href="/work/deliveries/open-${stop.key}"`), stop.key).toBe(allowed);
 });
 
 const permissions: { roles: StaffRole[]; timing: Timing; allowed: boolean }[] = [
@@ -95,7 +95,8 @@ const permissions: { roles: StaffRole[]; timing: Timing; allowed: boolean }[] = 
 describe.each(["open stops", "all stops done", "returned"] as const)("route check-in with %s", phase => {
   it.each(permissions)("keeps outstanding beer visible for $roles on $timing, action allowed=$allowed", async ({ roles, timing, allowed }) => {
     const html = await renderRoute(roles, phase, timing);
-    expect(html).toContain("2 awaiting check-in");
+    expect(html).toContain(`href="/work/deliveries/${returnRouteA.stops[1].key}"`);
+    expect(html).toContain(timing === "now" && !allowed ? "2 refused · Admin or Sales records the return" : "2 awaiting check-in");
     if (allowed) {
       expect(html).toContain(`href="${RETURN_HREF}"`);
       expect(html).toContain(">Check in<");

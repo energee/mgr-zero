@@ -786,8 +786,8 @@ the same batch.
 
 ### Fields the server computes [#computed]
 
-A field an operation does not declare is dropped before the handler runs, and the
-request still succeeds. So sending your own `bbl` on an inventory movement has no
+`/api/command` normally drops fields an operation does not declare. MCP refuses
+unknown top-level fields instead. In `/api/command`, sending your own `bbl` on an inventory movement has no
 effect: the server computes it from the SKU and quantity. Read the computed value
 back. `create_composed_format`, `publish_pos_item`, `publish_pos_menu` and
 `record_fermentation_reading` are the exception. They refuse an undeclared field
@@ -845,10 +845,20 @@ or integrations are hidden, and so are reads that reach a provider or chat
 history. Calling one returns `agent_not_allowed`. Agents share the person's
 [request budget](#endpoint).
 
-`run_query` returns at most 50 rows and sets `truncated` when there are more. A
-result over 20,000 characters comes back empty, with a message to narrow the
-request. `get_started` returns the same flag as `todayTruncated` beside `today`:
-when it is true, do not infer that there is no work.
+`run_query` and `propose_command` refuse unknown top-level input fields with
+`invalid_input`. Use `describe_operation` to check the names before retrying.
+
+`run_query` returns the first complete rows that fit within 50 rows and 20,000
+characters. A shortened result sets `truncated` and omits `workflow`. For a
+plain list, `total` counts the rows this request returned before shortening.
+That may be just one page. Filter the request or, if the query accepts `limit`
+and `page`, start again at page 1 with a smaller limit so no rows are skipped.
+For a history page, pass `data.nextCursor` as `cursor` without `page` to read
+on from the last row shown. A numbered page keeps its own `data.total`.
+If a single record cannot fit, `data` is null. Narrow the request and retry.
+
+`get_started` gives the same warning as `todayTruncated` and `todayMessage`
+beside `today`. When shortened, the list is only the start of the day's work.
 
 A complete result can include `workflow`: `state` describes the result,
 `attention` lists conditions to review, `recovery` explains what to do next, and

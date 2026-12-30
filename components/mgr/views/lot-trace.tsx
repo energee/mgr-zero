@@ -67,8 +67,9 @@ export function LotRecipients({ recipients, empty }: { recipients: LotTraceRecip
     {E.fld("Order", linked(recipient.orderNo, recipient.orderHref))}
     {recipient.customer && E.fld("Customer", linked(recipient.customer.name, recipient.customer.href))}
     {recipient.shipTo && E.fld("Ship to", recipient.shipTo)}
+    {recipient.received.length > 0 && E.fld("Received", <div>{recipient.received.map((line, index) => <p key={index}>{line}</p>)}</div>)}
     {recipient.shipments.map(shipment => <Fragment key={shipment.id}>
-      {E.fld("Shipment", shipment.label)}
+      {shipment.label && E.fld("Shipment", shipment.label)}
       {shipment.invoices.map(invoice => <Fragment key={invoice.id}>{E.fld("Invoice", linked(invoice.number, invoice.href))}</Fragment>)}
     </Fragment>)}
   </div>) : empty ? E.blank(empty) : null;

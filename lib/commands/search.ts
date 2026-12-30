@@ -4,6 +4,8 @@ import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 // INV-1042, PO-0142, B-0012, RUN-0007, TRF-0003, L-240831-HZ) matches exactly
 // and sorts first; a bare number ("0199") matches every numbered kind; names
 // match on prefix, then at the beginning of another word in names and aliases.
+// Supplier lot codes and material names also match contains text after prefix
+// matches; an exact supplier code is read separately so the result cap cannot hide it.
 // A kind with no detail page links to its list page.
 // Reads go through the RLS-bound ctx.db, so RLS decides the rows either way
 // and `kinds` only narrows. A kind whose page the caller's role cannot open is
@@ -31,7 +33,7 @@ export type SearchHit = { kind: SearchKind; id: string; label: string; detail: s
 const LIMIT = 25;
 const PREFIX_ONLY_KINDS: Partial<Record<SearchKind, true>> = {
   order: true, invoice: true, po: true, packaging_run: true,
-  transfer: true, lot: true, material_lot: true, license: true,
+  transfer: true, lot: true, license: true,
 };
 /** A document number, with or without its prefix, and the kind it names. */
 const DOC: [RegExp, SearchKind][] = [
@@ -57,7 +59,7 @@ const PAGE_READS: Record<SearchKind, readonly string[]> = {
   vessel: ["list_vessels", "list_occupancies", "get_gravity_unit", "list_fermentation_readings", "list_batch_additions"], // /cellar/vessels/[id]
   vendor: ["list_vendors_and_contracts", "list_materials"], // /vendors/[id]; its purchase order read is role-conditional
   ship_to: ["get_customer", "list_sale_channels"], // /customers/[id], which lists its ship-tos
-  material: ["list_materials", "get_material_on_hand", "list_vendors", "list_locations", "list_bins"], // /materials
+  material: ["list_materials", "get_material_on_hand", "list_material_lots", "list_vendors", "list_locations", "list_bins"], // /materials
   keg_pool: ["get_keg_fleet", "list_locations", "list_bins", "list_customers", "list_vendors"], // /kegs
   bin: ["list_locations", "list_bins"], // /locations/[id]; its stock read is role-conditional
   license: ["get_compliance_registry"], // /compliance/licenses
@@ -99,7 +101,13 @@ async function byKind(ctx: Ctx, kind: SearchKind, q: string, wordMatch = false):
       return rows.map((r) => hit(r.id as string, L.customer.label(r), `customer · ${stateOrCountry(r as { country: string; state: string | null })}`, `/customers/${r.id}`));
     }
     case "material_lot": {
-      const rows = await unwrap(ctx.db.from(L.material_lot.table).select(L.material_lot.select).eq("brewery_id", b).regexIMatch("lot_code", prefix).limit(LIMIT)) as Row[];
+      const pattern = wordMatch ? escapeRegex(q) : prefix;
+      const [exact, byCode, byMaterial] = await Promise.all([
+        wordMatch ? [] : unwrap(ctx.db.from(L.material_lot.table).select(L.material_lot.select).eq("brewery_id", b).regexIMatch("lot_code", `^${escapeRegex(q)}$`).order("id").limit(LIMIT)),
+        unwrap(ctx.db.from(L.material_lot.table).select(L.material_lot.select).eq("brewery_id", b).regexIMatch("lot_code", pattern).order("received_on", { ascending: false, nullsFirst: false }).order("id").limit(LIMIT)),
+        unwrap(ctx.db.from(L.material_lot.table).select("id, lot_code, materials!inner(name)").eq("brewery_id", b).regexIMatch("materials.name", pattern).order("received_on", { ascending: false, nullsFirst: false }).order("id").limit(LIMIT)),
+      ]) as [Row[], Row[], Row[]];
+      const rows = [...new Map([...exact, ...byCode, ...byMaterial].map(row => [row.id, row])).values()].slice(0, LIMIT);
       return rows.map(row => hit(row.id as string, L.material_lot.label(row), `${(row.materials as { name: string } | null)?.name ?? "Material"} · ingredient lot`, `/compliance/material-lots/${row.id}`, (row.lot_code as string).toLowerCase() === q.toLowerCase()));
     }
     case "lot": {
@@ -209,7 +217,7 @@ function rankHits(a: SearchHit, b: SearchHit) {
 
 defineQuery({
   name: "search_entities",
-  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, prefix matches next, then word-start matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
+  description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, finished-lot codes and license numbers match prefixes. Supplier-lot codes and material names also match text anywhere after the prefix pass. A bare number matches every numbered kind. Return at most 25 unique records: exact document numbers and supplier-lot codes first, prefix matches next, then word-start and supplier-lot contains matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
   roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {

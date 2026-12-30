@@ -119,7 +119,8 @@ describe("Review order view", () => {
     expect(footer).toMatch(/Place order · \$948\.00 before tax/);
     expect(footer).toMatch(/data-variant="ghost"[^>]*>Back to edit</);
     expect(footer).not.toMatch(/data-variant="outline"/);
-    expect(html).toMatch(/Keg deposit/);
+    expect(html).toMatch(/Hazy IPA deposit/);
+    expect(html).not.toMatch(/>Keg deposit</);
     expect(html).toMatch(/Tax pending/);
     expect(html).toContain("Before tax");
     expect(html).toContain("Edit delivery");
@@ -129,6 +130,64 @@ describe("Review order view", () => {
     expect(html).not.toMatch(/Wed 9\/9/);
     expect(html).not.toMatch(/→/);
   });
+});
+
+it("lists each quoted deposit once so its rows add up to Before tax", () => {
+  const quote = {
+    ...ridgelineQuote,
+    deposits: [
+      ...ridgelineQuote.deposits,
+      { name: "Owned sixtels", kegSize: "sixth_bbl", qty: 2, unitPriceCents: 2000, amountCents: 4000 },
+    ],
+    depositCents: 16000,
+    amountBeforeTaxCents: 98800,
+  };
+  const model = toQuotedReviewOrderViewProps(quote, {});
+  const html = htmlOf(createElement(ReviewOrderView, { model }));
+  expect(html.match(/Hazy IPA deposit/g)).toHaveLength(1);
+  expect(html.match(/Owned sixtels deposit/g)).toHaveLength(1);
+  expect(html).not.toContain(">Keg deposit<");
+  expect(model.deposits.map(row => [row.detail, row.amount])).toEqual([
+    ["Quantity 4 at $30.00", "$120.00"],
+    ["Quantity 2 at $20.00", "$40.00"],
+  ]);
+  expect(model.amountBeforeTax).toBe("$988.00");
+});
+
+it("combines a shared pool across keg sizes by name and quoted price, like the placed order", () => {
+  const model = toQuotedReviewOrderViewProps({
+    ...ridgelineQuote,
+    deposits: [
+      { name: "Owned kegs", kegSize: "half_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 1, unitPriceCents: 3000, amountCents: 3000 },
+      { name: "Owned kegs", kegSize: "sixth_bbl", qty: 2, unitPriceCents: 2500, amountCents: 5000 },
+    ],
+    depositCents: 11000,
+    amountBeforeTaxCents: 93800,
+  }, {});
+  expect(model.deposits.map(({ name, detail, amount }) => ({ name, detail, amount }))).toEqual([
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $30.00", amount: "$60.00" },
+    { name: "Owned kegs deposit", detail: "Quantity 2 at $25.00", amount: "$50.00" },
+  ]);
+  const html = htmlOf(createElement(ReviewOrderView, { model }));
+  expect(html.match(/Owned kegs deposit/g)).toHaveLength(2);
+  expect(html).toContain("$938.00");
+});
+
+it("shows no deposit row for a quote without deposits, and keeps a quoted zero-price deposit", () => {
+  const noDeposit = toQuotedReviewOrderViewProps({ ...ridgelineQuote, deposits: [], depositCents: 0, amountBeforeTaxCents: 82800 }, {});
+  const html = htmlOf(createElement(ReviewOrderView, { model: noDeposit }));
+  expect(html).not.toContain("deposit");
+  expect(html).toContain("$828.00");
+  const zeroDeposit = toQuotedReviewOrderViewProps({
+    ...ridgelineQuote,
+    deposits: [{ ...ridgelineQuote.deposits[0], unitPriceCents: 0, amountCents: 0 }],
+    depositCents: 0, amountBeforeTaxCents: 82800,
+  }, {});
+  const zeroHtml = htmlOf(createElement(ReviewOrderView, { model: zeroDeposit }));
+  expect(zeroHtml.match(/Hazy IPA deposit/g)).toHaveLength(1);
+  expect(zeroHtml).toContain("Quantity 4 at $0.00 · $0.00");
+  expect(zeroHtml).not.toContain(">Keg deposit<");
 });
 
 describe("live Shop", () => {
@@ -143,10 +202,13 @@ describe("live Shop", () => {
 });
 
 it("review preserves quoted amounts and identities without inventing missing tax", () => {
-  const quote = { ...ridgelineQuote, taxStatus: "calculated" as const, subtotalCents: 123, depositCents: 456, amountBeforeTaxCents: 579 };
+  const quote = {
+    ...ridgelineQuote, taxStatus: "calculated" as const, subtotalCents: 123, depositCents: 456, amountBeforeTaxCents: 579,
+    deposits: [{ name: "Quoted pool", kegSize: "half_bbl", qty: 1, unitPriceCents: 456, amountCents: 456 }],
+  };
   const model = toQuotedReviewOrderViewProps(quote, {});
   expect(model.subtotal).toBe("$1.23");
-  expect(model.depositAmount).toBe("$4.56");
+  expect(model.deposits).toEqual([{ key: "0", name: "Quoted pool deposit", detail: "Quantity 1 at $4.56", amount: "$4.56" }]);
   expect(model.tax).toBe("Tax pending");
   expect(model.estimatedTotal).toBeUndefined();
   expect(model.placeVerb).toBe("Place order · $5.79 before tax");
@@ -369,8 +431,7 @@ describe("Shop Pre-order page", () => {
     expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, section: "pre-order", sharedCart: false }))).not.toContain("Same cart.");
-    // The live cart says whether it is the one this browser keeps between the two pages.
-    expect(readFileSync("app/(portal)/portal/cart.tsx", "utf8")).toContain("sharedCart={keepWorking}");
+    // tests/portal-cart-retry.test.ts checks which carts the live page says it for.
   });
 
   it("says so when a page has nothing to list, without hiding a stock cart on Pre-order", () => {
