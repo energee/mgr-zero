@@ -7,6 +7,7 @@ import { MonthlyComplianceView, PeriodBeforeBooksView } from "../components/mgr/
 import { DestinationStateExport } from "../components/mgr/views/destination-state-export";
 import { monthlyComplianceAmended, monthlyComplianceAugust, monthlyComplianceSeptember, monthlyComplianceUnbalanced } from "./fixtures/monthly-compliance";
 import { beforeBooksState, toMonthlyComplianceViewProps } from "../lib/mgr/monthly-compliance-view";
+import { helpTexts } from "./help-texts";
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const BEFORE_BOOKS_REASON = "MGR reports from the first full period that starts on or after that day, so this period cannot be reported in MGR.";
@@ -26,7 +27,7 @@ describe("compliance period status (#1310)", () => {
     const html = htmlOf(createElement(MonthlyComplianceView, { model }));
     expect(html).toContain(`>${status}</span>`);
     expect(html).toContain("Live figures");
-    expect(html).toContain("not a saved filing");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model }))["generated figures"]).toContain("not a saved filing");
     if (status !== "Past") {
       expect(html).not.toContain("Save filed snapshot");
     }
@@ -41,7 +42,7 @@ describe("compliance period status (#1310)", () => {
     expect(html).toContain("Does not balance");
     const filed = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }));
     expect(filed).toContain("Filed Sep 2, 2026");
-    expect(filed).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAmended) }))).not.toHaveProperty("generated figures");
     expect(filed).not.toContain("Save filed snapshot");
   });
 
@@ -52,9 +53,18 @@ describe("compliance period status (#1310)", () => {
     expect(html(monthlyComplianceAmended)).not.toContain("the figures below change");
   });
 
-  it("lets the cellar-loss step's description wrap instead of truncating on a phone", () => {
-    const html = htmlOf(createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(monthlyComplianceAugust) }));
-    expect(html).toMatch(/\[&amp;_\[data-slot=item-description\]\]:line-clamp-none[^>]*>(<[^>]*>)*1 · Review cellar losses/);
+  it.each([monthlyComplianceAugust, monthlyComplianceAmended])("keeps explanations in heading help, but filing cautions visible", (snapshot) => {
+    const node = createElement(MonthlyComplianceView, { model: toMonthlyComplianceViewProps(snapshot) });
+    const html = htmlOf(node);
+    const help = helpTexts(node);
+    expect(help["cellar losses"]).toContain("Losses recorded when a batch completed");
+    expect(help["package-class balances"]).toContain("Begin + In − Out = End");
+    expect(help["Destination-state totals"]).toContain("State taxes and state filing forms are done outside MGR.");
+    expect(html).not.toContain("Every package class balances:");
+    expect(html).not.toContain("Beer moves and beer sales count on their own dates.");
+    expect(html).not.toContain("Losses recorded when a batch completed");
+    expect(html).toContain("MGR does not file with TTB or the state.");
+    expect(html).toContain("Do not add it again.");
   });
 
   it("explains an empty state export and disables its download", () => {
@@ -178,7 +188,7 @@ describe("Monthly compliance view", () => {
     expect(html).toContain("Review original filed figures");
     expect(html).toContain("Snapshot saved");
     expect(html).not.toContain("Save filed snapshot");
-    expect(html).not.toContain("Live figures are generated");
+    expect(helpTexts(createElement(MonthlyComplianceView, { model }))).not.toHaveProperty("generated figures");
   });
 
   it.each([
