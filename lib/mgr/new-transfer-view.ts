@@ -9,7 +9,7 @@ import { isBlankLine, isCompleteLine, orderLineError, orderLineErrors, type Line
 // Live create stays new-transfer-form.tsx: E.pick / E.stq are not a controlled CommandForm.
 /** sku is the picked option's value (the live form's SKU id, or kegValue); title is its label.
  *  heldKegs is set on a line of empty kegs: how many the From bin holds. */
-export type NewTransferLineView = { sku?: string; title: string; qty: number | string; heldKegs?: number };
+export type NewTransferLineView = { sku?: string; title: string; qty: number | string; heldKegs?: number; stockNote?: string };
 
 /** One bin's kegs of a pool and size: a get_keg_fleet row with its pool's name. */
 export type EmptyKegStock = { pool_id: string; pool_name: string; keg_size: string; location_id: string; bin_id: string; bin_name: string; qty: number };
@@ -18,12 +18,12 @@ export type EmptyKegStock = { pool_id: string; pool_name: string; keg_size: stri
 const kegValue = (kegs: Pick<EmptyKegStock, "pool_id" | "keg_size">) => `${kegs.pool_id}|${kegs.keg_size}`;
 
 /** The empty kegs the From location holds: one option per pool and size, naming how many each bin has. */
-export function emptyKegOptions(stock: EmptyKegStock[], locationId: string): { value: string; label: string }[] {
+export function emptyKegOptions(stock: EmptyKegStock[], locationId: string): { id: string; label: string }[] {
   const held = stock.filter(kegs => kegs.location_id === locationId && kegs.qty > 0);
-  return [...Map.groupBy(held, kegValue)].map(([value, bins]) => {
+  return [...Map.groupBy(held, kegValue)].map(([id, bins]) => {
     const { pool_name, keg_size } = bins[0];
     const counts = bins.map(bin => `${bin.qty} in ${bin.bin_name}`).join(", ");
-    return { value, label: `Empty kegs · ${pool_name} ${SIZE_LABEL[keg_size]} · ${counts}` };
+    return { id, label: `Empty kegs · ${pool_name} ${SIZE_LABEL[keg_size]} · ${counts}` };
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
@@ -60,6 +60,40 @@ export type NewTransferViewModel = {
   skuOptions: { value: string; label: string }[];
   lines: NewTransferLineView[];
 };
+
+/** Each entry in get_bin_on_hand is for one SKU in one bin. */
+export function transferBinStock(rows: { bin_id: string; sku_id: string; qty: number | string }[], binId: string) {
+  if (!binId) return;
+  const stock = new Map<string, number>();
+  for (const row of rows) if (row.bin_id === binId) stock.set(row.sku_id, Number(row.qty));
+  return stock;
+}
+
+/** The form's lines with their labels. A SKU line says what the From bin holds;
+ *  the label of an empty-keg line already does. */
+export function transferDraftLines(
+  lines: TransferLine[],
+  items: { id: string; label: string }[],
+  stock: ReadonlyMap<string, number> | undefined,
+  binName: string,
+): NewTransferLineView[] {
+  // Repeated SKUs draw from the same bin. Add whole hundredths so 0.1 + 0.2 fits 0.3.
+  const requested = new Map<string, number>();
+  for (const line of lines) {
+    if (!isCompleteLine(line)) continue;
+    requested.set(line.skuId, (requested.get(line.skuId) ?? 0) + Math.round(Number(line.qty) * 100));
+  }
+  return lines.map(({ skuId, qty, heldKegs }) => {
+    const title = items.find(item => item.id === skuId)?.label ?? "";
+    if (heldKegs !== undefined) return { sku: skuId, title, qty, heldKegs };
+    if (!stock || !skuId) return { sku: skuId, title, qty };
+    const onHand = stock.get(skuId) ?? 0;
+    const available = `${onHand} on hand in ${binName}`;
+    const stockNote = (requested.get(skuId) ?? 0) / 100 > onHand
+      ? `Only ${available}. You can still create this transfer.` : available;
+    return { sku: skuId, title, qty, stockNote };
+  });
+}
 
 /** What Create transfer waits for: both locations, a bin at each, and every
  *  entered line sendable. The form picks a location's first bin itself, so a

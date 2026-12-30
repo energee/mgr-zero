@@ -9,14 +9,14 @@
 // Create transfer opens the new transfer's detail page.
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { emptyKegOptions, heldKegs, newTransferReason, onlyOtherLocation, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
+import { emptyKegOptions, heldKegs, newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 
 type Location = { id: string; name: string };
@@ -25,7 +25,7 @@ type Bin = { id: string; location_id: string; name: string };
 type Line = { skuId: string; qty: string };
 
 /** `onHand` is get_bin_on_hand: picking From starts on the bin there holding the most of one SKU. */
-export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string }[]; kegs: EmptyKegStock[]; onHand: { location_id: string; bin_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
+export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string }[]; kegs: EmptyKegStock[]; onHand: { location_id: string; bin_id: string; sku_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
   const router = useRouter();
   const [fromId, setFromId] = useState("");
   const [toId, setToId] = useState("");
@@ -44,21 +44,23 @@ export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref,
   });
   const checkedLines = lines.map(line => ({ ...line, heldKegs: heldKegs(line.skuId, kegs, fromBin) }));
   const reason = newTransferReason({ fromId, toId, fromBinId: fromBin, toBinId: toBin, lines: checkedLines });
-  const options = [...skus.map(sku => ({ value: sku.id, label: sku.label })), ...emptyKegOptions(kegs, fromId)];
+  const items = [...skus, ...emptyKegOptions(kegs, fromId)];
   const fromBins = bins.filter(bin => bin.location_id === fromId);
   const toBins = bins.filter(bin => bin.location_id === toId);
+  const stock = useMemo(() => transferBinStock(onHand, fromBin), [fromBin, onHand]);
+  const binName = fromBins.find(bin => bin.id === fromBin)?.name ?? "";
   const model = {
     from: locations.find(location => location.id === fromId)?.name ?? "",
     fromOptions: locations.map(location => location.name),
-    fromBin: fromBins.find(bin => bin.id === fromBin)?.name ?? "",
+    fromBin: binName,
     fromBinOptions: fromBins.map(bin => bin.name),
     to: locations.find(location => location.id === toId)?.name ?? "",
     toOptions: locations.filter(location => location.id !== fromId).map(location => location.name),
     toBin: toBins.find(bin => bin.id === toBin)?.name ?? "",
     toBinOptions: toBins.map(bin => bin.name),
-    skuOptions: options,
+    skuOptions: items.map(item => ({ value: item.id, label: item.label })),
     skusHref,
-    lines: checkedLines.map(line => ({ sku: line.skuId, title: options.find(option => option.value === line.skuId)?.label ?? "", qty: line.qty, heldKegs: line.heldKegs })),
+    lines: transferDraftLines(checkedLines, items, stock, binName),
   };
   return (
     <CommandForm open={form.open} onOpenChange={open => { form.setOpen(open); router.replace(open ? "/transfers?newTransfer=1" : "/transfers", { scroll: false }); }} title="New transfer" trigger={<Button size="sm">New transfer</Button>}>

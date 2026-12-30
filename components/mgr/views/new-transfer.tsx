@@ -9,7 +9,7 @@
 import { useId, type ReactNode } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { SearchPick } from "@/components/mgr/search-pick";
 import { transferLineError, type NewTransferViewModel } from "@/lib/mgr/new-transfer-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
@@ -63,17 +63,20 @@ export function NewTransferView({
       {model.lines.map((line, index) => {
         const errors = touched.shown(index) ? transferLineError({ skuId: line.sku ?? line.title, qty: String(line.qty), heldKegs: line.heldKegs }, index, model.lines.length) : {};
         const ids = lineErrorIds(`${id}-${index}`, errors);
+        const stockId = `${id}-${index}-stock`;
+        const note = errors.qty ? undefined : line.stockNote;
         return <div key={`${line.title}:${index}`} className="flex flex-col gap-1">
-          <div className="flex min-w-0 flex-wrap items-end gap-2 [&>*]:min-w-0">
-            {/* A searchable picker; with nothing to pick, the plain picker keeps
-                its note saying where SKUs are made (#1123). */}
-            {model.skuOptions.length
+          {E.row(
+            // The plain picker keeps the Catalog guidance when there are no SKUs.
+            model.skuOptions.length
               ? <SearchPick title="Select SKU or empty kegs" placeholder="Select SKU or kegs" searchPlaceholder="Search SKUs and empty kegs" noMatchMessage="No matching SKUs or empty kegs" label={`Line ${index + 1} SKU`} value={line.sku ?? line.title} options={model.skuOptions} selectedLabel={line.title || undefined} errorId={ids.sku} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />
-              : E.pick(`Line ${index + 1} SKU`, line.sku ?? line.title, model.skuOptions, { onChange: controls.lineSku ? value => controls.lineSku?.(index, value) : undefined, placeholder: "SKU", displayValue: line.title || undefined, hideLabel: true, id: `${id}-sku-${index}`, empty: noSkus(model.skusHref), "aria-invalid": errors.sku ? true : undefined, "aria-describedby": ids.sku })}
-            {E.edit("Qty", String(line.qty), "number", undefined, { "aria-label": `Line ${index + 1} qty`, onChange: controls.lineQty ? (nextValue: string) => controls.lineQty?.(index, nextValue) : undefined, onBlur: () => touched.touch(index), min: "0", step: "any", id: `${id}-${index}-qty`, error: errors.qty })}
-            {model.lines.length > 1 ? <Button type="button" variant="ghost" onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button> : null}
-          </div>
+              : E.pick(`Line ${index + 1} SKU`, line.sku ?? line.title, model.skuOptions, { onChange: controls.lineSku ? value => controls.lineSku?.(index, value) : undefined, placeholder: "SKU", displayValue: line.title || undefined, hideLabel: true, id: `${id}-sku-${index}`, empty: noSkus(model.skusHref), "aria-invalid": errors.sku ? true : undefined, "aria-describedby": ids.sku }),
+            "",
+            E.edit("Qty", String(line.qty), "number", undefined, { "aria-label": `Line ${index + 1} qty`, "aria-describedby": note ? stockId : undefined, onChange: controls.lineQty ? (nextValue: string) => controls.lineQty?.(index, nextValue) : undefined, onBlur: () => touched.touch(index), min: "0", step: "any", id: `${id}-${index}-qty`, error: errors.qty }),
+          )}
+          {note && <FieldDescription id={stockId} role="status" className="text-right">{note}</FieldDescription>}
           <LineErrorMessages id={`${id}-${index}`} errors={errors} />
+          {model.lines.length > 1 && <Button type="button" variant="ghost" size="sm" className="w-fit" aria-label={`Remove line ${index + 1}`} onClick={() => { controls.removeLine?.(index); touched.remove(index); }}>Remove</Button>}
         </div>;
       })}
       <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={controls.addLine}>Add line</Button>
