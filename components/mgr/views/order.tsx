@@ -125,7 +125,7 @@ export function OrderView({
   return (
     <div className="flex flex-col gap-6 [overflow-wrap:anywhere]">
       <header className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-        <div className="min-w-0">
+        <div className="min-w-0 print:[&_:is(a,button)]:hidden">
           {E.back("Orders", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.currentState, model.stateTone)}</span>, undefined, model.backHref)}
           <p className="mt-1.5 text-base font-semibold">{model.customer}</p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

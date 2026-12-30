@@ -117,7 +117,7 @@ export function CustomerView({
   const saveAction = (canWrite || canPrice) && <div className="flex justify-end">{E.submit(canWrite ? "Save customer" : "Save sale channel", { submitting: busy, reason: saveReason })}</div>;
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
-      <header className="min-w-0 [overflow-wrap:anywhere]">
+      <header className="min-w-0 [overflow-wrap:anywhere] print:[&_:is(a,button)]:hidden">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
       <div className="grid items-start gap-6 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

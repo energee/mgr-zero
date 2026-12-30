@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
 vi.mock("react", async importOriginal => ({
@@ -77,6 +78,15 @@ it("shows the save bar as soon as a quantity changes, and nothing before", () =>
   order.view.onQuantity!("ipa", "60");
   expect(render().bar).toContain("Unsaved line changes");
   expect(kept()).toEqual(["mgr:order-lines:actor:brewery:order"]);
+});
+
+it("prints that the changes are unsaved, not the buttons that save or discard them (#2874)", () => {
+  visit().view.onQuantity!("ipa", "60");
+  const bar = renderToStaticMarkup(find(render().form, SaveBar)!);
+  // Pinned, it would cover an order line.
+  expect(bar).toMatch(/^<div class="sticky [^"]*print:static/);
+  expect(bar).toMatch(/<p role="status" class="(?![^"]*print:hidden)[^"]*">Unsaved line changes<\/p>/);
+  expect(bar).toMatch(/<div class="[^"]*print:hidden[^"]*"><button[^>]*>Save lines<\/button><button[^>]*>Discard changes<\/button><\/div>/);
 });
 
 it("brings back every unsaved change with a notice", () => {
