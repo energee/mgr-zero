@@ -8,6 +8,8 @@ import { E } from "../components/mgr/e";
 import { DeniedView } from "../components/mgr/views/denied";
 import { FirstRunView } from "../components/mgr/views/first-run";
 import { MeView } from "../components/mgr/views/me";
+import { MeSheet } from "../components/mgr/me-sheet";
+import { PortalShell } from "../components/mgr/app-shell";
 import { MoreView } from "../components/mgr/views/more";
 import { SearchView } from "../components/mgr/views/search";
 import { AccountInvitationsView } from "../components/mgr/views/account-invitations";
@@ -61,6 +63,14 @@ const deniedInvoices: DeniedViewModel = {
 
 // A live Today row links into the order sheet through Next's navigation hooks, which have no router here.
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace() {} }) }));
+
+vi.mock("@/app/(auth)/actions", () => ({ logout: async () => {} }));
+vi.mock("@/app/(auth)/masquerade/actions", () => ({ endMasquerade: async () => {} }));
+// Expose portaled content to the server renderer for the short-screen Me check.
+vi.mock("@/components/ui/dialog", async original => ({
+  ...await original<typeof import("@/components/ui/dialog")>(),
+  DialogContent: ({ className, children }: { className: string; children: ReactNode }) => createElement("section", { className }, children),
+}));
 
 const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", null, node));
 const src = (file: string) => readFileSync(file, "utf8");
@@ -209,7 +219,7 @@ describe("Today view", () => {
     });
     expect(model.rows).toHaveLength(1);
     expect(model.rows[0]).toMatchObject({ title: "Route A · stop 1", state: "Next stop", detail: "", verb: "Resume", warning: false });
-    expect(htmlOf(createElement(TodayView, { model, linkRows: true }))).toMatch(/<a[^>]*href="\/work\/deliveries\/stop-1"[^>]*>Resume<\/a>/);
+    expect(htmlOf(createElement(TodayView, { model, linkRows: true }))).toMatch(/<a[^>]*href="\/work\/deliveries\/stop-1"[^>]*>Resume<span class="sr-only"> Route A · stop 1<\/span><\/a>/);
   });
 
   it("the live Today page mounts TodayView", () => {
@@ -222,16 +232,23 @@ describe("Today view", () => {
 
 describe("Beer view", () => {
   it("maps taproom navigation and returned stock without an alternate JSX list", () => {
-    const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7 }]);
+    const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7, par: 12, onOrder: 6 }]);
     expect(model.navs.map(row => row.title)).toEqual(["Weekly count", "Tap board", "Variance by brand"]);
     // The words the rest of the app uses for the same pages.
     expect(model.navs.map(row => row.detail)).toEqual(model.navs.map(row => navAbout(row.title)));
     expect(toBeerViewProps(beerOverview).navs.find(row => row.key === "variance")?.detail).toBe(navAbout("Variance by brand"));
-    expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7" }]);
+    expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7 on hand · par 12 · 6 on the way" }]);
+  });
+
+  it("leaves out a missing par and beer that is not on its way, rather than showing zero (#2525)", () => {
+    const row = { skuId: "sku", locationId: "location", sku: "Pils", location: "Back bar", onOrder: 0 };
+    expect(taproomBeerView([{ ...row, qty: 5, par: null }]).stock?.[0]?.qty).toBe("5 on hand");
+    expect(taproomBeerView([{ ...row, qty: 0, par: 3 }]).stock?.[0]?.qty).toBe("0 on hand · par 3");
+    expect(taproomBeerView([{ ...row, qty: 0, par: null, onOrder: 2.5 }]).stock?.[0]?.qty).toBe("0 on hand · 2.5 on the way");
   });
 
   it("lists taproom stock by location, then beer", () => {
-    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1 });
+    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1, par: null, onOrder: 0 });
     const model = taproomBeerView([row("Pils", "Back bar"), row("Stout", "Annex"), row("Hazy", "Back bar")]);
     expect(model.stock?.map(line => `${line.detail} ${line.title}`)).toEqual(["Annex Stout", "Back bar Hazy", "Back bar Pils"]);
   });
@@ -245,22 +262,30 @@ describe("Beer view", () => {
     expect(model.navs.some((r) => r.href === "/planning")).toBe(false);
   });
 
-  it("matches the Beer sidebar labels and destinations (#1253)", () => {
+  it("links below-par stock to Replenishment, separate from the Beer sidebar", () => {
     const model = toBeerViewProps(beerOverview);
     const sidebar = STAFF_NAV.find((tab) => tab.href === "/beer")!.children!;
     expect(model.navs.map(({ title, href }) => ({ label: title, href }))).toEqual(
-      sidebar.map(({ label, href }) => ({ label, href })),
+      [...sidebar.slice(0, 2), { label: "Replenishment", href: "/replenishment" }, ...sidebar.slice(2)].map(({ label, href }) => ({ label, href })),
     );
   });
 
   it("filters its rows by role with the sidebar's rule (#1513)", () => {
     const hrefs = (roles: Parameters<typeof canOpen>[0]) => toBeerViewProps({ ...beerOverview, roles }).navs.map(({ href }) => href);
     expect(hrefs(["brewer"])).toEqual(["/cellar", "/materials"]);
-    expect(hrefs(["sales"])).toEqual(["/inventory"]);
+    expect(hrefs(["sales"])).toEqual(["/inventory", "/replenishment"]);
     // Warehouse has no Settings, where Admin opens Locations (#2464).
-    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/taproom/board", "/taproom/variance", "/materials", "/kegs", "/locations"]);
+    expect(hrefs(["warehouse"])).toEqual(["/inventory", "/taproom", "/replenishment", "/taproom/board", "/taproom/variance", "/materials", "/kegs", "/locations"]);
     expect(hrefs(["warehouse", "admin"])).not.toContain("/locations");
-    expect(hrefs(["brewer", "sales"])).toEqual(["/inventory", "/cellar", "/materials"]);
+    expect(hrefs(["brewer", "sales"])).toEqual(["/inventory", "/replenishment", "/cellar", "/materials"]);
+    expect(hrefs(["taproom"])).not.toContain("/replenishment");
+  });
+
+  it.each(["admin", "warehouse", "sales"] as const)("sends %s to restocking for the below-par total, never to Weekly count", role => {
+    const model = toBeerViewProps({ ...beerOverview, overview: { ...beerOverview.overview, taproomBelowPar: 17 }, roles: [role] });
+    expect(model.navs.find(row => row.key === "replenishment")).toMatchObject({ title: "Replenishment", href: "/replenishment", detail: "17 SKUs below par" });
+    const count = model.navs.find(row => row.key === "taproom");
+    if (count) expect(count.detail).toBe(navAbout("Weekly count"));
   });
 
   it("offers Finished goods with its availability explanation", () => {
@@ -397,17 +422,45 @@ describe("Search view", () => {
   });
 
   it("distinguishes first use from an empty completed search", () => {
-    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, or a document number.");
-    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, or a document number.");
+    expect(searchEmptyMessage("", "idle")).toBe("Type a page name, any word in a record name or alias, a customer PO or a document number.");
+    expect(searchEmptyMessage("zzz", "ready")).toBe("No pages or records found · Try a page name, any word in a record name or alias, a customer PO or a document number.");
   });
 });
 
 describe("Me view", () => {
+  it("lets a long buyer name shrink before the phone header controls and truncates the name, not the logo", () => {
+    const brand = "North Shore Taproom and Restaurant at the Waterfront Beer Exchange";
+    const props = { brand, headerRight: "Controls", children: "Shop" };
+    const html = htmlOf(createElement(PortalShell, props));
+    const header = html.match(/<header role="banner".*?<\/header>/)?.[0];
+    expect(header).toMatch(/<span class="[^"]*min-w-0[^"]*md:hidden[^"]*">/);
+    expect(header).toContain(`<span class="truncate">${brand}</span>`);
+  });
+
   it("shows the signed-in identity and brewery choices", () => {
     const html = htmlOf(createElement(MeView, { model: meMaria }));
     expect(html).toContain(meMaria.email);
     expect(html).toContain(meMaria.name);
     for (const brewery of meMaria.breweries) expect(html).toContain(brewery.name);
+  });
+
+  it("submits only the other brewery and names it on Switch", () => {
+    const model = { ...meMaria, breweries: [
+      { id: "current", name: "Demo Brewing", current: true },
+      { id: "other", name: "Ridgeline", current: false },
+    ] };
+    const html = htmlOf(createElement(MeView, { model, switchAction: async () => {} }));
+    const forms = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/g) ?? [];
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).toMatch(/<input[^>]*name="breweryId"[^>]*value="other"/);
+    expect(forms[0]).toMatch(/<button(?=[^>]*type="submit")(?=[^>]*aria-label="Switch to Ridgeline")[^>]*>Switch<\/button>/);
+    expect(htmlOf(createElement(MeView, { model }))).toMatch(/<button[^>]*type="button"[^>]*>Switch<\/button>/);
+  });
+
+  it("keeps the Me title outside a scrollable body on short screens", () => {
+    const html = htmlOf(createElement(MeSheet, null, createElement("button", null, "Sign out")));
+    expect(html).toMatch(/<section[^>]*max-h-\[90svh\][^>]*>/);
+    expect(html).toMatch(/<h2[^>]*>Me<\/h2>[\s\S]*<div[^>]*min-h-0[^>]*overflow-y-auto[^>]*><button>Sign out<\/button>/);
   });
 
   it("live staff and portal Me use the centered dialog", () => {

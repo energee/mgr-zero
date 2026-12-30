@@ -83,7 +83,7 @@ describe("AI composer", () => {
 
   it("offers the browser's full timezone index in a searchable control", () => {
     const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, {
-      initial: { name: "Demo", timezone: "America/New_York", ttb: "", phone: "", booksOpenedOn: "" },
+      initial: { name: "Demo", timezone: "America/New_York", ttb: "", phone: "", invoiceAddress: "", booksOpenedOn: "" },
     }));
     expect(Intl.supportedValuesOf("timeZone").length).toBeGreaterThan(400);
     expect(html).toContain('placeholder="Search timezones…"');

@@ -3,7 +3,7 @@
 import { docNo } from "./doc-no";
 import { money } from "./money";
 import { orderLineCents } from "./order-view";
-import { isNumber, numberNotationError, toTicks } from "./quantity-input";
+import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
 
 export type ReturnCreditLineView = {
@@ -21,6 +21,8 @@ export type ReturnCreditViewModel = {
   backTo: string;
   backHref?: string;
   title: string;
+  refusedHref?: string;
+  qtyRefused: number;
   lines: ReturnCreditLineView[];
   reasons: string[];
   returnTo: string;
@@ -35,6 +37,7 @@ export type ReturnCreditViewModel = {
 
 export type ReturnCreditSnapshot = {
   refusedDeliveryId?: string;
+  refusedHref?: string;
   backHref?: string;
   order?: {
     id: string;
@@ -48,6 +51,7 @@ export type ReturnCreditSnapshot = {
     qty_shipped: number | null;
     qty_returning: number;
     qty_returnable?: number;
+    qty_refused?: number;
     unit_price_cents: number;
     skus: { name: string } | null;
     /** A keg_deposit invoice line refunds its deposit (whole kegs, no
@@ -141,7 +145,7 @@ export function returnCreditReason({ lines, quantities, returning = [], reason, 
  *  lines come back as stock (and, when damaged, go to loss); keg deposit lines
  *  refund whole kegs' deposits in the same credit memo and move no stock. */
 export function toReturnCreditViewProps({
-  order, invoice, lines, locations, reason = "damaged", backHref, returnLocationId, refusedDeliveryId }: ReturnCreditSnapshot): ReturnCreditViewModel {
+  order, invoice, lines, locations, reason = "damaged", backHref, returnLocationId, refusedDeliveryId, refusedHref }: ReturnCreditSnapshot): ReturnCreditViewModel {
   const destinationId = returnLocationId ?? order?.from_location_id ?? "";
   const from = locations.find((l) => l.id === destinationId);
   const returnToOptions = locations.map(l => ({ id: l.id, label: l.id === order?.from_location_id ? `${l.name} · original fulfillment source` : l.name }));
@@ -168,16 +172,19 @@ export function toReturnCreditViewProps({
   return {
     backTo: order ? docNo("ORD", order.order_no, "Order") : inv,
     backHref,
-    title: "Beer return",
+    title: refusedDeliveryId ? "Refused beer return" : "Beer return",
+    refusedHref,
+    qtyRefused: fromTicks(lines.reduce((total, line) => total + toTicks(line.qty_refused ?? 0), 0)),
     lines: lines.map((l) => {
       const shipped = Number(l.qty_shipped ?? 0);
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
       const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
+      const refused = l.qty_refused ? ` · ${l.qty_refused} refused at delivery` : "";
       return {
         key: l.id,
         name: l.skus?.name ?? "Line",
-        detail: `${original} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
+        detail: `${original}${refused} · ${maxReturning} remaining to ${deposit ? "refund" : "return"}`,
         qty: Number(l.qty_returning),
         shipped,
         maxReturning,

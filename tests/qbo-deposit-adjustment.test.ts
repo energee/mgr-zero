@@ -112,6 +112,34 @@ describe("portal order deposit adjustments", () => {
     expect(rows).toHaveLength(2);
   });
 
+  it("charges today's deposit only on a keg line the change adds, not on one ordered without a deposit (#2708)", async () => {
+    const order = await runCommand("create_order", {
+      kind: "wholesale", customerId: f.customer.customerId, shipToId: f.customer.shipToId, fromLocationId: f.source.id,
+      lines: [{ skuId: f.zeroDeposit.skuId, qty: 10 }, { skuId: f.first.skuId, qty: 5 }],
+    }, f.adminCtx) as { order_id: string };
+    const orderId = order.order_id;
+    await runCommand("submit_order", { orderId }, f.adminCtx);
+    await runCommand("confirm_order", { orderId }, f.adminCtx);
+    await admin.from("keg_pools").update({ deposit_cents: 3000 }).in("id", [f.poolId, f.zeroPoolId]).throwOnError();
+    const adjust = (lines: { skuId: string; qty: number }[]) =>
+      runCommand("adjust_order_lines", { orderId, expectedLines: orderLineBaseline(orderId), reasonCode: "customer_request", lines }, f.adminCtx);
+
+    // The other line changes, then the keg itself: neither charges it.
+    await adjust([{ skuId: f.zeroDeposit.skuId, qty: 10 }, { skuId: f.first.skuId, qty: 4 }]);
+    expect(await deposits(orderId)).toEqual([{ sku_id: f.first.skuId, qty_ordered: 4, unit_price_cents: 2500 }]);
+    await adjust([{ skuId: f.zeroDeposit.skuId, qty: 12 }, { skuId: f.first.skuId, qty: 4 }, { skuId: f.second.skuId, qty: 1 }]);
+    const charged = await deposits(orderId);
+    expect(charged).toHaveLength(2);
+    expect(charged).toEqual(expect.arrayContaining([
+      { sku_id: f.first.skuId, qty_ordered: 4, unit_price_cents: 2500 }, { sku_id: f.second.skuId, qty_ordered: 1, unit_price_cents: 3000 },
+    ]));
+
+    // Taken off and added back, it is a new line.
+    await adjust([{ skuId: f.first.skuId, qty: 4 }]);
+    await adjust([{ skuId: f.zeroDeposit.skuId, qty: 2 }]);
+    expect(await deposits(orderId)).toEqual([{ sku_id: f.zeroDeposit.skuId, qty_ordered: 2, unit_price_cents: 3000 }]);
+  });
+
   it.each(["now", "on_delivery"] as const)("invoices every adjusted returnable-keg line with %s timing", async (timing) => {
     const orderId = await submitted(f);
     expect((await admin.from("keg_pools").update({ deposit_cents: 3100 }).eq("id", f.poolId)).error).toBeNull();
@@ -151,7 +179,7 @@ async function setup() {
   await runCommand("set_portal_fulfillment_source", { locationId: source.id }, adminCtx);
   const buyer = await makeCustomerUser(customer.customerId);
   const db = await asUser(buyer.email);
-  return { brewery, adminCtx, source, first, second, zeroDeposit, missingFormat, customer, poolId: pool.data!.id as string,
+  return { brewery, adminCtx, source, first, second, zeroDeposit, missingFormat, customer, poolId: pool.data!.id as string, zeroPoolId: zeroPool.data!.id as string,
     portalCtx: { db, userId: buyer.id, breweryId: brewery.id, roles: ["customer" as const], customerId: customer.customerId } };
 }
 

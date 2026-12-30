@@ -2,11 +2,12 @@
 // date and planned barrels commit the slot; brand and recipe version are
 // both optional statements of intent (identity is required at packaging,
 // not here). Schedule batch names what it still needs (scheduleBatchReason).
-// The date starts on the brewery's today, and picking a recipe fills in its
-// brand while none is chosen (#1508). `recipeVersionId` (the Recipe page's
+// The date starts on the brewery's today. Picking a recipe fills in its brand
+// while none is chosen (#1508), and planned barrels follow its saved batch size
+// until the brewer types an amount. `recipeVersionId` (the Recipe page's
 // Schedule batch link, #1581) opens the sheet on mount with that version and
-// its brand chosen; closing or saving drops the link from the URL, so New batch
-// opens blank again and a reload does not reopen it.
+// its brand chosen. Today's ?new=1 link opens a blank form. Closing or saving
+// either drops the link from the URL, so a reload does not reopen the form.
 "use client";
 
 import { nameWithAlias } from "@/lib/mgr/labels";
@@ -19,30 +20,33 @@ import { ScheduleBatchView } from "@/components/mgr/views/schedule-batch";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { brandAfterRecipePick, scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 type Brand = { id: string; name: string; alias?: string | null };
-type RecipeVersion = { id: string; label: string; brandId?: string | null };
+type RecipeVersion = { id: string; label: string; brandId?: string | null; batchBbl?: number | null };
 
-export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipeVersionId: linkedVersionId = "" }: { brands: Brand[]; recipeVersions: RecipeVersion[]; today?: string; brandsHref: string | null; recipeVersionId?: string }) {
+export function NewBatchForm({ brands, recipeVersions, today, brandsHref, recipeVersionId: linkedVersionId = "", openFromLink = false }: { brands: Brand[]; recipeVersions: RecipeVersion[]; today?: string; brandsHref: string | null; recipeVersionId?: string; openFromLink?: boolean }) {
   const router = useRouter();
   const linkedBrandId = brandAfterRecipePick("", recipeVersions.find(version => version.id === linkedVersionId)?.brandId);
   const [intendedBrandId, setIntendedBrandId] = useState(linkedBrandId);
   const [recipeVersionId, setRecipeVersionId] = useState(linkedVersionId);
   const [plannedOn, setPlannedOn] = useState(today ?? "");
-  const [plannedBbl, setPlannedBbl] = useState("");
+  // null means the brewer has not typed: follow the selected recipe, including one with no batch size.
+  const [typedPlannedBbl, setPlannedBbl] = useState<string | null>(null);
+  const recipe = recipeVersions.find(version => version.id === recipeVersionId);
+  const plannedBbl = typedPlannedBbl ?? (recipe?.batchBbl == null ? "" : String(recipe.batchBbl));
   const [note, setNote] = useState("");
-  const dropLink = () => { if (linkedVersionId) router.replace("/batches", { scroll: false }); };
+  const dropLink = () => { if (linkedVersionId || openFromLink) router.replace("/batches", { scroll: false }); };
   const form = useCommandForm("schedule_batch", {
-    defaultOpen: Boolean(linkedVersionId),
+    defaultOpen: Boolean(linkedVersionId) || openFromLink,
     build: () => ({
       intendedBrandId: intendedBrandId || undefined, recipeVersionId: recipeVersionId || undefined,
       plannedOn, plannedBbl: Number(plannedBbl), note: note || undefined,
     }),
-    reset: () => { setIntendedBrandId(linkedBrandId); setRecipeVersionId(linkedVersionId); setPlannedOn(today ?? ""); setPlannedBbl(""); setNote(""); },
+    reset: () => { setIntendedBrandId(linkedBrandId); setRecipeVersionId(linkedVersionId); setPlannedOn(today ?? ""); setPlannedBbl(null); setNote(""); },
     onSuccess: dropLink,
   });
   const reason = scheduleBatchReason({ date: plannedOn, plannedBbl });
   const model = {
     recipeId: recipeVersionId,
-    recipe: recipeVersions.find(({ id }) => id === recipeVersionId)?.label ?? "Not decided",
+    recipe: recipe?.label ?? "Not decided",
     recipeOptions: recipeVersions,
     brandId: intendedBrandId,
     brand: brands.find(({ id }) => id === intendedBrandId)?.name ?? "Not decided",

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
 import { NewOrderView } from "@/components/mgr/views/new-order";
+import { SearchPick } from "@/components/mgr/search-pick";
 import { Select, SelectItem } from "@/components/ui/select";
 import { ShipToView } from "@/components/mgr/views/ship-to";
 import { toShipToViewProps } from "@/lib/mgr/ship-to-view";
@@ -109,6 +110,30 @@ function invoke(node: ReactElement<Record<string, unknown>> | undefined, prop: s
 }
 
 describe("staff order entry hierarchy", () => {
+  it("offers customer names in the searchable picker and keeps selection changes connected", () => {
+    const customer = vi.fn();
+    let node: ReactNode;
+    function Capture() {
+      return node = NewOrderView({ model: { ...newOrderDraft, customers: [{ id: "buyer", label: "Juniper Bottle Shop" }], customer: "" }, controls: { customer } });
+    }
+    renderToStaticMarkup(createElement(Capture));
+    const picker = elements(node).find(element => element.type === SearchPick && element.props.label === "Customer");
+    expect(picker?.props.options).toEqual([{ value: "buyer", label: "Juniper Bottle Shop" }]);
+    invoke(picker, "onChange", "buyer");
+    expect(customer).toHaveBeenCalledWith("buyer");
+  });
+
+  it("explains a selected customer's missing ship-to and opens that customer", () => {
+    const model = { ...newOrderDraft, customer: "buyer", shipTo: "", shipTos: [], shipTosHref: "/customers?customer=buyer" };
+    const markup = renderToStaticMarkup(createElement(NewOrderView, { model }));
+    expect(markup).toContain("No ship-tos yet.");
+    expect(markup).toMatch(/href="\/customers\?customer=buyer"[^>]*>Add a ship-to/);
+    const unselected = renderToStaticMarkup(createElement(NewOrderView, { model: { ...model, customer: "" } }));
+    expect(unselected).not.toContain("No ship-tos yet.");
+    const addressed = renderToStaticMarkup(createElement(NewOrderView, { model: { ...model, shipTos: [{ id: "dock", label: "Dock" }] } }));
+    expect(addressed).not.toContain("No ship-tos yet.");
+  });
+
   it("starts with customer and beer, keeps fulfillment visible, and tucks references into a disclosure", () => {
     const model = { ...newOrderDraft, customer: "", shipTo: "", po: "", note: "" };
     const html = renderToStaticMarkup(createElement(NewOrderView, { model }));

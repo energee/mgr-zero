@@ -56,6 +56,7 @@ export function PortalInvoiceView({
           {E.polite("Card or bank transfer through QuickBooks, in a new tab. No account needed.")}
         </> : null}
         {questionSlot}
+        {questionSlot && E.polite(model.questionSent)}
       </section>
       <section aria-label="Invoice lines" className="flex min-w-0 flex-col">
         {E.group("What you ordered")}

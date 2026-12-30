@@ -53,16 +53,16 @@ defineCommand({
 
 defineQuery({
   name: "get_square_connected", description: "Whether the brewery's Square seller is connected, and nothing else about the connection, for the roles that open Menu",
-  input: z.object({}), roles: ["admin", "warehouse"],
+  input: z.object({}), roles: ["admin", "warehouse", "pricing_manager"],
   handler: async (ctx) => ({ connected: (await unwrap(ctx.db.rpc("get_square_connected", { p_brewery: ctx.breweryId }))) as boolean }),
 });
 
 defineQuery({
-  name: "list_pos_locations", description: "List every observed Square location and its explicit labeled MGR location mapping",
-  input: z.object({}), roles: ["admin", "warehouse"],
+  name: "list_pos_locations", description: "List every observed Square location and its MGR location mapping; management roles also receive mapping labels",
+  input: z.object({}), roles: ["admin", "warehouse", "pricing_manager"],
   handler: async (ctx) => {
-    const data = await completeRows<{ external_location_id: string; external_name: string | null; external_status: string | null;
-      available: boolean; location_id: string | null; locations: { name: string } | null }>("Square data", start =>
+    // The left embed returns null when the caller lacks location read access.
+    const data = await completeRows("Square data", start =>
       ctx.db.from("pos_locations").select("external_location_id,external_name,external_status,available,location_id,locations(name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).order("external_location_id").range(start, start + PAGE_SIZE - 1),
     );
@@ -259,7 +259,7 @@ const posLocationId = z.string().trim().min(1).max(200);
 const menuRoles = ["admin", "warehouse"] as const;
 
 defineCommand({
-  name: "configure_pos_menu", description: "Choose the mapped MGR bin and sale channel that derive one Square location's menu",
+  name: "configure_pos_menu", description: "Choose the bin and sale channel for one Square location's menu; choosing or changing the channel requires Admin or Warehouse with Pricing Manager, while Warehouse alone can change an existing menu's bin",
   compensation: "Reverse with configure_pos_menu and the previous bin and sale channel.",
   input: z.object({ posLocationId, binId: z.string().uuid(), saleChannelId: z.string().uuid() }),
   roles: [...menuRoles],
@@ -271,7 +271,7 @@ defineCommand({
 
 defineQuery({
   name: "get_pos_menu", description: "Read one complete Square-location menu derived from its configured bin, active keg stock, poured formats, and channel prices; externalItems lists only the unmapped Square variations that have sold at this location",
-  input: z.object({ posLocationId }), roles: [...menuRoles],
+  input: z.object({ posLocationId }), roles: [...menuRoles, "pricing_manager"],
   handler: (ctx, input) => unwrap(ctx.db.rpc("get_pos_menu", {
     p_brewery: ctx.breweryId, p_external_location: input.posLocationId,
   })),
@@ -285,7 +285,7 @@ const MENU_ITEM_MISSING = new Set(["Menu is not configured", "Menu item not foun
 
 defineQuery({
   name: "get_pos_menu_item", description: "Read one poured menu item with its channel price (formatPriceCents), effective location price (priceCents) and price source",
-  input: z.object({ posLocationId, formatId: z.string().uuid(), brandId: z.string().uuid() }), roles: [...menuRoles],
+  input: z.object({ posLocationId, formatId: z.string().uuid(), brandId: z.string().uuid() }), roles: [...menuRoles, "pricing_manager"],
   handler: async (ctx, input) => {
     try {
       return await unwrap(ctx.db.rpc("get_pos_menu_item", {
@@ -305,7 +305,7 @@ defineCommand({
     posLocationId, formatId: z.string().uuid(), brandId: z.string().uuid(),
     unitPriceCents: cents.nullable(),
   }),
-  roles: [...menuRoles],
+  roles: ["admin", "pricing_manager"],
   handler: (ctx, input, execution) => unwrap(ctx.db.rpc("set_pos_price_override", {
     p_brewery: ctx.breweryId, p_external_location: input.posLocationId, p_format: input.formatId, p_brand: input.brandId,
     p_unit_price_cents: input.unitPriceCents, p_request_id: execution.requestId,

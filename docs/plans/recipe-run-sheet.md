@@ -36,6 +36,9 @@ Built on the agent's call; the plan never recorded the owner's answer:
 - Amounts are stored per barrel, because Planning reads `per_bbl_qty`. Batch
   amounts, packs and grain shares are derived from it and the batch size.
 - The batch size is optional. Without one, the page shows per-barrel amounts.
+- New recipe offers the same optional batch size beside Name and in Recipe
+  numbers. New batch follows the selected recipe's saved batch size until the
+  brewer types planned barrels; a recipe without a size leaves them blank.
 - Whole packs read as a count, "23 bags". Any other amount reads in its unit. One
   pack or more offers a Round choice down and up; under one pack offers none, because
   a hop using part of a box is not meant to be a whole box.
@@ -59,7 +62,6 @@ recipe. The earlier one is kept, but is listed only if a batch brewed it.
 
 ## Not built
 
-- New batch does not fill its planned barrels from the recipe's batch size.
 - Near-match grain bills.
 - A compare view between two copies.
 - Grain-bar tints from malt color. They need `docs/plans/recipe-srm.md`.

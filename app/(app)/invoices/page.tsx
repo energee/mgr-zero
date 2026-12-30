@@ -14,6 +14,7 @@ import { isQboConfigured } from "@/lib/qbo";
 import { canRun } from "@/lib/commands/registry";
 import { breweryDate } from "@/lib/date-format";
 import { RecordPaymentForm } from "./[id]/payment-form";
+import { unpaidInvoices } from "./invoice-data";
 
 export const metadata = { title: navTitle("/invoices") };
 
@@ -21,8 +22,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const [params, brewery] = await Promise.all([searchParams, getActiveBrewery()]);
   const currentPage = pageNumber(params.page);
   const limit = pageSize(params.limit);
-  // ?status=unpaid or unsent narrows list_invoices; any other value lists every invoice.
-  const status: InvoiceFilter | undefined = params.status === "unpaid" || params.status === "unsent" ? params.status : undefined;
+  const status: InvoiceFilter | undefined = params.status === "unpaid" || params.status === "overdue" || params.status === "unsent" ? params.status : undefined;
   // ?customerId=<uuid> narrows list_invoices to one customer (#1585); a malformed one lists every customer.
   const customerId = typeof params.customerId === "string" && isUuid(params.customerId) ? params.customerId : undefined;
   const ctx = await buildContext(brewery.id);
@@ -35,10 +35,12 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     customerId ? optionalPageQuery<{ customer: { name: string } }>("get_customer", { customerId }, ctx) : undefined,
   ]);
   const page = numberedHistoryPage(records, "/invoices", currentPage, limit, { customerId, status });
+  const owed = canManage && (status === "unpaid" || status === "overdue")
+    ? await unpaidInvoices(ctx, customerId, status, currentPage === 1 ? records : undefined) : undefined;
   const today = breweryDate(brewery.timeZone);
-  return <InvoicesView pagination={page.pagination} backHref="/more" status={status} statusOptions={invoiceStatusOptions(true, customerId)}
+  return <InvoicesView pagination={page.pagination} backHref="/more" status={status} owed={owed} statusOptions={invoiceStatusOptions(true, customerId)}
     customer={customer && { name: customer.customer.name, clearHref: invoicesHref(undefined, status) }} recordPayment={canRun(ctx, "record_invoice_payment")
-    ? row => <RecordPaymentForm invoiceId={row.id} balanceCents={row.paymentBalanceCents!} today={today} quickbooksConnected={Boolean(health?.connected)} />
+    ? row => <RecordPaymentForm invoiceId={row.id} balanceCents={row.paymentBalanceCents!} invoiceLabel={`${row.document.number} · ${row.customer}`} today={today} quickbooksConnected={Boolean(health?.connected)} />
     : null} rows={page.rows.map(invoice => ({
     ...toInvoiceListRow(invoice, brewery.roles, Boolean(health?.connected), brewery.timeZone), href: `/invoices/${invoice.id}`,
   }))} connection={health ? {

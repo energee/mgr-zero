@@ -52,6 +52,15 @@ original's figure. `openingStock` adds `opening_balance` movements. These four
 use the movement's `occurred_on` date and are already inside the lines' `in` or
 `out`. Saved filings from before these figures omit them.
 
+`list_compliance_transactions` returns `{ figures, filedFigures, rows }`, all read
+at one moment. Each row's `line` is its key in `figures` (`packaged`, one of the
+sums above, or a key of `removals`), or `null` for a move that changes no figure.
+`qty` and `bbl` carry the report's sign: beer out is positive. A row whose `line`
+is `null` is negative where beer leaves and positive where it arrives. Add up `bbl` by
+`line` for a figure before rounding; `figures` prints two decimals. `filedFigures`
+is `null` unless that exact period is filed, and may differ from `figures` when
+records changed afterwards.
+
 `search_colas` reads TTB's public COLA registry live, under the brewery's TTB
 registry number from Settings; nothing it returns is stored. It answers
 `{ permit, rows }`, each row carrying `ttbId`, `serial` (or `null`),
@@ -108,7 +117,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Generate and save an immutable filed snapshot; refused for imbalance, an overlapping filing, a period not yet over, a period that starts before the books opened, a TTB period that is not exactly one calendar month, quarter, or year. MGR does not transmit the filing; filing takes the cellar workflow lock to wait for packaging closes and books-opened changes, rechecks the date, and fixes that reporting basis after the first filing
+Generate and save an immutable filed snapshot; refused for imbalance, a negative Begin or End in any package class after rounding to two decimals (even when the figures add up), an overlapping filing, a period not yet over, a period that starts before the books opened, a TTB period that is not exactly one calendar month, quarter, or year. MGR does not transmit the filing; filing takes the cellar workflow lock to wait for packaging closes and books-opened changes, rechecks the date, and fixes that reporting basis after the first filing
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -128,7 +137,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); a tank emptied by the period end and still awaiting packaging counts leaves the report unbalanced, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
+Compute a period report from finished-goods and cellar ledgers (each finished-goods movement counts on its effective date, such as Packaged on for a packaging close or Counted on for a dated adjustment): package-class balances, one additive removal total, an explanatory cellar breakdown, packaged volume, beer in process, and exact destination-state movement/invoice facts (per-state totals are sums of those facts); balances is false for a negative Begin or End in any package class after rounding to two decimals, even when Begin + In - Out = End, with a warning naming the class; check missing opening stock and stock excluded by Books opened on; a tank emptied by the period end and still awaiting packaging counts also leaves balances false, with a warning naming its barrels; nothing is stored; refused for a period that starts before the books opened
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -162,7 +171,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## get_cola_image [#get_cola_image]
 
-`query` · admin, sales, warehouse, brewer, taproom
+`query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
 Render one official approved COLA label as a bounded image data URL; a label saved on a brand is fetched from TTB once with a fresh session and served from MGR's copy afterwards; admin/sales may preview brewery-owned labels, other staff may view only an approved image saved on a brand
 
@@ -246,11 +255,30 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_compliance_reports", "input": {} }'
 ```
 
+## list_compliance_transactions [#list_compliance_transactions]
+
+`query` · admin
+
+Every transaction a period report counts, finished goods and cellar removals, dated on the day it counts, with the report line it belongs to, its beer, package, quantity, bbl, document and customer; the rows of a line add up to that figure before the report rounds it; returned with the figures from the same moment, and the filed figures when this exact period is filed; it does not cover begin, beer in process, beer produced or invoices; refused for a period that starts before the books opened
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `jurisdiction` | string | yes |
+| `periodStart` | date (YYYY-MM-DD) | yes |
+| `periodEnd` | date (YYYY-MM-DD) | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "list_compliance_transactions", "input": { "jurisdiction": "CA", "periodStart": "2026-01-31", "periodEnd": "2026-01-31" } }'
+```
+
 ## list_lots [#list_lots]
 
 `query` · admin, sales
 
-Finished-goods lots, newest packaged first and at most 50, as the entry to a lot trace
+Finished-goods lots matching a lot code or beer name, newest packaged first and at most 50, as the entry to a lot trace
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -336,7 +364,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales
 
-One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots through recorded blend lineage, actual shipment recipients, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
+One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients
 
 | Field | Type | Required |
 | --- | --- | --- |

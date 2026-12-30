@@ -87,8 +87,8 @@ describe("Planning view", () => {
     expect(html).toContain("Create purchase order");
     // A row drafted in time and since late is on the draft, so it is not also "left off".
     const [late, undrafted] = toPlanningViewProps({ requirements: [{ ...requirements[0], out_of_reach: true }, { ...gap, material_id: "trays", out_of_reach: true }] }).groups[0].rows;
-    expect(late.detail).toMatch(/past the buy-by date$/);
-    expect(undrafted.detail).toMatch(/past the buy-by date · left off the purchase order$/);
+    expect(late.detail).toMatch(/^past the buy-by date · needed by Nov 2, 2026 · need/);
+    expect(undrafted.detail).toMatch(/^past the buy-by date · left off the purchase order · needed by Nov 2, 2026 · need/);
     // Brewer reads Planning but cannot open Purchase orders.
     expect(toPlanningViewProps({ requirements, roles: ["brewer"] }).groups[0].draftOrders[0].href).toBeUndefined();
   });
@@ -111,6 +111,25 @@ describe("Planning view", () => {
     expect(html.match(/>Set vendor</g)).toHaveLength(1);
     expect(html).toContain('href="/materials?q=Hop%20bags"');
     expect(html).toMatch(/>Can Co<[\s\S]*Ends[\s\S]*>No vendor<[\s\S]*Hop bags/);
+  });
+
+  it("offers Order on a row past its buy-by date, opening New PO filled in (#2519)", () => {
+    const late = { ...gap, material_id: "malt", material_name: "Pale malt", out_of_reach: true, purchase_units_short: 12 };
+    const orderHrefs = (row: Partial<typeof late> & { drafts?: { poId: string; poNumber: string; qty: number }[] }, roles: StaffRole[]) =>
+      rows(toPlanningViewProps({ requirements: [{ ...late, ...row }], roles })).map((r) => r.orderHref);
+    const href = "/purchase-orders/new?vendor=can-co&material=malt&qty=12";
+    expect(orderHrefs({}, ["warehouse"])).toEqual([href]);
+    // In reach: Create purchase order drafts it.
+    expect(orderHrefs({ out_of_reach: false }, ["warehouse"])).toEqual([undefined]);
+    // Already on a draft, a label, or a role that cannot order.
+    expect(orderHrefs({ drafts: [{ poId: "po-1", poNumber: "PO-0012", qty: 12 }] }, ["warehouse"])).toEqual([undefined]);
+    expect(orderHrefs({ label: true }, ["warehouse"])).toEqual([undefined]);
+    expect(orderHrefs({}, ["brewer"])).toEqual([undefined]);
+
+    const html = htmlOf(createElement(PlanningView, { model: toPlanningViewProps({ requirements: [late], roles: ["warehouse"] }), groupAction: null }));
+    expect(html).toContain(`href="${href.replaceAll("&", "&amp;")}"`);
+    expect(html).toContain('Order<span class="sr-only"> Pale malt</span>');
+    expect(html).toContain("12 case");
   });
 
   it("the inventory draws one Create purchase order per vendor group that can draft (#1516)", () => {
@@ -221,6 +240,18 @@ describe("Planning release rows (portal releases)", () => {
   const batch = (batchId: string, batchNo: number): ReleaseBatchRow => ({ batch_id: batchId, batch_no: batchNo, sku_id: `${batchId}-keg`, planned_bbl: 10, wholesale_bbl: null, needed_by: "2026-12-04", skus: { name: "Stout · ⅙ bbl keg", brands: { name: "Stout" } } });
   const released: ReleaseRow = { id: "r1", batch_id: "b1", batch_no: 12, sku_id: "b1-keg", sku_name: "Stout · ⅙ bbl keg", qty: 40, ships_from: "2026-12-04", orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 0, preordered: 0, remaining: 40 };
   const snapshot = { requirements: [], batches: [batch("b1", 12), batch("b2", 13)], releases: [released] };
+
+  it("shows Ordering closed without a release action when every package has an expired release", () => {
+    const twoPackages = [batch("b1", 12), { ...batch("b1", 12), sku_id: "b1-case" }];
+    const closed = { ...released, open: false, orders_close_on: "2026-11-27" };
+    const model = toPlanningViewProps({ requirements: [], batches: twoPackages, releases: [closed, { ...closed, id: "r2", sku_id: "b1-case" }], today: "2026-11-28" });
+    expect(model.releaseBatches![0].form.lines).toEqual([]);
+    const html = htmlOf(createElement(PlanningView, { model }));
+    expect(html).toContain("Ordering closed");
+    expect(html).not.toContain("Release for ordering");
+    const reopened = toPlanningViewProps({ requirements: [], batches: twoPackages, releases: [released, { ...closed, id: "r2", sku_id: "b1-case" }] });
+    expect(htmlOf(createElement(PlanningView, { model: reopened }))).toContain("Released");
+  });
 
   it("lists each planned batch once and marks one with an open release Released", () => {
     const model = toPlanningViewProps(snapshot);

@@ -24,11 +24,12 @@ A brew turn with unknown ingredient use counts toward knockout and can receive r
 - A can format also takes one per-beer label row: the beer's own label item (`brands.label_material_id`), one label per can. A label is priced per label and read per 1,000, as the label vendor quotes it. A label order names each line from the beer as it is called now, its alias first and its name in brackets, never from the label item's stored name.
 - Planned needs multiply planned outputs by each BOM line. Counted materials round up per output before they are added together.
 - At close, the operator confirms used, lost and unused quantities at explicit source bins and tracked lots. Used and lost each create a negative material movement. Unused is an observation only. Counted actuals are whole units; measured actuals use the base unit with at most four decimals.
+- From start to close, a material the run's planned packages use cannot be counted, or its use would come out twice.
 - First-expiring stock is suggested. A confirmed source is never silently changed.
 - The run record freezes the reviewed BOM and material facts.
 - Materials are consumed by the run, never by a batch. Beer left in the tank after a run or a partial transfer is not a material loss. It stays on that tank stay until it is packaged, transferred, recorded as a loss, or written off when the batch is completed.
 
-Each packaging close must conserve its own draw. Frozen finished volume cannot exceed recorded barrels drawn by more than 0.0005 bbl (half the stored tank and draw precision). A draw must be nonnegative and finite, and is rounded to three decimals before comparison and storage. Tank availability uses the same tolerance. The batch-total check separately refuses any negative residual. The raw input stays in the request identity, and a completed request replays before any new validation. A failed close commits nothing: no lot, output, material use or request claim.
+Each packaging close must conserve its own draw. Frozen finished volume cannot exceed recorded barrels drawn by more than 0.0005 bbl (half the stored tank and draw precision). A draw must be nonnegative and finite, and is rounded to three decimals before comparison and storage. Tank availability uses the same tolerance. The batch-total balance treats a shortfall of up to 0.0001 bbl as format rounding and returns zero residual; a larger shortfall is refused. Baseline and packaged volume keep full precision, and rounding creates no gain or loss. The raw input stays in the request identity, and a completed request replays before any new validation. A failed close commits nothing: no lot, output, material use or request claim.
 
 ## Loss accounting
 

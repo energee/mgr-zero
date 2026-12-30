@@ -34,7 +34,7 @@ vi.mock("@/lib/commands/all", () => ({}));
 vi.mock("@/lib/brewery", () => ({ requireAdminContext: async () => ({ ctx: {} }) }));
 const reads = vi.hoisted(() => ({
   get_square_connected: { connected: true }, list_pos_locations: [], list_locations: [],
-  get_chat_integration_health: { installation: { id: "installation", lastError: null } as object | null },
+  get_chat_integration_health: { installation: { id: "installation", state: "active", lastError: null } as object | null, destinations: [], queue: {} },
 }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async (name: keyof typeof reads) => reads[name] }));
 // The last command form drawn, so a page test can press its Close.
@@ -173,7 +173,7 @@ describe("Square: one Sync Square, mappings save on pick (#1509 item 5)", () => 
     const pick = vi.spyOn(E, "pick");
     try {
       const onMap = vi.fn(async () => true);
-      const html = renderToStaticMarkup(createElement(PosMenuView, { model: menu, targets: [{ value: "format:pint", label: "Pour · House · pint" }], onMap }));
+      const html = renderToStaticMarkup(createElement(PosMenuView, { roles: ["admin"], model: menu, targets: [{ value: "format:pint", label: "Pour · House · pint" }], onMap }));
       expect(html).not.toMatch(/Save mapping|Change mapping/);
       pick.mock.calls.at(-1)![3]!.onChange!("format:pint");
       expect(onMap).toHaveBeenCalledWith(variation, "format:pint");
@@ -211,12 +211,32 @@ describe("Square locations and Disconnect Slack sheets", () => {
     try { await pressClose(DisconnectChatPage, false); } finally { reads.get_chat_integration_health.installation = saved; }
     expect(router.push).toHaveBeenCalledExactlyOnceWith("/settings/chat");
   });
+
+  // #2876: a disconnected installation keeps its record, so the record alone does not mean Slack is connected.
+  // Every other state needs the button: close_brewery refuses until the installation is disconnected.
+  it.each([
+    ["pending", null, "Disconnect Slack"],
+    ["active", null, "Disconnect Slack"],
+    ["disabled", null, "Disconnect Slack"],
+    ["needs_reauthorization", "token_revoked", "Disconnect Slack"],
+    ["disconnected", "credential_delete_failed", "Retry credential cleanup"],
+    ["disconnected", null, null],
+  ])("an installation that is %s with last error %s offers %s", async (state, lastError, button) => {
+    const saved = reads.get_chat_integration_health.installation;
+    reads.get_chat_integration_health.installation = { id: "installation", state, lastError };
+    try {
+      const page = await DisconnectChatPage() as ReactElement<{ children?: ReactElement }>;
+      const html = renderToStaticMarkup(page.type === ChatDisconnect ? capture(() => ChatDisconnect(page.props as Parameters<typeof ChatDisconnect>[0])).props.children : page.props.children);
+      expect(html.match(/<button[^>]*>([^<]*)<\/button>/)?.[1] ?? null).toBe(button);
+      expect(html.includes("Slack is not connected.")).toBe(button === null);
+    } finally { reads.get_chat_integration_health.installation = saved; }
+  });
 });
 
 describe("Menu item: one Save and publish (#1509 item 6)", () => {
   const item = { brand: "Hazy", format: "Pint", sources: "", serving: "16 oz", price: "$7.00", priceCents: 700, override: "", websitePublished: false, available: true };
 
-  const edit = () => PosItemControl({ posLocationId: "L1", brandId: "b1", formatId: "f1", item, backHref: "/menu?location=L1" });
+  const edit = () => PosItemControl({ roles: ["admin"], posLocationId: "L1", brandId: "b1", formatId: "f1", item, backHref: "/menu?location=L1" });
 
   it("stays on the menu item during a save and returns to its location once idle", () => {
     const close = () => capture(() => PosRouteSheet(edit().props)).props.onOpenChange(false);
@@ -234,7 +254,7 @@ describe("Menu item: one Save and publish (#1509 item 6)", () => {
   });
 
   it("draws one Save and publish verb in place of Save override and Publish item to Square", () => {
-    const html = renderToStaticMarkup(createElement(PosItemView, { item }));
+    const html = renderToStaticMarkup(createElement(PosItemView, { roles: ["admin"], item }));
     expect(html).toContain(">Save and publish</button>");
     expect(html).not.toMatch(/Save override|Publish item to Square/);
   });

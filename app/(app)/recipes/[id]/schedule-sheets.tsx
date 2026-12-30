@@ -21,7 +21,7 @@ import { useCommandAction } from "@/lib/commands/use-command-form";
 import { RecipeNumbersView, type RecipeNumberField } from "@/components/mgr/views/recipe-numbers";
 import { MashScheduleView, MashStepView } from "@/components/mgr/views/mash-schedule";
 import { WaterAdditionView, WaterView } from "@/components/mgr/views/water";
-import { additionReason, fromIngredientFields, mashStepReason, moveItem, removeAt, stageReason, toAdditionFields, toIngredientFields, toMashStepFields, toStageFields, upsertAt, type FermentationStage, type IngredientFields, type IngredientLine, type IngredientStage, type MashStep, type TimingLimits, type SaltMaterial, type WaterAddition, type WaterDraft, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
+import { additionReason, fromIngredientFields, isBrewDayStage, mashStepReason, moveItem, removeAt, stageReason, toAdditionFields, toIngredientFields, toMashStepFields, toStageFields, upsertAt, withIngredientStage, type FermentationStage, type IngredientFields, type IngredientLine, type IngredientStage, type MashStep, type TimingLimits, type SaltMaterial, type WaterAddition, type WaterDraft, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
 
 type Editing = { index?: number } | null;
 type ListProps<T> = { items: T[]; onEdit: (index: number) => void; onMove: (index: number, by: -1 | 1) => void; add: ReactNode; onAdd: () => void };
@@ -32,8 +32,8 @@ type Opened = { open: boolean; onOpenChange: (open: boolean) => void };
 
 /** An ordered list edited in a sheet: the list until a row is picked or added, then that item's editor in place.
  *  `reason` says why Save is withheld, or null when the fields are ready. Without `opened` the sheet opens from its trigger alone. */
-function ListSheet<T, F>({ sheetTitle, trigger, opened, addLabel, saveLabel, items, onChange, toFields, reason, toItem, list, item }: {
-  sheetTitle: string; trigger: ReactNode; opened?: Opened; addLabel: string; saveLabel: string; items: T[]; onChange: (items: T[]) => void;
+function ListSheet<T, F>({ sheetTitle, trigger, opened, onOpenChange, addLabel, saveLabel, items, onChange, toFields, reason, toItem, list, item }: {
+  sheetTitle: string; trigger: ReactNode; opened?: Opened; onOpenChange?: (open: boolean) => void; addLabel: string; saveLabel: string; items: T[]; onChange: (items: T[]) => void;
   toFields: (item?: T) => F; reason: (fields: F) => string | null; toItem: (fields: F) => T; list: (p: ListProps<T>) => ReactNode; item: (p: ItemProps<F>) => ReactNode;
 }) {
   const [own, setOwn] = useState(false);
@@ -55,7 +55,7 @@ function ListSheet<T, F>({ sheetTitle, trigger, opened, addLabel, saveLabel, ite
     {editing.index !== undefined && <Button type="button" variant="outline" onClick={() => { onChange(removeAt(items, editing.index!)); setEditing(null); }}>Delete</Button>}
     {E.submit(saveLabel, { type: "button", reason: reason(fields), onClick: () => { onChange(upsertAt(items, editing.index, toItem(fields))); setEditing(null); } })}
   </CommandFormFooter>;
-  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (!o) setEditing(null); }} title={sheetTitle} trigger={asTrigger(trigger)}>
+  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); onOpenChange?.(o); if (!o) setEditing(null); }} title={sheetTitle} trigger={asTrigger(trigger)}>
     <div ref={setBody} className="flex flex-col gap-4">
       {editing === null
         ? list({ items, onEdit: begin, onMove: move, onAdd: () => begin(), add: <Button type="button" size="sm" onClick={() => begin()}>{addLabel}</Button> })
@@ -64,16 +64,16 @@ function ListSheet<T, F>({ sheetTitle, trigger, opened, addLabel, saveLabel, ite
   </CommandForm>;
 }
 
-export function MashScheduleSheet({ steps, onChange, trigger }: { steps: MashStep[]; onChange: (steps: MashStep[]) => void; trigger: ReactNode }) {
-  return <ListSheet sheetTitle="Mash schedule" trigger={trigger} addLabel="Add step" saveLabel="Save step"
+export function MashScheduleSheet({ steps, onChange, onOpenChange, trigger }: { steps: MashStep[]; onChange: (steps: MashStep[]) => void; onOpenChange?: (open: boolean) => void; trigger: ReactNode }) {
+  return <ListSheet sheetTitle="Mash schedule" trigger={trigger} onOpenChange={onOpenChange} addLabel="Add step" saveLabel="Save step"
     items={steps} onChange={onChange} toFields={toMashStepFields} reason={mashStepReason}
     toItem={(f) => ({ name: f.name.trim(), kind: f.kind, tempF: Number(f.tempF), minutes: Number(f.minutes) })}
     list={(p) => <MashScheduleView steps={p.items} onEdit={p.onEdit} onMove={p.onMove} header={p.add} />}
     item={(p) => <MashStepView fields={p.fields} onChange={p.onChange} footer={p.footer} />} />;
 }
 
-export function FermentationScheduleSheet({ stages, onChange, trigger }: { stages: FermentationStage[]; onChange: (stages: FermentationStage[]) => void; trigger: ReactNode }) {
-  return <ListSheet sheetTitle="Fermentation schedule" trigger={trigger} addLabel="Add stage" saveLabel="Save stage"
+export function FermentationScheduleSheet({ stages, onChange, onOpenChange, trigger }: { stages: FermentationStage[]; onChange: (stages: FermentationStage[]) => void; onOpenChange?: (open: boolean) => void; trigger: ReactNode }) {
+  return <ListSheet sheetTitle="Fermentation schedule" trigger={trigger} onOpenChange={onOpenChange} addLabel="Add stage" saveLabel="Save stage"
     items={stages} onChange={onChange} toFields={toStageFields} reason={stageReason}
     toItem={(f) => ({ name: f.name.trim(), kind: f.kind, tempF: Number(f.tempF), days: Number(f.days) })}
     list={(p) => <FermentationScheduleView stages={p.items} onEdit={p.onEdit} onMove={p.onMove} header={p.add} />}
@@ -93,17 +93,44 @@ export function WaterSheet({ water, profiles, materials, onChange, trigger, ...o
  *  line there starts on (mash under brew day, fermentation under the cellar), and a line's name opens it filled from `line`. No list of its own; the recipe page is the list. `batchBbl` is the draft's batch size (0 for none):
  *  with one, a material with a pack size can be typed as a count of packs. `cellarOnly` (a recipe that starts from a base)
  *  offers only the stages after knockout. */
-export function IngredientSheet({ line, stage = "mash", materials, limits, batchBbl, cellarOnly, onSave, onDelete, trigger }: { line?: IngredientLine; stage?: IngredientStage; materials: IngredientMaterial[]; limits: TimingLimits; batchBbl: number; cellarOnly: boolean; onSave: (line: IngredientLine) => void; onDelete?: () => void; trigger: ReactNode }) {
+export function IngredientSheet({ line, stage = "mash", materials, limits, batchBbl, cellarOnly, onSave, onDelete, onOpenChange, trigger }: { line?: IngredientLine; stage?: IngredientStage; materials: IngredientMaterial[]; limits: TimingLimits; batchBbl: number; cellarOnly: boolean; onSave: (line: IngredientLine) => void; onDelete?: () => void; onOpenChange?: (open: boolean) => void; trigger: ReactNode }) {
   const [open, setOpen] = useState(false);
   const start = line ?? { materialId: "", perBblQty: "", stage, timingMinutes: "" };
   // Timing is edited in the stage's unit (days or minutes) and stored as minutes on save (#1478).
   const [f, setF] = useState<IngredientFields>(toIngredientFields(start));
-  const patch = (p: Partial<IngredientFields>) => setF((c) => ({ ...c, ...p }));
-  return <CommandForm open={open} onOpenChange={(o) => { setOpen(o); if (o) setF(toIngredientFields(start)); }} title={line ? "Edit ingredient" : "Add ingredient"} trigger={asTrigger(trigger)}>
-    <div className="flex flex-col gap-4">
-      <IngredientView fields={f} materials={materials} limits={limits} batchBbl={batchBbl} cellarOnly={cellarOnly} onChange={patch}
-        onSave={() => { onSave(fromIngredientFields(f)); setOpen(false); }}
-        onDelete={onDelete ? () => { onDelete(); setOpen(false); } : null}
+  const [stageChosen, setStageChosen] = useState(false);
+  const [entry, setEntry] = useState(0);
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
+  const patch = (p: Partial<IngredientFields>) => {
+    if (p.stage !== undefined) setStageChosen(true);
+    setF((current) => {
+      const next = { ...current, ...p };
+      if (line || stageChosen || p.stage !== undefined || p.materialId === undefined) return next;
+      const category = materials.find((m) => m.id === p.materialId)?.category;
+      let defaultStage = current.stage;
+      if (category === "yeast") defaultStage = "fermentation";
+      if (category === "hop") defaultStage = isBrewDayStage(stage) && !cellarOnly ? "boil" : "dry_hop";
+      return withIngredientStage(next, defaultStage);
+    });
+  };
+  const saveAnother = () => {
+    onSave(fromIngredientFields(f));
+    setF({ materialId: "", perBblQty: "", timing: "", stage: f.stage });
+    // Remount the quantity controls too: their typed batch total and pack count belong to the saved line.
+    setEntry((n) => n + 1);
+    requestAnimationFrame(() => body?.querySelector<HTMLElement>('button[id$="-material"]')?.focus());
+  };
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+    if (next) { setF(toIngredientFields(start)); setStageChosen(false); setEntry((n) => n + 1); }
+  };
+  return <CommandForm open={open} onOpenChange={changeOpen} title={line ? "Edit ingredient" : "Add ingredient"} trigger={asTrigger(trigger)}>
+    <div ref={setBody} className="flex flex-col gap-4">
+      <IngredientView key={entry} fields={f} materials={materials} limits={limits} batchBbl={batchBbl} cellarOnly={cellarOnly} onChange={patch}
+        onSave={() => { onSave(fromIngredientFields(f)); changeOpen(false); }}
+        onSaveAnother={line ? undefined : saveAnother}
+        onDelete={onDelete ? () => { onDelete(); changeOpen(false); } : null}
       />
     </div>
   </CommandForm>;
