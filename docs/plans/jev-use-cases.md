@@ -63,7 +63,7 @@ Shown as described in "Suggestions in forms" below.
 | 9 | TTB fanciful names when they repeat (`docs/plans/cola-search.md`) | The brewery's COLAs | L | A wrong pick fills the wrong COLA. Staff already pick by hand. |
 | 20 | Material name | `MATERIAL_CATEGORIES` | H | Built |
 | 21 | Square item and variation name (`list_pos_variations`, `queued`) | The brewery's SKUs, poured formats, Ignore | H | A wrong map skews taproom variance, not TTB; reversible |
-| 22 | CSV header and sample cells | The file's headers, No column | M–H | Today only an exact header maps (`import-wizard.tsx`); preview and validation stay |
+| 22 | CSV header and sample cells | The file's headers, No column | M–H | Labels and keys already match regardless of capitalization; preview and validation stay |
 | 23 | New customer, vendor, material or brand name | Close existing names | M | Built in code, no Jev |
 | 24 | CSV cell for a fixed field ("Net 30 days") | `CUSTOMER_TYPES`, `PAYMENT_TERMS` | M | Terms move due dates; staff confirm every value |
 | 25 | New brand style | Existing styles, new style | L–M | |

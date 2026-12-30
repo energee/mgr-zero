@@ -55,7 +55,9 @@ request identity.
 
 `resolve_short_pick` adjusts one line counted below ordered. Its count must be above zero
 and below the ordered quantity; anything else is refused with `bad_request`. To drop a line,
-use `adjust_order_lines`. A blank reason returns `invalid_input`. An order that is not
+use `adjust_order_lines`. Send the `qty_ordered` you counted against as `ordered`: if it has
+changed since, the command returns `409 conflict` and changes nothing. Without it, the count
+replaces whatever is ordered now. A blank reason returns `invalid_input`. An order that is not
 confirmed or picked is refused, and so is one whose staged beer still waits for put-back.
 The line, its allocation and its frozen order-deposit quantity shrink to the count, without
 changing the per-keg deposit price. The missing quantity is cancelled, not owed.
@@ -205,19 +207,30 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    by that ID.
 3. **Submit.** `submit_order` (Admin or Sales) with `orderId`. The order is
    `submitted` and holds no stock yet.
-4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. It creates
-   the allocations and returns `{ order_id, warnings }`. A warning means a
+4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. When a person
+   reviewed the lines, also send `expectedLines`, the map of line IDs to
+   `qty_ordered` they saw: a line changed since then returns `409 conflict`
+   and nothing is confirmed. It creates the allocations and returns
+   `{ order_id, warnings }`. A warning means a
    SKU on this order has negative available-to-promise stock. The order
    still confirms, so check the warnings before you pick.
 5. **Pick.** `record_pick` (Admin or Warehouse) with `orderId` and `picks` as
-   `{ lineId, qty }` objects. Send a count for every line. The order becomes
-   `picked` when every line has a count. A line ID that belongs to another
-   order, or to a deleted line, returns `409 conflict`, and no count is saved.
+   `{ lineId, qty, ordered }` objects. Send a count for every line, with the
+   line's `qty_ordered` from `get_order` as `ordered`. The order becomes
+   `picked` when every line has a count. A line whose ordered quantity has
+   changed since, or a line ID that belongs to another order or to a deleted
+   line, returns `409 conflict`, and no count is saved. Without `ordered`, a
+   changed quantity is not checked.
 6. **Choose stock.** Call `get_order_ship_sources` (Admin or Warehouse)
    with `orderId`. For each SKU, choose the bins and lots you used. Omitting
    `sources` draws only from untracked stock in the location's first bin.
 7. **Ship.** Call `ship_order` (Admin or Warehouse) with `orderId` and a
    `ship` array. Include every line exactly once, even if its `qty` is zero.
+   At least one line must ship: with every `qty` at zero the order is refused,
+   so cancel it instead.
+   Send each line's `qty_ordered` from `get_order` as `ordered`: a line
+   changed since then returns `409 conflict` and nothing ships. Without it, a
+   changed quantity is not checked.
    Each entry has `lineId`, `qty` and, for selected stock, `sources` as an
    array of `{ binId, lotId, qty }`. Use `lotId: null` for untracked stock.
    Distinct bin and lot quantities must sum to the line's shipped quantity.
@@ -225,8 +238,7 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    ordered, include `shortReason` on that line. Add `carrier` and `tracking` to the order request if known.
 
 By default, `invoiceTiming: "now"` invoices the shipped quantities in the
-same transaction. Pickups require this timing. An all-zero shipment creates
-no invoice.
+same transaction. Pickups require this timing.
 
 For a route delivery, choose `"on_delivery"` to receive `invoice_id: null`
 at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery)
@@ -331,6 +343,7 @@ Confirm a submitted order; creates allocations and returns ATP soft warnings
 | Field | Type | Required |
 | --- | --- | --- |
 | `orderId` | uuid | yes |
+| `expectedLines` | record of number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -799,6 +812,7 @@ Resolve one line counted below ordered after any pending put-back by adjusting t
 | `qtyPicked` | number | yes |
 | `reason` | string | yes |
 | `resolution` | adjust_down | yes |
+| `ordered` | number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
