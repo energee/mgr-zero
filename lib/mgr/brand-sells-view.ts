@@ -56,21 +56,28 @@ export type BrandSellsSnapshot = {
   releases?: ReleaseRow[];
 };
 
+/** A package has a price if any channel has a saved cell for this group and format. */
+export function pricesByPackage(prices: BrandSellsSnapshot["prices"]) {
+  const cells = Map.groupBy(prices, p => `${p.price_group_id}:${p.format_id}`);
+  return (groupId: string | null, formatId: string) => cells.get(`${groupId}:${formatId}`);
+}
+
 export function toBrandSellsModel({ brand, formats, prices, channels, releases = [] }: BrandSellsSnapshot): BrandSellsModel {
   const group = brand.price_group_id;
   const visibleReleases = unwithdrawnReleases(releases);
-  // One format's prices on the brand's group, channel by channel.
-  const pricesOf = (formatId: string) => channels
-    .map((channel) => {
-      const cell = prices.find((p) => p.sale_channel_id === channel.id && p.price_group_id === group && p.format_id === formatId);
-      return cell && `${channel.name} ${money(cell.unit_price_cents)}`;
-    })
-    .filter(Boolean)
-    .join(" · ") || "Unpriced";
+  const pricesFor = pricesByPackage(prices);
+  function pricesOf(formatId: string) {
+    const cells = pricesFor(group, formatId);
+    if (!cells) return "Unpriced";
+    return channels.flatMap(channel => {
+      const cell = cells.find(p => p.sale_channel_id === channel.id);
+      return cell ? [`${channel.name} ${money(cell.unit_price_cents)}`] : [];
+    }).join(" · ") || "Unpriced";
+  }
   // A Taproom price alone does not count: wholesale buyers never see it. A customer account put on
   // the Taproom channel would, but that is not a wholesale buyer.
   const buyerChannels = new Set(channels.filter((c) => c.system_code !== "taproom").map((c) => c.id));
-  const pricedForBuyers = (formatId: string) => prices.some((p) => buyerChannels.has(p.sale_channel_id) && p.price_group_id === group && p.format_id === formatId);
+  const pricedForBuyers = (formatId: string) => pricesFor(group, formatId)?.some(p => buyerChannels.has(p.sale_channel_id));
   const names = new Map(formats.map((f) => [f.id, f.name]));
   // A format inside another (Four Pack in Case) sells from its parent's stock,
   // so it gets no switch of its own; a SKU already made in it stays switchable.

@@ -20,9 +20,10 @@ export type RecordMovementViewModel = {
   channel: string;
   channelOptions: string[];
   destState: string;
-  destStateOptions: string[];
-  destStateInput?: boolean;
+  destStateOptions: readonly string[];
   qty: string;
+  /** Current stock in the selected SKU, bin and lot; absent until loaded. */
+  onHand?: string;
   /** The typed fields' corrections (movementFieldErrors). A live form shows
    *  each once its field is left; a fixture shows it at once. */
   errors?: MovementFieldErrors;
