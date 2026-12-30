@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { afterEach, expect, it } from "vitest";
-import { admin, closePgSessions, makeBrewery, makeStaffCtx, pgSession, seedLocation, seedMovement, DB, sql } from "./helpers";
+import { admin, closePgSessions, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedLocation, seedMaterial, seedMovement, DB, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -95,6 +95,58 @@ it("refuses to count a material a pending brew turn used until that turn is reco
   await runCommand("record_material_count", { ...found, revision: short.revision }, f.ctx);
   await reconcile(saved.record.id, 10);
   expect(sql(`select sum(qty) from material_movements where material_id='${salt}'`).map(Number)).toEqual([1]);
+});
+
+it("refuses to count a material a started packaging run uses until that run is closed", async () => {
+  const f = await fixture();
+  const owner = await makeStaffCtx(f.b.id, "admin");
+  const catalog = await seedCatalog(f.b.id, { bblPerUnit: 0.01 });
+  const tray = await seedMaterial(f.b.id, { name: "Run trays", category: "packaging", uom: "each" });
+  await runCommand("replace_format_bom", { formatId: catalog.formatId, lines: [{ materialId: tray, qtyPerUnit: 1 }] }, owner);
+  await seedMovement(f.b.id, { materialId: tray, locationId: f.wh.id, binId: f.wh.binId, qty: 100, type: "receipt", createdBy: f.ctx.userId });
+  const vessel = await runCommand("upsert_vessel", { name: "Run tank", kind: "fermenter", capacityBbl: 20 }, owner) as { id: string };
+  const batch = await runCommand("schedule_batch", { intendedBrandId: catalog.brandId, plannedOn: "2026-10-01", plannedBbl: 10 }, owner) as { id: string };
+  const brew = await runCommand("record_brew_day", { batchId: batch.id, vesselId: vessel.id, initialBbl: 10, brewedOn: "2026-10-01", actuals: [], confirmEmpty: true }, owner) as { occupancy: { id: string } };
+  const schedule = () => runCommand("schedule_packaging_run", { brandId: catalog.brandId, occupancyId: brew.occupancy.id, plannedOn: "2026-10-15", outputs: [{ skuId: catalog.skuId, qtyPlanned: 8 }] }, owner) as Promise<{ id: string; run_no: number }>;
+  const start = (runId: string) => runCommand("update_packaging_run", { runId, startedAt: "2026-10-15T15:00:00Z" }, owner);
+  const countOf = (qty: number, materialId = tray) => ({ ...f.input, lines: [{ materialId, qty }] });
+  const preview = (qty: number, materialId?: string) => runCommand("get_material_count_preview", countOf(qty, materialId), f.ctx) as Promise<Plan>;
+  const record = async (qty: number) => runCommand("record_material_count", { ...countOf(qty), revision: (await preview(qty)).revision }, f.ctx);
+  const source = { materialId: tray, locationId: f.wh.id, binId: f.wh.binId, lotId: null, loss: 0, unused: 0 };
+  const close = async (runId: string, used: number) => {
+    const { revision } = await runCommand("get_packaging_close_plan", { runId }, owner) as { revision: string };
+    await runCommand("close_packaging_run", { runId, planRevision: revision, bblDrawn: 0.08, outputs: [{ skuId: catalog.skuId, qtyActual: 8 }], lotCode: `RUN-${runId}`,
+      packagedOn: "2026-10-15", locationId: f.wh.id, binId: f.wh.binId, actuals: [{ ...source, used }] }, owner);
+  };
+  const stock = () => Number(sql(`select sum(qty) from material_movements where material_id='${tray}'`)[0]);
+
+  // A run that is only planned, or was cancelled, has used nothing.
+  const cancelled = await schedule();
+  await start(cancelled.id);
+  await runCommand("cancel_packaging_run", { runId: cancelled.id }, owner);
+  const run = await schedule();
+  const beforeStart = await preview(92);
+
+  await start(run.id);
+  const refusal = new RegExp(`Close RUN-${String(run.run_no).padStart(4, "0")} before counting Run trays`);
+  await expect(preview(92)).rejects.toMatchObject({ status: 409, code: "conflict", message: expect.stringMatching(refusal) });
+  await expect(runCommand("record_material_count", { ...countOf(92), revision: beforeStart.revision }, f.ctx)).rejects.toThrow(refusal);
+  expect((await preview(45, f.material.id)).lines).toHaveLength(1);
+
+  // The run used 8 of 100, so the close alone brings stock to the 92 on the shelf and the count changes nothing.
+  await close(run.id, 8);
+  expect((await preview(92)).lines[0]).toMatchObject({ qty_expected: 92, adjustments: [] });
+
+  // The guide's way out of a short stock: the run used 8 trays where stock showed 5, and 1 is left on the shelf.
+  await record(5);
+  const short = await schedule();
+  await start(short.id);
+  await expect(close(short.id, 8)).rejects.toThrow(/insufficient material stock/);
+  await close(short.id, 5);
+  await record(4);
+  const { records } = await runCommand("get_packaging_material_record", { runId: short.id }, owner) as { records: { id: string }[] };
+  await runCommand("correct_packaging_material_record", { recordId: records[0].id, reason: "Stock was short at close", actuals: [{ ...source, used: 8 }] }, owner);
+  expect(stock()).toBe(1);
 });
 
 it("rejects changed stock and lot metadata without recording a count", async () => {

@@ -144,6 +144,21 @@ describe("labelProposal", () => {
     expect(restyled.find(r => r.field === "style")).toMatchObject({ value: "IPA", before: "Pale Ale" });
   });
 
+  it("shows what a water profile edit clears, but no losses on a new profile", async () => {
+    const profile = { name: "Town water", calciumPpm: 40, magnesiumPpm: 8, sodiumPpm: 10, sulfatePpm: 20, chloridePpm: 30, bicarbonatePpm: 60 };
+    const saved = await runCommand("upsert_water_profile", { ...profile, alkalinityPpm: 80, waterPh: 7.6, note: "Spring report" }, adminCtx) as { id: string };
+    const [edit, create] = await labelProposals(adminCtx, [
+      { command: "upsert_water_profile", input: { ...profile, profileId: saved.id, calciumPpm: 55 } },
+      { command: "upsert_water_profile", input: { ...profile, name: "Well water" } },
+    ]);
+    expect(edit.find(r => r.field === "profileId")).toMatchObject({ value: "Town water", record: "read" });
+    expect(edit.find(r => r.field === "calciumPpm")).toMatchObject({ before: 40, value: 55 });
+    expect(edit.find(r => r.field === "alkalinityPpm")).toMatchObject({ before: 80, value: null });
+    expect(edit.find(r => r.field === "waterPh")).toMatchObject({ before: 7.6, value: null });
+    expect(edit.find(r => r.field === "note")).toMatchObject({ before: "Spring report", value: null });
+    expect(create.map(r => r.field).sort()).toEqual(Object.keys(profile).sort());
+  });
+
   it("adds no row for a field an edit keeps when it is left out", async () => {
     const materialId = (await runCommand("upsert_material", { name: "Kept hops", category: "hop", baseUom: "lb", purchaseUom: "lb", reorderPoint: 5 }, adminCtx) as { id: string }).id;
     const rows = await labelProposal(adminCtx, "upsert_material", { id: materialId, name: "Kept hops", category: "hop", baseUom: "lb", purchaseUom: "lb" });
@@ -315,6 +330,15 @@ describe("a change that replaces every line of a record", () => {
   it.each([true, false])("keeps adjust_order_lines' expectedLines off the card (pending: %s)", async before => {
     const rows = await labelProposal(adminCtx, "adjust_order_lines", { ...input(orderId, 1), expectedLines: { [orderLineId]: 1 }, reason: "Fewer" }, { before });
     expect(rows.map(r => r.field)).not.toContain("expectedLines");
+  });
+
+  it("keeps what a save expects to find off the card, whatever shape it takes", async () => {
+    const expected = { deliveryDate: "2027-01-08", driverUserId: null, stops: {} };
+    const stops = [{ shipmentId: crypto.randomUUID(), stopNo: 1 }];
+    const fields = async (command: string, value: object) => (await labelProposal(adminCtx, command, value, { before: false })).map(row => row.field);
+    expect(await fields("save_route", { id: crypto.randomUUID(), deliveryDate: "2027-01-09", stops, expected })).toEqual(["id", "deliveryDate", "stops[0].shipmentId", "stops[0].stopNo"]);
+    expect(await fields("upsert_brand", { name: "Pils", expected: { name: "Pilsner" } })).toEqual(["name"]);
+    expect(await fields("create_recipe_version", { note: "Drier", ingredients: [], expectedVersion: 3 })).not.toContain("expectedVersion");
   });
 
   it("shows a purchase order's removed lines, old quantities and costs, and the expected date it clears", async () => {

@@ -44,6 +44,8 @@ export function RouteForm({ route, candidates, drivers, today, add, plannedRoute
   const input = () => ({
     id: route?.id, name: name || undefined, deliveryDate, driverUserId: driverUserId || undefined, vehicle: vehicle || undefined, note: route?.note ?? undefined,
     stops: candidates.filter((c) => c.id in stops).map((c) => ({ [c.kind === "shipment" ? "shipmentId" : "stockTransferId"]: c.id, stopNo: stops[c.id] })),
+    // The plan this edit started from: the save is refused if someone else has changed the route since.
+    expected: route ? { deliveryDate: savedPlan.date, driverUserId: savedPlan.driverId || null, stops: savedPlan.selection } : undefined,
   });
   // Depart route departs the saved route, so it waits while the form differs from the plan last saved:
   // the one the page opened on, then each one a save sent. The refreshed route arrives after the save

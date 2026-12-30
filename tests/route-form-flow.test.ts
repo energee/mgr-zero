@@ -55,6 +55,8 @@ it("opens the new route after its first save", () => {
   render("sh-1");
   view.props.onSave();
   expect(action.run).toHaveBeenCalledWith("save_route", expect.objectContaining({ stops: [{ shipmentId: "sh-1", stopNo: 1 }] }), expect.any(Function));
+  // Nothing is saved yet that someone else could have changed.
+  expect(action.run.mock.calls[0][1].expected).toBeUndefined();
   action.run.mock.calls[0][2]({ routeId: "route-9" });
   expect(router.push).toHaveBeenCalledWith("/routes/route-9");
   expect(toast).not.toHaveBeenCalled();
