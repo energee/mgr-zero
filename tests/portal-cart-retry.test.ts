@@ -7,7 +7,7 @@ import type * as CommandClient from "@/lib/commands/client";
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
 const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
-const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), toast: vi.fn() }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), replace: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
@@ -30,7 +30,7 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: transport.push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => transport }));
 vi.mock("sonner", () => ({ toast: { success: transport.toast } }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
 
@@ -52,7 +52,7 @@ const items = [
 ];
 const shipTos = [{ id: shipTo, label: "Dock", country: "US" }];
 const fields = { shipToId: shipTo, poNumber: "PO-7", note: "Back door", requestedShipDate: null, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3, releaseId }] };
-const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, removed: [] } };
+const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, version: "v1", removed: [], releasesClosed: [] } };
 
 type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 function storage(): MemoryStorage {
@@ -99,7 +99,7 @@ async function place(input = props) {
 
 beforeEach(() => {
   hooks.cursor = 0; hooks.values = []; hooks.effects = [];
-  transport.send.mockReset(); transport.push.mockReset(); transport.toast.mockReset();
+  transport.send.mockReset(); transport.push.mockReset(); transport.replace.mockReset(); transport.toast.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
@@ -309,27 +309,292 @@ describe("weekly suggested cart navigation", () => {
     expect(transport.send).not.toHaveBeenCalled();
   });
 
-  it.each(["draft", "reorder", "pending"] as const)("leaves a %s and the separate working cart untouched", source => {
+  it.each(["draft", "pending"] as const)("leaves a %s and the separate working cart untouched", source => {
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "7" } }, items);
-    const initial = { fields, draftId: source === "draft" ? orderId : null, removed: [] };
     if (source === "pending") {
       session.setItem(portalAttemptKey(scope), JSON.stringify({
         scope, fields, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),
         input: { ...fields, expectedIdentity: { actorId: scope.actorId, customerId: scope.customerId } },
       }));
     }
-    expect(render({ ...digest, initial: source === "pending" ? undefined : initial }).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+    expect(render({ ...digest, initial: source === "pending" ? undefined : props.initial }).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
     expect(working()?.qty).toEqual({ [stockId]: "7" });
     expect(transport.send).not.toHaveBeenCalled();
   });
 });
 
+describe("Reorder adds to the buyer's cart (#2515)", () => {
+  const cart = { ...props, initial: undefined };
+  const reorder = { ...cart, reorder: { orderNo: "ORD-0005", shipToId: shipTo, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 1 }], removed: [] as string[] } };
+  const reload = (input: ComponentProps<typeof Cart>) => { hooks.values = []; hooks.effects = []; return render(input); };
+
+  it("keeps the beer already in the cart, says what it added and leaves the reorder address", () => {
+    saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Mine" }, qty: { [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
+    expect(render(reorder).shop.props).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, sharedCart: true });
+    expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Added 2 items from ORD-0005.", expect.anything());
+    expect(transport.replace).toHaveBeenCalledExactlyOnceWith("/portal", { scroll: false });
+    // Pre-order, Invoices and back: the browser's cart holds it all.
+    expect(working()).toMatchObject({ fields: { poNumber: "Mine" }, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [laterId]: releaseId } });
+    expect(reload({ ...cart, section: "pre-order" }).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it("does not raise the quantities when tapped twice", () => {
+    render(reorder);
+    transport.toast.mockReset();
+    expect(reload(reorder).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "1" });
+    expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Everything from ORD-0005 is already in your cart.", expect.anything());
+  });
+
+  it("uses the old order's ship-to only when all the beer in the cart comes from it", () => {
+    const annex = "00000000-0000-4000-8000-000000000011";
+    const twoDocks = [{ ...shipTos[0], is_default: true }, { id: annex, label: "Annex", country: "US" }];
+    const toAnnex = { ...reorder, shipTos: twoDocks, reorder: { ...reorder.reorder, shipToId: annex } };
+    render(toAnnex);
+    expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields.shipToId).toBe(annex);
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "1" } }, items);
+    reload(toAnnex);
+    expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: shipTo, poNumber: "PO-7" });
+    // The buyer had taken everything out, so all the beer in the cart now comes from the old order.
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "0" } }, items);
+    reload(toAnnex);
+    expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())?.fields).toMatchObject({ shipToId: annex, poNumber: "PO-7" });
+    // Nothing was added: every line is refused, or has left the catalog. Beer added next is not from that order.
+    for (const nothing of [{ lines: [{ skuId: stockId, qty: 2.5 }] }, { lines: [], removed: ["Old lager"] }]) {
+      local.removeItem(workingCartKey(scope));
+      reload({ ...toAnnex, reorder: { ...toAnnex.reorder, ...nothing } }).shop.props.controls!.quantity!(laterId, "1");
+      render(toAnnex);
+      expect(restoreWorkingCart(() => local, scope, items, twoDocks, Date.now())).toMatchObject({ qty: { [laterId]: "1" }, fields: { shipToId: shipTo } });
+    }
+  });
+
+  it("names what can no longer be ordered, also once the address has changed", () => {
+    const gone = { ...reorder, reorder: { ...reorder.reorder, lines: [], removed: ["Old lager"] } };
+    const notice = (input: ComponentProps<typeof Cart>) => find(render(input).tree, p => p.children === "None of these can be ordered now: Old lager.");
+    expect(notice(gone)).toBeTruthy();
+    expect(notice(cart)).toBeTruthy();
+    // A cart whose last beer was taken out holds nothing to review either.
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "0" } }, items);
+    hooks.values = []; hooks.effects = [];
+    expect(notice(gone)).toBeTruthy();
+    expect(transport.toast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a fraction on the old order", "2", 2.5],
+    ["more than the portal takes on the old order", "2", 1200],
+    ["a refused quantity in the cart", "1.5", 2],
+  ])("skips %s, names the beer and leaves the cart's line alone", (_, held, old) => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: held } }, items);
+    const skipping = { ...reorder, reorder: { ...reorder.reorder, lines: [{ skuId: stockId, qty: old }] } };
+    const says = (node: ReactNode) => find(node, p => p.children === "Not added from ORD-0005: Pils. Here you can order whole quantities up to 999. For anything else, contact the brewery.");
+    const notice = (input: ComponentProps<typeof Cart>) => find(render(input).tree, p => typeof p.ref === "function" && Boolean(says(p.children as ReactNode)));
+    // On a phone it follows the catalog, so it is scrolled into view: there may be no other sign that nothing was added.
+    const node = { scrollIntoView: vi.fn() };
+    (notice(skipping)!.props.ref as (node: unknown) => void)(node);
+    expect(node.scrollIntoView).toHaveBeenCalled();
+    expect(render(skipping).shop.props).toMatchObject({ quantities: { [stockId]: held }, disabled: held === "1.5" });
+    expect(working()?.qty).toEqual({ [stockId]: held });
+    expect(transport.toast).not.toHaveBeenCalled();
+    // The address has changed; the message stays.
+    expect(notice(cart)).toBeTruthy();
+  });
+
+  it("scrolls to the beer it left out: on a phone the messages follow the catalog, below the screen", () => {
+    const wrappers = (input: ComponentProps<typeof Cart>) => {
+      const found: ReactNode[] = [];
+      find(reload(input).tree, p => { if (typeof p.ref === "function") found.push(p.children as ReactNode); return false; });
+      return found;
+    };
+    const says = (node: ReactNode, text: string) => Boolean(find(node, p => typeof p.children === "string" && p.children.startsWith(text)));
+    const gone = { removed: ["Old lager"] };
+    const skipped = { lines: [{ skuId: stockId, qty: 2.5 }] };
+    const after = (part: object) => wrappers({ ...reorder, reorder: { ...reorder.reorder, ...part } });
+    expect(says(after({ ...gone, lines: [] })[0], "None of these can be ordered now: Old lager.")).toBe(true);
+    // Some of it was added: the toast does not mention the rest.
+    expect(says(after(gone)[0], "Removed unavailable or unpriced items: Old lager.")).toBe(true);
+    // Both messages share one wrapper, so scrolling to one does not push the other off the screen.
+    const both = after({ ...gone, ...skipped });
+    expect(both).toHaveLength(1);
+    expect(says(both[0], "Removed unavailable or unpriced items: Old lager.")).toBe(true);
+    expect(says(both[0], "Not added from ORD-0005: Pils.")).toBe(true);
+    // A draft that opens without a package it had is not a reorder: the page stays at its top.
+    expect(wrappers({ ...props, initial: { ...props.initial!, removed: ["Old lager"] } })).toEqual([]);
+  });
+
+  describe("with the shop open in two tabs (#2632)", () => {
+    /** A tab with its own screen, storage events and Web Lock. Both tabs share the browser's cart.
+     *  As in a browser, a save waits for the lock: here, until the tab is next shown. */
+    function openTab(input: ComponentProps<typeof Cart>) {
+      const own = { values: [] as unknown[], window: new EventTarget(), saves: [] as (() => void)[] };
+      let screen: ReturnType<typeof render>;
+      function switchTo() {
+        hooks.values = own.values;
+        vi.stubGlobal("window", own.window);
+        vi.stubGlobal("navigator", { locks: { request: (_key: string, save: () => void) => { own.saves.push(save); } } });
+      }
+      function show() {
+        switchTo();
+        for (const save of own.saves.splice(0)) save();
+        screen = render(input);
+        return screen;
+      }
+      show();
+      return {
+        show,
+        /** Types on the screen as it was last shown, which may be out of date. */
+        edit(skuId: string, qty: string) {
+          switchTo();
+          screen.shop.props.controls!.quantity!(skuId, qty);
+          show();
+          return show().shop.props;
+        },
+        hearChange() {
+          show();
+          own.window.dispatchEvent(Object.assign(new Event("storage"), { key: workingCartKey(scope) }));
+          return show().shop.props;
+        },
+        loadLatest() {
+          (find(show().tree, p => p.children === "Load latest cart")!.props.onClick as () => void)();
+          return show().shop.props;
+        },
+      };
+    }
+    const release = { [laterId]: releaseId };
+    beforeEach(() => saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "3" }, offers: release }, items));
+
+    it("shows the reorder in the other tab, and does not add it again when that tab takes the beer out", () => {
+      const other = openTab(cart);
+      const reordering = openTab(reorder);
+      reordering.show();
+      expect(other.hearChange().quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+      other.edit(stockId, "0");
+      // The reorder address may not have changed yet.
+      expect(reordering.hearChange().quantities).toEqual({ [stockId]: "0", [laterId]: "3" });
+      expect(working()?.qty).toEqual({ [stockId]: "0", [laterId]: "3" });
+      expect(transport.toast).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the reorder when the other tab edits its old cart before it hears of it", () => {
+      const other = openTab(cart);
+      openTab(reorder).show();
+      expect(other.edit(laterId, "9").locked).toBe(true);
+      expect(working()?.qty).toEqual({ [stockId]: "2", [laterId]: "3" });
+      expect(other.loadLatest()).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, locked: false });
+    });
+
+    it("does not put the reorder over a cart the other tab changed while it was opening", () => {
+      const reordering = openTab(reorder);
+      saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "9" }, offers: release }, items);
+      expect(reordering.show().shop.props.locked).toBe(true);
+      expect(working()?.qty).toEqual({ [laterId]: "9" });
+      expect(reordering.loadLatest()).toMatchObject({ quantities: { [laterId]: "9" }, locked: false });
+    });
+  });
+
+  it("waits while an earlier request is unconfirmed", () => {
+    session.setItem(portalAttemptKey(scope), JSON.stringify({
+      scope, fields, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),
+      input: { ...fields, expectedIdentity: { actorId: scope.actorId, customerId: scope.customerId } },
+    }));
+    expect(render(reorder).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+    expect(transport.toast).not.toHaveBeenCalled();
+    expect(transport.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("unsaved edits to an opened draft (#2515)", () => {
+  const reload = (input = props) => { hooks.values = []; hooks.effects = []; return render(input); };
+  function edit() {
+    render().shop.props.controls!.quantity!(stockId, "6");
+    render().shop.props.controls!.po!("PO-8");
+    render();
+  }
+
+  it("survive leaving the draft, apart from the buyer's own cart", () => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "9" } }, items);
+    edit();
+    expect(reload({ ...props, initial: undefined }).shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(reload().shop.props).toMatchObject({ quantities: { [stockId]: "6", [laterId]: "3" }, model: { po: "PO-8" } });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it("still name what the saved draft lost, on every visit", () => {
+    const lost = { ...props, initial: { ...props.initial!, removed: ["Old lager"], releasesClosed: ["IPA"] } };
+    render(lost).shop.props.controls!.quantity!(stockId, "6");
+    render(lost);
+    const says = (text: string) => find(reload(lost).tree, p => typeof p.children === "string" && p.children.includes(text));
+    expect(says("Removed unavailable or unpriced items: Old lager.")).toBeTruthy();
+    expect(says("has closed for IPA.")).toBeTruthy();
+  });
+
+  it("take back a beer that left the catalog and returned, at the draft's quantity and release", async () => {
+    const without = { ...props, items: [items[0]], initial: { ...props.initial!, fields: { ...fields, lines: [fields.lines[0]] }, removed: ["IPA"] } };
+    render(without).shop.props.controls!.po!("PO-8");
+    render(without);
+    expect(reload().shop.props).toMatchObject({ quantities: { [stockId]: "2", [laterId]: "3" }, model: { po: "PO-8" } });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls[0][2].lines).toEqual(fields.lines);
+  });
+
+  it.each([["0", "0"], ["", "3"]])("reopen a line left at %j as %j", (left, reopened) => {
+    render().shop.props.controls!.quantity!(laterId, left);
+    render();
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: reopened });
+  });
+
+  it("keep a line on packaged stock when the draft had it on a release", async () => {
+    const inStock = { ...props, items: items.map(item => ({ ...item, badge: "in" })) };
+    render(inStock).shop.props.controls!.offer!(laterId, "");
+    render(inStock);
+    reload(inStock);
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render(inStock).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls[0][2].lines).toEqual([{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3 }]);
+  });
+
+  it("do not name a closed release for a beer taken out of the draft", () => {
+    const closed = { ...props, initial: { ...props.initial!, releasesClosed: ["Pils", "IPA"] } };
+    render(closed).shop.props.controls!.quantity!(laterId, "0");
+    render(closed);
+    const notice = find(reload(closed).tree, p => typeof p.children === "string" && p.children.includes("has closed for"));
+    expect(notice?.props.children).toBe("The release you chose has closed for Pils. Check where each now orders from and the requested date.");
+  });
+
+  it("never take in the lines of another order's pending request", async () => {
+    session.setItem(portalAttemptKey(scope), JSON.stringify({
+      scope, fields: { ...fields, lines: [{ skuId: stockId, qty: 7 }] }, purpose: "draft", command: "portal_create_order", requestId: crypto.randomUUID(),
+      input: { ...fields, lines: [{ skuId: stockId, qty: 7 }], expectedIdentity: { actorId: scope.actorId, customerId: scope.customerId } },
+    }));
+    expect(render().shop.props.quantities).toEqual({ [stockId]: "7" });
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry();
+    render().shop.props.controls!.quantity!(laterId, "1");
+    render();
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+  });
+
+  it("give way to a draft saved again since, and are forgotten once saved", async () => {
+    edit();
+    expect(reload({ ...props, initial: { ...props.initial!, version: "v2" } }).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+    reload(); edit();
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    render().shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    expect(transport.send.mock.calls[0][2]).toMatchObject({ poNumber: "PO-8", lines: [{ skuId: stockId, qty: 6 }, { skuId: laterId, qty: 3 }] });
+    expect(reload().shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "3" });
+  });
+});
+
 describe("portal cart draft retry", () => {
-  it.each(["new", "edited", "offline"].flatMap(source => [null, "2026-12-15", "2026-12-21", "clear"].map(date => ({ source, date }))))
+  it.each(["edited", "offline"].flatMap(source => [null, "2026-12-15", "2026-12-21", "clear"].map(date => ({ source, date }))))
   ("preserves the buyer's date through a mixed draft ($source, $date)", async ({ source, date }) => {
     const requested = date === "clear" ? null : date;
     const draftFields = { ...fields, requestedShipDate: date === "clear" ? "2026-12-21" : date };
-    const input = { ...props, initial: source === "offline" ? undefined : { fields: draftFields, draftId: source === "edited" ? orderId : null, removed: [] } };
+    const input = { ...props, initial: source === "offline" ? undefined : { ...props.initial!, fields: draftFields } };
     if (source === "offline") {
       saveWorkingCart(() => local, scope, { fields: draftFields, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
     }
@@ -341,9 +606,9 @@ describe("portal cart draft retry", () => {
     expect(name).toBe(source === "edited" ? "portal_update_draft_order" : "portal_create_order");
     expect(payload.requestedShipDate).toBe(requested);
     const initial = reconcilePortalOrder({
-      order: { id: orderId, status: "draft", ship_to_id: payload.shipToId, po_number: payload.poNumber, note: payload.note, requested_ship_date: payload.requestedShipDate },
+      order: { id: orderId, order_no: 5, status: "draft", ship_to_id: payload.shipToId, po_number: payload.poNumber, note: payload.note, requested_ship_date: payload.requestedShipDate },
       lines: payload.lines.map(line => ({ sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
-    }, items, shipTos, false);
+    }, items, shipTos);
     hooks.values = [];
     const reopened = { ...props, initial };
     transport.send.mockImplementation(async (_brewery: string, _name: string, fields: Parameters<typeof quote>[0]) => quote(fields));
@@ -360,7 +625,8 @@ describe("portal cart draft retry", () => {
     { draftId: orderId, reload: false }, { draftId: orderId, reload: true },
     { draftId: null, reload: false }, { draftId: null, reload: true },
   ])("recovers an uncertain draft save without turning it into a new cart ($draftId, reload: $reload)", async ({ draftId, reload }) => {
-    const input = { ...props, initial: { fields, draftId, removed: [] } };
+    const input = { ...props, initial: draftId ? props.initial : undefined };
+    if (!draftId) saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2", [laterId]: "3" }, offers: { [laterId]: releaseId } }, items);
     transport.send.mockRejectedValueOnce(new Error("response lost"));
     render(input).shop.props.controls!.saveDraft!();
     await vi.waitFor(() => expect(restorePortalAttempt(session.getItem(portalAttemptKey(scope)), scope)?.purpose).toBe("draft"));
@@ -384,7 +650,7 @@ describe("portal later split request recovery", () => {
     const lastRelease = "00000000-0000-4000-8000-000000000010";
     const catalog = third ? [...items, { ...items[1], skuId: lastId, name: "Stout", releases: [{ ...items[1].releases[0], releaseId: lastRelease, shipsFrom: "2026-12-27" }] }] : items;
     const allFields = { ...fields, lines: [...fields.lines, ...(third ? [{ skuId: lastId, qty: 4, releaseId: lastRelease }] : [])] };
-    const input = { ...props, items: catalog, initial: draft ? { fields: allFields, draftId: orderId, removed: [] } : undefined };
+    const input = { ...props, items: catalog, initial: draft ? { ...props.initial!, fields: allFields } : undefined };
     if (draft) saveWorkingCart(() => local, scope, { fields: { ...fields, poNumber: "Independent" }, qty: { [stockId]: "9" } }, catalog);
     else saveWorkingCart(() => local, scope, { fields: allFields, qty: Object.fromEntries(allFields.lines.map(l => [l.skuId, String(l.qty)])), offers: Object.fromEntries(allFields.lines.map(l => [l.skuId, l.releaseId ?? ""])) }, catalog);
     let submits = 0;

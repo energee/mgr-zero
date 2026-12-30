@@ -5070,7 +5070,7 @@ isOneToOne: false
                   ]
                 },"refused_delivery_returns": {
                   Row: {
-                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
+                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"needs_credit": boolean | null,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
                   }
                   ComputedFields: never
                   Relationships: [
