@@ -1,0 +1,194 @@
+// tests/portal-submit-locks.test.ts — issue #2798: a buyer placing an order while another
+// session writes a record the order uses. Neither may end in "deadlock detected", and the
+// brewery lock must still keep out what the reviewed quote depends on.
+// Each race makes the overlap certain: a third session holds one row that portal_submit_quote
+// locks, so placing pauses there with its earlier locks held. The rival then runs, and the
+// row is let go once the rival has finished or waits.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, pgSession, priceSku,
+  seedCatalog, seedCustomer, seedLocation, sql, staffSession,
+} from "./helpers";
+import { runCommand } from "@/lib/commands/registry";
+import "@/lib/commands/all";
+
+type Session = Awaited<ReturnType<typeof pgSession>>;
+type Line = { sku_id: string; qty: number; release_id?: string };
+const uuid = () => crypto.randomUUID();
+
+async function seed() {
+  const { id: breweryId } = await makeBrewery();
+  const staff = await makeStaffCtx(breweryId, "admin");
+  const warehouse = await seedLocation(breweryId);
+  const taproom = await seedLocation(breweryId, { name: "Taproom", uses: ["taproom"] });
+  const customer = await seedCustomer(breweryId);
+  await runCommand("set_portal_fulfillment_source", { locationId: warehouse.id }, staff);
+  const kegs: string[] = [];
+  for (const product of ["Pilsner", "Porter", "Stout"]) {
+    const { skuId, brandId, formatId } = await seedCatalog(breweryId, { product, sku: `${product} keg`, packageType: "keg", bblPerUnit: 0.5 });
+    await priceSku(breweryId, { saleChannelId: customer.saleChannelId, brandId, formatId, cents: 9000 });
+    kegs.push(skuId);
+  }
+  // portal_submit_quote locks SKUs by id.
+  return { breweryId, staff, warehouse, taproom, customer, kegs: kegs.sort(), buyer: await makeCustomerUser(customer.customerId) };
+}
+let s: Awaited<ReturnType<typeof seed>>;
+beforeEach(async () => { s = await seed(); });
+afterEach(closePgSessions);
+
+/** Reviews an order as a buyer, and returns the statement that places it. */
+async function reviewed(lines: Line[], { orderId = null as string | null, account = s.customer, buyer = s.buyer, requested = null as string | null } = {}) {
+  const { data, error } = await (await asUser(buyer.email)).rpc("portal_quote_order", {
+    p_brewery: s.breweryId, p_customer: account.customerId, p_ship_to: account.shipToId, p_requested: requested, p_po: null, p_note: null,
+    p_lines: lines, p_request_id: uuid(),
+  });
+  if (error) throw error;
+  return { text: "select public.portal_submit_quote($1,$2,$3,$4,$5)", values: [s.breweryId, account.customerId, (data as { quoteId: string }).quoteId, orderId, uuid()] };
+}
+const createOrder = async (lines: { skuId: string; qty: number }[]) => (await runCommand("create_order", {
+  kind: "wholesale", customerId: s.customer.customerId, shipToId: s.customer.shipToId, fromLocationId: s.warehouse.id, lines,
+}, s.staff) as { order_id: string }).order_id;
+const statusOf = async (orderId: string) => (await admin.from("orders").select("status").eq("id", orderId).single().throwOnError()).data!.status;
+
+type Statement = { text: string; values: unknown[] };
+/** Runs one statement and ends its transaction, as a request does. The outcome is "saved" or the refusal. */
+async function start(session: Session, statement: Statement, observer: Session) {
+  const pid = (await session.query("select pg_backend_pid() pid")).rows[0].pid as number;
+  let settled = false;
+  const outcome = session.query(statement).then(
+    async () => { await session.query("commit"); return "saved"; },
+    async (e: Error) => { await session.query("rollback"); return e.message; },
+  ).finally(() => { settled = true; });
+  /** Resolves when the statement has either finished or is stopped at a lock; true when it is stopped. */
+  const waits = async () => {
+    let waiting = false;
+    await expect.poll(async () => {
+      waiting = (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type === "Lock";
+      return settled || waiting;
+    }, { timeout: 5000 }).toBe(true);
+    return waiting && !settled;
+  };
+  return { outcome, waits };
+}
+
+/** Pauses `placing` at the row that `pause` locks, runs `rival` against it, then lets both finish. */
+async function race(pause: Statement, placing: Statement, rival: Statement, rivalSession?: Session, placingUser = s.buyer.id) {
+  const holder = await pgSession(), observer = await pgSession();
+  await holder.query("begin");
+  await holder.query(pause);
+  const place = await start(await staffSession(placingUser), placing, observer);
+  expect(await place.waits(), "placing pauses").toBe(true);
+  const other = await start(rivalSession ?? await staffSession(s.staff.userId), rival, observer);
+  const rivalWaited = await other.waits();
+  await holder.query("commit");
+  return { placed: await place.outcome, rival: await other.outcome, rivalWaited };
+}
+const atSource = (): Statement => ({ text: "select 1 from public.locations where id=$1 for update", values: [s.warehouse.id] });
+const atCustomer = (): Statement => ({ text: "select 1 from public.customers where id=$1 for update", values: [s.customer.customerId] });
+const atPrices = (): Statement => ({ text: "select 1 from public.channel_prices where brewery_id=$1 for update", values: [s.breweryId] });
+
+describe("a buyer places an order (#2798)", { concurrent: false }, () => {
+  it("while a taproom taps a keg of the same beer: both finish, and the tap does not wait", async () => {
+    const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]),
+      { text: "select public.tap_keg($1,$2,$3,null,null,'1',1,$4)", values: [s.breweryId, s.taproom.id, s.kegs[0], uuid()] });
+    expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: false });
+    expect((await admin.from("tap_intervals").select("sku_id").eq("location_id", s.taproom.id)).data).toEqual([{ sku_id: s.kegs[0] }]);
+  });
+
+  it("while staff send the same beers to the taproom, listed in another sequence: both finish", async () => {
+    const [first, middle, last] = s.kegs;
+    const elsewhere = await seedLocation(s.breweryId, { name: "Second warehouse" });
+    const placing = await reviewed([{ sku_id: first, qty: 1 }, { sku_id: last, qty: 1 }]);
+    const holder = await pgSession(), observer = await pgSession();
+    await holder.query("begin");
+    await holder.query("select 1 from public.skus where id=$1 for update", [middle]);
+    // Staff have the last beer and pause at the middle one, before the first.
+    const writing = await start(await staffSession(s.staff.userId), {
+      text: "select public.create_order($1,'taproom_transfer',null,null,$2,$3,null,null,null,$4,$5)",
+      values: [s.breweryId, elsewhere.id, s.taproom.id,
+        JSON.stringify([last, middle, first].map(sku_id => ({ sku_id, qty: 1 }))), uuid()],
+    }, observer);
+    expect(await writing.waits(), "staff pause").toBe(true);
+    const place = await start(await staffSession(s.buyer.id), placing, observer);
+    await place.waits();
+    await holder.query("commit");
+    expect({ placed: await place.outcome, staff: await writing.outcome }).toEqual({ placed: "saved", staff: "saved" });
+  });
+
+  describe("from a saved draft", () => {
+    let orderId: string;
+    beforeEach(async () => { orderId = await createOrder([{ skuId: s.kegs[0], qty: 2 }]); });
+    const cancel = (): Statement => ({ text: "select public.cancel_order($1,$2,$3)", values: [orderId, "Customer called", uuid()] });
+
+    it("while staff cancel it: the cancellation follows the placed order", async () => {
+      const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }), cancel());
+      expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+      expect(await statusOf(orderId)).toBe("cancelled");
+      expect((await admin.from("order_events").select("event").eq("order_id", orderId).order("created_at")).data!.map(e => e.event))
+        .toEqual(["created", "updated", "submitted", "cancelled"]);
+    });
+
+    it("just after staff cancel it: the buyer reads that it is cancelled", async () => {
+      const placing = await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId });
+      const staff = await staffSession(s.staff.userId);
+      await staff.query(cancel());
+      const place = await start(await staffSession(s.buyer.id), placing, await pgSession());
+      expect(await place.waits()).toBe(true);
+      await staff.query("commit");
+      expect(await place.outcome).toBe("order is cancelled");
+    });
+
+    it("while staff save it: the save reads that it is submitted", async () => {
+      const result = await race(atPrices(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }), {
+        text: "select public.update_draft_order($1,$2,null,null,null,$3,$4)",
+        values: [orderId, s.customer.shipToId, JSON.stringify([{ sku_id: s.kegs[0], qty: 5 }]), uuid()],
+      });
+      expect(result).toEqual({ placed: "saved", rival: "order is submitted", rivalWaited: true });
+      expect((await admin.from("order_lines").select("qty_ordered").eq("order_id", orderId)).data).toEqual([{ qty_ordered: 2 }]);
+    });
+
+    // The discard takes the light brewery lock before the order (#2628), the reverse of placing.
+    it("while a coworker discards it: the discard reads that it is submitted", async () => {
+      const coworker = await makeCustomerUser(s.customer.customerId);
+      const result = await race(atCustomer(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }),
+        { text: "select public.portal_discard_draft($1,$2,$3,$4)", values: [s.breweryId, s.customer.customerId, orderId, uuid()] },
+        await staffSession(coworker.id));
+      expect(result).toEqual({ placed: "saved", rival: "order is submitted", rivalWaited: true });
+      expect(await statusOf(orderId)).toBe("submitted");
+    });
+  });
+});
+
+describe("the brewery lock still protects the reviewed quote (#2798)", { concurrent: false }, () => {
+  it("a second buyer waits, and cannot buy the last of the same release", async () => {
+    await runCommand("record_movement", { skuId: s.kegs[0], locationId: s.warehouse.id, binId: s.warehouse.binId, qty: 1, type: "opening_balance" }, s.staff);
+    await runCommand("release_sku", { lines: [{ skuId: s.kegs[0], qty: 1 }] }, s.staff);
+    const releaseId = sql(`select id from public.releases where brewery_id = '${s.breweryId}'`)[0];
+    const lines = [{ sku_id: s.kegs[0], qty: 1, release_id: releaseId }];
+    const account = await seedCustomer(s.breweryId, { name: "Second account", saleChannelId: s.customer.saleChannelId });
+    const buyer = await makeCustomerUser(account.customerId);
+    const result = await race(atSource(), await reviewed(lines, { requested: "2030-02-01" }),
+      await reviewed(lines, { account, buyer, requested: "2030-02-01" }), await staffSession(buyer.id));
+    expect(result).toEqual({ placed: "saved", rival: expect.stringMatching(/^Only 0(\.0+)? of .* left in this release$/), rivalWaited: true });
+    expect((await admin.from("orders").select("customer_id,status").eq("brewery_id", s.breweryId)).data)
+      .toEqual([{ customer_id: s.customer.customerId, status: "submitted" }]);
+  });
+
+  it("changing where portal orders ship from waits", async () => {
+    const elsewhere = await seedLocation(s.breweryId, { name: "Second warehouse" });
+    const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]),
+      { text: "select public.set_portal_fulfillment_source($1,$2,$3)", values: [s.breweryId, elsewhere.id, uuid()] });
+    expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+  });
+
+  it("the first QuickBooks connection waits", async () => {
+    const intent = sql(`insert into private.qbo_oauth_intents(brewery_id,actor_id,state_hash,redirect_uri,provider_intent,requested_scopes,expires_at,consumed_at,exchange_state)
+      values('${s.breweryId}','${s.staff.userId}','${uuid()}','https://example.test/qbo/callback','connect',array['com.intuit.quickbooks.accounting'],now()+interval '10 minutes',now(),'exchanging')
+      returning id`)[0];
+    const connecting = await pgSession();
+    await connecting.query("begin");
+    const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]),
+      { text: "select public.complete_qbo_oauth($1,$2,$3,'Demo','access','refresh',now(),3600,86400,null)", values: [intent, s.staff.userId, `realm-${uuid()}`] }, connecting);
+    expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+  });
+});

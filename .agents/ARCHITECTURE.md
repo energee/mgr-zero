@@ -393,8 +393,22 @@ disagree deadlock, and one person's save is refused (#2822).
 2. The document number. Inserting a numbered document, such as an invoice or a
    packaging run, locks that brewery's `brewery_counters` row until commit.
 
+A function that changes an existing order locks that order before any record the
+order names. Placing a portal order (`portal_submit_quote`) then locks, in this
+order: customer, ship-to, brewery, QuickBooks connection, sale channel, source
+location, SKUs, brands, formats, prices, keg pools, batches, releases. Rows of
+one table go by id (#2798).
+
+Lock a record that others only refer to with `for no key update`, not
+`for update`. Both stop an edit, a delete and a second buyer. Only `for update`
+also stops every insert that names the record, and that wait causes deadlocks.
+`portal_discard_draft` takes a key-share lock on the brewery before the order;
+that is safe only while no order command locks the brewery `for update`.
+
 *Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
-shipment. Add a concurrent-session test for each new pair.
+shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and
+`tests/portal-adjust-deadlock.test.ts` for raising an order line. Add a
+concurrent-session test for each new pair.
 
 ## Working files
 
