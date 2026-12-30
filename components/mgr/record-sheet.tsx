@@ -16,7 +16,7 @@ export function RecordSheet({ title, onClose, children }: { title: string; onClo
     <Sheet open onOpenChange={(open) => { if (!open) onClose?.(); }}>
       {/* Remember the row link, but focus the record itself instead of an edit field.
           Strict Mode also closes and reopens a still-mounted sheet. */}
-      <SheetContent side="right" aria-describedby={undefined}
+      <SheetContent side="right" aria-describedby={undefined} data-record-sheet=""
         onOpenAutoFocus={(event) => {
           rememberOpener(opener);
           event.preventDefault();
@@ -27,7 +27,7 @@ export function RecordSheet({ title, onClose, children }: { title: string; onClo
         {/* The record draws its own visible heading; the sheet's title names the surface for a screen reader. */}
         <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle></SheetHeader>
         {/* The solid strip also contains the 48px touch target, without moving the record heading. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-6">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-6 print:overflow-visible print:p-4 md:print:px-8 md:print:py-6">{children}</div>
       </SheetContent>
     </Sheet>
   );

@@ -121,7 +121,7 @@ export function CustomerView({
   return (
     // data-unsaved: the customer sheet asks before it closes over a change (order-sheet-link.tsx).
     <div data-unsaved={unsavedMark(values, saved, busy)} className="@container flex min-w-0 flex-col gap-6">
-      <header className="min-w-0 [overflow-wrap:anywhere]">
+      <header className="min-w-0 [overflow-wrap:anywhere] print:[&_:is(a,button)]:hidden">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
       {(!detail || detail.ordersHref || detail.newOrderHref || model.openBalance || detail.kegHref) && <section aria-label="Customer activity" className="flex flex-col gap-3">

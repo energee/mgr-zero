@@ -15,6 +15,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import type { CustomerType, PaymentTerm } from "@/lib/mgr/enums";
 import { customerNameError, customerStateReason, type CustomerEditValues } from "@/lib/mgr/customer-view";
 import { paymentTermLabel } from "@/lib/mgr/labels";
+import { defaultChannel } from "@/lib/mgr/sale-channels-view";
 import { CUSTOMER_SHEET_PARAM, sheetHref } from "@/lib/mgr/order-sheet";
 import type { TaxTreatment } from "@/lib/mgr/tax-treatments";
 import { submitReason } from "@/lib/mgr/submit-reason";
@@ -41,11 +42,6 @@ export const upsertCustomerInput = (values: CustomerEditValues, id?: string) => 
   // The same for the release share; a blank field removes the typed share.
   ...(values.releaseSharePct === undefined ? {} : { releaseSharePct: values.releaseSharePct.trim() === "" ? null : Number(values.releaseSharePct) }),
 });
-
-/** Wholesale is the channel a wholesale account almost always sits on, so it is
- * the create-form default; the brewery's first channel stands in if it is gone. */
-const defaultChannel = (channels: { id: string; name: string }[]) =>
-  channels.find((c) => c.name === "Wholesale")?.id ?? channels[0]?.id ?? "";
 
 export function CustomerForm({ channels }: { channels: { id: string; name: string }[] }) {
   const [name, setName] = useState("");
