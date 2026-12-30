@@ -550,6 +550,8 @@ defineQuery({
     if (i.customerId) q = q.eq("customer_id", i.customerId);
     // The computed field reuses ledger totals and push ownership before either paging mode.
     if (i.status === "unpaid") q = q.eq("kind", "invoice").is("written_off_at", null).eq("qbo_remote_state", "live")
+      // The part of invoice_has_unpaid_balance that needs only this row, so Postgres skips the function for paid invoices.
+      .or("qbo_balance_cents.gt.0,and(qbo_balance_cents.is.null,paid_at.is.null)")
       .eq("invoice_has_unpaid_balance", true);
     // The computed fields hold the payments and the credited sales for which start_qbo_push refuses a document.
     // A credit memo with a pending push has no block: that push can still be retried, so it stays listed.

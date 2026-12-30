@@ -31,14 +31,14 @@ export const metadata = { title: navTitle("/") };
 /** Pushing to QuickBooks is manual, so Today says what waits for the people who push. A failed read leaves the row out. */
 async function quickBooksNotice(ctx: Ctx) {
   if (!hasAnyRole(ctx.roles, ["admin", "sales"])) return null;
-  const [health, unsent] = await Promise.all([
-    optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx),
-    optionalPageQuery<{ total: number }>("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx),
-  ]);
+  const health = await optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx);
   if (health?.state === "recovery_required") return hasAnyRole(ctx.roles, ["admin"])
     ? E.nav("Reconnect QuickBooks", "Nothing is sent until you reconnect", "w", undefined, "/settings/accounting")
     : E.row("QuickBooks needs reconnecting", "Nothing is sent until an Admin reconnects it", "", "w");
-  if (!health?.connected || !unsent?.total) return null;
+  if (!health?.connected) return null;
+  // Counted only for a connected brewery: without QuickBooks every invoice ever written is unsent.
+  const unsent = await optionalPageQuery<{ total: number }>("list_invoices", { status: "unsent", page: 1, limit: 1 }, ctx);
+  if (!unsent?.total) return null;
   return E.nav(`${plural(unsent.total, "invoice")} not sent to QuickBooks`, "Credit memos included", "", undefined, "/invoices?status=unsent");
 }
 

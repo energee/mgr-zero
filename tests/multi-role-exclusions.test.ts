@@ -133,6 +133,14 @@ describe("live page exclusion decisions", () => {
     expect(await todayHtml(["sales"])).not.toContain("not sent to QuickBooks");
   });
 
+  // #2812: without QuickBooks every invoice stays unsent, so the count read them all to show nothing.
+  it.each(["disconnected", "recovery_required"])("does not count unsent invoices while QuickBooks is %s", async state => {
+    pageState.quickBooks = { connected: false, state, realmLabel: null };
+    await todayHtml(["sales"]);
+    expect(pageState.calls).toContain("get_qbo_connection");
+    expect(pageState.calls).not.toContain("list_invoices");
+  });
+
   it.each(["get_qbo_connection", "list_invoices"])("still shows Today when %s fails", async name => {
     Object.assign(pageState, { failing: [name], unsent: 3, quickBooks: { connected: true, state: "connected", realmLabel: "Books" } });
     const html = await todayHtml(["sales"]);
