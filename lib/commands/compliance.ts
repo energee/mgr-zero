@@ -235,6 +235,8 @@ export type LossAllocation = {
  * Non-completion losses post while the batch is open (closed_at null). */
 export type LossReview = {
   adjustment_id: string; batch_id: string; batch_no: number; closed_at: string | null; kind: "completion" | "transfer";
+  /** The day the loss counts on, and the tank it left. */
+  lost_on: string; vessel: string;
   original_bbl: string; recovered_bbl?: string; remaining_bbl: string; allocations: LossAllocation[];
 };
 

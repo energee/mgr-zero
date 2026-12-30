@@ -211,7 +211,7 @@ describe("Monthly compliance view", () => {
     expect(fixture).not.toMatch(/href="\/compliance/);
     expect(fixture).toMatch(/0\.05741935 bbl/);
     expect(fixture).toMatch(/Destination PA · reattributed earlier/);
-    expect(fixture).toMatch(/Recorded 0\.05741935 bbl · 0\.03741935 bbl left to reattribute/);
+    expect(fixture).toMatch(/recorded 0\.05741935 bbl · 0\.03741935 bbl left to reattribute/);
     expect(fixture).not.toMatch(/generic|prior allocation|Frozen|non-additive/);
     expect(htmlOf(createElement(MonthlyComplianceView, { model, lossAction: () => null, fileAction: null }))).not.toMatch(/Reattribute loss|Save filed snapshot/);
   });
@@ -220,6 +220,15 @@ describe("Monthly compliance view", () => {
     const [completion] = monthlyComplianceAugust.losses;
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [completion, { ...completion, adjustment_id: "loss-transfer", kind: "transfer", closed_at: null }] });
     expect(model.losses.map((loss) => loss.title)).toEqual(["B-1042 · completion loss", "B-1042 · transfer loss"]);
+  });
+
+  it("tells two losses of one batch apart by tank and day (#2741)", () => {
+    const loss = { ...monthlyComplianceAugust.losses[0], kind: "transfer" as const, original_bbl: "0.50000000", remaining_bbl: "0.50000000", allocations: [] };
+    const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, losses: [{ ...loss, vessel: "FV2", lost_on: "2026-08-25" }, { ...loss, vessel: "BBT1", lost_on: "2026-08-27" }] });
+    expect(model.losses.map(({ title, detail }) => `${title} | ${detail}`)).toEqual([
+      "B-1042 · transfer loss | From FV2 · Aug 25, 2026 · recorded 0.5 bbl · 0.5 bbl left to reattribute",
+      "B-1042 · transfer loss | From BBT1 · Aug 27, 2026 · recorded 0.5 bbl · 0.5 bbl left to reattribute",
+    ]);
   });
 
   it("the live route mounts the shared view and slots both mutation controls", () => {

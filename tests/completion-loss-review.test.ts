@@ -102,6 +102,33 @@ describe("completion loss review", () => {
     expect(sql(`select count(*) from volume_adjustment_reclassifications where source_adjustment_id='${completed.adjustmentId}'`, true)).toEqual(["0"]);
   });
 
+  it("names the tank and day of each loss, so two losses of one batch differ (#2741)", async () => {
+    const brewery = await makeBrewery();
+    const owner = await makeStaffCtx(brewery.id, "admin");
+    const tank = (name: string) => runCommand("upsert_vessel", { name, kind: "brite", capacityBbl: 20 }, owner) as Promise<{ id: string }>;
+    const brew = async (vesselName: string) => {
+      const batch = await runCommand("schedule_batch", { plannedOn: "2026-09-01", plannedBbl: 10 }, owner) as { id: string };
+      const { occupancy } = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: (await tank(vesselName)).id, initialBbl: 10, brewedOn: "2026-09-01" }, owner) as { occupancy: { id: string } };
+      return { batchId: batch.id, occupancyId: occupancy.id };
+    };
+    const lossesIn = (periodStart: string, periodEnd: string) => runCommand("get_loss_review", { periodStart, periodEnd }, owner) as Promise<import("@/lib/commands/compliance").LossReview[]>;
+
+    // One batch, two transfers, half a barrel lost each time.
+    const moved = await brew("FV2");
+    const transfer = (fromOccupancyId: string, toVesselId: string, volumeBbl: number) => runCommand("record_cellar_transfer", { fromOccupancyId, toVesselId, volumeBbl, lossBbl: 0.5 }, owner) as Promise<{ to_occupancy: { id: string } }>;
+    const first = await transfer(moved.occupancyId, (await tank("BBT1")).id, 9.5);
+    await transfer(first.to_occupancy.id, (await tank("BBT2")).id, 9);
+    const today = sql(`select (now() at time zone timezone)::date::text from breweries where id='${brewery.id}'`, true)[0];
+    expect((await lossesIn(today, today)).map(loss => [loss.batch_id, loss.kind, loss.vessel, loss.lost_on, Number(loss.original_bbl)])).toEqual([
+      [moved.batchId, "transfer", "FV2", today, 0.5], [moved.batchId, "transfer", "BBT1", today, 0.5],
+    ]);
+
+    // A completion's loss carries its Completed on day, not the day it was entered.
+    const completed = await brew("FV3");
+    await runCommand("complete_batch", { batchId: completed.batchId, completedOn: "2026-09-12", confirmInTankBbl: 10 }, owner);
+    expect((await lossesIn("2026-09-01", "2026-09-30")).map(loss => [loss.batch_id, loss.kind, loss.vessel, loss.lost_on])).toEqual([[completed.batchId, "completion", "FV3", "2026-09-12"]]);
+  });
+
   it("lists a future-started completion in its actual posting period", async () => {
     const futureBrewery = await makeBrewery();
     const futureAdmin = await makeStaffCtx(futureBrewery.id, "admin");

@@ -412,5 +412,6 @@
   "20261229112000_warehouse_creates_replenishment.sql": "8dbafce57cc77ad891cba7a694b9e57187e4deaa7495a6c663a30aab162053f6",
   "20261229114000_report_transactions.sql": "e791f1b7b9f3544d7c1782d40b2e3a079519964864d992ed3470e8f7e356f41b",
   "20261230070000_recall_reads_only_related_history.sql": "5cf75c17b1e85b58ec6a38939db8f6d7cfcbb9a97cadb9ad72139440f2154457",
-  "20261230070010_brew_day_is_report_activity.sql": "0e43b3ada085f2cac046c4ba7666d4bfb3504b1eb0eea20f840e3e90d0704808"
+  "20261230070010_brew_day_is_report_activity.sql": "0e43b3ada085f2cac046c4ba7666d4bfb3504b1eb0eea20f840e3e90d0704808",
+  "20261230070030_loss_review_names_tank_and_day.sql": "3db2224c6ad497b170a008587610c5c3b8c4d7dee09cf61466b412aee7260874"
 }

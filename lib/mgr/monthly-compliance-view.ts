@@ -118,12 +118,7 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     losses: snapshot.losses.map((loss) => ({
       source: loss,
       key: loss.adjustment_id,
-      title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
-      detail: [
-        `Recorded ${bblExact(Number(loss.original_bbl), 8)}`,
-        Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
-        `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
-      ].filter(Boolean).join(" · "),
+      ...lossText(loss),
       reason: fullyAllocatedReason(loss),
       allocations: loss.allocations.map((allocation) => ({
         key: allocation.id,
@@ -132,6 +127,20 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
         bbl: bblExact(Number(allocation.bbl), 8),
       })),
     })),
+  };
+}
+
+/** What tells one loss from another: its batch and kind, then the tank it left, its day and its barrels. */
+export function lossText(loss: LossReview): { title: string; detail: string } {
+  return {
+    title: `${batNo(loss.batch_no)} · ${loss.kind} loss`,
+    detail: [
+      `From ${loss.vessel}`,
+      formatDate(loss.lost_on),
+      `recorded ${bblExact(Number(loss.original_bbl), 8)}`,
+      Number(loss.recovered_bbl) > 0 && `${bblExact(Number(loss.recovered_bbl), 8)} packaged later`,
+      `${bblExact(Number(loss.remaining_bbl), 8)} left to reattribute`,
+    ].filter(Boolean).join(" · "),
   };
 }
 
