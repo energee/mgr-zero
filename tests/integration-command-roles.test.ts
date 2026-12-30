@@ -20,6 +20,7 @@ const integrationCommands: Record<string, StaffRole[]> = {
   get_qbo_invoice_tax: ["admin", "sales"],
   set_qbo_beer_sales_mapping: ["admin"],
   push_invoice_to_qbo: ["admin", "sales"],
+  start_over_invoice_push: ["admin"],
   sync_qbo_payments: ["admin", "sales"],
   connect_square: ["admin"],
   disconnect_square: ["admin"],

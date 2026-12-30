@@ -21,6 +21,8 @@ const lines = z.array(z.object({ skuId: z.string().uuid(), qty: z.number().posit
 /** An order's line IDs and ordered quantities as the caller last read them. */
 const expectedLines = z.record(z.string().uuid(), z.number().positive());
 const readRoles = ["admin", "sales", "warehouse"] as const;
+/** The ordered quantity a count was made against, so a line changed since is not picked or shipped by an old count. */
+const reviewedOrdered = z.number().positive().optional().describe("The line's qty_ordered from get_order; the save is refused if it has changed since; omit to save without the check");
 const toLines = (ls: z.infer<typeof lines>) => ls.map(l => ({ sku_id: l.skuId, qty: l.qty }));
 
 defineCommand({
@@ -76,9 +78,12 @@ defineCommand({
   name: "confirm_order", description: "Confirm a submitted order; creates allocations and returns ATP soft warnings",
   compensation: "Cannot return to submitted; reverse with cancel_order, which releases its allocations.",
   roles: [...salesRoles],
-  input: z.object({ orderId: z.string().uuid() }),
+  input: z.object({
+    orderId: z.string().uuid(),
+    expectedLines: expectedLines.optional().describe("The reviewed order-line ID to ordered quantity map from get_order; the confirm is refused if a line has changed since; omit to confirm without the check"),
+  }),
   handler: async (ctx, i, execution) => {
-    const result = await unwrap(ctx.db.rpc("confirm_order", { p_order: i.orderId, p_request_id: execution.requestId }));
+    const result = await unwrap(ctx.db.rpc("confirm_order", { p_order: i.orderId, p_request_id: execution.requestId, p_expected_lines: i.expectedLines }));
     sendConfirmationEmailSoon();
     return result;
   },
@@ -127,25 +132,27 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order",
-  compensation: "Reverse with set_order_date_and_po and the previous date, PO and ship-to.",
+  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO, ship-to and note of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; change drafts with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous order details.",
   roles: [...salesRoles],
   input: z.object({
     orderId: z.string().uuid(),
     requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
     poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
     shipToId: z.string().uuid().optional().describe("Another ship-to of the same customer; a taproom transfer has none"),
+    note: z.string().optional().describe("The new order note; blank clears it"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
     p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null,
-    p_ship_to: i.shipToId ?? null, p_request_id: execution.requestId,
+    p_ship_to: i.shipToId ?? null, p_note: i.note ?? null, p_request_id: execution.requestId,
   })),
 });
 
 defineCommand({
-  name: "cancel_order", description: "Cancel an unshipped order and release its allocations",
-  compensation: "Cannot be undone; a cancelled order is final, so start again with create_order.",
-  roles: [...salesRoles], requiresConfirmation: true,
+  name: "cancel_order", description: "Cancel an unshipped order and release its allocations; Warehouse may cancel only a taproom transfer",
+  compensation: "Cannot be undone; a cancelled order is final, so start again with create_order, or create_replenishment_order for a taproom transfer.",
+  // The RPC refuses Warehouse on a customer's order.
+  roles: ["admin", "sales", "warehouse"], requiresConfirmation: true,
   input: z.object({ orderId: z.string().uuid(), reason: z.string().min(1).describe("Why the order is cancelled") }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_order", { p_order: i.orderId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
@@ -164,16 +171,18 @@ defineCommand({
   roles: [...warehouseRoles],
   input: z.object({
     orderId: z.string().uuid(), lineId: z.string().uuid().describe("The short order line"), qtyPicked: z.number().nonnegative().multipleOf(0.01).describe("Units counted; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
+    ordered: reviewedOrdered,
     reason: z.string().trim().min(1).describe("Why the line came up short"), resolution: z.literal("adjust_down"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("resolve_short_pick", {
     p_order: i.orderId, p_line: i.lineId, p_qty_picked: i.qtyPicked, p_reason: i.reason, p_resolution: i.resolution, p_request_id: execution.requestId,
+    p_qty_ordered: i.ordered,
   })),
 });
 
 defineCommand({
   name: "confirm_delivery", description: "Close a stop with accepted and refused quantities; invoice only accepted goods on delivery, never restore stock",
-  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment.",
+  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment, or a mistaken refusal with correct_refused_delivery (Admin).",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to close"), signedBy: z.string().trim().optional(),
     refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units refused, to two decimal places; kegs must be whole") })).default([]),
@@ -188,7 +197,7 @@ defineCommand({
   })),
 });
 
-const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs") })).min(1);
+const pickLines = z.array(z.object({ lineId: z.string().uuid().describe("The order line picked"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU counted as picked; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"), ordered: reviewedOrdered })).min(1);
 
 defineCommand({
   name: "record_pick", description: "Record picked quantities per line after any pending put-back; order becomes picked once all lines are counted",
@@ -196,7 +205,7 @@ defineCommand({
   roles: [...warehouseRoles],
   input: z.object({ orderId: z.string().uuid(), picks: pickLines }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("record_pick", {
-    p_order: i.orderId, p_picks: i.picks.map(p => ({ line_id: p.lineId, qty_picked: p.qty })), p_request_id: execution.requestId,
+    p_order: i.orderId, p_picks: i.picks.map(p => ({ line_id: p.lineId, qty_picked: p.qty, qty_ordered: p.ordered })), p_request_id: execution.requestId,
   })),
 });
 
@@ -208,12 +217,12 @@ defineCommand({
     orderId: z.string().uuid(), carrier: z.string().optional(), tracking: z.string().optional(),
     ship: z.array(z.object({ lineId: z.string().uuid().describe("The order line shipped"), qty: z.number().nonnegative().multipleOf(0.01).describe("Units of the SKU shipped on this line; a whole number unless the brewery allows fractional quantities (then to two decimal places), and always whole for kegs"),
       sources: z.array(z.object({ binId: z.string().uuid(), lotId: z.string().uuid().nullable().describe("The finished-goods lot shipped; null for stock with no lot"), qty: z.number().positive().multipleOf(0.01).describe("Units shipped from this bin and lot"), toBinId: z.string().uuid().optional() })).optional(),
-      shortReason: z.string().trim().min(1).optional(),
+      shortReason: z.string().trim().min(1).optional(), ordered: reviewedOrdered,
     })).min(1), invoiceTiming: z.enum(["now", "on_delivery"]).default("now"),
     shippedOn: isoDate.optional().describe("The brewery-local day the beer left; left out means today. Wholesale orders only for an earlier day: not in the future, not before the books opened, after the end of every filed report period, and with the beer on hand that day and every day since"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("ship_order", {
-    p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
+    p_order: i.orderId, p_ship: i.ship.map(s => ({ line_id: s.lineId, qty_shipped: s.qty, qty_ordered: s.ordered, ...(s.shortReason === undefined ? {} : { short_reason: s.shortReason }), ...(s.sources === undefined ? {} : { sources: s.sources.map(a => ({ bin_id: a.binId, lot_id: a.lotId, qty: a.qty, to_bin_id: a.toBinId ?? null })) }) })),
     p_carrier: i.carrier ?? null, p_tracking: i.tracking ?? null, p_invoice_timing: i.invoiceTiming, p_shipped_on: i.shippedOn, p_request_id: execution.requestId,
   })),
 });
@@ -291,7 +300,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
+  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
   compensation: "Reverse with cancel_order on the new draft; the shipped order cannot be reordered a second time.",
   roles: [...salesRoles],
   input: z.object({ orderId: z.string().uuid() }),
@@ -524,10 +533,11 @@ async function invoiceStaffLinks(ctx: Ctx, invoices: (QboInvoiceIdentity & { id:
     pushByEntity.get(`${invoice.id}:${invoice.qbo_invoice_id}`))]));
 }
 
-type InvoicePushFacts = { has_pending_push: boolean; was_pushed: boolean };
+type InvoicePushFacts = { has_pending_push: boolean; was_pushed: boolean; never_sent: boolean };
 
-/** Each invoice's pending and successful QuickBooks pushes, by invoice id; an
- *  invoice with neither is absent. Read through invoice_push_facts, because
+/** Each invoice's pending and successful QuickBooks pushes, by invoice id, and
+ *  whether MGR knows it never sent the pending one; an invoice with neither
+ *  push is absent. Read through invoice_push_facts, because
  *  qbo_pushes is readable by Admin and Sales only and Warehouse also reads
  *  invoices: without the facts, a pending or earlier-pushed invoice would look
  *  ledger-owned to Warehouse (invoiceLedgerOwnsBalance, #1045). */
@@ -568,13 +578,13 @@ defineQuery({
       const { subtotal_cents = 0, local_paid_cents = 0, local_credit_cents = 0 } = totalsById.get(inv.id) ?? {};
       const push = pushes.get(inv.id);
       return { ...inv, subtotal_cents, total_cents: invoiceCurrentTotalCents(inv, subtotal_cents), local_paid_cents, local_credit_cents,
-        has_pending_qbo_push: push?.has_pending_push ?? false, was_pushed_to_qbo: push?.was_pushed ?? false, quickbooks_link: staffLinks.get(inv.id) ?? null };
+        has_pending_qbo_push: push?.has_pending_push ?? false, was_pushed_to_qbo: push?.was_pushed ?? false, qbo_push_never_sent: push?.never_sent ?? false, quickbooks_link: staffLinks.get(inv.id) ?? null };
     }) };
   },
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -606,7 +616,7 @@ defineQuery({
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
       localCreditCents: totals!.local_credit_cents!,
       creditedSalePaid: invoice.credited_sale_block === "paid", creditedSaleClosed: invoice.credited_sale_block === "closed",
-      hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
+      hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false, pushNeverSent: push?.never_sent ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };
   },
