@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { E } from "@/components/mgr/e";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 import { helpTexts } from "./help-texts";
-import { brewCorrectionModel, brewedAsPlanned, brewPlanActuals, brewRecordPayload, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
+import { brewCorrectionModel, brewedAsPlanned, brewDayReason, brewPlanActuals, brewRecordPayload, brewTurnModel, canRecordBrewDay, currentBrewRecords, showsTurnKnockout, type BrewDayViewModel, type BrewRecordView } from "@/lib/mgr/brew-day-view";
 
 describe("brew actual confirmation", () => {
   const source = { material_id: "m", material_name: "Malt", unit: "lb", location_id: "l", location_name: "Brewery", bin_id: "b", bin_name: "Stock", lot_id: "lot", lot_code: "M1", qty: 150 };
@@ -46,8 +46,60 @@ describe("brew actual confirmation", () => {
     const page = (initialBbl: string) => renderToStaticMarkup(createElement(BrewDayView, { model: { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }], initialBbl, brewedOn: "2026-10-01", addingTurn: true, actuals: [] } }));
     expect(page("")).toContain("Still needed: knockout barrels above zero.");
     expect(page("21")).toContain("Still needed: at most 20 bbl into FV.");
-    expect(page("10")).not.toContain("Still needed");
+    expect(page("10")).toContain("Still needed: an ingredient or Confirm no ingredients used.");
   });
+  it("names missing ingredient sources and quantities, overspending and correction reasons beside submit", () => {
+    const model: BrewDayViewModel = {
+      title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }],
+      initialBbl: "2", brewedOn: "2026-10-01", sources: [{ ...source, material_name: "Demo Pale Malt" }], addingTurn: true,
+      plan: { ingredients: [{ id: "malt", material_id: "m", materialName: "Demo Pale Malt", unit: "lb", stage: "mash", per_bbl_qty: 60 }] },
+      actuals: [{ key: "malt", recipeIngredientId: "malt", source: "", stage: "mash", qty: "0" }],
+    };
+    expect(brewDayReason(model)).toContain("a source for Demo Pale Malt");
+    expect(brewDayReason(model)).toContain("a quantity above zero for Demo Pale Malt");
+    const sourced = { ...model, actuals: [{ ...model.actuals![0], source: "m/l/b/lot" }] };
+    expect(brewDayReason(sourced)).toBe("Still needed: a quantity above zero for Demo Pale Malt.");
+    expect(renderToStaticMarkup(createElement(BrewDayView, { model: sourced }))).toContain("Still needed: a quantity above zero for Demo Pale Malt.");
+    const ready = { ...sourced, actuals: [{ ...sourced.actuals[0], qty: "100" }] };
+    expect(brewDayReason(ready)).toBeNull();
+    expect(canRecordBrewDay(ready)).toBe(true);
+    expect(brewDayReason({ ...ready, actuals: [...ready.actuals, { ...ready.actuals[0], key: "split" }] }))
+      .toContain("amounts within what the selected sources hold");
+    const correction = { ...ready, addingTurn: false, vesselId: "", vessels: [], correctionRecordId: "record", correctionReason: "" };
+    expect(brewDayReason(correction)).toBe("Still needed: a correction reason.");
+    expect(brewDayReason({ ...correction, correctionReason: "Checked brew sheet" })).toBeNull();
+  });
+
+  it("asks for knockout barrels, not untouched quantities that will follow those barrels", () => {
+    const model: BrewDayViewModel = {
+      title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }],
+      initialBbl: "", brewedOn: "2026-10-01", sources: [source], addingTurn: true,
+      plan: { ingredients: [{ id: "malt", material_id: "m", materialName: "Malt", unit: "lb", stage: "mash", per_bbl_qty: 60 }] },
+      actuals: [{ key: "malt", recipeIngredientId: "malt", source: "m/l/b/lot", stage: "mash" }],
+    };
+    expect(brewDayReason(model)).toBe("Still needed: knockout barrels above zero.");
+    expect(canRecordBrewDay(model)).toBe(false);
+    expect(brewDayReason({ ...model, initialBbl: "2" })).toBeNull();
+    expect(brewDayReason({ ...model, actuals: [{ ...model.actuals![0], qty: "0" }] }))
+      .toContain("a quantity above zero for Malt");
+    expect(brewDayReason({ ...model, initialBbl: "2", actuals: [{ ...model.actuals![0], qty: "" }] }))
+      .toBe("Still needed: a quantity above zero for Malt.");
+  });
+
+  it("keeps the save verb while recovery locks the form, and shows saving only in flight", () => {
+    const model: BrewDayViewModel = {
+      title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 20 }],
+      initialBbl: "2", brewedOn: "2026-10-01", addingTurn: true, actuals: [], confirmEmpty: true,
+    };
+    const locked = renderToStaticMarkup(createElement(BrewDayView, { model, disabled: true }));
+    expect(locked).toMatch(/<button[^>]*disabled[^>]*>Record brew turn<\/button>/);
+    expect(locked).not.toContain("Saving");
+    expect(locked).toMatch(/<input(?=[^>]*aria-label="Knockout barrels")(?=[^>]*\sdisabled="")[^>]*>/);
+    const inFlight = renderToStaticMarkup(createElement(BrewDayView, { model, busy: true }));
+    expect(inFlight).toContain("Saving…");
+    expect(inFlight).not.toContain(">Record brew turn</button>");
+  });
+
   it("accepts exact four-decimal source splits without floating point overspend", () => {
     const model: BrewDayViewModel = { title: "Batch", vesselId: "v", vessels: [{ id: "v", name: "FV", kind: "fermenter", capacity_bbl: 10 }], initialBbl: "2", brewedOn: "2026-10-01", sources: [{ ...source, qty: 0.3 }], actuals: [
       { key: "1", source: "m/l/b/lot", stage: "mash", qty: "0.1" }, { key: "2", source: "m/l/b/lot", stage: "boil", qty: "0.2" },

@@ -132,25 +132,27 @@ defineCommand({
 });
 
 defineCommand({
-  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO and ship-to of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; a draft changes all three with update_draft_order",
-  compensation: "Reverse with set_order_date_and_po and the previous date, PO and ship-to.",
+  name: "set_order_date_and_po", description: "Set the requested ship date, customer PO, ship-to and note of a submitted, confirmed or picked order without changing lines, prices or allocations; an omitted field keeps its saved value; the ship-to sets the destination state or country recorded when the order ships, and the address on the QuickBooks invoice, which automatic sales tax uses; an order for an unpackaged release cannot move before its ship date; change drafts with update_draft_order",
+  compensation: "Reverse with set_order_date_and_po and the previous order details.",
   roles: [...salesRoles],
   input: z.object({
     orderId: z.string().uuid(),
     requestedShipDate: isoDate.nullable().optional().describe("The new requested ship date; null clears it"),
     poNumber: z.string().optional().describe("The new customer PO; blank clears it; a taproom transfer has none"),
     shipToId: z.string().uuid().optional().describe("Another ship-to of the same customer; a taproom transfer has none"),
+    note: z.string().optional().describe("The new order note; blank clears it"),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_order_date_and_po", {
     p_order: i.orderId, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null, p_po: i.poNumber ?? null,
-    p_ship_to: i.shipToId ?? null, p_request_id: execution.requestId,
+    p_ship_to: i.shipToId ?? null, p_note: i.note ?? null, p_request_id: execution.requestId,
   })),
 });
 
 defineCommand({
-  name: "cancel_order", description: "Cancel an unshipped order and release its allocations",
-  compensation: "Cannot be undone; a cancelled order is final, so start again with create_order.",
-  roles: [...salesRoles], requiresConfirmation: true,
+  name: "cancel_order", description: "Cancel an unshipped order and release its allocations; Warehouse may cancel only a taproom transfer",
+  compensation: "Cannot be undone; a cancelled order is final, so start again with create_order, or create_replenishment_order for a taproom transfer.",
+  // The RPC refuses Warehouse on a customer's order.
+  roles: ["admin", "sales", "warehouse"], requiresConfirmation: true,
   input: z.object({ orderId: z.string().uuid(), reason: z.string().min(1).describe("Why the order is cancelled") }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("cancel_order", { p_order: i.orderId, p_reason: i.reason, p_request_id: execution.requestId })),
 });
@@ -350,12 +352,13 @@ defineCommand({
 const ORDER_PARTY = "customers(name), to_location:locations!orders_to_location_id_brewery_id_fkey(name)";
 
 defineQuery({
-  name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer",
+  name: "list_orders", description: "Orders newest-first with each one's customer or destination taproom and delivery stop outcome, optionally by status (delivered: shipped orders whose stop closed delivered or partly delivered) and customer. With customerId, each row also includes order_lines with qty_ordered and skus (name, brands.name and formats.name); without it, order_lines is omitted",
   roles: [...readRoles],
   input: numberedHistorySchema({ customerId: z.string().uuid().optional(), status: z.enum(ORDER_FILTERS).optional().describe("Only orders in this status; delivered means shipped with the stop closed delivered or partly delivered") }),
   handler: async (ctx, i) => {
     // Delivered is not an orders.status; it is a shipped order whose stop closed delivered or partial (#1483).
-    let q = ctx.db.from("orders").select(i.status === "delivered" ? `*, ${ORDER_PARTY}, shipments!inner(deliveries!inner(outcome))` : `*, ${ORDER_PARTY}, shipments(deliveries(outcome))`, { count: i.page === undefined ? undefined : "exact" })
+    const lines = i.customerId ? ", order_lines(qty_ordered, skus(name, brands(name), formats(name)))" : "";
+    let q = ctx.db.from("orders").select((i.status === "delivered" ? `*, ${ORDER_PARTY}, shipments!inner(deliveries!inner(outcome))` : `*, ${ORDER_PARTY}, shipments(deliveries(outcome))`) + lines, { count: i.page === undefined ? undefined : "exact" })
       .eq("brewery_id", ctx.breweryId).limit(i.limit + 1);
     if (i.status === "delivered") q = q.eq("status", "shipped").in("shipments.deliveries.outcome", ["delivered", "partial"]);
     else if (i.status) q = q.eq("status", i.status);
@@ -582,12 +585,12 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, the brewery's name and the address it prints on invoices, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
-      unwrap(ctx.db.from("invoices").select("*, has_qbo_credit_push, credited_sale_block, customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("invoices").select("*, has_qbo_credit_push, credited_sale_block, breweries(name, invoice_address), customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no), deliveries(id))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
       completeRows("Invoice lines", start => ctx.db.from("invoice_lines_with_returns").select("*, skus(name, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),
@@ -621,15 +624,16 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions",
+  name: "replenishment_suggestions", description: "Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [brewery, pars, openLines, incoming] = await Promise.all([
       unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
+      // A SKU switched off in Catalog keeps its par row but is not restocked (#2878).
       completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
-        .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+        .select("sku_id, par_qty, skus!inner(name, formats(package_type))", { count: "exact" })
+        .eq("skus.active", true).eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
         .order("sku_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Open taproom orders", start => ctx.db.from("order_lines")
         .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)

@@ -2,7 +2,7 @@
 // Maps get_portal_account onto PortalAccountView. Empty deposits omit rows.
 import { SIZE_LABEL } from "./keg-labels";
 import { money } from "./money";
-import { shipToPlace } from "./ship-to-view";
+import { shipToAddress, type ShipToAddressParts } from "./ship-to-view";
 import { buyerAccountWorkflow } from "./commerce-workflow";
 
 export type PortalAccountShipToView = {
@@ -35,7 +35,7 @@ export type PortalAccountViewModel = {
 /** get_portal_account payload. */
 export type PortalAccountSnapshot = {
   customer: { id: string; name: string };
-  shipTos: { id: string; label: string; country: string; city: string | null; state: string | null; is_default?: boolean }[];
+  shipTos: (ShipToAddressParts & { id: string; label: string; is_default?: boolean })[];
   membership: { userId: string };
   fulfillmentSource?: { id: string; name: string } | null;
   deposits: { kegSize: string | null; kegsOnDeposit: number; depositCents: number }[];
@@ -54,7 +54,7 @@ export function toPortalAccountViewProps({
     shipTos: shipTos.map((s) => ({
       key: s.id,
       title: `${s.label} ship-to${s.is_default ? " · default" : ""}`,
-      detail: shipToPlace(s),
+      detail: shipToAddress(s),
     })),
     membership: { title: "You · buyer", detail: "This login", trailing: "Active" },
     deposits: deposits.filter((d) => d.kegsOnDeposit !== 0).map((d) => ({

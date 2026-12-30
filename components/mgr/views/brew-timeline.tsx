@@ -23,7 +23,10 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, rowChoices, rowTitle, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
+import { FieldGroup } from "@/components/ui/field";
+import { Icon } from "@/components/mgr/icon";
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { UNSCALED_WATER, anyPulled, confirmAll, currentStage, knockoutReady, pullDetail, pulledQty, rowChoices, rowTitle, stageProgress, timelineReason, timelineStages, timelineTone, type BrewIngredient, type BrewTimelineViewModel } from "@/lib/mgr/brew-prep-view";
 import { INGREDIENTS_PENDING, knockoutBblError, processErrors, vesselOptions } from "@/lib/mgr/brew-day-view";
 import { gravityPlaceholder, gravityUnitShort, INVALID_GRAVITY, parseGravity } from "@/lib/mgr/gravity-unit";
 import { packs } from "@/lib/mgr/pack-qty";
@@ -34,7 +37,9 @@ import { BrewFooter, BrewTabs, CellarPlan, ChangePlanFold, DetailParts, PackQuan
 const processLabel = Object.fromEntries(processFields) as Record<string, string>;
 
 /** Closed stages show on desk anyway: the fold is a phone affordance. */
-const STAGE = "rounded border p-3 md:[&::details-content]:[content-visibility:visible] md:[&::details-content]:block";
+const STAGE = "@container group/stage min-w-0 rounded border p-3 md:[&::details-content]:[content-visibility:visible] md:[&::details-content]:block";
+
+const PROCESS_GRID = "grid min-w-0 grid-cols-2 gap-3 @min-[44rem]:grid-cols-4 @min-[44rem]:gap-x-6";
 
 /** On a phone a row's Edit and Confirm take their own full-width line under the detail, at a 44px glove-friendly height. */
 const ROW_ACTIONS = "max-md:[&_[data-slot=item-actions]]:basis-full";
@@ -79,7 +84,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
     {E.back("Batches", model.title, undefined, model.backHref)}
     <BrewTabs on={1} hrefs={tabHrefs} />
     <PlannedLine planned={model.planned} note={model.note} />
-    {model.unscaledWater && E.note("No recipe batch size: water, salts and pre-boil volume are not scaled.")}
+    {model.unscaledWater && E.note(UNSCALED_WATER)}
     {brand}
     <form className="flex flex-col gap-4" onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!locked && !reason) onRecord?.(); }}>
       <fieldset disabled={locked}><label className="flex items-center gap-2">{E.sw(Boolean(value.ingredientsPending), "Ingredients pending", ingredientsPending => { change({ ingredientsPending, confirmEmpty: false }); setEditing(null); })}Ingredients pending</label></fieldset>
@@ -88,6 +93,7 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
       {timelineStages(value).map(stage => <details key={stage.stage} name={id + "-stage"} open={stage.stage === open || undefined} className={STAGE}>
         <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-x-2 md:cursor-auto md:list-none">
           <span className="flex flex-wrap items-baseline gap-x-2">
+            <Icon icon={ArrowDown01Icon} className="-rotate-90 self-center group-open/stage:rotate-0 md:hidden" />
             <span className="font-medium">{stage.label}</span>
             {!value.ingredientsPending && stageProgress(stage.ingredients) && <span className="text-xs text-muted-foreground">{stageProgress(stage.ingredients)}</span>}
           </span>
@@ -97,12 +103,12 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
           {!value.ingredientsPending && stage.ingredients.map(ingredient)}
           {!value.ingredientsPending && stage.stage === "mash" && (value.waterAdditions ?? []).map((row, index) => <Fragment key={index}>{E.fld(row.materialName, `${row.qty} ${row.unit} planned · add with Correct turn after recording`)}</Fragment>)}
           {stage.stage === "knockout" ? <>
-            {E.cols(
-              E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: locked, required: true, placeholder: "Choose vessel", id: id + "-vessel" }),
-              E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: locked, required: true, min: "0", step: "any" }),
-              <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} max={value.today} onChange={brewedOn => change({ brewedOn })} /></fieldset>,
-              ...stage.process.map(reading),
-            )}
+            <FieldGroup className={PROCESS_GRID}>
+              {E.pick("Vessel", value.vesselId, vesselOptions(value.vessels), { onChange: vesselId => change({ vesselId }), disabled: locked, required: true, placeholder: "Choose vessel", id: id + "-vessel" })}
+              {E.edit("Knockout barrels", value.initialBbl, "number", undefined, { onChange: initialBbl => change({ initialBbl }), id: id + "-bbl", error: knockoutBblError(value.initialBbl), disabled: locked, required: true, min: "0", step: "any" })}
+              <fieldset disabled={locked}><DatePicker label="Brewed on" value={value.brewedOn} max={value.today} onChange={brewedOn => change({ brewedOn })} /></fieldset>
+              {stage.process.map(reading)}
+            </FieldGroup>
             {E.edit(`Starting gravity (${gravityUnitShort(unit)}) · optional`, text, "text", undefined, {
               id: id + "-gravity", disabled: locked, inputMode: unit === "sg" ? "decimal" : undefined, placeholder: gravityPlaceholder(unit),
               onChange: text => change({ startingGravity: { text, unit } }),
@@ -112,7 +118,9 @@ export function BrewTimelineView({ model, busy = false, disabled = false, error,
             {knockoutReady(value)
               ? E.tape([[<>Knockout {value.initialBbl} bbl {E.arrow()} {vessel?.name}</>, "loss baseline"]])
               : E.fld("Knockout baseline", "Shows once the vessel, barrels and brew date can be recorded")}
-          </> : stage.process.length > 0 && <div className="md:max-w-2xl">{E.cols(...stage.process.map(reading))}</div>}
+          </> : stage.process.length > 0 && <div className="md:max-w-2xl">{stage.stage === "whirlpool"
+            ? <FieldGroup className={PROCESS_GRID}>{stage.process.map(reading)}</FieldGroup>
+            : E.cols(...stage.process.map(reading))}</div>}
         </div>
       </details>)}
       <section className="rounded border p-3"><CellarPlan rows={value.later} /></section>

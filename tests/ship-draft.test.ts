@@ -12,7 +12,7 @@ vi.mock("react", async importOriginal => ({
   useState: (initial: unknown) => {
     const slot = harness.next++;
     if (!(slot in harness.slots)) harness.slots[slot] = typeof initial === "function" ? initial() : initial;
-    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = value; }];
+    return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
@@ -22,7 +22,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ b
 
 import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
 import type { ShipSources } from "@/lib/commands/orders";
-import { setShipmentDestination, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+import { setShipmentDestination, ShipmentSourcesView, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 
 const key = "mgr:ship:actor:brewery:order";
 const line = { id: "a", sku_id: "sku", qty_ordered: 6, qty_picked: 6, qty_shipped: null, skus: { name: "Hazy IPA case" } };
@@ -49,16 +49,16 @@ function renderShipForm(props: ComponentProps<typeof ShipForm>) {
   return (inner.type as (props: unknown) => ReactElement)(inner.props);
 }
 /** Draw the form on its stored state. */
-function draw(current = snapshot, stock = available, canCancel = false) {
-  const form = renderShipForm({ snapshot: current, available: stock, timeZone: "UTC", canCancel }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
+function draw(current = snapshot, stock = available, { canCancel = false, canReturn = false } = {}) {
+  const form = renderShipForm({ snapshot: current, available: stock, timeZone: "UTC", canCancel, canReturn }) as ReactElement<{ onSubmit: (event: unknown) => void; children: ReactElement<View> }>;
   return { ...form.props.children.props, submit: () => form.props.onSubmit({ preventDefault: () => {} }) };
 }
 /** Load the page afresh, as a reload does. */
-function load(current = snapshot, stock = available) {
+function load(current = snapshot, stock = available, canReturn = false) {
   harness.slots = []; harness.effects = [];
-  draw(current, stock);
+  draw(current, stock, { canReturn });
   harness.effects.forEach(effect => effect());
-  return draw(current, stock);
+  return draw(current, stock, { canReturn });
 }
 const notice = (view: { notice: ReactNode }) => view.notice ? renderToStaticMarkup(view.notice) : "";
 const split: ShipmentAllocations = { a: [{ key: "bin:one", qty: "3", toBinId: "" }, { key: "bin:two", qty: "2", toBinId: "" }] };
@@ -77,6 +77,52 @@ beforeEach(() => {
   harness.refresh.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
+});
+
+it("keeps a source row open when its missing details become complete", () => {
+  const sourceLine = { key: "a", name: "Hazy IPA case", qty: 6, options: [{ key: "bin:one", label: "Cold · 10 available" }] };
+  const drawSources = (rows: ShipmentAllocations["a"], requiresDestination = false) => {
+    harness.next = 0;
+    const view = ShipmentSourcesView({ lines: [sourceLine], allocations: { a: rows }, onChange: () => {}, requiresDestination }) as ReactElement<{ children: [ReactNode, ReactNode, ReactElement<{ open: boolean; onToggle: (event: { currentTarget: { open: boolean } }) => void }>[]] }>;
+    return view.props.children[2][0].props;
+  };
+  harness.slots = [];
+  expect(drawSources([]).open).toBe(true);
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "" }]).open).toBe(true);
+
+  harness.slots = [];
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "" }], true).open).toBe(true);
+  expect(drawSources([{ key: "bin:one", qty: "6", toBinId: "dest" }], true).open).toBe(true);
+
+  harness.slots = [];
+  const complete = [{ key: "bin:one", qty: "6", toBinId: "" }];
+  const closed = drawSources(complete);
+  expect(closed.open).toBe(false);
+  closed.onToggle({ currentTarget: { open: true } });
+  expect(drawSources([{ ...complete[0], qty: "" }]).open).toBe(true);
+  expect(drawSources(complete).open).toBe(true);
+  drawSources(complete).onToggle({ currentTarget: { open: false } });
+  expect(drawSources(complete).open).toBe(false);
+});
+
+it.each(["wholesale", "taproom_transfer"])("keeps a single source in step with the %s quantity, but leaves split sources alone", kind => {
+  const current = { ...snapshot, order: { ...order, kind } };
+  const stock = { ...available, stock: [lot("one", 10)], destinationBins: [{ id: "dest", name: "Taproom cold", location_id: "t" }] };
+  load(current, stock).onQuantity("a", "4");
+  expect(draw(current, stock).sources.props.allocations.a).toEqual([{ key: "bin:one", qty: "4", toBinId: "dest" }]);
+  expect(load(current, stock).sources.props.allocations.a[0].qty).toBe("4");
+  draw(current, stock).sources.props.onChange(split);
+  draw(current, stock).onQuantity("a", "3");
+  expect(draw(current, stock).sources.props.allocations).toEqual(split);
+});
+
+it.each([false, true])("preserves return permission %s on the confirmation drawn immediately after shipping", canReturn => {
+  const stock = { ...available, stock: [lot("one", 10)] };
+  load(snapshot, stock, canReturn).submit();
+  harness.run.mock.calls[0][2]({ invoice_id: "invoice" });
+  const result = renderShipForm({ snapshot, available: stock, timeZone: "UTC", canCancel: false, canReturn }) as ReactElement<{ model: { returnHref?: string; info: string } }>;
+  expect(result.props.model.returnHref).toBe(canReturn ? "/invoices/invoice/return" : undefined);
+  expect(result.props.model.info.includes("ask Admin or Sales")).toBe(!canReturn);
 });
 
 it("brings back the quantities, bins, lots and shipping details after a reload, and says so", () => {
@@ -246,7 +292,7 @@ it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on
   const view = draw(current);
   expect(view.reason).toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
   expect(renderToStaticMarkup(view.messages)).not.toContain("<a");
-  const cancels = draw(current, available, true);
+  const cancels = draw(current, available, { canCancel: true });
   expect(cancels.reason).toBe("Nothing to ship. Cancel this order instead.");
   expect(renderToStaticMarkup(cancels.messages)).toMatch(/<a[^>]*href="\/orders\/order#cancel-order"[^>]*>Go to Cancel order<\/a>/);
   for (const drawn of [view, cancels]) drawn.submit();
@@ -256,5 +302,5 @@ it.each(["wholesale", "taproom_transfer"])("withholds a %s order with nothing on
   expect(draw(current).reason).not.toBe("Nothing to ship. Ask Admin or Sales to cancel this order.");
   draw(current).onQuantity("a", "1");
   expect(draw(current).reason).toMatch(/^Still needed: /);
-  expect(renderToStaticMarkup(draw(current, available, true).messages)).not.toContain("<a");
+  expect(renderToStaticMarkup(draw(current, available, { canCancel: true }).messages)).not.toContain("<a");
 });
