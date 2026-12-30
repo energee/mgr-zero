@@ -31,7 +31,6 @@ import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
 import type { SkuOption } from "@/lib/order-form-rules";
-import { renderToStaticMarkup } from "react-dom/server";
 import { orderConfirmedWholesale } from "./fixtures/orders";
 
 type Node = ReactElement<Record<string, unknown> & { children?: unknown }>;
