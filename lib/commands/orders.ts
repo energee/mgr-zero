@@ -173,7 +173,7 @@ defineCommand({
 
 defineCommand({
   name: "confirm_delivery", description: "Close a stop with accepted and refused quantities; invoice only accepted goods on delivery, never restore stock",
-  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment.",
+  compensation: "Cannot be undone; correct the beer with check_in_refused_return or return_shipment, or a mistaken refusal with correct_refused_delivery (Admin).",
   roles: [...warehouseRoles], requiresConfirmation: true,
   input: z.object({ deliveryId: z.string().uuid().describe("The delivery stop to close"), signedBy: z.string().trim().optional(),
     refused: z.array(z.object({ orderLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units refused, to two decimal places; kegs must be whole") })).default([]),
@@ -291,7 +291,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
+  name: "reorder_refused_delivery", description: "Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused",
   compensation: "Reverse with cancel_order on the new draft; the shipped order cannot be reordered a second time.",
   roles: [...salesRoles],
   input: z.object({ orderId: z.string().uuid() }),

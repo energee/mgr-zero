@@ -367,6 +367,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const refusedStop = (await admin.from("deliveries").select("id").eq("brewery_id", B).single()).data!.id;
   const cases: Record<string, unknown[]> = {
     check_in_refused_return: [refusedStop,W,[],R()],
+    correct_refused_delivery: [refusedStop,[],"Test correction",R()],
     list_sale_channels: [B],
     get_batch_volume_balance: [B,plannedBatch.id],
     reverse_inventory_movement: [B,reversible.id,"Wrong entry",R()],

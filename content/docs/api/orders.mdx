@@ -63,7 +63,10 @@ changing the per-keg deposit price. The missing quantity is cancelled, not owed.
 ### Credits and returns
 
 A credit memo reverses part of an invoice as negative lines at the original prices plus
-return-in movements. Invoices are never edited.
+return-in movements. Invoices are never edited, with one exception:
+[`correct_refused_delivery`](/docs/api/delivery#correct_refused_delivery) adds beer to
+an on-delivery invoice nobody has sent, paid or credited. It replaces every line of that
+invoice, so the line IDs change.
 
 `get_invoice` reports two quantities per line. `qty_creditable` is what remains creditable
 after earlier credits. `qty_returnable` is what an ordinary credit may take: one from
@@ -228,7 +231,7 @@ no invoice.
 For a route delivery, choose `"on_delivery"` to receive `invoice_id: null`
 at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery)
 invoices only the quantities the customer accepts, at the order prices.
-With this timing, a fully refused delivery creates no invoice.
+With this timing, a fully refused delivery creates no invoice unless an Admin later corrects the refusal.
 
 To cancel before shipping, call `cancel_order` (Admin or Sales) with
 `orderId` and a `reason` containing non-whitespace text. It releases the
@@ -263,7 +266,8 @@ whatever the setting is.
 After fractions are turned off, a line that already holds a fraction keeps that
 exact quantity. Saving a draft, adjusting, or picking at that same quantity
 still passes. A new fraction is refused. `reorder_refused_delivery` keeps exactly
-the quantity that was refused, fraction included.
+what is still refused, fraction included: the refused quantity less any an Admin
+corrected to delivered.
 
 Errors for the setting: a caller without the Admin role gets
 `403 permission_denied`. An `enabled` value that is not a boolean gets
