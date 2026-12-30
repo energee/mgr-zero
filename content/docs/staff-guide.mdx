@@ -20,6 +20,7 @@ Fields, pickers and save buttons work the same way on every form; see [Search an
 - **Pending invitation.** Either sign-in page, by password or link, opens **Invitations** first; see [Accept an invitation](#getting-started).
 - **No brewery yet.** You are signed in but not on a brewery. Ask an admin for access, or select **Sign out**. On a hosted installation you can also select [**Create brewery**](#getting-started).
 - **Your session expired. Sign in again.** Your session ended while you worked. Queued readings are still on the device. Sign in as the original user and brewery to retry them.
+- **This sign-in link was used, has timed out, or was opened in a different browser.** A link from **Email me a link** works once, in the browser you asked from. Enter your **Email** and select **Email me a link** again; the new link opens the page you wanted. If you are already signed in, an old link just opens that page.
 
 Password and email-link sign-in both return you to the page you asked for, and so does opening the sign-in page when you are already signed in. Without one, you land on Today (staff), Shop (customer-only accounts), or **No brewery yet** when you have no membership.
 
@@ -35,7 +36,7 @@ Password and email-link sign-in both return you to the page you asked for, and s
 
 Saving ends other sessions' ability to refresh; access tokens already issued can remain valid until they expire. If ending sessions fails after saving, MGR shows **Password saved**, and you do not need to change the password again. If you are still signed in, select **Sign out all sessions**. Otherwise, sign in with the new password and use **Sign out** to end all sessions.
 
-**When a page or save fails.** When a page says **Something went wrong loading this page**, select **Try again**. MGR retries a server failure once itself, so the message stays only when that retry also failed. If the problem continues, report the **Reference** below the message, when there is one. A save or other action that fails on the server usually ends its message with **Reference:** and a number. Report that number with what you were doing; it lets support find the failure in the server log. Without a reference, the message says what to correct, or the connection failed and you should retry the same request. See [Errors and corrections](#errors-corrections).
+**When a page or save fails.** When a page says **Something went wrong loading this page**, select **Try again**. MGR reloads a page that failed to load, once, so the message stays only when the reload failed too. It never repeats a form you sent, such as a sign-in link or a password change: **Try again** brings the form back, so check whether your change was saved before you send it again. If the problem continues, report the **Reference** below the message, when there is one. A save or other action that fails on the server usually ends its message with **Reference:** and a number. Report that number with what you were doing; it lets support find the failure in the server log. Without a reference, the message says what to correct, or the connection failed and you should retry the same request. See [Errors and corrections](#errors-corrections).
 
 If customer details fail to load, **Back to customers** closes the failed record and keeps your search and filters. **Copy reference** copies the support number when there is one. If you were saving a change and the outcome is unknown, use the form’s recovery action instead of starting a new request.
 
@@ -290,7 +291,7 @@ Dates and amounts sort by value, empty cells sort last, and order status sorts i
 
 Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · MGR**, or **September 2026 · Compliance · MGR**. Pages for one step of a record, such as **Pick** or a tank reading, keep their section title.
 
-**Me** in the header shows the email you signed in with, your brewery and role, **Chat** (your Slack link and notifications), [**Agents**](#agents) (your connected AI agents), your [gravity unit](#gravity-units), a light/dark mode switch for this device, **Guide**, **Change password**, and **Sign out**. The **Agents** row is hidden while using **Switch user**. When your account belongs to more than one brewery, Me also lists them with **Switch** beside each one that is not current.
+**Me** in the header shows the email you signed in with, your brewery and role, **Chat** (your Slack link and notifications), [**Agents**](#agents) (your connected AI agents), your [gravity unit](#gravity-units), a light/dark mode switch for this device, **Guide**, **Change password**, and **Sign out**. The **Agents** row is hidden while using **Switch user**. When your account belongs to more than one brewery, Me also lists them with **Switch** beside each one that is not current. This browser remembers your choice, even after you close it; until you choose, MGR opens the first brewery by name.
 
 **Keyboard and screen readers.** **Skip to main content**, the first Tab stop on every page, moves keyboard focus past the sidebar and header controls. Screen readers can jump to **Primary** navigation for the sidebar or the banner for the header controls. Closing a form or dialog returns focus to the button that opened it. Hints and warnings read as notes, and recipe predictions and completed Square sync or publication results are announced politely. Errors, including failed connections and incomplete attempts, are alerts. The interface follows your device's reduced-motion preference.
 
@@ -1376,7 +1377,14 @@ A completed transfer stop says its stock remains in transit until received or ca
 
 ### Correct a confirmed delivery [#correct-a-confirmed-delivery]
 
-A confirmed outcome cannot be edited or undone. Beer wrongly marked refused cannot be changed back to accepted on that stop. Record only beer that physically comes back:
+A confirmed outcome cannot be edited or undone. Once any beer is marked refused, the stop says **This cannot be changed after you record it.** above the button. On a finished customer stop, select the info icon beside **Outcome** to see how a mistake is corrected.
+
+Beer wrongly marked refused cannot be changed back to accepted on that stop:
+
+- On an **Invoice on delivery** shipment, the invoice leaves that beer out. Admin or Sales opens the order and selects **Reorder refused beer**. The draft holds everything marked refused on the order, so remove what the customer really refused before submitting it.
+- On an **Invoice now** shipment, the invoice raised at ship already charges for that beer. Do not enter a new order or a credit for it.
+
+Record only beer that physically comes back:
 
 - For accepted, invoiced beer, Admin or Sales opens the invoice and selects **Return**. Follow [Return beer and correct the invoice](#return-beer-and-correct-the-invoice).
 - For refused beer on an **Invoice on delivery** shipment, Warehouse or Admin uses [Check in refused beer](#check-in-refused-beer).
