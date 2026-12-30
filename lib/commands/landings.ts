@@ -33,7 +33,7 @@ const KIND: Record<Exclude<TodayItem["reason"], "taproom_excess">, WorkKind> = {
 /** Each role's default Work chips; explicit chip choices are remembered on the client. */
 const DEFAULT_WORK_KINDS: Record<StaffRole, readonly WorkKind[]> = {
   admin: ["orders", "transfers", "batches", "runs", "POs", "routes"],
-  sales: ["orders"], warehouse: ["orders", "transfers", "POs", "routes"], brewer: ["batches", "runs", "POs"], taproom: [],
+  sales: ["orders"], warehouse: ["orders", "transfers", "POs", "routes"], brewer: ["batches", "runs", "POs"], taproom: [], pricing_manager: [],
 };
 
 /** Union the caller's defaults in the same stable order as the Work chips. */

@@ -20,8 +20,8 @@ const scope = { actorId: "actor", breweryId: "brewery", roles: ["sales"] };
 const READS = {
   list_customers: [{ includeShipTos: true }, []],
   list_locations: [{}, [{ id: "warehouse", name: "Warehouse" }]],
-  list_skus: [{ active: true }, [{ id: "keg", name: "Keg", brands: { name: "Pils", alias: null }, formats: { name: "Keg" } }]],
-  get_brewery: [{}, { portal_fulfillment_location_id: null }],
+  list_skus: [{ active: true }, [{ id: "keg", name: "Keg", brands: { name: "Pils", alias: null }, formats: { name: "Keg", package_type: "keg" } }]],
+  get_brewery: [{}, { portal_fulfillment_location_id: null, fractional_order_quantities: false }],
   get_atp: [{}, [{ sku_id: "keg", qty: 4 }]],
 } as const;
 type Read = keyof typeof READS;

@@ -86,7 +86,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
     };
   }, []);
   const touched = useTouchedLines(!controls.lineQty);
-  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty) }));
+  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty), whole: line.whole }));
   const lineErrors = entered.map((line, index): LineErrors => {
     if (!touched.shown(index)) return {};
     const repeated = repeatedSkuError(entered, index);
@@ -113,7 +113,9 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
         ? <OrderPick label="To location" value={model.destination ?? ""} options={model.sources} onChange={controls.destination} />
         : <>
           {E.cols(
-            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={{ text: "No customers yet.", label: "Add a customer", href: model.customersHref }} />,
+            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={model.customersHref
+              ? { text: "No customers yet.", label: "Add a customer", href: model.customersHref }
+              : { text: "No customers yet. Ask an Admin or Pricing manager to add a customer." }} />,
             E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { onChange: controls.shipTo, disabled: !model.customer }),
           )}
         </>}

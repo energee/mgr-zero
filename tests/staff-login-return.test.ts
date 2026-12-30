@@ -91,14 +91,29 @@ describe("a failed emailed link", () => {
   // Auth answers a used or timed-out link with no code, and refuses a code from a link another browser asked for.
   it.each([
     ["used or timed out", {}], ["opened in another browser", { code: "elsewhere" }],
-  ])("keeps a buyer in the portal's reset page when it is %s", async (_why, query) => {
+  ])("asks for a new link of the same kind when it is %s", async (_why, query) => {
     exchangeCodeForSession.mockResolvedValue({ data: { user: null }, error: { code: "pkce_code_verifier_not_found" } });
-    for (const next of ["/password?portal=1", "/portal", "/portal/orders?page=2"]) {
-      expect(await follow({ ...query, next })).toBe("http://localhost:3000/reset?expired=1&portal=1");
-    }
-    for (const next of ["/password", "/", "https://evil.example/portal"]) {
+    // Only a reset link asks for /password; an address outside MGR falls back to it.
+    expect(await follow({ ...query, next: "/password?portal=1" })).toBe("http://localhost:3000/reset?expired=1&portal=1");
+    for (const next of ["/password", "https://evil.example/portal"]) {
       expect(await follow({ ...query, next })).toBe("http://localhost:3000/reset?expired=1");
     }
+    for (const next of ["/orders", "/portal", "/portal/orders?page=2", "/"]) {
+      expect(await follow({ ...query, next })).toBe(`http://localhost:3000/login?${new URLSearchParams({ error: "link", next })}`);
+    }
+  });
+
+  it("replaces the old error once a new link is sent", async () => {
+    const page = (query: Record<string, string>) => LoginPage({ searchParams: Promise.resolve(query) });
+    // LoginForm keeps its first error for as long as React keeps the form, so a new outcome needs a new form.
+    expect((await page({ sent: "1", next: "/orders" })).key).not.toBe((await page({ error: "link", next: "/orders" })).key);
+  });
+
+  it("says on the sign-in page what happened, with a new link one step away (#2766)", async () => {
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ error: "link", next: "/orders" }) }));
+    expect(html).toContain("This sign-in link was used, has timed out, or was opened in a different browser.");
+    expect(html).toContain("Email me a link");
+    expect(html).toMatch(/<input[^>]*name="next"[^>]*value="\/orders"/);
   });
 });
 

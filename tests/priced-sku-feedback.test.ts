@@ -18,19 +18,20 @@ let customer = "a";
 let kind = "wholesale";
 const setDraft = (next: { order: { customerId: string } }) => { customer = next.order.customerId; };
 let atp: { sku_id: string; qty: number }[] | undefined;
+let lines = [{ skuId: "sku", qty: "3" }];
 function form(catalog = skus) {
   // OrderForm holds the whole order in one state hook, then the id of an order it could not submit; fail fast if its state contract changes.
   state.useState.mockReset();
   state.useState.mockReturnValueOnce([{ notice: null, order: {
     kind, customerId: customer, shipToId: "dock", fromLocationId: "source", toLocationId: "", requestedShipDate: "",
-    poNumber: "", pickup: false, lines: [{ skuId: "sku", qty: "3" }], note: "",
+    poNumber: "", pickup: false, lines, note: "",
   } }, setDraft]).mockReturnValueOnce([null, vi.fn()]);
-  const rendered = OrderForm({ timeZone: "America/Los_Angeles", customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog, atp });
+  const rendered = OrderForm({ timeZone: "America/Los_Angeles", fractional: false, customers, locations: [{ id: "source", name: "Source", kind: "warehouse" }], skus: catalog, atp });
   expect(state.useState).toHaveBeenCalledTimes(2);
   return rendered;
 }
 function view() { return form().props.children.props as Parameters<typeof NewOrderView>[0]; }
-beforeEach(() => { customer = "a"; kind = "wholesale"; atp = undefined; state.queryCalls = []; state.data = undefined; state.error = null; state.paused = false; state.fetching = false; state.retry.mockClear(); state.submit.mockClear(); });
+beforeEach(() => { customer = "a"; kind = "wholesale"; atp = undefined; lines = [{ skuId: "sku", qty: "3" }]; state.queryCalls = []; state.data = undefined; state.error = null; state.paused = false; state.fetching = false; state.retry.mockClear(); state.submit.mockClear(); });
 it("distinguishes cold loading, offline, failure and genuine empty pricing", () => {
   expect(renderToStaticMarkup(view().skuFeedback)).toContain("Loading customer-priced SKUs");
   expect(view().skuOptionsReady).toBe(false);
@@ -149,6 +150,18 @@ describe("price, availability and the items estimate (#2523)", () => {
     expect(facts()).toEqual(["$0.00 each", "$0.00"]);
     atp = [];
     expect(facts()).toEqual(["$0.00 each · 0 available across all locations", "$0.00"]);
+  });
+  it.each([["can", "units"], ["keg", "kegs"]])("keeps price and stock on a %s line refused for not being whole %s, and leaves it out of the estimate", (package_type, whole) => {
+    atp = [{ sku_id: "sku", qty: 4 }];
+    state.data = [
+      { id: "sku", name: "Pack", brands: null, formats: { name: "Pack", package_type }, unit_price_cents: 4800 },
+      { id: "other", name: "Other", brands: null, formats: { name: "Other", package_type }, unit_price_cents: 1000 },
+    ];
+    lines = [{ skuId: "sku", qty: "1.5" }];
+    expect(facts()).toEqual(["$48.00 each · 4 available across all locations", undefined]);
+    expect(view().reason).toContain(`in whole ${whole} on line 1`);
+    lines = [...lines, { skuId: "other", qty: "2" }];
+    expect(facts()[1]).toBe("$20.00");
   });
   it("draws the line's facts under its SKU and the estimate in the footer with the save buttons", () => {
     atp = [{ sku_id: "sku", qty: 4 }];
