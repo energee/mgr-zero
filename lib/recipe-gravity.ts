@@ -4,16 +4,13 @@
 // per-bbl quantities and extract potentials, predicts OG/FG/ABV. Also what a
 // brewed batch measured against that prediction (measuredGravity).
 //
-// Two stages contribute extract. A mash line yields its potential times
-// brewhouse efficiency. A boil line with an extract potential (a kettle sugar
-// such as dextrose or Brewer's Crystals) dissolves in the kettle, so it yields
-// its full potential and efficiency does not apply. A boil line without one
-// (hops, finings) adds nothing. A mash line is still required: with none there
-// is no prediction.
-// ponytail: extract added at whirlpool, fermentation or packaging (honey,
-// fruit, priming sugar) is not counted. A sugar's own fermentability is not
-// modelled either: the recipe's one yeast attenuation applies to all extract,
-// so a recipe with much sugar predicts its FG a little high.
+// A mash line yields its potential times brewhouse efficiency. At least one
+// mash line is required. Sugar added at boil or whirlpool dissolves directly
+// in the wort, so it yields its full potential. Lines at those stages without
+// an extract potential (hops, finings) add nothing.
+// Extract added after knockout (honey, fruit, priming sugar) is not counted.
+// The recipe's one yeast attenuation applies to all extract, so a recipe
+// with much sugar predicts its FG a little high.
 //
 // Volume basis: `perBblQty` is per barrel of finished wort into the fermenter,
 // post-boil — not per barrel of mash, kettle-full or packaged beer. Boil-off
@@ -31,7 +28,7 @@
 //
 // Formula (extractPotential is SG-style, e.g. 1.037 = 37 PPG; 1 bbl = 31 US gal):
 //   Potential = sum over mash lines(perBblQty * (extractPotential - 1) * 1000) / 31
-//   Kettle    = sum over boil lines with a potential(the same) / 31
+//   Kettle    = sum over boil and whirlpool lines with a potential (the same) / 31
 //   GU        = Potential * brewhouseEfficiency + Kettle
 //   OG (SG)   = 1 + GU / 1000
 //   FG (SG)   = 1 + (OG - 1) * (1 - yeastAttenuation)
@@ -102,8 +99,8 @@ export type GravityBlocker = {
   reason: "no_extract" | "no_weight";
 };
 
-/** A boil line that carries extract: a kettle sugar. A boil line with no potential (hops, finings) is not one. */
-const isKettleSugar = (ingredient: RecipeGravityIngredient) => ingredient.stage === "boil" && ingredient.extractPotential != null;
+const isKettleSugar = (ingredient: RecipeGravityIngredient) =>
+  (ingredient.stage === "boil" || ingredient.stage === "whirlpool") && ingredient.extractPotential != null;
 
 /** Gravity points per barrel of wort from these lines' weights and potentials, before any efficiency.
  *  Every line must have a potential and a mass unit: gravityBlockers lists the ones that do not. */
@@ -118,10 +115,9 @@ const pointsPerBbl = (lines: RecipeGravityIngredient[]) =>
  * nothing" — skipping it would under-predict OG with no sign of it, and
  * defaulting it would invent one. A mash line or a kettle sugar is listed when
  * its unit is not a mass, so it has no honest weight (#540). A line with both
- * problems is listed twice, once per reason. A boil line with no potential is
- * hops or finings and never listed. An empty list does not promise a
- * prediction: a bill with no mash line has no blockers and still predicts
- * nothing.
+ * problems is listed twice, once per reason. Boil and whirlpool lines without
+ * extract are never listed. A bill with no mash line can have no blockers
+ * and still predict nothing.
  */
 export function gravityBlockers(ingredients: RecipeGravityIngredient[]): GravityBlocker[] {
   const blockers: GravityBlocker[] = [];
@@ -147,7 +143,7 @@ export function potentialPointsPerBbl(ingredients: RecipeGravityIngredient[]): n
 
 /**
  * The gravity points one barrel of wort holds from its kettle sugars, all of
- * them: sugar dissolves in the kettle, so brewhouse efficiency does not apply.
+ * them: sugar dissolves in the wort, so brewhouse efficiency does not apply.
  * 0 with none. Read it only when potentialPointsPerBbl is not null: that null
  * also covers a kettle sugar with no weight, which this would read as NaN.
  */
