@@ -5,7 +5,7 @@ import { NewTransferView } from "../components/mgr/views/new-transfer";
 import { countDefaultBin } from "../lib/mgr/cycle-count-view";
 import { newTransferDraft, transferDetailSubmitted, transfersList } from "./fixtures/transfers";
 import { newTransferReason, transferBinStock, transferDraftLines } from "../lib/mgr/new-transfer-view";
-import { toTransferDetailViewProps, transferReceiveReason, transferLineStatus, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
+import { toTransferDetailViewProps, transferReceiveReason, transferRouteReason, transferLineStatus, transferReceiveSources, transferSourceQty, type TransferSourceLine } from "../lib/mgr/transfer-detail-view";
 import { singleTransferSku, toTransfersViewProps } from "../lib/mgr/transfers-view";
 import { stockTransferReceiptQty } from "../lib/mgr/fulfillment-workflow";
 import { TransferActions } from "../app/(app)/transfers/[id]/transfer-actions";
@@ -29,8 +29,8 @@ describe("receiving from the transfer page", () => {
 
   it("offers a zero for a line whose bin holds none of it", () => {
     expect(page("submitted").model.sources).toEqual([
-      { id: "beer", qty: 10, step: 0.01, sources: [{ lotId: "lot", name: "Hazy", lotCode: "L-1", qty: 8 }] },
-      { id: "kegs", qty: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 0 }] },
+      { id: "beer", qty: 10, requested: 10, step: 0.01, sources: [{ lotId: "lot", name: "Hazy", lotCode: "L-1", qty: 8 }] },
+      { id: "kegs", qty: 3, requested: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 0 }] },
     ]);
   });
 
@@ -77,12 +77,35 @@ describe("receiving from the transfer page", () => {
   });
 
   it("waits for each line's quantity only while Add to route still has to record the pick", () => {
-    const twoLots = [{ id: "beer", qty: 10, step: 0.01, sources: ["a", "b"].map(lotId => ({ lotId, name: "Hazy", lotCode: lotId, qty: 9 })) }];
+    const twoLots = [{ id: "beer", qty: 10, requested: 10, step: 0.01, sources: ["a", "b"].map(lotId => ({ lotId, name: "Hazy", lotCode: lotId, qty: 9 })) }];
     const button = (props: Partial<Parameters<typeof TransferActionsView>[0]>) => renderToStaticMarkup(createElement(TransferActionsView, { lines: twoLots, onAddToRoute: () => {}, ...props })).match(/<button[^>]*>Add to route/)?.[0];
     expect(button({})).toContain('disabled=""');
     expect(button({ pickFixed: true })).not.toContain('disabled=""');
     expect(button({ pickFixed: true, blocked: true })).toContain('disabled=""');
     expect(button({ onAddToRoute: undefined })).toBeUndefined();
+  });
+
+  it("says why a quantity typed on an in-transit transfer cannot go on a route, and ignores an unchanged one", () => {
+    const beer = (lots: string[]) => [{ id: "beer", qty: 8, requested: 10, step: 0.01, sources: lots.map(lotId => ({ lotId, name: "Hazy", lotCode: lotId, qty: 9 })) }];
+    const reason = "Hazy: 8 already left on a route. Enter any difference when you receive it.";
+    expect(transferRouteReason(beer(["a"]), {}, true)).toBeNull();
+    expect(transferRouteReason(beer(["a"]), { beer: { a: "8.00" } }, true)).toBeNull();
+    expect(transferRouteReason(beer(["a"]), { beer: { a: "" } }, true)).toBeNull();
+    expect(transferRouteReason(beer(["a"]), { beer: { a: "6" } }, true)).toBe(reason);
+    expect(transferRouteReason(beer(["a"]), { beer: { a: "1e2" } }, true)).toBe(reason);
+    expect(transferRouteReason(beer(["a", "b"]), {}, true)).toBeNull();
+    expect(transferRouteReason(beer(["a", "b"]), { beer: { a: "5", b: "3" } }, true)).toBeNull();
+    expect(transferRouteReason(beer(["a", "b"]), { beer: { a: "5" } }, true)).toBe(reason);
+  });
+
+  it("lets Add to route raise a pick up to the requested quantity before departure, but never Receive", () => {
+    const lines = [{ id: "beer", qty: 6, requested: 10, step: 0.01, sources: [{ lotId: "a", name: "Hazy", lotCode: "a", qty: 20 }] }];
+    expect(transferRouteReason(lines, {}, false)).toBeNull();
+    expect(transferRouteReason(lines, { beer: { a: "10" } }, false)).toBeNull();
+    expect(transferRouteReason(lines, { beer: { a: "11" } }, false)).toBe("Hazy: enter at most 10 in total.");
+    expect(transferReceiveReason(lines, { beer: { a: "10" } })).toBe("Hazy: enter at most 6 in total.");
+    // An untouched line keeps its pick of 6, even when the bin no longer holds the 10 requested.
+    expect(transferRouteReason([{ ...lines[0], sources: [{ ...lines[0].sources[0], qty: 8 }] }], {}, false)).toBeNull();
   });
 });
 
@@ -136,7 +159,7 @@ describe("transfer source allocation", () => {
 
   it("requires an exact valid source allocation before receiving, including material precision", () => {
     const source = { lotId: "lot", name: "Malt", lotCode: "M", qty: 10 };
-    const lines: TransferSourceLine[] = [{ id: "line", qty: 0.3, step: 0.0001, sources: [source, { ...source, lotId: null }] }];
+    const lines: TransferSourceLine[] = [{ id: "line", qty: 0.3, requested: 0.3, step: 0.0001, sources: [source, { ...source, lotId: null }] }];
     expect(transferReceiveReason(lines, { line: { lot: "0.1", "": "0.2" } })).toBeNull();
     expect(transferReceiveReason(lines, { line: { lot: "0.3", "": "-1" } })).toContain("nonnegative");
     expect(transferReceiveReason(lines, { line: { lot: "0.30001" } })).toContain("4 decimal places");
@@ -151,8 +174,8 @@ describe("transfer source allocation", () => {
 
   it("receives less than the transfer asked for, but never treats a blank line as zero", () => {
     const source = { lotId: "a", name: "Hazy", lotCode: "A", qty: 9 };
-    const split: TransferSourceLine = { id: "split", qty: 10, step: 0.01, sources: [source, { ...source, lotId: "b", lotCode: "B" }] };
-    const sole: TransferSourceLine = { id: "sole", qty: 4, step: 0.01, sources: [source] };
+    const split: TransferSourceLine = { id: "split", qty: 10, requested: 10, step: 0.01, sources: [source, { ...source, lotId: "b", lotCode: "B" }] };
+    const sole: TransferSourceLine = { id: "sole", qty: 4, requested: 4, step: 0.01, sources: [source] };
     expect(transferReceiveReason([split], { split: { a: "5", b: "3" } })).toBeNull();
     expect(transferReceiveReason([split, sole], {})).toContain("Enter a quantity on every line");
     expect(transferReceiveReason([split, sole], { split: { a: "8" }, sole: { a: "" } })).toContain("Enter a quantity on every line");
@@ -169,7 +192,7 @@ describe("transfer source allocation", () => {
   });
 
   it("accepts only whole empty kegs", () => {
-    const kegs: TransferSourceLine[] = [{ id: "k", qty: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 5 }] }];
+    const kegs: TransferSourceLine[] = [{ id: "k", qty: 3, requested: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 5 }] }];
     expect(transferReceiveReason(kegs, { k: { "": "1.5" } })).toBe("Enter whole kegs.");
     expect(transferReceiveSources(kegs, { k: { "": "2" } })).toEqual([{ lineId: "k", qty: 2, sources: [{ lotId: null, qty: 2 }] }]);
   });
@@ -213,8 +236,8 @@ describe("transfer source allocation", () => {
   it("isolates the same lot on separate lines and retains four-decimal material quantities", () => {
     const source = { lotId: "same-lot", name: "Malt", lotCode: "M-1", qty: 10 };
     const lines: TransferSourceLine[] = [
-      { id: "first", qty: 1.2345, step: 0.0001, sources: [source] },
-      { id: "second", qty: 2.3456, step: 0.0001, sources: [source] },
+      { id: "first", qty: 1.2345, requested: 1.2345, step: 0.0001, sources: [source] },
+      { id: "second", qty: 2.3456, requested: 2.3456, step: 0.0001, sources: [source] },
     ];
     const quantities = { first: { "same-lot": "0.1234", removed: "99" }, second: { "same-lot": "0" }, removed: { "same-lot": "99" } };
     const before = structuredClone({ lines, quantities });

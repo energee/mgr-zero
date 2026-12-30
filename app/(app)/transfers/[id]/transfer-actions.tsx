@@ -24,6 +24,7 @@ export function TransferActions({ model, transferId, status, onRoute, lines, sto
     return {
       id: line.id,
       qty: stockTransferReceiptQty(line.qty, line.qtyPicked),
+      requested: line.qty,
       step,
       // An empty bin still needs its zero typed, so the line can be received short.
       sources: sources.length ? sources : [{ lotId: null, name: line.name, lotCode: null, qty: 0 }],

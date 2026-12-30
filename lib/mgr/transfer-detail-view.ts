@@ -15,7 +15,10 @@ export type TransferDetailLineView = {
 
 export type TransferSourceLine = {
   id: string;
+  /** What can be received: the pick, or the requested quantity while there is none. */
   qty: number;
+  /** What the transfer asked for: the most a pick may be. */
+  requested: number;
   step: number;
   sources: { lotId: string | null; name: string; lotCode: string | null; qty: number }[];
 };
@@ -137,8 +140,9 @@ export function transferLineStatus(line: TransferSourceLine, typed: TypedSources
   return `Receiving ${total} of ${line.qty}.${short > 0 ? ` The other ${short} stay recorded in the source bin.` : ""}`;
 }
 
-/** Why the receipt cannot be sent yet, or null. A line may receive less than it asked for, never more. */
-export function transferReceiveReason(lines: TransferSourceLine[], quantities: Record<string, TypedSources>): string | null {
+/** Why the receipt cannot be sent yet, or null. A line may take less than its `limit`, never more:
+ *  what it can receive, or for a new pick what it asked for. */
+export function transferReceiveReason(lines: TransferSourceLine[], quantities: Record<string, TypedSources>, limit: "qty" | "requested" = "qty"): string | null {
   for (const line of lines) {
     for (const source of line.sources) {
       const text = sourceText(line, quantities[line.id], source.lotId);
@@ -154,9 +158,20 @@ export function transferReceiveReason(lines: TransferSourceLine[], quantities: R
     }
     const total = transferLineTotal(line, quantities[line.id]);
     if (total === null && line.qty > 0) return "Enter a quantity on every line. Enter 0 where nothing is received.";
-    if (total !== null && toTicks(total) > toTicks(line.qty)) return `${line.sources[0].name}: enter at most ${line.qty} in total.`;
+    if (total !== null && toTicks(total) > toTicks(line[limit])) return `${line.sources[0].name}: enter at most ${line[limit]} in total.`;
   }
   if (lines.every(line => !transferLineTotal(line, quantities[line.id]))) return "Nothing would be received. Cancel the transfer instead.";
+  return null;
+}
+
+/** Why the transfer cannot go on a route as entered, or null. Before departure the entries become the pick.
+ *  In transit (`pickFixed`) the pick can no longer change, so a typed quantity that differs from it would be lost. */
+export function transferRouteReason(lines: TransferSourceLine[], quantities: Record<string, TypedSources>, pickFixed: boolean): string | null {
+  if (!pickFixed) return transferReceiveReason(lines, quantities, "requested");
+  for (const line of lines) {
+    const typed = Object.values(quantities[line.id] ?? {}).some(text => text.trim());
+    if (typed && transferLineTotal(line, quantities[line.id]) !== line.qty) return `${line.sources[0].name}: ${line.qty} already left on a route. Enter any difference when you receive it.`;
+  }
   return null;
 }
 
