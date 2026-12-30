@@ -16,14 +16,40 @@ vi.mock("react", async importOriginal => {
 import { ReplenishmentQuantityView } from "@/components/mgr/views/replenishment-quantity";
 import { RepackView } from "@/components/mgr/views/repack";
 import { toRepackView } from "@/lib/mgr/repack-view";
+import { RecordMovementView } from "@/components/mgr/views/record-movement";
+import { recordMovementFestival } from "./fixtures/inventory";
 
-type Element = ReactElement<{ children?: ReactNode; onBlur?: () => void }>;
+type Element = ReactElement<{ children?: ReactNode; onBlur?: (event?: { relatedTarget: { closest: (selector: string) => unknown } | null }) => void }>;
 function elements(node: ReactNode): Element[] {
   if (!isValidElement<Element["props"]>(node)) return [];
   return [node, ...Children.toArray(node.props.children).flatMap(elements)];
 }
 
 beforeEach(() => { harness.touched = new Set(); });
+
+it("waits until the destination picker is left, not when focus moves into its portaled list", () => {
+  let tree: ReactNode;
+  function Harness() {
+    harness.active = true;
+    try {
+      tree = RecordMovementView({
+        model: { ...recordMovementFestival, destState: "", errors: { destState: "Choose a US destination state." } },
+        controls: { qty: () => {}, destState: () => {} },
+      });
+      return tree;
+    } finally { harness.active = false; }
+  }
+  expect(renderToStaticMarkup(createElement(Harness))).not.toContain('aria-invalid="true"');
+  const picker = elements(tree!).find(element => element.type === "div" && element.props.onBlur);
+  expect(picker).toBeDefined();
+  picker!.props.onBlur!({ relatedTarget: { closest: selector => selector === '[role="listbox"]' ? {} : null } });
+  expect(renderToStaticMarkup(createElement(Harness))).not.toContain("Choose a US destination state.");
+  expect(harness.touched).toEqual(new Set());
+  picker!.props.onBlur!({ relatedTarget: { closest: () => null } });
+  const markup = renderToStaticMarkup(createElement(Harness));
+  expect(markup).toContain('aria-invalid="true"');
+  expect(markup).toContain("Choose a US destination state.");
+});
 
 it.each(["par", "standing", "repack"] as const)("marks only the %s quantity after leaving its field", kind => {
   let tree: ReactNode;
