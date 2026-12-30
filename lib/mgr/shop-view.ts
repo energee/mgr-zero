@@ -12,7 +12,7 @@ import { lineLabel, packageName, type LineLabel } from "./brand-lines";
 import { brandTagline, type PortalBrand } from "./brand-reference-view";
 import { plural } from "./plural";
 import { KEG_SIZES, PACKAGE_TYPES } from "./enums";
-import { bbl, packagesIn, roundBbl, SHARE_FLOOR_PCT } from "./release-view";
+import { bbl, heldToLimits, roundBbl, SHARE_FLOOR_PCT } from "./release-view";
 
 /** One open release of a SKU, as portal_catalog returns it. */
 export type ShopRelease = {
@@ -309,22 +309,15 @@ function fillLayers(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): Sh
 
 /** The buyer's usual quantities as an order worth shipping: each ship date
  *  filled to full layers when that is close (fillLayers), then held to their
- *  ceiling. A batch's packages share one limit in barrels, so later packages
- *  get what earlier ones leave, after what the cart already holds of that
- *  batch. A package the cart holds gets no suggestion. */
+ *  limit (heldToLimits) after what the cart already holds of each batch. A
+ *  package the cart holds gets no suggestion. */
 export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): ShopSuggestion[] {
-  // Barrels each batch holds so far: the cart's, then each suggestion's as it is made.
-  const used = new Map<ShopRelease["batchId"], number>();
-  return fillLayers(suggested, catalog).flatMap((s) => {
+  const open = fillLayers(suggested, catalog).flatMap((s) => {
     const { item, release } = suggestionTarget(s, catalog);
-    if (!item || !release || item.qty > 0) return [];
-    if (release.limitLeftBbl == null || !release.bblPerUnit) return [s];
-    const held = used.get(release.batchId) ?? batchBbl(catalog, release.batchId);
-    const qty = Math.min(s.qty, packagesIn(release.limitLeftBbl - held, release.bblPerUnit));
-    if (qty <= 0) return [];
-    used.set(release.batchId, held + qty * release.bblPerUnit);
-    return [{ ...s, qty }];
+    return item && release && item.qty <= 0 ? [{ s, release }] : [];
   });
+  const held = heldToLimits(open.map(({ s, release }) => ({ ...release, qty: s.qty })), (batchId) => batchBbl(catalog, batchId));
+  return open.map(({ s }) => ({ ...s, qty: held.get(s.releaseId)! })).filter((s) => s.qty > 0);
 }
 
 /** The barrels the cart holds of one batch, whatever dates they ship: a batch's packages share the buyer's one limit in

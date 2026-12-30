@@ -123,7 +123,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
           ? E.nav("Order now", "Beer in stock. Same cart.", "", undefined, "/portal")
           : E.nav("Pre-order", "Planned beer by ship date. Same cart.", "", undefined, "/portal/pre-order"))}
       </div>
-      {footer !== undefined ? footer : <OrderSummary model={model} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
+      {footer !== undefined ? footer : <OrderSummary model={model} listed={(section === "pre-order" ? model.preOrder?.groups : model.groups) ?? []} controls={controls} locked={locked} disabled={disabled} preparing={preparing} messages={messages} typing={typing} details={details} />}
     </div>
   </>;
 }

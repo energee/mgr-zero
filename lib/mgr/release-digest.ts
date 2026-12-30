@@ -5,7 +5,7 @@
 // and open to everyone. A user with nothing in any section gets no email.
 import { formatDate, formatMonthDay } from "@/lib/date-format";
 import { plural } from "./plural";
-import { bbl, packagesIn, roundBbl, shiftDays } from "./release-view";
+import { bbl, heldToLimits, roundBbl, shiftDays } from "./release-view";
 
 /** One release_digest_rows row (numbers already parsed). */
 export type DigestRow = {
@@ -20,30 +20,16 @@ export type Digest = { breweryId: string; customerId: string; userId: string; we
 
 /** One batch on one ship date: the packages of it a customer can order. */
 function beers(rows: DigestRow[]) {
-  // What the buyer's limit still allows of each batch, whatever dates it ships, after the usual quantities so far.
-  const room = new Map<string, number>();
   return [...Map.groupBy(rows, (row) => `${row.ships_from}|${row.batch_id}`).values()].map((batch) => {
     const [first] = batch;
-    // The usual quantities, held to the buyer's limit on the batch as the Pre-order page holds them.
-    const usual = batch.flatMap((row) => {
-      if (!row.suggested_qty) return [];
-      let qty = row.suggested_qty;
-      if (row.limit_left_bbl != null && row.bbl_per_unit) {
-        const left = room.get(row.batch_id) ?? row.limit_left_bbl;
-        qty = Math.min(qty, packagesIn(left, row.bbl_per_unit));
-        room.set(row.batch_id, left - qty * row.bbl_per_unit);
-      }
-      return qty > 0 ? [`${qty} × ${row.package}`] : [];
-    });
     return {
-      brand: first.brand, shipsFrom: first.ships_from,
+      rows: batch, brand: first.brand, shipsFrom: first.ships_from,
       dates: `ships ${formatDate(first.ships_from)}${first.orders_close_on ? ` · order by ${formatDate(first.orders_close_on)}` : ""}`,
       packages: batch.filter((row) => row.badge !== "out").map((row) => row.package),
       isNew: batch.some((row) => row.new_this_week),
       limitLeft: first.limit_left_bbl, liftsOn: first.limit_lifts_on,
       // Past the day ceilings lift, what is left is open to everyone.
       lifted: shiftDays(first.ships_from, -first.lift_days) <= first.today,
-      usual: usual.length ? `Your usual: ${usual.join(", ")}` : undefined,
     };
   }).filter((beer) => beer.packages.length);
 }
@@ -54,6 +40,14 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
     const [first] = mine;
     const all = beers(mine);
     const fresh = all.filter((beer) => beer.isNew);
+    // Only beer the email gives a usual quantity for shares the limit: an older date it leaves out would cut one unseen.
+    const held = heldToLimits(fresh.flatMap((beer) => beer.rows).map((row) => ({
+      releaseId: row.release_id, batchId: row.batch_id, shipsFrom: row.ships_from, qty: row.suggested_qty ?? 0, bblPerUnit: row.bbl_per_unit, limitLeftBbl: row.limit_left_bbl,
+    })));
+    const usual = (beer: (typeof all)[number]) => {
+      const packages = beer.rows.filter((row) => held.get(row.release_id)! > 0).map((row) => `${held.get(row.release_id)} × ${row.package}`);
+      return packages.length ? `Your usual: ${packages.join(", ")}` : undefined;
+    };
     const lifting = all.filter((beer) => beer.liftsOn && beer.liftsOn <= shiftDays(first.today, 7));
     const open = all.filter((beer) => beer.lifted && !beer.isNew);
     if (!fresh.length && !lifting.length && !open.length) return [];
@@ -66,7 +60,7 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
     const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines, ""] : []);
     const text = [
       `Pre-orders from ${first.brewery_name} for ${first.customer_name}`, "",
-      ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[beer.usual, limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
+      ...section("NEW THIS WEEK", fresh.flatMap((beer) => [`${beer.brand} · ${beer.dates}`, `  ${beer.packages.join(", ")}`, ...[usual(beer), limit(beer)].filter((line) => line !== undefined).map((line) => `  ${line}`)])),
       ...section("LIMITS LIFTING SOON", lifting.map((beer) => `${beer.brand} · ${beer.dates}: the limit lifts ${formatMonthDay(beer.liftsOn!)}. ${limit(beer)}`)),
       ...section("OPEN TO EVERYONE", open.map((beer) => `${beer.brand} · ${beer.dates}`)),
       `Review and submit: ${portalUrl}/portal/pre-order?suggested=1`,

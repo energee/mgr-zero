@@ -529,6 +529,22 @@ describe("Shop ship dates, limits and suggestions", () => {
       expect(model.summary.lines[0].anchor).toBe(mar);
     });
 
+    it("links a line in the order to the beer's heading on the page shown, whichever page it was added from", () => {
+      const [keg] = catalog(0);
+      const page = (offer: string, section?: "pre-order") => {
+        const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, badge: "in", qty: 2, offer }] }), section }));
+        const link = html.match(/href="#(brand-[^"]*)"/)![1];
+        // A heading takes focus from the link that leads to it.
+        expect(html).toMatch(new RegExp(`<h2 id="${link}" tabindex="-1"`, "i"));
+        return link;
+      };
+      const [feb, mar] = keg.releases!.map((r) => r.releaseId);
+      expect(page(feb)).toBe("brand-harbor-light");
+      expect(page("")).toBe("brand-harbor-light");
+      expect(page(mar, "pre-order")).toContain("2027-03-11");
+      expect(page("", "pre-order")).toContain("2027-02-11");
+    });
+
     it("counts a batch released under two dates once against its limit, whichever date the cart holds", () => {
       const slipped = (id: string, shipsFrom: string, bblPerUnit: number) => rel(id, shipsFrom, { batchId: "slipped", bblPerUnit, limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
       const [keg, cases] = catalog(0);
@@ -580,12 +596,12 @@ describe("Shop ship dates, limits and suggestions", () => {
     const capped = rel("r-keg", "2026-12-09", { limitLeftBbl: 2.2, limitLiftsOn: "2026-11-25" });
     const catalog = [
       item("k", "Sooner Saison", 0, { releases: [capped] }),
-      item("c", "Sooner Saison", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [{ ...capped, releaseId: "r-case", bblPerUnit: 0.1 }] }),
+      item("c", "Sooner Saison", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [{ ...capped, releaseId: "r-pack", bblPerUnit: 0.1 }] }),
       item("f", "Free Festbier", 0, { releases: [rel("r-free", "2026-12-16")] }),
     ];
-    const suggested = [{ releaseId: "r-keg", skuId: "k", qty: 6 }, { releaseId: "r-case", skuId: "c", qty: 10 }, { releaseId: "r-free", skuId: "f", qty: 5 }, { releaseId: "gone", skuId: "k", qty: 1 }];
+    const suggested = [{ releaseId: "r-keg", skuId: "k", qty: 6 }, { releaseId: "r-pack", skuId: "c", qty: 10 }, { releaseId: "r-free", skuId: "f", qty: 5 }, { releaseId: "gone", skuId: "k", qty: 1 }];
     // 2.2 bbl: four halves (2 bbl), then two cases from the 0.2 bbl left. No limit, no cut. A closed release is dropped.
-    expect(fitSuggestions(suggested, catalog)).toEqual([{ releaseId: "r-keg", skuId: "k", qty: 4 }, { releaseId: "r-case", skuId: "c", qty: 2 }, { releaseId: "r-free", skuId: "f", qty: 5 }]);
+    expect(fitSuggestions(suggested, catalog)).toEqual([{ releaseId: "r-keg", skuId: "k", qty: 4 }, { releaseId: "r-pack", skuId: "c", qty: 2 }, { releaseId: "r-free", skuId: "f", qty: 5 }]);
     const model = toShopViewProps({ ...ridgelineShop, catalog, suggested });
     expect(model.preOrder?.suggested).toEqual(["2026-12-09", "2026-12-16"]);
     expect(htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null }))).toMatch(/Use suggested quantities/);

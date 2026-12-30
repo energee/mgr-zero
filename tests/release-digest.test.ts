@@ -7,6 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database";
 import { queueReleaseDigests } from "@/lib/email/digest";
 import { buildReleaseDigests, type DigestRow } from "../lib/mgr/release-digest";
+import { fitSuggestions, type ShopCatalogItem } from "../lib/mgr/shop-view";
 
 const row = (over: Partial<DigestRow> = {}): DigestRow => ({
   brewery_id: "b1", brewery_name: "Demo Brewing", customer_id: "c1", customer_name: "Demo Bar", user_id: "u1", digest_week: "2026-11-23", today: "2026-11-23", lift_days: 14,
@@ -54,6 +55,35 @@ describe("release digest", () => {
     expect(slipped.text.match(/Your usual: .*/g)).toEqual(["Your usual: 3 × Sixtel", "Your usual: 5 × Case"]);
     const [brews] = buildReleaseDigests([row(capped), row({ ...capped, release_id: "r2", batch_id: "batch-2", limit_left_bbl: 1 })], "https://mgr.test");
     expect(brews.text.match(/You can order .*? bbl/g)).toEqual(["You can order 2 bbl", "You can order 1 bbl"]);
+  });
+
+  describe("against Pre-order, which suggests from the same rows", () => {
+    const keg = { package: "Keg", release_id: "r1", sku_id: "s1", bbl_per_unit: 0.5, limit_left_bbl: 2, limit_lifts_on: "2026-12-02" };
+    const cases = { ...keg, package: "Case", release_id: "r2", sku_id: "s2", bbl_per_unit: 0.1, suggested_qty: 20, ships_from: "2026-12-23" };
+    const usual = (rows: DigestRow[]) => buildReleaseDigests(rows, "https://mgr.test")[0].text.match(/(?<=Your usual: ).*/g) ?? [];
+    /** What Pre-order suggests from the same releases, worded as the email words it. */
+    const page = (rows: DigestRow[]) => {
+      const catalog = rows.map((r): ShopCatalogItem => ({ skuId: r.sku_id, name: r.package, product: r.brand, unitPriceCents: 100, badge: null, qty: 0,
+        releases: [{ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: null, badge: "in", fromBatch: true, batchId: r.batch_id, bblPerUnit: r.bbl_per_unit, limitLeftBbl: r.limit_left_bbl }] }));
+      // portal_suggested_order lists by ship date, then release id.
+      const suggested = rows.toSorted((a, b) => a.ships_from.localeCompare(b.ships_from) || a.release_id.localeCompare(b.release_id))
+        .map((r) => ({ releaseId: r.release_id, skuId: r.sku_id, qty: r.suggested_qty! }));
+      return fitSuggestions(suggested, catalog).map((s) => `${s.qty} × ${catalog.find((i) => i.skuId === s.skuId)!.name}`);
+    };
+
+    it.each([
+      ["two dates of one batch share its limit", [row({ ...keg, suggested_qty: 3 }), row(cases)], ["3 × Keg", "5 × Case"]],
+      ["a date whose limit has lifted is not cut, and its order counts against the other", [row({ ...keg, suggested_qty: 5, limit_left_bbl: null, limit_lifts_on: null }), row(cases)], ["5 × Keg"]],
+      ["a lifted date leaves the rest of the limit", [row({ ...keg, suggested_qty: 3, limit_left_bbl: null, limit_lifts_on: null }), row(cases)], ["3 × Keg", "5 × Case"]],
+      ["on one date the first release takes its turn first, however the rows are sorted", [row({ ...cases, ships_from: "2026-12-16" }), row({ ...keg, suggested_qty: 3 })], ["3 × Keg", "5 × Case"]],
+    ])("%s", (_, rows, expected) => {
+      expect(page(rows).toSorted()).toEqual(expected.toSorted());
+      expect(usual(rows).flatMap((line) => line.split(", ")).toSorted()).toEqual(expected.toSorted());
+    });
+
+    it("gives new beer its usual quantity when an older date of the batch is not in the email", () => {
+      expect(usual([row({ ...keg, suggested_qty: 4, new_this_week: false }), row(cases)])).toEqual(["20 × Case"]);
+    });
   });
 
   it("keeps a usual order of sixtels that fills the limit exactly (#2701)", () => {
