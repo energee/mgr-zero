@@ -5,6 +5,8 @@
 // CountForm as rowEdit and rowCount, and CountForm as countSheet (every listed
 // material in one bin, #1583).
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { E } from "@/components/mgr/e";
 import { RecordTable } from "@/components/mgr/views/record-table";
 import type { MaterialsOnHandRowView, MaterialsOnHandViewModel } from "@/lib/mgr/materials-on-hand-view";
@@ -45,7 +47,15 @@ export function MaterialsOnHandView({
             key: row.key,
             href: null,
             cells: [
-              row.name, row.type, row.onHand, row.lots, row.status,
+              row.name, row.type, row.onHand,
+              row.lotDetails ? <details key="lots" className="max-w-64 whitespace-normal wrap-anywhere">
+                <summary className="cursor-pointer font-medium underline underline-offset-4">{row.lots}</summary>
+                {row.lotDetails.map(lot => <div key={lot.id} className="py-1">
+                  {lot.href ? <Link href={lot.href} prefetch={rowLinkPrefetch(lot.href)} className="underline whitespace-nowrap">{lot.code}</Link> : <span className="whitespace-nowrap">{lot.code}</span>}
+                  <p className="text-sm text-muted-foreground">{lot.detail}</p>
+                </div>)}
+              </details> : row.lots,
+              row.status,
               <span key="actions" className="flex gap-2">
                 {rowEdit ? rowEdit(row) : E.act("Edit")}
                 {rowCount ? rowCount(row) : E.act("Count", "info")}

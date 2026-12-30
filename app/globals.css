@@ -438,15 +438,34 @@
 }
 
 /* Print the pick sheet (and any other page) without the shell chrome: the
-   header, the phone tab bar, and the desktop rail (shadcn's Sidebar renders
+   app bar, the phone tab bar, and the desktop rail (shadcn's Sidebar renders
    divs, so it is addressed by its data-slot; that hides its gap column too).
-   Toasts go too: one is fixed to the window, so it would print on every sheet. */
+   The app bar goes by its role, not as <header>: a page's title block is one
+   too, and it prints (#2874). #nd-subnav and [data-toc-popover] are the
+   guide's top bar and "On this page" bar; Fumadocs draws both as <header>.
+   Toasts go too: one is fixed to the window, so it would print on every sheet.
+   A record open over its list ([data-record-sheet], record-sheet.tsx) prints as
+   that record's own page (#2910): the app shell with the list in it (its
+   data-slot is sidebar-wrapper), the dimming and Close are hidden. */
 @media print {
-  header,
+  [role="banner"],
+  #nd-subnav,
+  [data-toc-popover],
   nav,
   [data-slot="sidebar"],
-  [data-sonner-toaster] {
+  [data-sonner-toaster],
+  :root:has([data-record-sheet]) [data-slot="sidebar-wrapper"],
+  [data-slot="sheet-overlay"]:has(+ [data-record-sheet]),
+  [data-record-sheet] > [data-slot="sheet-close"] {
     display: none;
+  }
+  /* A plain block again, not a box fixed to the window, so the record runs over
+     as many pages as it needs. It holds the focus while open, hence no outline,
+     and its bars take the page's color. Other sheets and dialogs are not touched. */
+  [data-record-sheet] {
+    all: revert;
+    outline: none;
+    --popover: var(--background);
   }
   /* A page marked data-print-document (the invoice) goes to a customer, so it
      is dark text on white from either theme. :root:has() outranks .dark. */

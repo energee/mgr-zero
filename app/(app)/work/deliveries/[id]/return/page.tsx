@@ -14,7 +14,9 @@ import { refusedReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 const getReturnData = cache(async function getReturnData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx, "this refused return")) as { invoice: { id: string } | null };
+  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx, "this refused return")) as {
+    delivery: { routes: { id: string } }; invoice: { id: string } | null;
+  };
   return { ctx, stop };
 });
 
@@ -41,7 +43,7 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   ]);
   // Refused beer usually returns to where it shipped from; preselect that location when every source agrees.
   const shippedFrom = [...new Set(sources.map((s) => s.location_id))];
-  return <RefusedReturnForm deliveryId={id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
+  return <RefusedReturnForm deliveryId={id} routeId={stop.delivery.routes.id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
     locations: locations.map((l) => ({ value: l.id, label: l.name })), bins: bins.map((b) => ({ value: b.id, label: b.name, locationId: b.location_id })),
     lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty), packageType: s.package_type })) })),
   }} />;

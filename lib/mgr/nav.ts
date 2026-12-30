@@ -28,6 +28,7 @@ export type NavItem = {
    * and a Settings row quotes it through navEntry; tests/mgr-nav.test.ts requires
    * it on every staff entry. */
   about?: string;
+  searchWords?: readonly string[];
   /** Not built yet: shown in the design inventory, hidden by shippedNav(). */
   planned?: true;
   /** Desktop rail sub-entries; the tab itself is the phone target. */
@@ -45,7 +46,7 @@ export const STAFF_NAV: readonly NavItem[] = [
     icon: BeerIcon,
     about: "See beer and supplies on hand",
     children: [
-      { label: "Finished goods", href: "/inventory", roles: ["sales", "warehouse"], about: "See finished goods on hand and available" },
+      { label: "Finished goods", href: "/inventory", roles: ["sales", "warehouse"], about: "See finished goods on hand and available", searchWords: ["loss", "sample", "movement"] },
       { label: "Weekly count", href: "/taproom", roles: ["warehouse", "taproom"], about: "Record the weekly taproom count" },
       { label: "Tap board", href: "/taproom/board", roles: ["warehouse", "taproom"], about: "See what is pouring and swap kegs" },
       { label: "Variance by brand", href: "/taproom/variance", roles: ["warehouse", "taproom"], about: "Compare what sold with what was counted" },
@@ -102,7 +103,7 @@ export const STAFF_NAV: readonly NavItem[] = [
 export const UNLISTED_NAV: readonly NavItem[] = [
   { label: "Team", href: "/settings/team", roles: ["admin"], about: "Invite staff and set their roles" },
   { label: "Import", href: "/settings/import", roles: ["admin"], about: "Bring in customers, ship-tos, SKUs, prices and opening stock from CSV" },
-  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone and reporting basis" },
+  { label: "Brewery details", href: "/settings/brewery", roles: ["admin"], about: "Set the name, timezone, TTB number, phone, invoice address and reporting basis" },
   { label: "Production defaults", href: "/settings/production", roles: ["admin"], about: "Set reading and packaging times, the gravity unit and label pricing" },
   { label: "Releases", href: "/settings/releases", roles: ["admin"], about: "Set the defaults for pre-orders, customer limits and the weekly digest" },
   { label: "Fulfillment and pallets", href: "/settings/fulfillment", roles: ["admin"], about: "Set order quantities, the portal's warehouse and how you stack a pallet" },

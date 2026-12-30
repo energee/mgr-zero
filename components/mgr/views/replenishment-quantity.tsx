@@ -49,7 +49,7 @@ export function ReplenishmentQuantityView({ kind, location, skus, skuId, qty, on
   const spec = QUANTITY_KINDS[kind];
   return <fieldset disabled={submitting} className="flex flex-col gap-4">
     {E.fld("Taproom", location)}
-    {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: noSkus(catalogHref) })}
+    {E.pick("SKU", skuId, skus.map(sku => ({ value: sku.id, label: sku.name })), { id: `${id}-sku`, placeholder: "Select SKU", onChange: onSku, empty: kind === "par" ? { ...noSkus(catalogHref), text: "No active SKUs yet." } : noSkus(catalogHref) })}
     {E.edit(spec.qtyLabel, qty, "number", undefined, { id: `${id}-qty`, min: 0, step: "any", onChange: onQuantity, required: true, error: touched.shown(0) ? replenishmentQuantityError(qty) : undefined, onBlur: () => touched.touch(0), help: spec.help, note: spec.note })}
   </fieldset>;
 }

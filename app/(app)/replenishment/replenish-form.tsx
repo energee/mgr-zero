@@ -13,7 +13,7 @@ import { QuantityForm, ReleaseAllocationForm } from "./quantity-form";
 
 export function ReplenishForm({ model, skus, workHrefs }: {
   model: ReplenishmentViewModel;
-  skus: { id: string; name: string }[];
+  skus: { id: string; name: string; active: boolean }[];
   workHrefs: Record<string, string>;
 }) {
   const initialQtys = () => Object.fromEntries(model.suggestions.map(s => [s.skuId, String(s.suggested)]));
