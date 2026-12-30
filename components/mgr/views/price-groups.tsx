@@ -29,13 +29,15 @@ const LINE = "max-md:items-center max-md:justify-between max-md:gap-3 max-md:bor
 const FOLDED = "hidden group-has-[[role=switch][data-state=checked]]/grid:max-md:flex group-has-[[role=switch][data-state=checked]]/grid:md:table-cell";
 
 /** One price cell: "$" and a decimal field, "—" when unpriced. Enter or leaving the input commits, Escape reverts (live only). */
-export function PriceCellInput({ label, value, onChange, onCommit, onRevert, disabled, error, status }: {
+export function PriceCellInput({ label, value, onChange, onCommit, onRevert, readOnly, disabled, error, status }: {
   /** Names the cell for assistive tech: group · format on channel. */
   label: string;
   value: string;
   onChange?: (value: string) => void;
   onCommit?: () => void | Promise<void>;
   onRevert?: () => void;
+  /** The cell's own save is running: typing is refused, and unlike disabled the field keeps the keyboard. */
+  readOnly?: boolean;
   disabled?: boolean;
   error?: string | null;
   status?: string | null;
@@ -51,7 +53,7 @@ export function PriceCellInput({ label, value, onChange, onCommit, onRevert, dis
         {/* data-quiet-field: no fill until its row is pointed at or focused (app/globals.css). */}
         <InputGroup data-quiet-field className="w-28">
           <InputGroupAddon>$</InputGroupAddon>
-          <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
+          <InputGroupInput aria-label={label} inputMode="decimal" placeholder="—" autoComplete="off" readOnly={readOnly} disabled={disabled} aria-invalid={Boolean(error)} aria-describedby={error || status ? feedbackId : undefined}
             // Left-aligned, so the amount sits beside its $ instead of across the cell.
             className="tabular-nums"
             onBlur={onCommit ? () => void onCommit() : undefined}
