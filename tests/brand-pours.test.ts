@@ -8,7 +8,7 @@ let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
 let brandId: string;
 let groupId: string;
 beforeAll(async () => {
-  ctx = await makeStaffCtx((await makeBrewery()).id, "sales");
+  ctx = await makeStaffCtx((await makeBrewery()).id);
   brandId = (await runCommand("upsert_brand", { name: "Lager" }, ctx) as { id: string }).id;
   groupId = (await runCommand("upsert_price_group", { name: "1", position: 1 }, ctx) as { id: string }).id;
   await runCommand("upsert_brand", { id: brandId, name: "Lager", priceGroupId: groupId }, ctx);
@@ -96,14 +96,15 @@ it("keeps pours out of SKUs, components and BOM, including direct rows and conve
 });
 
 it("deletes an unused pour and refuses one a cell prices", async () => {
-  const adminCtx = await makeStaffCtx(ctx.breweryId, "admin");
+  const adminCtx = ctx;
+  const salesPricing = await makeStaffCtx(ctx.breweryId, ["sales", "pricing_manager"]);
   const unused = await runCommand("upsert_format", { name: `Drop ${crypto.randomUUID()}`, basis: "poured", priceGroupId: groupId, ounces: 10 }, ctx) as { id: string };
-  expect(await runCommand("delete_format", { formatId: unused.id }, ctx)).toMatchObject({ id: unused.id });
+  expect(await runCommand("delete_format", { formatId: unused.id }, salesPricing)).toMatchObject({ id: unused.id });
   const priced = await runCommand("upsert_format", { name: `Keep ${crypto.randomUUID()}`, basis: "poured", priceGroupId: groupId, ounces: 12 }, ctx) as { id: string };
   const channel = (await runCommand("list_sale_channels", {}, ctx) as { id: string }[])[0]!;
   await runCommand("set_channel_price", { saleChannelId: channel.id, priceGroupId: groupId, formatId: priced.id, unitPriceCents: 700 }, ctx);
-  await expect(runCommand("delete_format", { formatId: priced.id }, ctx)).rejects.toThrow(/in use/);
-  await expect(runCommand("delete_format", { formatId: (await runCommand("upsert_format", { name: "Can pack", basis: "packaged", bblPerUnit: 0.01 }, adminCtx) as { id: string }).id }, ctx)).rejects.toMatchObject({ code: "permission_denied" });
+  await expect(runCommand("delete_format", { formatId: priced.id }, salesPricing)).rejects.toThrow(/in use/);
+  await expect(runCommand("delete_format", { formatId: (await runCommand("upsert_format", { name: "Can pack", basis: "packaged", bblPerUnit: 0.01 }, adminCtx) as { id: string }).id }, salesPricing)).rejects.toMatchObject({ code: "permission_denied" });
 });
 
 it("returns a complete group pour vocabulary beyond the API cap", async () => {

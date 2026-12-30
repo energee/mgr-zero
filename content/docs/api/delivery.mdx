@@ -8,15 +8,52 @@ It is saved, departed and returned. `confirm_delivery` closes each stop as
 delivered, partly refused or fully refused, and `return_route` refuses until every
 stop has an outcome.
 
+`save_route` replaces the whole plan. With an `id` it needs `expected`: the
+`deliveryDate`, `driverUserId` and `stops` that `list_routes` last returned, where
+`stops` maps each stop's shipment or stock transfer ID to its stop number. A plan that
+has changed since, or a missing `expected`, returns `409 conflict` and changes nothing.
+Read the route again before a new request. The route's name, vehicle and note are not
+compared. A completed request from before `expected` existed still replays without it.
+
 Refused beer stays outstanding after the route has returned. How it comes back
-depends on the invoice timing:
+depends on `needs_credit` in `list_refused_returns`:
 
-- On an on-delivery invoice, `check_in_refused_return` checks it back in.
-- On an invoice issued at shipment, `return_shipment` with `refusedDeliveryId`
-  credits it.
+- When true, a live invoice issued at shipment still needs `return_shipment`
+  with `refusedDeliveryId` (Admin or Sales), even if the invoice is paid.
+- When false, `check_in_refused_return` checks it back in without a credit
+  (Admin or Warehouse). This includes on-delivery refusals and invoices
+  written off in MGR or voided or deleted in QuickBooks.
 
-Each `list_routes` stop includes its `outstanding_qty`, for both timings, and
-`invoice_timing` (`now` or `on_delivery`; `null` for a stock transfer).
+When beer was marked refused by mistake, `correct_refused_delivery` (Admin only)
+records how much of it was really delivered. It takes only refused beer that is
+not checked in, credited or on a reorder that has not shipped. It moves no stock,
+and the stop keeps the outcome the driver recorded. An invoice issued at shipment
+never changes. If it was written off, voided or deleted (`needs_credit` is false), the
+correction bills nothing. To charge for the beer, use `check_in_refused_return` and
+ship it on a new order instead. `reorder_refused_delivery` drafts that order, once per
+original order, with everything still refused.
+
+On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
+prices, or creates that invoice after a full refusal. If that invoice was sent to
+QuickBooks, paid, credited, written off or is dated in a filed period, the call returns
+`400 bad_request` with the reason and changes nothing.
+
+`get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
+and `corrections` with each correction's time, reason and lines.
+
+Use `needs_credit` to choose a recovery action only while refused beer remains
+outstanding. `list_refused_returns` lists that outstanding beer. Each
+`list_routes` stop also includes `outstanding_qty` and `needs_credit`; the latter
+is false when nothing remains. Route stops keep `invoice_timing` (`now` or
+`on_delivery`) and carry `customer_id`. Both are `null` for a stock transfer.
+
+For shipment stops, `get_delivery_stop`'s `delivery` includes `needs_credit`,
+but not the outstanding quantity. It may remain true after a live invoice's
+refusal is fully returned; read `list_refused_returns` before offering an action.
+A stop with no refusal returns false. Transfer stops omit `needs_credit`.
+Check-in rechecks credit eligibility after locking the invoice. A partial
+refusal credit and a later stock-only return both reduce the same outstanding
+quantity; already returned units cannot be checked in again.
 
 Refusal counts for non-keg beer take up to two decimal places and cannot exceed
 the shipped quantity. A check-in can split a non-keg refusal across shipped
@@ -40,7 +77,7 @@ completed request; a new `closed` request is refused.
 
 `command` · admin, warehouse
 
-Full returnable kegs coming back with beer also post Returned shells. Physically check in refused on-delivery beer at its shipped source lot; damaged quantities also post loss, without a credit
+Physically check in refused beer that needs no credit: on-delivery shipments or voided, deleted or written-off invoices. Live invoices billed at ship require Return and credit. Full returnable kegs also post Returned shells; damaged quantities post loss
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -77,6 +114,25 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "confirm_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## correct_refused_delivery [#correct_refused_delivery]
+
+`command` · admin
+
+Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or on a reorder that has not shipped, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `deliveryId` | uuid | yes |
+| `lines` | array of object | yes |
+| `reason` | string | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "correct_refused_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000", "lines": [ { "orderLineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ], "reason": "string" } }'
+```
+
 ## depart_route [#depart_route]
 
 `command` · admin, warehouse
@@ -98,7 +154,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
+One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart, and says how much was refused and how much of that an Admin corrected to delivered), those corrections, invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -170,7 +226,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
+Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -204,7 +260,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment, including the one-way keg fee. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
+Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -227,7 +283,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change
+Create or edit a delivery route and replace its stops (shipments or stock transfers) in one step; delivered stops must be kept and a departed route cannot change; an edit must send expected, the plan it changes
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -238,6 +294,7 @@ Create or edit a delivery route and replace its stops (shipments or stock transf
 | `driverUserId` | uuid | no |
 | `vehicle` | string | no |
 | `note` | string | no |
+| `expected` | object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \

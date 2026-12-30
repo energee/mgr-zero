@@ -21,7 +21,7 @@ const shipTos = [{ id: "dock", label: "Dock", country: "US", city: "Town", state
 function render(shipTo: string, wholesale = true) {
   picked.shipTo = shipTo;
   return renderToStaticMarkup(createElement(OrderDateAndPoForm, {
-    orderId: "order", requestedShipDate: null, poNumber: null, today: "2030-01-01",
+    orderId: "order", requestedShipDate: null, poNumber: null, note: "See the manager", today: "2030-01-01",
     shipToId: wholesale ? "dock" : null, shipTos: wholesale ? shipTos : [], wholesale,
   }));
 }
@@ -33,9 +33,10 @@ it("notes the sales tax only once a different ship-to is picked", () => {
   expect(render("cellar")).toContain(NOTE);
 });
 
-it("offers a taproom transfer only its date", () => {
+it("offers a taproom transfer its date and saved note without customer fields", () => {
   const html = render("", false);
-  expect(html).toContain("Edit ship date");
+  expect(html).toContain("Edit order details");
+  expect(html).toContain('value="See the manager"');
   expect(html).not.toContain("Ship-to");
   expect(html).not.toContain("Customer PO");
 });

@@ -26,8 +26,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: navTitle("/orders") };
 }
 
-type Draft = { id: string; order_no: number | null; status: OrderStatus; kind: "wholesale" | "taproom_transfer"; customer_id: string | null; sale_channel_id: string | null; ship_to_id: string | null; requested_ship_date: string | null; po_number: string | null; pickup: boolean; customers: { name: string } | null; to_location: { name: string } | null };
-type Line = { sku_id: string; qty_ordered: number; skus: { name: string } | null };
+type Draft = { id: string; order_no: number | null; status: OrderStatus; kind: "wholesale" | "taproom_transfer"; customer_id: string | null; sale_channel_id: string | null; ship_to_id: string | null; requested_ship_date: string | null; po_number: string | null; note: string | null; pickup: boolean; customers: { name: string } | null; to_location: { name: string } | null };
+type Line = { id: string; sku_id: string; qty_ordered: number; skus: { name: string } | null };
 type Sku = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 export default async function EditDraftPage({ params }: { params: Promise<{ id: string }> }) {
@@ -39,8 +39,8 @@ export default async function EditDraftPage({ params }: { params: Promise<{ id: 
   const customer = order.customer_id ? await runPageQuery("get_customer", { customerId: order.customer_id }, ctx) as { customer: { sale_channel_id: string }; shipTos: { id: string; label: string }[] } : null;
   const skuRows = await runPageQuery("list_skus", { active: true, ...(order.kind === "wholesale" && order.sale_channel_id ? { saleChannelId: order.sale_channel_id } : {}) }, ctx) as Sku[];
   const skus = toSkuOptions(skuRows);
-  return <EditDraftForm orderId={order.id} model={{ title: docNo("ORD", order.order_no, "Order"), kind: order.kind,
+  return <EditDraftForm orderId={order.id} expectedLines={Object.fromEntries(lines.map(line => [line.id, Number(line.qty_ordered)]))} model={{ title: docNo("ORD", order.order_no, "Order"), kind: order.kind,
     customer: orderParty(order), shipToId: order.ship_to_id ?? "", shipTos: customer?.shipTos ?? [],
-    requestedShipDate: order.requested_ship_date ?? "", today: breweryDate(brewery.timeZone), poNumber: order.po_number ?? "", pickup: order.pickup, skus,
+    requestedShipDate: order.requested_ship_date ?? "", today: breweryDate(brewery.timeZone), poNumber: order.po_number ?? "", note: order.note ?? "", pickup: order.pickup, skus,
     lines: lines.map(line => ({ skuId: line.sku_id, qty: String(line.qty_ordered) })), backHref: `/orders/${order.id}` }} />;
 }

@@ -126,7 +126,7 @@ describe("Finished goods view", () => {
     expect(html.match(/>Hazy</g)).toHaveLength(2);
     expect(html.match(/<span class="text-muted-foreground">0<\/span>/g)).toHaveLength(2);
     expect(html).not.toMatch(/<span class="text-muted-foreground">2<\/span>/);
-    expect(html.match(/<span class="max-md:hidden"><a [^>]*>Record movement<\/a><\/span>/g)).toHaveLength(4);
+    expect(html.match(/<span class="max-md:hidden"><a [^>]*>Record movement<span class="sr-only"> Hazy · [^<]*<\/span><\/a><\/span>/g)).toHaveLength(4);
   });
 
   it("lists movements under one heading per day, with the time and a linked source document under each", () => {
@@ -183,7 +183,7 @@ describe("Finished goods view", () => {
     const model = toFinishedGoodsViewProps({ skus: [...finishedGoodsList.skus, { id: "s-retired", name: "Retired keg", active: false, on_hand: 1, atp: 1 }] });
     const live = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: "MOVE" }));
     for (const sku of [SKU_HAZY, SKU_PILS, SKU_STOUT]) {
-      expect(live).toMatch(new RegExp(`<a [^>]*href="/inventory\\?recordMovement=1&amp;skuId=${sku.sku_id}">Record movement</a>`));
+      expect(live).toMatch(new RegExp(`<a [^>]*href="/inventory\\?recordMovement=1&amp;skuId=${sku.sku_id}">Record movement<span`));
     }
     expect(live).not.toContain("skuId=s-retired");
     const reader = htmlOf(createElement(FinishedGoodsView, { model, movements: { rows: [] }, createAction: null }));

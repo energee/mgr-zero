@@ -19,6 +19,31 @@ it("keeps zero-stock historical SKUs and never invents a location or live fixtur
   expect(INVENTORY_DETAIL.backHref).toBeUndefined();
 });
 
+it("names every stocked bin under its location without lot detail, including a lone bin and negative balances", () => {
+  const model = toInventoryDetailViewProps({
+    sku: { id: "s", name: "Pils case", active: true }, atp: [], movements: [], timeZone: "America/New_York",
+    onHand: [
+      { location_id: "warehouse", qty: 82, locations: { name: "Warehouse" } },
+      { location_id: "taproom", qty: 0.3, locations: { name: "Taproom" } },
+    ],
+    bins: [{ id: "cold", name: "Cold" }, { id: "empty", name: "Dry" }, { id: "walk", name: "Walk-in" }, { id: "bar", name: "Bar" }],
+    binOnHand: [
+      { location_id: "warehouse", bin_id: "walk", qty: 5 },
+      { location_id: "warehouse", bin_id: "cold", qty: 77 },
+      { location_id: "warehouse", bin_id: "empty", qty: 0 },
+      { location_id: "taproom", bin_id: "bar", qty: 0.3 },
+    ],
+  });
+  expect(model.onHand.map(row => row.detail)).toEqual(["Cold 77 · Walk-in 5", "Bar 0.3"]);
+  expect(renderToStaticMarkup(createElement(InventoryDetailView, { model }))).toContain("Cold 77 · Walk-in 5");
+  const negative = toInventoryDetailViewProps({
+    sku: model.sku, atp: [], movements: [], timeZone: model.timeZone,
+    onHand: [{ location_id: "warehouse", qty: -1, locations: null }],
+    bins: [{ id: "cold", name: "Cold" }], binOnHand: [{ location_id: "warehouse", bin_id: "cold", qty: -1 }],
+  });
+  expect(negative.onHand[0].detail).toBe("Cold -1");
+});
+
 it("adds fractional stock without float noise", () => {
   const at = (location_id: string, qty: number) => ({ location_id, qty, locations: null });
   const model = toInventoryDetailViewProps({ sku: { id: "s", name: "Keg", active: true }, onHand: [at("a", 0.1), at("b", 0.2)], atp: [{ qty: 0.1 }], movements: [], timeZone: "America/New_York" });
