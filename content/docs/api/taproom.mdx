@@ -77,7 +77,9 @@ refund is its own credit memo.
 
 `get_keg_fleet` keeps empty bin balances visible and omits customers with zero kegs out. `shortages` lists each
 pool, size and location whose bins net below zero as `{ pool, keg_size, location, short }`. Shipping posts
-Shipped shells automatically and is never refused for a shortage, so record Acquired kegs to reconcile. A count
+Shipped shells automatically. A taproom transfer or a stock transfer of full returnable kegs posts
+`transferred_out` and `transferred_in`. None of them is refused for a shortage. If the missing kegs are counted
+at another location, send them with a transfer; otherwise record Acquired kegs to reconcile. A count
 that changes while the query pages returns a conflict instead of partial totals; reload.
 
 `list_keg_events` returns one page as `{ rows, total, nextCursor, customerIds }`. Ask for the next page with `page`;

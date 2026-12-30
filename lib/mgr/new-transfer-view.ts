@@ -7,9 +7,14 @@ import { SIZE_LABEL } from "@/lib/mgr/keg-labels";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isBlankLine, isCompleteLine, orderLineError, orderLineErrors, type LineErrors } from "@/lib/order-form-rules";
 // Live create stays new-transfer-form.tsx: E.pick / E.stq are not a controlled CommandForm.
-/** sku is the picked option's value (the live form's SKU id, or kegValue); title is its label.
- *  heldKegs is set on a line of empty kegs: how many the From bin holds. */
-export type NewTransferLineView = { sku?: string; title: string; qty: number | string; heldKegs?: number; stockNote?: string };
+
+/** What a line's quantity is checked against. `whole` marks a line of kegs. `emptyKegs` is set on a line of
+ *  empty kegs: how many the From bin holds, and how many every line of that pool and size asks for together. */
+type LineLimits = { whole?: "kegs"; emptyKegs?: { held: number; asked: number } };
+type TransferLine = { skuId: string; qty: string } & LineLimits;
+
+/** sku is the picked option's value (the live form's SKU id, or kegValue); title is its label. */
+export type NewTransferLineView = { sku?: string; title: string; qty: number | string; stockNote?: string } & LineLimits;
 
 /** One bin's kegs of a pool and size: a get_keg_fleet row with its pool's name. */
 export type EmptyKegStock = { pool_id: string; pool_name: string; keg_size: string; location_id: string; bin_id: string; bin_name: string; qty: number };
@@ -27,20 +32,21 @@ export function emptyKegOptions(stock: EmptyKegStock[], locationId: string): { i
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** How many of a line's empty kegs the From bin holds; undefined on a SKU line. */
-export function heldKegs(value: string, stock: EmptyKegStock[], fromBinId: string): number | undefined {
-  if (!value.includes("|")) return undefined;
-  return stock.find(kegs => kegValue(kegs) === value && kegs.bin_id === fromBinId)?.qty ?? 0;
+/** The form's lines with their limits. */
+export function checkedTransferLines(lines: { skuId: string; qty: string }[], skus: { id: string; whole?: "kegs" }[], kegs: EmptyKegStock[], fromBinId: string): TransferLine[] {
+  return lines.map(line => {
+    if (!line.skuId.includes("|")) return { ...line, whole: skus.find(sku => sku.id === line.skuId)?.whole };
+    const held = kegs.find(row => kegValue(row) === line.skuId && row.bin_id === fromBinId)?.qty ?? 0;
+    const asked = lines.filter(other => other.skuId === line.skuId).reduce((sum, other) => sum + (Number(other.qty) || 0), 0);
+    return { ...line, whole: "kegs", emptyKegs: { held, asked } };
+  });
 }
 
-type TransferLine = { skuId: string; qty: string; heldKegs?: number };
-
-/** A line's corrections. Empty kegs are whole, and picking refuses more than the From bin holds. */
-export function transferLineError({ heldKegs, ...line }: TransferLine, index: number, count: number): LineErrors {
-  if (heldKegs === undefined) return orderLineError(line, index, count);
-  const errors = orderLineError({ ...line, whole: "kegs" }, index, count);
-  if (errors.qty || Number(line.qty) <= heldKegs) return errors;
-  return { qty: `Line ${index + 1}: the From bin holds ${heldKegs} of these kegs. Enter fewer, or choose another From bin.` };
+/** A line's corrections. Kegs are whole, and picking refuses more empty kegs than the From bin holds. */
+export function transferLineError({ emptyKegs, ...line }: TransferLine, index: number, count: number): LineErrors {
+  const errors = orderLineError(line, index, count);
+  if (errors.qty || !emptyKegs || emptyKegs.asked <= emptyKegs.held) return errors;
+  return { qty: `Line ${index + 1}: the From bin holds ${emptyKegs.held} of these kegs. Enter fewer, or choose another From bin.` };
 }
 
 export type NewTransferViewModel = {
@@ -83,15 +89,14 @@ export function transferDraftLines(
     if (!isCompleteLine(line)) continue;
     requested.set(line.skuId, (requested.get(line.skuId) ?? 0) + Math.round(Number(line.qty) * 100));
   }
-  return lines.map(({ skuId, qty, heldKegs }) => {
+  return lines.map(({ skuId, ...line }) => {
     const title = items.find(item => item.id === skuId)?.label ?? "";
-    if (heldKegs !== undefined) return { sku: skuId, title, qty, heldKegs };
-    if (!stock || !skuId) return { sku: skuId, title, qty };
+    if (!stock || !skuId || line.emptyKegs) return { sku: skuId, title, ...line };
     const onHand = stock.get(skuId) ?? 0;
     const available = `${onHand} on hand in ${binName}`;
     const stockNote = (requested.get(skuId) ?? 0) / 100 > onHand
       ? `Only ${available}. You can still create this transfer.` : available;
-    return { sku: skuId, title, qty, stockNote };
+    return { sku: skuId, title, ...line, stockNote };
   });
 }
 
@@ -105,8 +110,9 @@ export function newTransferReason(i: { fromId: string; toId: string; fromBinId: 
   if (!i.toId) missing.push("a To location");
   else if (i.toId === i.fromId) missing.push("a To location other than the From location");
   else if (!i.toBinId) missing.push("a To location that has a bin");
-  if (!i.lines.some(isCompleteLine) || orderLineErrors(i.lines).length > 0) missing.push("a SKU with a quantity above zero (at most two decimals) on each line");
-  else if (i.lines.some((line, index) => Object.keys(transferLineError(line, index, i.lines.length)).length > 0)) missing.push("whole empty kegs, no more than the From bin holds");
+  const entries = i.lines.map(({ skuId, qty }) => ({ skuId, qty }));
+  if (!entries.some(isCompleteLine) || orderLineErrors(entries).length > 0) missing.push("a SKU with a quantity above zero (at most two decimals) on each line");
+  else if (i.lines.some((line, index) => Object.keys(transferLineError(line, index, i.lines.length)).length > 0)) missing.push("whole kegs, and no more empty kegs than the From bin holds");
   return submitReason(missing);
 }
 

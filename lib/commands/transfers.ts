@@ -45,7 +45,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "receive_stock_transfer", description: "Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction; the transfer becomes received",
+  name: "receive_stock_transfer", description: "Receive a picked transfer: paired volume-neutral ledger rows per line (FG, material or kegs) in one transaction, with the shells of full returnable kegs, which move whole; the transfer becomes received",
   compensation: "Cannot be undone; send the stock back with a new create_stock_transfer.",
   roles: [...roles], requiresConfirmation: true,
   input: z.object({ transferId: z.string().uuid(), lines: z.array(z.object({ lineId: z.string().uuid().describe("The stock transfer line received"), qty: z.number().nonnegative().describe("How much was received: units of the SKU, the material's base units, or whole kegs"), sources: z.array(z.object({ lotId: z.string().uuid().nullable().describe("The lot received: finished goods on a SKU line, material on a material line; null for no lot"), qty: z.number().positive().describe("How much came from this lot, in the line's units") })).optional() })) }),
@@ -122,7 +122,7 @@ defineQuery({
         .select("*, deliveries(delivered_at), from_location:locations!stock_transfers_from_location_id_brewery_id_fkey(name), to_location:locations!stock_transfers_to_location_id_brewery_id_fkey(name)")
         .eq("id", i.transferId).single()),
       completeRows("Transfer lines", start => ctx.db.from("stock_transfer_lines")
-        .select("*, skus(name), materials(name, base_uom), keg_pools(name)", { count: "exact" })
+        .select("*, skus(name, formats(package_type)), materials(name, base_uom), keg_pools(name)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).eq("transfer_id", i.transferId).order("seq").range(start, start + PAGE_SIZE - 1)),
     ]);
     // Submitted transfers still offer to pick the request. After picking, an omitted line moves nothing.

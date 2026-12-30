@@ -61,7 +61,7 @@ export function NewTransferView({
       <Pick label="To bin" placeholder="Select bin" value={model.toBin} options={model.toBinOptions} onChange={controls.toBin} disabled={!model.to} empty={model.to ? NO_BINS : undefined} />
       <Field><FieldLabel>Lines</FieldLabel>
       {model.lines.map((line, index) => {
-        const errors = touched.shown(index) ? transferLineError({ skuId: line.sku ?? line.title, qty: String(line.qty), heldKegs: line.heldKegs }, index, model.lines.length) : {};
+        const errors = touched.shown(index) ? transferLineError({ skuId: line.sku ?? line.title, qty: String(line.qty), whole: line.whole, emptyKegs: line.emptyKegs }, index, model.lines.length) : {};
         const ids = lineErrorIds(`${id}-${index}`, errors);
         const stockId = `${id}-${index}-stock`;
         const note = errors.qty ? undefined : line.stockNote;

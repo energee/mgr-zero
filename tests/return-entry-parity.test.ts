@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
@@ -12,6 +13,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ b
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
+import { ReturnCreditView } from "@/components/mgr/views/return-credit";
 import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
@@ -73,10 +75,12 @@ it("does not read keg balances for an invoice with no deposit", async () => {
 
 it("offers to check in empties only up to the kegs the customer has out, across lines that share a pool and size (#2750)", () => {
   const depositLine = (id: string, qty_returning: number) => ({ id, kind: "keg_deposit" as const, qty_shipped: 2, qty_returning, unit_price_cents: 3000, skus: null, kegs: { poolSize: "fleet half_bbl", out: 2, onDeposit: 4 } });
-  const offers = (...entered: number[]) => toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: entered.map((qty, index) => depositLine(`d${index}`, qty)) }).offerCheckIn;
-  expect(offers(2)).toBe(true);
-  expect(offers(1, 1)).toBe(true);
-  expect(offers(2, 1)).toBe(false);
+  const model = (...entered: number[]) => toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: entered.map((qty, index) => depositLine(`d${index}`, qty)) });
+  expect(model(2)).toMatchObject({ offerCheckIn: true, checkInNote: undefined });
+  expect(model(1, 1).offerCheckIn).toBe(true);
+  const tooMany = model(2, 1);
+  expect(tooMany.offerCheckIn).toBe(false);
+  expect(renderToStaticMarkup(createElement(ReturnCreditView, { model: tooMany }))).toContain("You entered more kegs than this customer has out, so this saves the refund only.");
 });
 
 it("does not warn for a zero-deposit shell or borrow another line's deposit", async () => {

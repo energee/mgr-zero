@@ -30,6 +30,8 @@ export type ReturnCreditViewModel = {
   returningBeer: boolean;
   /** Whether empties can be checked in with this refund. return_shipment refuses more of a pool and size than the customer has out. */
   offerCheckIn: boolean;
+  /** Says why the check-in is gone when more kegs are entered than are out, so an earlier choice is not dropped in silence. */
+  checkInNote?: string;
   creditInfo: string;
   tape: [string, string][];
   note: string;
@@ -162,6 +164,8 @@ export function toReturnCreditViewProps({
   const creditCents = lines.reduce((n, l) => n + orderLineCents(Number(l.qty_returning), Number(l.unit_price_cents) + (l.one_way_fee_cents ?? 0)), 0);
   const returningBeer = lines.some(line => line.kind !== "keg_deposit" && Number(line.qty_returning) > 0);
   const refunding = lines.some(line => line.kind === "keg_deposit" && line.qty_returning > 0);
+  const depositsOnly = !returningBeer && lines.some(line => line.kind === "keg_deposit" && Number(line.qty_returnable ?? line.qty_shipped) > 0);
+  const tooManyKegs = refundsMoreThanOut(lines);
   const tape: [string, string][] = [];
   for (const l of lines) {
     const qty = Number(l.qty_returning);
@@ -203,7 +207,8 @@ export function toReturnCreditViewProps({
     returnToOptions,
     reason: RETURN_REASONS.findIndex(entry => entry.id === reason),
     returningBeer,
-    offerCheckIn: !returningBeer && lines.some(line => line.kind === "keg_deposit" && Number(line.qty_returnable ?? line.qty_shipped) > 0) && !refundsMoreThanOut(lines),
+    offerCheckIn: depositsOnly && !tooManyKegs,
+    checkInNote: depositsOnly && tooManyKegs ? "You entered more kegs than this customer has out, so this saves the refund only. Admin or Warehouse records empties that arrive on Keg fleet." : undefined,
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
     tape: returningBeer && !reason && !refunding ? [] : tape,
     note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",

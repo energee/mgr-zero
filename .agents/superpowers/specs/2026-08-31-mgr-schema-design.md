@@ -322,8 +322,8 @@ keg SKU. Empties at the brewery are derived: `fleet_total − at_customers − f
 - A deposit refund posts Returned in the same transaction only when the empties arrive with it
   (`20261030031035`). A refund alone posts no keg event. Later empties use
   `record_keg_event`. A shipment from before this change posts no automatic Returned.
-- Shipping or transferring beer may overdraw shells, because the beer must still leave. The shortfall warns on
-  Shipment done and flags the pool on Keg fleet. Manual events, empty-keg transfers and bin moves
+- Shipping or transferring beer may overdraw shells, because the beer must still leave. Keg fleet and Keg
+  report name the shortfall, and Shipment done warns of it for a wholesale shipment. Manual events, empty-keg transfers and bin moves
   still refuse a negative balance.
 
 ## 13. Deliveries (self-distribution)

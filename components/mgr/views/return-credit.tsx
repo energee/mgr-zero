@@ -52,6 +52,7 @@ export function ReturnCreditView({ model, warning, sources, footer, tape, reason
           onChange={onQuantity && (next => onQuantity(line.key, next))} />)}</div>;
     })}
     {model.offerCheckIn && E.row("Check in empty kegs with this refund", "Turn on only if empty kegs are arriving now, not if they were already recorded.", E.sw(returnEmptyKegs, "Check in empty kegs with this refund", onReturnEmptyKegs))}
+    {E.polite(model.checkInNote)}
     {model.returningBeer && E.chips(model.reasons, selectedReason, onReason && { onChange: onReason, label: "Reason" })}
     {(model.returningBeer || returnEmptyKegs) && <>
       {E.pick("Return to", model.returnToId, model.returnToOptions.map(option => ({ value: option.id, label: option.label })), { onChange: onReturnTo, placeholder: "Select location", required: true })}

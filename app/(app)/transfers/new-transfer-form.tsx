@@ -16,7 +16,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { emptyKegOptions, heldKegs, newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
+import { checkedTransferLines, emptyKegOptions, newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 
 type Location = { id: string; name: string };
@@ -25,7 +25,7 @@ type Bin = { id: string; location_id: string; name: string };
 type Line = { skuId: string; qty: string };
 
 /** `onHand` is get_bin_on_hand: picking From starts on the bin there holding the most of one SKU. */
-export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string }[]; kegs: EmptyKegStock[]; onHand: { location_id: string; bin_id: string; sku_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
+export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref, autoOpen = false }: { locations: Location[]; bins: Bin[]; skus: { id: string; label: string; whole?: "kegs" }[]; kegs: EmptyKegStock[]; onHand: { location_id: string; bin_id: string; sku_id: string; qty: number | string }[]; skusHref: string | null; autoOpen?: boolean }) {
   const router = useRouter();
   const [fromId, setFromId] = useState("");
   const [toId, setToId] = useState("");
@@ -42,7 +42,7 @@ export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref,
     reset: () => { setFromId(""); setToId(""); setFromBin(""); setToBin(""); setLines([{ skuId: "", qty: "" }]); },
     onSuccess: data => router.push(`/transfers/${(data as { transferId: string }).transferId}`),
   });
-  const checkedLines = lines.map(line => ({ ...line, heldKegs: heldKegs(line.skuId, kegs, fromBin) }));
+  const checkedLines = checkedTransferLines(lines, skus, kegs, fromBin);
   const reason = newTransferReason({ fromId, toId, fromBinId: fromBin, toBinId: toBin, lines: checkedLines });
   const items = [...skus, ...emptyKegOptions(kegs, fromId)];
   const fromBins = bins.filter(bin => bin.location_id === fromId);

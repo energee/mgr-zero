@@ -22,7 +22,7 @@ type Transfer = { id: string; transfer_no: number | null; status: string; create
 type Location = { id: string; name: string; uses: string[] };
 type Bin = { id: string; location_id: string; name: string };
 type Fleet = { pools: { id: string; name: string }[]; rows: Omit<EmptyKegStock, "pool_name">[] };
-type Sku = { id: string; name: string; brands: { name: string } | null };
+type Sku = { id: string; name: string; brands: { name: string } | null; formats: { package_type: string } | null };
 
 export default async function TransfersPage({ searchParams }: { searchParams: Promise<{ newTransfer?: string }> }) {
   const { newTransfer } = await searchParams;
@@ -33,7 +33,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
     runCommand("get_bin_on_hand", {}, ctx), canRun(ctx, "create_stock_transfer") ? runCommand("get_keg_fleet", {}, ctx) : null,
   ])) as [Transfer[], Location[], Bin[], Sku[], { location_id: string; bin_id: string; sku_id: string; qty: string }[], Fleet | null];
   const poolName = new Map(fleet?.pools.map((pool) => [pool.id, pool.name]));
-  const skuOptions = skus.map(s => ({ id: s.id, label: skuLabel(s) }));
+  const skuOptions = skus.map(s => ({ id: s.id, label: skuLabel(s), whole: s.formats?.package_type === "keg" ? "kegs" as const : undefined }));
   const skuById = new Map(skuOptions.map(s => [s.id, s.label]));
   const locationById = new Map(locations.map((l) => [l.id, l.name]));
   const locName = (id: string) => locationById.get(id) ?? "—";
