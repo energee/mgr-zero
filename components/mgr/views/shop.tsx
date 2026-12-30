@@ -35,7 +35,7 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   details?: DeliveryDetailsOpen;
   /** Which page this is: absent draws Order (what can ship now); "pre-order" draws the Pre-order page (packages released from a planned batch, then planned beers not open yet). Both show the one order summary. */
   section?: "pre-order";
-  /** Whether Order now and Pre-order fill this same cart. False for a draft, reorder or pending-request cart: this browser does not keep those between the two pages, so the row that says the cart is shared is not drawn. */
+  /** Whether Order now and Pre-order fill this same cart. False for a draft, which is its own cart, and for a pending request, so the row that says the cart is shared is not drawn. */
   sharedCart?: boolean;
   /** The live Shop's brand heading: BrandHeading with the label and reference sheet. Absent draws the plain BrandHeading. `anchor` is the heading's id; `order` is the brand's package rows, for ordering from its sheet. */
   brandHeading?: (group: ShopGroupView, view: { anchor?: string; order: ReactNode }) => ReactNode;

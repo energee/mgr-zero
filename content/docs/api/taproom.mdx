@@ -59,8 +59,9 @@ response.
 A taproom holds stock like any other location, with two additions: a par level per SKU, and standing
 allocations that reserve stock against a recurring need. Setting a standing allocation to zero releases it.
 
-Replenishment suggests a transfer quantity: par less what is on hand and what
-open taproom orders already bring. `create_replenishment_order` turns those quantities into an
+Replenishment subtracts stock on hand, open taproom orders and incoming stock
+transfers from par. After a transfer is picked, only beer that can be received
+counts. `create_replenishment_order` turns the suggested quantities into an
 already-confirmed taproom transfer, skipping the draft and submit steps.
 
 ### Kegs
@@ -209,7 +210,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse
 
-Keg fleet utilization per pool and size, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service
+Keg fleet utilization per pool and size, shell shortages by location, unreturned kegs by age bucket with deposits at risk, the customers holding kegs over 90 days, customers whose kegs on deposit disagree with their kegs out, and how many pools are in service
 
 Takes no input.
 
@@ -458,7 +459,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities
+Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions
 
 | Field | Type | Required |
 | --- | --- | --- |
