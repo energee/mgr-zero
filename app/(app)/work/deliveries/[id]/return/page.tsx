@@ -14,7 +14,7 @@ import { refusedReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 const getReturnData = cache(async function getReturnData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx)) as {
+  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx, "this refused return")) as {
     delivery: { routes: { id: string } }; invoice: { id: string } | null;
   };
   return { ctx, stop };
@@ -30,7 +30,7 @@ type Outstanding = { order_line_id: string; sku_id: string; sku_name: string; ou
 export default async function ReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, stop } = await getReturnData(id);
-  const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Outstanding[];
+  const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx, "this refused return") as Outstanding[];
   const policy = refusedReturnPolicy(lines);
   const backHref = `/work/deliveries/${id}`;
   if (!policy.outstanding) return <RefusedReturnStatusView backHref={backHref} />;

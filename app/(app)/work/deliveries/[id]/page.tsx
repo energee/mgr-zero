@@ -52,7 +52,7 @@ type Stop = {
 const getDeliveryData = cache(async function getDeliveryData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const stop = await orNotFound(runCommand("get_delivery_stop", { deliveryId: id }, ctx) as Promise<Stop>);
+  const stop = await orNotFound(runCommand("get_delivery_stop", { deliveryId: id }, ctx, "this delivery stop") as Promise<Stop>);
   return { brewery, ctx, stop, title: `${stop.delivery.routes?.name ?? "Route"} · Stop ${stop.delivery.stop_no}` };
 });
 
