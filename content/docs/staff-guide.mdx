@@ -28,7 +28,7 @@ Password and email-link sign-in both return you to the page you asked for, and s
 
 **Reset a forgotten password.**
 
-1. Select **Forgot password?** on the sign-in card, enter your **Email**, and select **Send reset link**. The page says **If that email is on an account, a reset link is on its way.** It does not reveal whether an account exists. If the request fails, the page asks you to try again.
+1. Select **Forgot password?** on the sign-in card, enter your **Email**, and select **Send reset link**. The page says **If that email is on an account, a reset link is on its way.** It does not reveal whether an account exists. If the request fails, the page asks you to try again. Reset emails have a sending limit, and a request over it shows the same message but sends nothing. If no email arrives, wait a while before you ask again.
 2. Open the link in the same browser you asked from, as with **Email me a link**. It opens **Change password** without asking for the old password. A link that was used, has timed out, or is opened in another browser opens **Reset link expired**; select **Request a new link**.
 3. Enter a new password of at least eight characters, enter it again in **Confirm new password**, and select **Save password**. Then sign in with it.
 
@@ -693,7 +693,7 @@ The list shows **Customer** (the name, with its alias), **Type**, **Region** (th
 
 ### Create or edit a customer
 
-1. Open **Customers**. Select **New customer**, or select an existing customer to edit its account details directly.
+1. Open **Customers**. Select **New customer** (Admin or Pricing manager), or select an existing customer to edit its account details directly.
 2. Enter **Customer name** (required). Leading and trailing whitespace is removed when saving; a name containing only whitespace cannot be saved. Optionally enter an **Alias**, a second name staff know the account by. The alias is for staff only: buyers never see it. **Search customers** finds the customer by it, and the customer list shows it beside the name.
 3. Choose **Type**: **Distributor**, **Retailer** (default), **Brewery**, or **Other**.
 4. Choose the **Country** (United States is preselected). For a US customer, choose **State**, marked (required), from the list of US states, DC, and US territories. **Create customer** and **Save customer** wait for a valid state; an invalid saved value gets one correction below the picker. A customer in another country has no state: the field stays visible, disabled and marked **Not applicable**, and no state is saved.
@@ -702,6 +702,10 @@ The list shows **Customer** (the name, with its alias), **Type**, **Region** (th
 7. Select **Create customer** for a new account or **Save customer** on customer detail. Saving waits for a name and a valid state for US customers. **Still needed** beside the button names each missing value. Leaving a name blank or containing only whitespace shows **Name required** directly underneath it. If someone else changed the customer after you opened it, **Save customer** is refused and keeps their change: reload the page, then make yours again.
 
 Saving customer detail keeps the page open and confirms **Customer saved**. Staff without edit permission see the same fields disabled.
+
+**Change only the sale channel.** If you have Pricing manager without Admin or Sales, open the customer, choose the **Sale channel**, and select **Save sale channel**. MGR confirms **Sale channel saved**. The other account fields stay disabled.
+
+**Sales and sale channels.** Without Admin or Pricing manager, you can't change an existing customer's sale channel. If saving says the sale channel differs from the current one, reload the customer, reapply your changes, and save again.
 
 The customer form has no ship-to fields. Add ship-to addresses on the customer's page after you create the customer. **Create customer** shows **Customer created** with **Open customer**, which opens the new customer; a searched list does not show a new customer whose name misses the search. See **Create or edit a ship-to** below.
 
@@ -769,7 +773,7 @@ A format that no group prices on the selected channel is hidden; turn on **Show 
 
 1. Open **Price groups** and select **New price group**, or select a group's name to edit it. Enter a **Group name** and a **Position**: the group's row in the grid, a whole number from 1 to 2,147,483,647 where the lowest is the top row, pre-filled after the last row. **Cost ceiling ($/bbl) · optional** shows the previous group's ceiling below it for reference. Then select **Save price group**. Name and position must each be unique within the brewery. If either is already used, the message names the duplicate: **Another price group already uses that name.** or **Another price group already uses position 2.**
 2. On that group, **Add pour** and enter **Serving size · oz** (for example 14). It takes a decimal number above 0 and under 1000, kept to four decimal places, without exponent notation such as 1e1; a size that rounds to 0 or to 1000 is refused. Expand **Rename · optional** to call it something other than the default *14 oz pour*, then **Save pour**. The grid adds a column headed **Pour ·** and the name, for example **Pour · Half**.
-   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** or **View pours** linking here. Adding, editing or removing pours requires Admin or both Sales and Pricing manager.
+   - Pours belong to the price group, not the beer: every beer on the group uses them, and a pour cannot move to another group. A beer's page lists its group's pours under **Sells as** read-only, with **Edit pours** or **View pours** linking here. In **Price groups**, adding, editing or removing pours requires Admin or both Sales and Pricing manager.
    - To price the same pour on every group, give it the same name on each, with each group's own serving size. A group without that pour shows **+ add** in the column, which opens **Add pour** with the name filled in.
    - **Edit pour** changes the serving size or name later. The size is fixed once a POS mapping, menu, or sale uses it, but a rename still saves.
    - **Remove** asks you to confirm, then deletes the pour. It is refused while the pour's price cells are filled, or while a Square mapping, menu line or recorded sale uses it; clear the cells and mappings first.
@@ -1031,7 +1035,7 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Credit balance** | Payment | The balance is below zero, so it is not an amount to collect. When the balance comes from QuickBooks, Admin and Sales see the credit as a positive amount under **QuickBooks and accounting** on the invoice, separate from any cash received. If the invoice was edited in QuickBooks, that section says to review it there instead. |
 | **Payment status unavailable** | Payment | No balance is available: the push result is unknown, the invoice was pushed to a previous QuickBooks company without a paid marker, or QuickBooks has not synced it yet. Also shown when QuickBooks deleted the invoice. |
 | **Voided**, **Written off**, **Credit memo** | Payment | QuickBooks voided the invoice, MGR wrote it off, or the row is a credit memo, which has no payment status. |
-| **Needs correction** | Accounting | A failed push that Admin or Sales can correct from the invoice. A failed credit memo has nothing to correct there while the invoice it credits has a payment recorded in MGR that is not voided. |
+| **Needs correction** | Accounting | A failed push that Admin or Sales can correct from the invoice. A failed credit memo has nothing to correct there while the invoice it credits has a payment recorded in MGR that is not voided. The same is true if that invoice was written off, voided or deleted. |
 | **Payments recorded in MGR** | Accounting | The invoice has a payment recorded in MGR that is not voided, so it is not sent to QuickBooks. |
 | **Review accounting in QuickBooks** | Accounting | Someone edited the invoice in QuickBooks. MGR reports the change and does not overwrite it. |
 | **Voided in QuickBooks**, **Deleted in QuickBooks**, **Written off in MGR** | Accounting | QuickBooks voided or deleted the invoice, or MGR wrote it off. |
@@ -1252,7 +1256,7 @@ Check prices and availability against the new bin's stock, then select **Publish
 
 **Transfers** move stock between two of the brewery's locations without an order or an invoice. Admin and Warehouse open **Work → Transfers** to create, receive or cancel transfers. Sales alone can follow a direct link to read the list or open a transfer, but has no Transfers entry on Work and cannot change stock.
 
-The list shows the date received, or the date created if the transfer has not been received. A single SKU appears by name. Other transfers show a line count. Open a transfer to see **Created** and, after receipt, **Received** in the brewery's time zone.
+The list shows the date received, or the date created if the transfer has not been received. A transfer with one SKU line shows the SKU's name. Other transfers show a line count. Open a transfer to see **Created** and, after receipt, **Received** in the brewery's time zone.
 
 ### Create a transfer
 
@@ -1473,6 +1477,8 @@ When there are no state transactions, the page says **No transactions in this pe
 - **Not in the file:** **Begin** (the **End** of the period before), **Beer in process**, **Beer produced**, **Sales** and **Credits**. **End** is **Begin** plus **In** less **Out**.
 - **A filed period.** The rows are read when you select the button, not stored with the snapshot, and they add up to the filed figures. If the records, or the way MGR rounds, changed after you filed, a row named **Differs from the filed report** gives the amount for each figure. A period that starts before a corrected **Books opened on** date cannot be exported.
 
+If **Export report transactions** finds nothing to put in the file, the page says **No transactions in this period. Nothing to export.** and downloads nothing.
+
 The first brew day and every additional turn must be dated after the last filed period. For example, once October is filed, MGR refuses any new turn dated October 31 or earlier, even in an unfiled September. A refusal uses no ingredients and leaves the tank and filing unchanged. If you missed a brew, keep its true date and ask your compliance owner about a correction.
 
 If MGR saved the turn before filing but you missed the confirmation, retrying the same request unchanged returns the original result. It does not record a second turn or use more stock.
@@ -1597,7 +1603,7 @@ Select a customer or mismatch row to open that customer's keg balance. With no k
 **Replenishment** (Work) has three sections: **Taproom replenishment**, **Standing allocations**, and **Shortfalls across all locations**. **Location** selects the taproom for the first two. It does not change the shortfall figures. The back link returns to **Work**, even when you arrived from a Finished goods shortfall.
 
 1. Open **Replenishment** and choose a taproom under **Location**. The first taproom is selected by default.
-2. Review each SKU's **Par**, **On hand**, **On order**, and **Suggested** quantity. **On order** is what submitted, confirmed and picked taproom orders will still bring to this taproom. A line that has been picked counts what was picked, without beer waiting to be put back. A draft does not count. Stock transfers to this taproom count the requested quantity while submitted and the picked quantity once picked or in transit. Cancelled transfers do not count. Received stock is already on hand. Suggested quantity is par less what is on hand and on order, never less than zero. It is rounded up to whole units for kegs, and for every package unless an Admin [allows fractional quantities](#fractional-quantities). Rows with zero suggested remain visible and editable. The page includes all pars and standing allocations for the selected taproom, even above 1,000 SKUs.
+2. Review each SKU's **Par**, **On hand**, **On order**, and **Suggested** quantity. **On order** is what submitted, confirmed and picked taproom orders will still bring to this taproom. A line that has been picked counts what was picked, without beer waiting to be put back. A draft does not count. Stock transfers to this taproom count the requested quantity while submitted and the picked quantity, up to the amount requested, once picked or in transit. A line left out of the pick then counts as zero. Cancelled transfers do not count. Received stock is already on hand. Suggested quantity is par less what is on hand and on order, never less than zero. It is rounded up to whole units for kegs, and for every package unless an Admin [allows fractional quantities](#fractional-quantities). Rows with zero suggested remain visible and editable. The page includes all pars and standing allocations for the selected taproom, even above 1,000 SKUs.
 3. Choose **From**, the location that sends the stock. It lists every other location, whatever its uses, warehouses first, and the first one is selected by default. The taproom you are replenishing is never listed. With no other location, the picker says there is no other location to send from and links to **Locations**, where an admin adds one.
 4. Edit **Transfer qty** as needed. Only positive lines are included; with every quantity at 0, **Create replenishment order** stays unavailable and says it needs a transfer quantity above zero. Whole units are required unless an Admin [allows fractional quantities](#fractional-quantities), and creating the order refuses a fraction otherwise. A third decimal place keeps the button unavailable until you correct it.
 5. Select **Create replenishment order**. MGR creates it already confirmed, ready for warehouse picking. A **Replenishment order created** message confirms it, with **Open order** to go to the new order. The new order then shows under **On order** and comes off **Suggested**, so the next person to open the page is not offered the same beer again. You can still enter a quantity and create another order.
@@ -1695,7 +1701,7 @@ When the recipe has a **Batch size**, you can enter an ingredient three ways, an
 A change you leave unsaved is kept in that browser tab. Coming back to the recipe shows *Restored your unsaved changes*, with the save bar up.
 
 - If the recipe was saved again meanwhile, the notice reads *Restored your unsaved changes. The recipe has been saved again since you made them.* Saving then makes your sheet the current recipe, without the other save's changes.
-- If someone else saves the recipe while you have it open, **Save changes** is refused, and nothing is saved. The page loads their recipe and puts your change back over it with that same notice, so you can save it anyway or select **Discard** to keep theirs.
+- If someone else saves the recipe while you have it open, **Save changes** is refused, and nothing is saved. The page loads their recipe and puts your change back over it with that same notice, so you can save it anyway or select **Discard** to keep theirs. If the tab couldn't keep your change, the page doesn't load their recipe: note your change, reload the page, then make it again.
 - Finishing a save with an unknown result through **Retry saved request** reloads the page without clearing the kept change, so the notice can appear even though the save went through.
 - If a restored ingredient quantity isn't an ordinary number above zero, the save bar asks for *a quantity per bbl above zero for every ingredient*, or for *an ingredient with a quantity per bbl* when no ingredient has a usable one. Select that ingredient's name, fix the quantity and select **Save ingredient**.
 - A new recipe is kept the same way: its fields and its sheet come back when you return to **New recipe** in the same tab. **Discard** clears them. So does **Create recipe** once it saves the recipe. If the recipe was created but its sheet was not saved, the sheet is kept on that recipe's own page instead.
@@ -2292,7 +2298,7 @@ If recording receives no trustworthy response, the quantity and allocation freez
 
 **New PO** takes a vendor and an optional expected date, then material lines. Choosing a vendor fills **Expected** with today plus the vendor's **Lead time** in business days, and a line under the date says so. An order started on a weekend counts from Monday. A vendor with no lead time leaves it blank. You can change or clear the date. A date before today, in the brewery's time zone, shows a warning, but the PO still saves.
 
-If you leave **New PO**, its vendor, expected date and lines stay in this browser tab for your account and brewery. Coming back shows **Restored the purchase order you had not saved** with **Start over** to clear it, even after you edit the restored entries. A form you put back to blank is not kept. A vendor or material no longer offered comes back blank. An automatic price follows the current contract when you return; a different price you typed stays. A successful save clears these kept entries; **Edit draft** uses the saved order instead.
+If you leave **New PO**, its vendor, expected date and lines stay in this browser tab for your account and brewery. Coming back shows **Restored the purchase order you had not saved** with **Start over** to clear it, even after you edit the restored entries. A form you put back to blank is not kept. A vendor or material no longer offered comes back blank. An automatic price follows the current contract when you return; a different price you typed stays if the line's material is chosen and still offered. Otherwise the line's cost comes back blank. A successful save clears these kept entries; **Edit draft** uses the saved order instead. If MGR says the order **could not be kept in this tab**, it's lost if you leave before saving. Try saving first. If the save is refused too, copy your entries somewhere else before you leave.
 
 If a save receives no answer, **New PO** says it **may be saved already** and freezes its entries. Use **Unresolved requests** to **Retry saved request**, or check **Purchase orders** before discarding the request. After retrying or discarding it, the old entries are not offered as another new PO. If the draft saved but **Mark sent** failed, its entries also stay frozen; select **Open the draft** to continue on that saved order.
 
@@ -2505,7 +2511,7 @@ Only locations whose **Uses** include **Warehouse** are offered. If there are no
 
 | Setting | Orders, picks, short picks and shipments |
 | --- | --- |
-| Off | Whole units only. **New order** marks a fraction under its quantity and keeps both save buttons disabled. |
+| Off | Whole units only. **New order** marks a fraction under its quantity and keeps both save buttons disabled. Elsewhere, saving a new fraction is refused with a message that names the SKU. |
 | On | Cases and other packages take up to two decimal places, such as **2.5**. |
 
 Kegs are whole either way, and customers always order whole units in the portal. Turning the setting off does not change orders already saved: you can still save a draft, and adjust, pick and ship a confirmed order, at the fraction it has. **Reorder refused beer** always creates its draft with exactly what was refused, even part of a case.
