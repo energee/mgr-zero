@@ -652,6 +652,7 @@ describe("registered staff mutation role × RPC matrix", () => {
       },
     },
     {
+      // Warehouse may cancel only a taproom order (#2879, below), so it is refused on this customer's order.
       command: "cancel_order", rpc: "cancel_order", allowed: ["admin", "sales"],
       input: async () => {
         const orderId = await draftOrder();
@@ -939,5 +940,45 @@ describe("registered staff mutation role × RPC matrix", () => {
     expect(created.order.status).toBe("confirmed");
     await runCommand("record_pick", { orderId, picks: [{ lineId: created.lines[0]!.id, qty: 1 }] }, warehouseCtx);
     expect((await read()).order.status).toBe("picked");
+  });
+
+  /** A replenishment order Sales created for 3, the par of a taproom no other test orders for. */
+  async function taproomOrder() {
+    const bar = await seedLocation(brewery.id, { name: unique("matrix bar", "sales"), uses: ["taproom"] });
+    await runCommand("set_taproom_par", { locationId: bar.id, skuId, parQty: 3 }, adminCtx);
+    const { order_id: orderId } = await runCommand("create_replenishment_order", { fromLocationId: locationId, toLocationId: bar.id, lines: [{ skuId, qty: 3 }] }, salesCtx) as { order_id: string };
+    return { barId: bar.id, orderId, lineId: await orderLine(orderId) };
+  }
+
+  it.each(["confirmed", "picked"] as const)("lets Warehouse cancel a %s taproom order Sales created, and Replenishment suggests the beer again (#2879)", async status => {
+    const { barId, orderId, lineId } = await taproomOrder();
+    const picked = status === "picked";
+    if (picked) await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 3 }] }, warehouseCtx);
+    const read = async () => {
+      const [order, allocation, suggestions] = await Promise.all([
+        admin.from("orders").select("status, needs_restock").eq("id", orderId).single().throwOnError(),
+        admin.from("allocations").select("status").eq("ref", lineId).single().throwOnError(),
+        runCommand("replenishment_suggestions", { locationId: barId }, warehouseCtx) as Promise<{ onOrder: number; suggested: number }[]>,
+      ]);
+      return { ...order.data, reservation: allocation.data.status, onOrder: suggestions[0]!.onOrder, suggested: suggestions[0]!.suggested };
+    };
+    expect(await read()).toEqual({ status, needs_restock: false, reservation: "open", onOrder: 3, suggested: 0 });
+    await runCommand("cancel_order", { orderId, reason: "Wrong quantity" }, warehouseCtx);
+    expect(await read()).toEqual({ status: "cancelled", needs_restock: picked, reservation: "released", onOrder: 0, suggested: 3 });
+    if (picked) {
+      await runCommand("confirm_restock", { orderId }, warehouseCtx);
+      expect((await read()).needs_restock).toBe(false);
+    }
+  });
+
+  it("refuses a taproom order's cancellation to other roles, to another brewery's Warehouse, and once it has shipped (#2879)", async () => {
+    const { orderId, lineId } = await taproomOrder();
+    const cancel = (ctx: StaffCtx) => ctx.db.rpc("cancel_order", { p_order: orderId, p_reason: "Not needed", p_request_id: crypto.randomUUID() });
+    const elsewhere = await makeStaffCtx((await makeBrewery()).id, "warehouse");
+    for (const ctx of [brewerCtx, taproomCtx, pricingCtx, elsewhere]) expect((await cancel(ctx)).error?.code).toBe("42501");
+    await runCommand("record_movement", { skuId, locationId, binId, qty: 3, type: "opening_balance" }, warehouseCtx);
+    await runCommand("record_pick", { orderId, picks: [{ lineId, qty: 3 }] }, warehouseCtx);
+    await runCommand("ship_order", { orderId, ship: [{ lineId, qty: 3 }] }, warehouseCtx);
+    expect((await cancel(warehouseCtx)).error?.message).toBe("order is shipped");
   });
 });

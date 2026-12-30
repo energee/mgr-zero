@@ -32,10 +32,11 @@ order-line IDs to `qty_ordered` described below, so a draft someone else saved a
 is refused with `409 conflict`. Every draft save gives the lines new IDs. Without the field the
 save is not checked.
 
-`cancel_order` (Admin or Sales) needs a `reason` containing non-whitespace text and
-releases the allocations. A blank reason is rejected with `invalid_input`. A shipped order
-cannot be cancelled. Retry an uncertain cancellation with its exact original reason,
-including its spacing.
+`cancel_order` (Admin or Sales, or Warehouse on a taproom transfer) needs a `reason`
+containing non-whitespace text and releases the allocations. Warehouse gets
+`403 permission_denied` on a customer's order. A blank reason is rejected with
+`invalid_input`. A shipped order cannot be cancelled. Retry an uncertain cancellation
+with its exact original reason, including its spacing.
 
 For a new `adjust_order_lines`, send `expectedLines`: the complete map of order-line IDs to
 their `qty_ordered` values, with the IDs exactly as `get_order` returns them. A changed or
@@ -245,7 +246,7 @@ at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery
 invoices only the quantities the customer accepts, at the order prices.
 With this timing, a fully refused delivery creates no invoice unless an Admin later corrects the refusal.
 
-To cancel before shipping, call `cancel_order` (Admin or Sales) with
+To cancel before shipping, call `cancel_order` (Admin or Sales, or Warehouse on a taproom transfer) with
 `orderId` and a `reason` containing non-whitespace text. It releases the
 allocations. A shipped order cannot be cancelled.
 
@@ -318,9 +319,9 @@ curl -X POST "$MGR_URL/api/command" \
 
 ## cancel_order [#cancel_order]
 
-`command` · admin, sales
+`command` · admin, sales, warehouse
 
-Cancel an unshipped order and release its allocations
+Cancel an unshipped order and release its allocations; Warehouse may cancel only a taproom transfer
 
 | Field | Type | Required |
 | --- | --- | --- |
