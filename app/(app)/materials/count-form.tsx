@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useBrewery, useCommandContext } from "@/lib/brewery-provider";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CycleCountView, CycleCountFooter } from "@/components/mgr/views/cycle-count";
 import { canRetireMaterialCountFailure, countDefaultBin, countLines, countLineView, countRecordedMessage, materialsHeldAt, type MaterialCountPreview } from "@/lib/mgr/cycle-count-view";
 import { E } from "@/components/mgr/e";
@@ -125,9 +126,9 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     if (next) setPlace(countDefaultBin(onHand, locations, bins));
     setCounts({}); clearPreview();
   }} title={sheet ? "Count sheet" : "Cycle count"}
-    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
+    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">{E.verb("Count", materials[0].name)}</Button>}
     footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
-    <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={submit} className="flex flex-col gap-3">
       <CycleCountView footer={null} model={{
         locationId: shownLocation, binId: shownBin, locations, bins: pendingInput ? bins.filter(bin => bin.location_id === shownLocation) : binsHere,
         lines: shownLines,

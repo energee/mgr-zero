@@ -9,12 +9,13 @@ import { HistoryNavigation, type HistoryNavigationProps } from "./history-naviga
 /** Tanks with beer and no run planned: each row opens Schedule run on that tank; the batch opens its own page. */
 function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
   return <RecordTable
+    sortLabel="tanks ready to package"
     headers={["Tank", "Brand", "Batch", "Volume", "Next action"]}
     align={["l", "l", "l", "r", "l"]}
     rows={rows.map(row => ({
       key: row.key,
       href: row.href,
-      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act("Schedule", "info", row.href)}</Fragment>],
+      cells: [row.tank, row.brand, row.batchHref ? <Fragment key="batch">{E.link(row.batch, row.batchHref)}</Fragment> : row.batch, row.volume, <Fragment key="action">{E.act(E.verb("Schedule", row.tank), "info", row.href)}</Fragment>],
       sort: [row.tank, row.brand, row.batch, row.volume, null],
     }))}
   />;
@@ -22,6 +23,7 @@ function ReadyTable({ rows }: { rows: ReadyTankRowView[] }) {
 
 function UpcomingTable({ rows }: { rows: PackagingRunRowView[] }) {
   return <RecordTable
+    sortLabel="upcoming runs"
     headers={["Run", "Brand", "Planned date", "Source", "Planned quantity", "Next action"]}
     align={["l", "l", "l", "l", "r", "l"]}
     rows={rows.map(row => ({
@@ -34,7 +36,7 @@ function UpcomingTable({ rows }: { rows: PackagingRunRowView[] }) {
         <Fragment key="date">{row.date}{row.overdue ? <> {E.status("Overdue", "w")}</> : null}</Fragment>,
         row.source ?? "No source yet",
         row.quantity,
-        <Fragment key="action">{E.act(row.verb, row.tone, row.href)}</Fragment>,
+        <Fragment key="action">{E.act(E.verb(row.verb, row.runNo), row.tone, row.href)}</Fragment>,
       ],
       sort: [row.runNo, row.brand, row.date, row.source, row.quantity, null],
     }))}
@@ -65,7 +67,7 @@ function PackagedOfPlanned({ row }: { row: PackagingRunRowView }) {
 
 const swatch = (className: string) => <span className={`mr-1 inline-block size-2 rounded-sm ${className}`} />;
 
-/** Finished runs under a heading per planned day. The day order is the point, so the columns do not sort. */
+/** Finished runs under a heading per packaged day. The day order is the point, so the columns do not sort. */
 function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
   const packaged = rows.some(row => row.packaged !== undefined);
   return <>

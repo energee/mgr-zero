@@ -57,6 +57,9 @@ export function PriceCellForm({
     action.setError(null);
   }
 
+  /** Escape: put the saved price back. A cell that is saving still hears keys, and keeps the amount it sent. */
+  const revert = () => { if (!sending.current) edit(persisted); };
+
   const commit = async () => {
     if (sending.current || action.busy || action.blocked) return;
     if (pending.kind === "invalid") {
@@ -71,7 +74,7 @@ export function PriceCellForm({
 
   return (
     <PriceCellInput label={`${groupName} · ${formatName} on ${channelName}`} value={dollars}
-      onChange={edit} onCommit={commit} onRevert={() => edit(persisted)}
-      disabled={action.busy || action.blocked} error={action.error} status={status} />
+      onChange={edit} onCommit={commit} onRevert={revert}
+      readOnly={action.busy} disabled={action.blocked} error={action.error} status={status} />
   );
 }
