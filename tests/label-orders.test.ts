@@ -198,6 +198,20 @@ describe("label needs per packaging date", () => {
     })]);
   });
 
+  it("counts the labels of a case built from smaller packages, and of the beer's later dates", async () => {
+    const f = await fixture();
+    const brand = await lantern(f);
+    const { fourPackSkuId } = await labelledCases(f, brand.brandId, 10, businessDay(15));
+    const fourPack = await admin.from("skus").select("format_id").eq("id", fourPackSkuId).single().throwOnError();
+    const twelve = await runCommand("create_composed_format", { name: "Twelve Pack", packageType: "can", components: [{ childFormatId: fourPack.data.format_id, qty: 3 }] }, f.owner) as { id: string };
+    const sku = await runCommand("create_sku", { brandId: brand.brandId, formatId: twelve.id }, f.owner) as { id: string };
+    await scheduleCases(f, brand.brandId, sku.id, 5, businessDay(10));
+    expect((await needs(f)).map((r) => [r.planned_on, r.qty_needed, r.qty_to_order]))
+      .toEqual([[businessDay(10), 60, 60], [businessDay(15), 240, 240]]);
+    const runs = await runCommand("list_packaging_runs", {}, f.owner) as { planned: { unit: string; qty: number }[] }[];
+    expect(runs[0].planned).toEqual([expect.objectContaining({ unit: "case", qty: 5 })]);
+  });
+
   it("leaves a date's need unknown when a Case run and a loose-can run of the beer share it", async () => {
     const f = await fixture();
     const t = await twoDates(f);

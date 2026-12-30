@@ -77,7 +77,7 @@ describe("submitReason", () => {
   });
 
   it("is the conjunction the order hint already used", () => {
-    const hint = orderFormReadiness({ kind: "wholesale", customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
+    const hint = orderFormReadiness({ kind: "wholesale", canCreateCustomer: true, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [], catalog: { customers: 0, locations: 0, skus: 0 } }).hint;
     expect(hint).toBe("Before creating an order, add a customer, a location, and a SKU.");
   });
 });

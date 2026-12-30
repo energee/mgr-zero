@@ -5070,7 +5070,7 @@ isOneToOne: false
                   ]
                 },"refused_delivery_returns": {
                   Row: {
-                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
+                    "brewery_id": string,"customer_id": string | null,"customer_name": string,"delivery_id": string,"invoice_timing": string,"needs_credit": boolean | null,"order_id": string,"order_line_id": string,"order_no": number | null,"outstanding_qty": number | null,"qty_refused": number,"route_id": string,"sku_id": string,"sku_name": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -5525,7 +5525,7 @@ isOneToOne: false
 { Args: { "p_disposition": string,"p_error_code": string,"p_receipt": string }; Returns: undefined
                            },
 "complete_chat_delivery":
-{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string }; Returns: undefined
+{ Args: { "p_conversation_id": string,"p_delivery": string,"p_lease": string,"p_message_id": string,"p_resolved"?: boolean }; Returns: undefined
                            },
 "complete_invite_membership":
 { Args: { "p_request_id": string }; Returns: Json
@@ -5620,7 +5620,7 @@ isOneToOne: false
 { Args: { "p_base"?: string,"p_brand": string,"p_brewery": string,"p_name": string,"p_note": string,"p_request_id": string }; Returns: Json
                            },
 "create_recipe_version":
-{ Args: { "p_boil_minutes": number,"p_brewery": string,"p_brewhouse_efficiency": number,"p_fermentation_schedule": Json,"p_ingredients": Json,"p_mash_schedule": Json,"p_note": string,"p_process": Json,"p_recipe": string,"p_request_id": string,"p_target_ibu": number,"p_yeast_attenuation": number }; Returns: Json
+{ Args: { "p_boil_minutes": number,"p_brewery": string,"p_brewhouse_efficiency": number,"p_expected_version"?: number,"p_fermentation_schedule": Json,"p_ingredients": Json,"p_mash_schedule": Json,"p_note": string,"p_process": Json,"p_recipe": string,"p_request_id": string,"p_target_ibu": number,"p_yeast_attenuation": number }; Returns: Json
                            },
 "create_replenishment_order":
 { Args: { "p_from": string,"p_lines": Json,"p_request_id": string,"p_to": string }; Returns: Json
@@ -6121,6 +6121,9 @@ isOneToOne: false
               "brewery_id": string,"id": string,"name": string,"sale_channel_id": string
             }[]
                            },
+"portal_discard_draft":
+{ Args: { "p_brewery": string,"p_customer": string,"p_order": string,"p_request_id": string }; Returns: Json
+                           },
 "portal_invoice_rows":
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"created_at": string,"customer_id": string,"due_on": string,"id": string,"invoice_lines": Json,"invoice_no": number,"issued_on": string,"kind": Database["public"]['Enums']["invoice_kind"],"no_payment_due": boolean,"paid_at": string,"qbo_accountant_drift": boolean,"qbo_balance_cents": number,"qbo_remote_state": Database["public"]['Enums']["qbo_remote_state"],"qbo_tax_cents": number,"qbo_total_cents": number,"settled_without_payment": boolean,"shipment_id": string,"written_off_at": string
@@ -6441,7 +6444,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_name": string,"p_previous_name": string,"p_request_id": string }; Returns: Json
                            },
 "save_route":
-{ Args: { "p_brewery": string,"p_delivery_date": string,"p_driver": string,"p_id": string,"p_name": string,"p_note": string,"p_request_id": string,"p_stops": Json,"p_vehicle": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_delivery_date": string,"p_driver": string,"p_expected"?: Json,"p_id": string,"p_name": string,"p_note": string,"p_request_id": string,"p_stops": Json,"p_vehicle": string }; Returns: Json
                            },
 "save_slack_grant":
 { Args: { "p_access": string,"p_brewery": string,"p_lease": string,"p_refresh": string,"p_seconds": number }; Returns: undefined
@@ -6699,7 +6702,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_customer_phone": string,"p_name": string,"p_reading_due_hours": number,"p_request_id": string,"p_timezone": string,"p_ttb_registry_no": string }; Returns: Json
                            },
 "update_draft_order":
-{ Args: { "p_clear_requested"?: boolean,"p_expected_brewery"?: string,"p_expected_customer"?: string,"p_lines": Json,"p_note": string,"p_order": string,"p_pickup"?: boolean,"p_po": string,"p_request_id": string,"p_requested": string,"p_ship_to": string }; Returns: Json
+{ Args: { "p_clear_requested"?: boolean,"p_expected_brewery"?: string,"p_expected_customer"?: string,"p_expected_lines"?: Json,"p_lines": Json,"p_note": string,"p_order": string,"p_pickup"?: boolean,"p_po": string,"p_request_id": string,"p_requested": string,"p_ship_to": string }; Returns: Json
                            },
 "update_keg_pool":
 { Args: { "p_active": boolean,"p_brewery": string,"p_deposit_cents": number,"p_id": string,"p_name": string,"p_per_fill_cents": number,"p_request_id": string,"p_vendor": string }; Returns: Json
@@ -6726,7 +6729,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_request_id": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_user": string }; Returns: Json
                            },
 "upsert_brand":
-{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_hops": string,"p_id": string,"p_keep_price_group"?: boolean,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
+{ Args: { "p_abv": number,"p_alias"?: string,"p_brewery": string,"p_category": string,"p_description": string,"p_expected"?: Json,"p_hops": string,"p_id": string,"p_keep_price_group"?: boolean,"p_name": string,"p_price_group": string,"p_request_id": string,"p_style": string }; Returns: Json
                            },
 "upsert_brand_approval":
 { Args: { "p_approved_on": string,"p_brand": string,"p_brewery": string,"p_clear"?: (string)[],"p_expires_on": string,"p_id": string,"p_image_url"?: string,"p_kind": Database["public"]['Enums']["approval_kind"],"p_note": string,"p_request_id": string,"p_serial_number"?: string,"p_ttb_id": string }; Returns: Json
@@ -6735,7 +6738,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_clear"?: (string)[],"p_expires_on": string,"p_kind": string,"p_license_no": string,"p_note": string,"p_request_id": string,"p_state": string }; Returns: Json
                            },
 "upsert_customer":
-{ Args: { "p_alias"?: string,"p_brewery": string,"p_clear_release_share"?: boolean,"p_country"?: string,"p_id": string,"p_license_no": string,"p_name": string,"p_payment_terms": string,"p_release_delay_days"?: number,"p_release_share_pct"?: number,"p_request_id": string,"p_sale_channel": string,"p_state": string,"p_tax_treatment": Database["public"]['Enums']["tax_treatment"],"p_type": Database["public"]['Enums']["customer_type"] }; Returns: Json
+{ Args: { "p_alias"?: string,"p_brewery": string,"p_clear_release_share"?: boolean,"p_country"?: string,"p_expected"?: Json,"p_id": string,"p_license_no": string,"p_name": string,"p_payment_terms": string,"p_release_delay_days"?: number,"p_release_share_pct"?: number,"p_request_id": string,"p_sale_channel": string,"p_state": string,"p_tax_treatment": Database["public"]['Enums']["tax_treatment"],"p_type": Database["public"]['Enums']["customer_type"] }; Returns: Json
                            },
 "upsert_format":
 { Args: { "p_basis": Database["public"]['Enums']["format_basis"],"p_bbl_per_unit": number,"p_brewery": string,"p_clear_pallet_fit"?: boolean,"p_height_in"?: number,"p_id": string,"p_keg_size": Database["public"]['Enums']["keg_size"],"p_name": string,"p_ounces"?: number,"p_package_type": Database["public"]['Enums']["package_type"],"p_packaging_lb"?: number,"p_pallet_fit"?: number,"p_pallet_fit_mixed"?: number,"p_price_group"?: string,"p_request_id": string,"p_units_per_case": number }; Returns: Json
