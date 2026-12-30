@@ -19,6 +19,24 @@ export function nearestScroll(strip: Span, item: Span, pad: number) {
   return 0;
 }
 
+/** A ref for the element around a sideways strip of tabs. When `current` changes,
+ *  the strip scrolls until its selected tab shows: at phone width a late tab such
+ *  as Deliveries starts off-screen (#1129). It scrolls the strip, not
+ *  scrollIntoView, which also scrolls the page. Setting scrollLeft is instant, so
+ *  it adds no motion. The pad is the scroll-cue utility's scroll-padding (2rem on
+ *  both edges, app/globals.css), which keeps the tab clear of its edge fade. */
+export function useSelectedTabInView(current: string) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = box.current?.querySelector<HTMLElement>('[role="tablist"]');
+    const tab = strip?.querySelector('[aria-selected="true"]');
+    if (!strip || !tab) return; // On Work, this role cannot open the page's own chip.
+    const pad = parseFloat(getComputedStyle(strip).scrollPaddingInlineStart);
+    strip.scrollLeft += nearestScroll(strip.getBoundingClientRect(), tab.getBoundingClientRect(), pad);
+  }, [current]);
+  return box;
+}
+
 export function WorkKindTabs({ chips, current, hrefs }: {
   chips: string[];
   /** This page's chip identity, e.g. "orders". */
@@ -26,20 +44,7 @@ export function WorkKindTabs({ chips, current, hrefs }: {
   hrefs?: Record<string, string>;
 }) {
   const names = hrefs ? chips.filter(name => hrefs[name]) : chips;
-  const box = useRef<HTMLDivElement>(null);
-  // At phone width the strip scrolls, and a late tab such as Deliveries starts
-  // off-screen (#1129). Scroll the strip, not scrollIntoView: that also scrolls
-  // the page. Setting
-  // scrollLeft is instant, so it adds no motion. The pad is the scroll-cue
-  // utility's scroll-padding (2rem on both edges, app/globals.css), which keeps
-  // the tab clear of its edge fade.
-  useEffect(() => {
-    const strip = box.current?.querySelector<HTMLElement>('[role="tablist"]');
-    const tab = strip?.querySelector('[aria-selected="true"]');
-    if (!strip || !tab) return; // This role cannot open the page's own chip.
-    const pad = parseFloat(getComputedStyle(strip).scrollPaddingInlineStart);
-    strip.scrollLeft += nearestScroll(strip.getBoundingClientRect(), tab.getBoundingClientRect(), pad);
-  }, [current]);
+  const box = useSelectedTabInView(current);
   return (
     <div ref={box} className="contents print:hidden md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden">
       <TabBar names={names} on={names.indexOf(current)} cls="w-full overflow-x-auto justify-start scroll-cue" hrefs={hrefs} labels={WORK_LABELS} label="Work destinations" />

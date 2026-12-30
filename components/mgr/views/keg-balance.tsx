@@ -19,7 +19,7 @@ export function KegBalanceView({
   return (
     <>
       {/* Record return sits on each row, so its note waits for one. */}
-      {E.back("Keg fleet", model.customer, undefined, model.backHref, !model.empty && E.help("Record return takes back empty kegs. Beer coming back uses Return shipment."))}
+      {E.back("Keg fleet", model.customer, undefined, model.backHref, !model.empty && E.help("Record return takes back empty kegs and leaves their deposit held. For Admin or Sales, Return on the invoice refunds the deposit and can check in the empty kegs with it. A lost keg keeps its deposit. Beer coming back uses Return shipment."))}
       {E.num(model.kegs, model.deposits)}
       {model.empty
         ? E.blank(model.empty)

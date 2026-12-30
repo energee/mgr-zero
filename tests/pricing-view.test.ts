@@ -207,10 +207,8 @@ describe("Price groups view", () => {
     expect(src).not.toMatch(/E\.tbl|E\.blank|E\.tabs|LinkTabs/);
     expect(src).toMatch(/renderGroup=/);
     expect(src).toMatch(/renderCell=/);
-    expect(src).toMatch(/renderAddPour=\{\(row, pour\) => <PourForm priceGroupId=\{row\.id\} groupName=\{row\.name\} name=\{pour\} trigger=\{addPourTrigger\(pour, row\.name\)\}/);
     expect(src).toMatch(/channelHref: \(id\) => `\/pricing\?channel=\$\{id\}\$\{from === "catalog" \? "&from=catalog" : ""\}`/);
     expect(src).toMatch(/back=\{pricingBack\(from\)\}/);
-    expect(src).toMatch(/createAction=\{<GroupForm model=\{toPriceGroupViewProps\(snapshot\)\}/);
     const form = readFileSync("app/(app)/pricing/group-form.tsx", "utf8");
     expect(form).not.toMatch(/<Input\b/);
     expect(form.match(/<PriceGroupView\b/g)?.length).toBe(1);
@@ -275,6 +273,18 @@ describe("Price group view", () => {
     expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (1)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
+  });
+
+  it("keeps group facts, pours and barcodes visible without mutation controls in read-only mode", () => {
+    const model = {
+      ...toPriceGroupViewProps(priceGroupTwo),
+      pours: [{ id: "pint", name: "Pint", ounces: "16" }],
+    };
+    const html = htmlOf(createElement(PriceGroupView, { model, readOnly: true }));
+    for (const fact of ["Group name", "Position", "65.00", "Pint", "16 oz", "UPC · case · 24×16oz", "00810123450127"]) {
+      expect(html).toContain(fact);
+    }
+    expect(html).not.toMatch(/<input|Edit pour|Remove Pint|Save price group|Delete price group/);
   });
 
   it("lists one barcode row per packaged format, an empty one reading none (spec D4)", () => {

@@ -105,6 +105,24 @@ it("maps explicit fields and rejects blank, fractional cents and nondecimal numb
   expect(validateImportRow("channel_prices", { saleChannelId: "Missing channel", priceGroupId: ids.skuId, formatId: ids.skuId, unitPriceCents: "1" }, { channels: [] })).toContain('Sale channel "Missing channel" was not found');
 });
 
+describe("product ABV (#2633)", () => {
+  const product = (abv: string) => ({ product: "Pils", formatId: crypto.randomUUID(), abv });
+  const range = ["ABV must be a percent from 0 to 99.99"];
+  it("accepts a blank cell and the percents the brand form accepts", () => {
+    for (const abv of ["", "0", "5.2", "5.555", "99.99"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual([]);
+  });
+  it("gives a cell the brand form refuses one ABV message", () => {
+    for (const abv of ["-1", "100", "99.991"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual(range);
+    for (const abv of ["strong", "5.2%", "1e1"]) expect(validateImportRow("products_skus", product(abv)), abv).toEqual(["ABV (%) must be a decimal"]);
+  });
+  it("leaves only the bad rows out of a mixed file, until they are fixed", () => {
+    const rows = ["-1", "5.2", "100"].map(product);
+    expect(readyImportRowNumbers(validateImportRows("products_skus", rows))).toEqual([2]);
+    rows[0].abv = "1";
+    expect(readyImportRowNumbers(validateImportRows("products_skus", rows))).toEqual([1, 2]);
+  });
+});
+
 describe("named import references (#819)", () => {
   const channel = "2dcfae24-3898-4a49-9a7a-6b699302adcc";
   const location = "405a16c9-8b19-4f21-9d5c-c48dccddcfa5";
