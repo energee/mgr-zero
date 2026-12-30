@@ -63,6 +63,27 @@ async function packageBeer(source: Awaited<ReturnType<typeof brew>>, packagedBbl
   return { runId: run.id, formatId };
 }
 
+async function sixtels(initialBbl: number) {
+  const source = await brew(initialBbl);
+  const catalog = await seedCatalog(breweryId, {
+    product: `Sixtels ${crypto.randomUUID()}`, sku: "Sixtel", packageType: "keg", bblPerUnit: 0.16666667,
+  });
+  await admin.from("batches").update({ intended_brand_id: catalog.brandId }).eq("id", source.batchId).throwOnError();
+  async function close(qty: number, bblDrawn: number, actor = ctx) {
+    const run = await runCommand("schedule_packaging_run", {
+      brandId: catalog.brandId, plannedOn: "2026-09-02", occupancyId: source.occupancyId,
+      outputs: [{ skuId: catalog.skuId, qtyPlanned: qty }],
+    }, actor) as { id: string };
+    await runCommand("update_packaging_run", { runId: run.id, startedAt: "2026-09-02T12:00:00Z" }, actor);
+    await closeWithConfirmedMaterials({
+      runId: run.id, bblDrawn, outputs: [{ skuId: catalog.skuId, qtyActual: qty }],
+      lotCode: `SIXTEL-${crypto.randomUUID()}`, packagedOn: "2026-09-02", locationId: location.id, binId: location.binId,
+    }, actor);
+    return run;
+  }
+  return { ...source, ...catalog, close };
+}
+
 const preview = (batchId: string, actor = ctx) => runCommand("get_batch_completion_preview", { batchId }, actor) as Promise<Completion>;
 // Acknowledges whatever volume the preview names, as the form does; a preview that
 // refuses (open run, negative residual) leaves no acknowledgement and completion repeats the refusal.
@@ -371,9 +392,106 @@ describe("batch completion reconciliation", () => {
     expect((await runCommand("get_brew_day", { batchId: clean.batchId }, ctx) as { writeOffBbl: number | null }).writeOffBbl).toBeNull();
   });
 
+  it.each([
+    [3.5, "admin"], [5, "warehouse"], [10, "brewer"], [10.5, "admin"], [15, "warehouse"], [20, "brewer"],
+  ] as const)("closes %s bbl of whole-tank sixtels as %s without a write-off (#2674)", async (volume, role) => {
+    const source = await sixtels(volume);
+    const actor = await makeStaffCtx(breweryId, role);
+    await source.close(volume * 6, volume, actor);
+    const reviewed = await preview(source.batchId);
+    expect(n(reviewed.baselineBbl)).toBe(volume);
+    expect(n(reviewed.packagedBbl)).toBe(Number((volume * 6 * 0.16666667).toFixed(8)));
+    expect(n(reviewed.residualBbl)).toBe(0);
+    const saved = await complete(source.batchId);
+    expect(saved.adjustmentId).toBeNull();
+    expect(saved.closedAt).not.toBeNull();
+    expect(sql(`select m.qty = ${volume * 6}, m.bbl = ${volume * 6} * 0.16666667,
+      m.bbl / m.qty = 0.16666667 from inventory_movements m
+      where m.sku_id='${source.skuId}' and m.type='production_in'`, true)).toEqual(["t|t|t"]);
+    expect(sql(`select count(*) from volume_adjustments where occupancy_id='${source.occupancyId}'`, true)).toEqual(["0"]);
+  });
+
+  it("closes two runs of 30 sixtels from one 10 bbl batch without a write-off (#2674)", async () => {
+    const source = await sixtels(10);
+    await source.close(30, 5);
+    await source.close(30, 5);
+    const saved = await complete(source.batchId);
+    expect(n(saved.packagedBbl)).toBe(10.0000002);
+    expect(n(saved.residualBbl)).toBe(0);
+    expect(saved.adjustmentId).toBeNull();
+    expect(sql(`select qty = 30, bbl = 5.00000010 from inventory_movements
+      where sku_id='${source.skuId}' and type='production_in'`, true)).toEqual(["t|t", "t|t"]);
+  });
+
+  it("corrects a closed run up to a whole tank of sixtels and still refuses an extra keg (#2674)", async () => {
+    const source = await sixtels(10);
+    const run = await source.close(59, 10);
+    const input = {
+      runId: run.id, previousCorrectionId: null, reason: "Final sixtel count", bblDrawn: 10,
+      outputs: [{ skuId: source.skuId, qtyActual: 60 }], locationId: location.id, binId: location.binId,
+    };
+    const corrected = await runCommand("correct_packaging_run_outputs", input, ctx) as { correction: { id: string } };
+    expect(n((await preview(source.batchId)).packagedBbl)).toBe(10.0000002);
+    await expect(runCommand("correct_packaging_run_outputs", {
+      ...input, previousCorrectionId: corrected.correction.id, outputs: [{ skuId: source.skuId, qtyActual: 61 }],
+    }, ctx)).rejects.toThrow();
+    expect(n((await preview(source.batchId)).residualBbl)).toBe(0);
+    expect((await complete(source.batchId)).adjustmentId).toBeNull();
+  });
+
+  it.each([0, 0.00009999, 0.0001, 0.00010001, 0.0004])(
+    "allows only format-rounding shortfalls up to 0.0001 bbl on close: %s (#2674)", async excess => {
+      const source = await brew(10);
+      const catalog = await seedCatalog(breweryId, {
+        product: `Rounding boundary ${crypto.randomUUID()}`, bblPerUnit: 10 + excess,
+      });
+      await admin.from("batches").update({ intended_brand_id: catalog.brandId }).eq("id", source.batchId).throwOnError();
+      const run = await runCommand("schedule_packaging_run", {
+        brandId: catalog.brandId, plannedOn: "2026-09-02", occupancyId: source.occupancyId,
+        outputs: [{ skuId: catalog.skuId, qtyPlanned: 1 }],
+      }, ctx) as { id: string };
+      await runCommand("update_packaging_run", { runId: run.id, startedAt: "2026-09-02T12:00:00Z" }, ctx);
+      const close = closeWithConfirmedMaterials({
+        runId: run.id, bblDrawn: 10, outputs: [{ skuId: catalog.skuId, qtyActual: 1 }],
+        lotCode: `BOUNDARY-${crypto.randomUUID()}`, packagedOn: "2026-09-02", locationId: location.id, binId: location.binId,
+      }, ctx);
+      if (excess > 0.0001) {
+        await expect(close).rejects.toThrow(/packaged .* bbl across this batch's runs.*batch had/i);
+      } else {
+        await close;
+        const result = await complete(source.batchId);
+        expect(n(result.packagedBbl)).toBe(10 + excess);
+        expect(n(result.residualBbl)).toBe(0);
+        expect(result.adjustmentId).toBeNull();
+      }
+    },
+  );
+
+  it.each([0.0001, 0.00010001])("uses the same rounding boundary in completion preview: %s (#2674)", async excess => {
+    const source = await brew(10);
+    await packageBeer(source, 5, 5);
+    insertFixture("volume_adjustments", {
+      brewery_id: breweryId, occupancy_id: source.occupancyId, bbl: -5 - excess, reason: "measurement", created_by: ctx.userId,
+    });
+    if (excess > 0.0001) {
+      await expect(preview(source.batchId)).rejects.toThrow(/negative.*residual/);
+      await expect(complete(source.batchId)).rejects.toThrow(/negative.*residual/);
+    } else {
+      expect(n((await preview(source.batchId)).residualBbl)).toBe(0);
+      expect((await complete(source.batchId)).adjustmentId).toBeNull();
+    }
+  });
+
+  it("preserves a positive full-precision residual below the rounding allowance (#2674)", async () => {
+    const source = await brew(10);
+    await packageBeer(source, 9.9999, 10);
+    expect(n((await preview(source.batchId)).residualBbl)).toBe(0.0001);
+    expect((await complete(source.batchId)).adjustmentId).toBeNull();
+  });
+
   it("refuses the run close that tips the batch's packaged total past its baseline (#499)", async () => {
     const source = await brew(10);
-    // Both closes fit draw/tank tolerance; the batch guard still rejects any negative residual.
+    // Both closes fit draw/tank tolerance; the batch guard still rejects this overage beyond format rounding.
     await packageBeer(source, 5, 5);
     await expect(packageBeer(source, 5.0004, 5)).rejects.toThrow(/packaged .* bbl across this batch's runs.*batch had/i);
     // The refused close rolled back: its run is still open and booked no finished goods.

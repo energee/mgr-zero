@@ -134,6 +134,7 @@ describe("Order view loop", () => {
     expect(html("no_recipient")).not.toContain(warning);
     expect(html("provider_uncertain", "confirmed", "pending")).not.toContain(warning);
     expect(html("recipient_changed", "confirmed", "suppressed")).not.toContain(warning);
+    expect(html("order_cancelled", "cancelled", "suppressed")).toContain("Suppressed: order was cancelled first");
   });
 
   it("distinguishes no recorded confirmation from unauthorized diagnostics and internal transfers", () => {

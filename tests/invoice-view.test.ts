@@ -389,6 +389,27 @@ describe("Invoice payments recorded in MGR (#1045)", () => {
 });
 
 describe("Invoice view: the Payments section (#1045)", () => {
+  it("places a single payment action before long lines, with no empty payment history", () => {
+    const unpaid = toInvoiceViewProps({ ...invoiceLocalPartlyPaid, payments: [], localPaidCents: 0 });
+    const html = htmlOf(createElement(InvoiceView, { model: unpaid }));
+    expect(html.match(/>Record payment</g)).toHaveLength(1);
+    expect(html.indexOf("Record payment")).toBeGreaterThan(html.indexOf("Outstanding balance"));
+    expect(html.indexOf("Record payment")).toBeLessThan(html.indexOf("Line items"));
+    expect(html).not.toContain('id="invoice-payments"');
+  });
+
+  it("links both ways across multiple memo numbers and omits Due on a credit", () => {
+    const original = invoiceFailedAls.invoice;
+    const first = creditMemoAls.invoice;
+    const second = { ...first, id: "another-credit", invoice_no: 1041 };
+    const sale = toInvoiceViewProps({ ...invoiceFailedAls, relatedDocuments: [first, second] });
+    const html = htmlOf(createElement(InvoiceView, { model: sale }));
+    for (const memo of [first, second]) expect(html).toContain(`href="/invoices/${memo.id}"`);
+    expect(html).toContain("CM-1041");
+    const credit = toInvoiceViewProps({ ...creditMemoAls, relatedDocuments: [original] });
+    expect(credit.facts).toContainEqual({ label: "Credits invoice", value: "INV-1039", href: `/invoices/${original.id}` });
+    expect(credit.facts.map(f => f.label)).not.toContain("Due");
+  });
   const model = toInvoiceViewProps(invoiceLocalPartlyPaid);
   const voidButtons = (html: string) => html.match(/>Void</g) ?? [];
   it("lists each payment, and a voided one with its reason", () => {
@@ -515,6 +536,7 @@ describe("printed invoice (#2531)", () => {
     expect(html).toContain("data-print-document");
     for (const id of ["invoice-details", "price-summary", "invoice-lines"]) expect(section(id)).not.toContain("print:hidden");
     for (const id of ["invoice-payments", "invoice-accounting", "invoice-questions", "invoice-correction"]) expect(section(id)).toContain("print:hidden");
+    expect(html).toMatch(/<div class="[^"]*print:hidden"><button[^>]*>Record payment<\/button>/);
   });
 
   it("prints the lines as the table, whose rows stay whole, not as the phone list", () => {

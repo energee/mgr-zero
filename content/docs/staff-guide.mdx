@@ -69,9 +69,9 @@ An Admin sees **Set up** followed by the brewery's name instead of Today until t
 
 1. **Add locations**: use the inline location form. **Done** once a location exists.
 2. [**Import CSV**](#import): bring in customers, catalog records and opening balances. This row never says **Done**.
-3. **Add a brand**: select **Add** to open [Catalog](#catalog). **Done** once a brand exists.
+3. **Add a brand**: select **Add** to open **New brand**. **Done** once a brand exists.
 4. **Invite the team**: use the inline invitation form. It stays available while all invitations are pending. The step shows **Done** and the form disappears when someone with a new account first signs in or someone with an existing account accepts.
-5. **Opening inventory**: set up the stock's location and SKU, then select **Record opening count** to open [Inventory](#inventory). **Done** once any inventory movement exists; it does not certify that every opening balance was counted.
+5. **Opening inventory**: set up the stock's location and SKU, then select **Record opening balance** to open **Record movement** with **Opening balance** chosen. Closing the form returns to setup. **Done** once any inventory movement exists; it does not certify that every opening balance was counted.
 
 Importing, inviting the team and recording opening stock do not delay Today. Finish them later from Settings and Inventory.
 
@@ -197,15 +197,19 @@ The original header, observations, and ledger rows remain unchanged. MGR appends
 
 ## Tap intervals [#tap-intervals]
 
-**Tap board** uses the same vessel-style tiles for own and guest kegs, with **Swap** and **Kick** on each. Each tile shows its nominal size, opening day and date, actor, and opening fill. Guest tiles also say **no guest yield**. After a tap, kick, or swap saves, the sheet closes immediately and the board says **Updating the board…** until its refreshed tiles arrive. **Tap keg** opens its entry sheet over the board. Closing fill is **Empty**, **About 25% left**, or **About 50% left**; opening fill remains a separate coarse observation. A tile says **opened full** for a full keg, and a history row prints the closing fill chip it was closed with. **Swap keg** keeps the outgoing captured SKU available for **Same own SKU**, even if it is no longer in the active SKU chooser. What each action does to stock is under [What tapping a keg moves](#tap-stock) and [What a kick takes out of stock](#kick-stock).
+**Tap board** uses the same vessel-style tiles for own and guest kegs, with **Swap** and **Kick** on each. Each tile shows its nominal size, opening day and date, actor, and opening fill. Guest tiles also say **no guest yield**. After a tap, kick, or swap saves, the sheet closes immediately and the board says **Updating the board…** until its refreshed tiles arrive. **Tap keg** opens its entry sheet over the board. Closing fill is **Empty**, **About 25% left**, **About 50% left**, **About 75% left**, or **Full**; opening fill remains a separate coarse observation. A tile says **opened full** for a full keg, and a history row prints the closing fill chip it was closed with. **Swap keg** keeps the outgoing beer available in **Beer**, even if it is no longer active. What each action does to stock is under [What tapping a keg moves](#tap-stock) and [What a kick takes out of stock](#kick-stock).
 
 Tap and cellar tiles wrap long names and staff email addresses within the card, keeping the full text readable on a narrow screen.
 
-Admin, Warehouse, and Taproom open **Tap board** from Beer or Taproom Today. Choose an owned taproom location. **Tap keg** opens a keg with its packaged keg SKU, or with an explicit guest label and positive nominal size in bbl. Own keg size comes from its format and is frozen by the server for that interval. **Tap keg** and **Swap keg** stay unavailable until the sheet is complete. A line next to the button names what is still needed, such as a packaged keg SKU or a guest keg label. A guest or tap-number field you leave invalid is marked with the same need. **Kick keg** is ready as soon as you open it, because its reason starts at **Kicked empty**. A new tap starts with no keg SKU chosen, so **Tap keg** waits until you pick one. The picker lists active keg SKUs whose keg format has a volume. When there are none, the picker says so and explains how to choose **Guest keg** under **Identity**. A member who may create SKUs (Admin or Sales) gets an **Add a keg SKU** link to Catalog. Anyone else is told that an admin or sales member adds keg SKUs. Selecting **Guest keg** removes the packaged SKU requirement. The button then names only the missing guest label or positive nominal bbl, and becomes available once both are entered. A guest always shows as not in inventory; an own keg also receives that flag when its location has no spare keg of that beer. [What tapping a keg moves](#tap-stock) says what happens to stock.
+Admin, Warehouse, and Taproom open **Tap board** from Beer or Taproom Today. Choose an owned taproom location. Under **Going on**, choose **Ours** or **Guest** in **Whose keg**. For **Ours**, choose **Beer**; its keg size comes from its format and is frozen for that interval. For **Guest**, enter **Guest beer** and choose **Keg size** from the standard barrel and litre sizes, including **⅙ bbl** for a sixtel. **Other** reveals **Size (bbl)** for a positive custom size.
+
+**Tap keg** and **Swap keg** stay unavailable until the sheet is complete. **Still needed** names missing fields, such as a beer, a guest beer, or a keg size above zero. A guest or tap-number field you leave invalid is marked with the same need. **Kick keg** starts ready because its reason is **Kicked empty**. A new tap waits for you to choose a beer. Each **Beer** option shows recorded stock at this taproom as **5 here** or **0 here**. It includes every bin and lot at this location, even when a taproom bin is named. It includes kegs already on tap or picked for an order or transfer; it is recorded stock, not a count of spare kegs. Stock and beer choices refresh with the board every 30 seconds and when you return to the page. Beers with none are listed last but remain selectable because recorded stock may be behind.
+
+The **Beer** picker lists active keg beers with a size, plus the outgoing beer for a swap even if inactive. If none are available, choose **Guest** under **Whose keg**. Members who may create packaged beers (Admin or Sales) get an **Add a keg beer** link to Catalog. Everyone else is told who can add them. Choosing **Guest** removes the **Beer** requirement. A guest always shows as not in inventory; an own keg also receives that flag when its location has no spare keg of that beer. [What tapping a keg moves](#tap-stock) says what happens to stock.
 
 Closed tap entries cannot be edited or deleted. **Recent history** lists only closed kegs; kegs still on tap appear only on the board above. Each entry keeps who opened and closed the keg and when, and those intervals support historical variance calculations. **Kick** closes an open keg; it does not erase its history. The kick sheet is headed **Kick tap 4** for a numbered keg and **Kick keg** for one with no number. A history row names the tap number when there is one, then the beer, the reason and the remaining fill. A keg kicked empty reads **Kicked empty** alone, without a second **Empty**.
 
-Both **Kick** and **Swap** offer three **Reason** choices: **Kicked empty**, **Flavor change**, and **Quality hold**. The picker starts on **Kicked empty**. Choose why the outgoing keg is closing; the saved reason appears in **Recent history**. **Kicked empty** sets **Remaining** to **Empty**. For the other two reasons, choose how much is left; the button stays unavailable until you do.
+Both **Kick** and **Swap** offer four **Reason** choices: **Kicked empty**, **Flavor change**, **Quality hold**, and **Tapped by mistake**. The picker starts on **Kicked empty**. Choose why the outgoing keg is closing; the saved reason appears in **Recent history**. **Kicked empty** sets **Remaining** to **Empty**. Changing to any other reason clears **Remaining**. Choose how much is left before saving; changing back to **Kicked empty** sets **Empty** again. Previously closed entries keep their original reason and fill.
 
 ### What tapping a keg moves [#tap-stock]
 
@@ -221,7 +225,7 @@ With a [taproom bin](#taproom-bin), MGR looks there first:
 
 A guest keg moves nothing. With **Every bin here**, a spare stays where it is. When a keg moves, the beer's history in **Inventory** shows a **Location transfer** noted **Tapped**.
 
-**Swapping for the same beer.** At **Empty**, MGR tries to [remove the outgoing keg](#kick-stock) before looking for its replacement. This applies even if you recorded the stock after tapping the keg. If the keg is partly full, MGR looks for the replacement while the old keg is still on tap.
+**Swapping for the same beer.** At **Empty**, MGR tries to [remove the outgoing keg](#kick-stock) before looking for its replacement. This applies even if you recorded the stock after tapping the keg. If the keg has any beer left, including **Full**, MGR looks for the replacement while the old keg is still on tap.
 
 **Available for wholesale.** Tapping does not change the total on hand. [Available](#inventory) and the portal's stock offer exclude your own kegs on tap, up to the stock of that SKU at that location. Even if the tile says **not in taproom stock**, your keg counts as soon as you record the stock there. It never reduces stock at another location. An open [stock release](#releases) keeps its own quantity, so lower it if you tap one of its kegs.
 
@@ -234,7 +238,7 @@ The sheet says what will happen to stock before you save.
 | You close | What happens to stock |
 | --- | --- |
 | Your own keg at **Empty**, by **Kick** or **Swap** | One keg leaves stock as a Taproom sale if a keg is free at this location |
-| Your own keg at **About 25% left** or **About 50% left** | Nothing. The keg can be tapped again |
+| Your own keg at **About 25% left**, **About 50% left**, **About 75% left**, or **Full** | Nothing. The keg can be tapped again |
 | A guest keg | Nothing. Guest kegs are not in stock |
 
 The keg comes from the location's [taproom bin](#taproom-bin) first, oldest lot first. If that bin has none, it comes from another bin at the same location. MGR never takes a keg that is picked for an open order or a stock transfer, or that another tap holds. Once the order is cancelled, or that beer is taken off it, the keg is free again, even before **Put back**.
@@ -243,11 +247,11 @@ If the location has no such keg to remove, the kick still saves and stock does n
 
 **If a keg was marked empty by mistake**, an Admin or Warehouse member opens the beer in **Inventory** and selects **Reverse movement** on the **Depletion** noted **Kicked**. Then tap the keg again.
 
-**If you tapped the wrong keg**, do not close it at **Empty**. Choose **Flavor change** and **About 50% left**, so nothing leaves stock. Then tap the right keg. If tapping moved the wrong beer to the taproom bin, Admin or Warehouse returns it with **Move stock**.
+**If you tapped the wrong keg**, choose **Tapped by mistake** in **Kick** or **Swap**, then record how much is left, usually **Full**. Do not mark it **Empty** unless it really is empty. A keg closed with beer remaining leaves stock unchanged. Tap the right keg, or choose it as the incoming beer in **Swap**. If tapping moved the wrong beer to the taproom bin, Admin or Warehouse returns it with **Move stock**. The mistaken tap stays in history; it is not edited or deleted.
 
-**If you pour out a keg that still has beer**, close it at **About 25% left** or **About 50% left**. Then Admin or Warehouse records a **Destruction** on **Record movement**.
+**If you pour out a keg that still has beer**, close it with the truthful remaining fill. Then Admin or Warehouse records a **Destruction** on **Record movement**.
 
-Opening fill is **25%**, **50%**, **60%**, or **Full**. The **Tap number** is optional and can repeat. Enter digits for a positive whole number. Leave it blank or enter only spaces to keep the keg unnumbered. Letters, signs, decimals, exponents, zero, and very large numbers are refused. Two kegs can share a number, and a keg with no number sorts last. Existing historical tap labels remain unchanged. Kick closes an interval with a reason and estimated remaining fill: empty, about 25%, or about 50%. Swap closes and replaces it in one action; if either change cannot be saved, neither is saved. Omit the incoming keg to reuse the outgoing own SKU; a guest replacement always requires an explicit name and size. An omitted replacement number leaves the new interval unnumbered.
+Opening fill is **25%**, **50%**, **60%**, or **Full**. The **Tap number** is optional and can repeat. Enter digits for a positive whole number. Leave it blank or enter only spaces to keep the keg unnumbered. Letters, signs, decimals, exponents, zero, and very large numbers are refused. Two kegs can share a number, and a keg with no number sorts last. Existing historical tap labels remain unchanged. Kick closes an interval with a reason and estimated remaining fill: empty, about 25%, about 50%, about 75%, or full. Swap closes and replaces it in one action; if either change cannot be saved, neither is saved. Leave **Beer** on the outgoing beer to replace it with the same beer; a guest replacement always requires an explicit name and size. An omitted replacement number leaves the new interval unnumbered.
 
 Retry an unchanged action with the same request ID to recover its original result, even after another action. A new action against an already closed interval is refused and reports the closer's saved name and account email (the email alone when no name is saved), plus the closing time. When recent history includes that closed keg, it also says that your change was not saved. Open taps includes every interval, with unnumbered entries last; recent history returns the latest 50 closed intervals with saved actor names and times. No POS yield or remaining-volume bar is supplied.
 
@@ -280,7 +284,7 @@ A SKU switched off in Catalog is listed there like one without a par, even thoug
 
 Work's lists show the Work tabs for your role beneath the heading. On a wider screen, collapse the left rail to see them. On a phone, swipe the strip sideways when it does not all fit.
 
-**Filter the queue.** Select **Queue** to return to work in motion. **All tasks** shows your roles' usual work; multiple roles combine theirs.
+**Filter the queue.** Select **Queue** to return to work in motion. Use the **Show** pick to filter only the queue below it, without opening another page. **All tasks** shows your roles' usual work; multiple roles combine theirs.
 
 - **Sales:** order tasks.
 - **Brewer:** brews and packaging runs due today or overdue, overdue readings, and brews and tanks waiting to be reconciled.
@@ -328,7 +332,7 @@ Browser tabs name the page or record, such as **Orders · MGR**, **ORD-0003 · M
 
   Select an order number on **Orders**, or anywhere on an order's line on **Today** or **Work**, to open the whole order page in a sheet over the list, where its buttons and line changes work too. A row's own button, such as **Pick** or **Confirm**, goes straight to that step. Close the sheet with **Close**, Escape or your browser's Back button, and the list keeps its place and filters. The address names the open order, so refreshing the page or sharing the link opens the same order over the same list.
 
-  Above the rows are your quick actions: **New order** for Sales, **Record movement** and **Receive PO** for Warehouse, **New batch** for Brewer, and all four for Admin. **Receive PO** opens **Purchase orders**, and **New batch** opens **Batches**. **Record movement** opens the form on Finished goods; closing it, or recording the movement, returns you to Today. Sales can also open **Orders**, **Customers** and **Invoices**. A draft or invoice can exist without needing action today.
+  Above the rows are your quick actions: **New order** for Sales, **Record movement** and **Receive PO** for Warehouse, **New batch** for Brewer, and all four for Admin. **Receive PO** opens **Purchase orders** so you can choose the order that arrived. **New batch** opens its form on **Batches**; closing it leaves the Batches list. **Record movement** opens the form on Finished goods; closing it, or recording the movement, returns you to Today. Sales can also open **Orders**, **Customers** and **Invoices**. A draft or invoice can exist without needing action today.
 
   While QuickBooks is connected, Admin and Sales also see how many invoices and credit memos still have to go there, such as **3 invoices not sent to QuickBooks**. Select it to open [**Invoices**](#invoices) filtered to them. With none waiting there is no such row. When the connection needs authorizing again, Today says so instead: Admin sees **Reconnect QuickBooks**, which opens Accounting, and Sales sees **QuickBooks needs reconnecting**.
 
@@ -599,9 +603,9 @@ A source-document link does not guarantee that the document can be corrected. Fo
 
 ### Record a movement
 
-1. Select **Record movement** from Today or **Inventory**, or from a SKU's row or detail to start with that SKU chosen. Opened from Today, closing the form or saving the movement returns you to Today.
+1. Select **Record movement** from Today or **Inventory**, or from a SKU's row or detail to start with that SKU chosen. During setup, select **Record opening balance** instead. Opened from Today or setup, closing the form or saving the movement returns you there.
 2. Choose a **SKU**, **Location**, and **Bin**. A SKU that has stock moves Location and Bin to the bin holding the most of it. Until you choose a location, Bin says **Choose a location first**; picking one preselects its first bin alphabetically, so change it if the stock sits elsewhere. With no SKUs, Warehouse sees **No SKUs yet. An admin or sales member adds them in Catalog.** Admin gets **Add a SKU**, which opens Catalog.
-3. Choose a **Movement type** from the table below; none is preselected. The info icon beside **Movement type** explains each choice. If beer is missing, [count the bin](#bin-count) or enter the verified difference as an **Adjustment**. Use **Loss** for breakage or a spill. Until the form is complete, **Still needed:** beside **Record movement** names what is missing, such as **movement type** or **a quantity above zero (up to two decimals)**. The preview appears once nothing is missing. A form opened with **Open as form** in [Ask MGR](#ask-mgr) arrives with its proposed movement type chosen.
+3. Choose a **Movement type** from the table below. None is preselected when you open **Record movement** normally; setup's **Record opening balance** starts with **Opening balance** chosen. The info icon beside **Movement type** explains each choice. If beer is missing, [count the bin](#bin-count) or enter the verified difference as an **Adjustment**. Use **Loss** for breakage or a spill. Until the form is complete, **Still needed:** beside **Record movement** names what is missing, such as **movement type** or **a quantity above zero (up to two decimals)**. The preview appears once nothing is missing. A form opened with **Open as form** in [Ask MGR](#ask-mgr) arrives with its proposed movement type chosen.
 4. For **Depletion**, pick a **Channel** from your brewery's own [**Sale channels**](#channels). **Taproom** is preselected. The channel decides how the removal is taxed, and that treatment is frozen onto the entry: editing the channel later never rewrites what is already recorded. Shipments set their own channel, not this form.
 5. Enter a positive **Quantity** in SKU units, with at most two decimal places. The movement type decides whether stock is added or removed; for **Adjustment**, choose **Add stock** or **Remove stock**. A wrong quantity shows **Enter a quantity above zero, with at most two decimal places** once you leave the field.
    - Samples and festival removals require a **Destination state** from the list of US states, DC and inhabited territories. It starts on **Select destination state**, with no state guessed. A state proposed through Ask MGR arrives selected.
@@ -905,6 +909,7 @@ Confirming a wholesale order also sends a separate confirmation email, within se
 Admin and Sales can check **Confirmation email** under **Order details**; Warehouse does not see it. It counts the saved outcomes for all buyers: **Queued**, **Sending**, **Retry pending**, **Accepted by provider**, **Blocked**, or **Suppressed**. Refresh the order to read the latest.
 
 - **Accepted by provider** does not prove the email reached an inbox, and **No confirmation email recorded** is not proof that one was sent.
+- **Suppressed** means the buyer was removed, their email address changed, or the order was cancelled before MGR could send or retry the confirmation.
 - A blocked email says whether there was no linked portal buyer, the provider rejected it, or the retry window expired. While the order is confirmed or picked, a rejected or expired email also shows a warning at the top of the order. Read the reason, then tell the buyer yourself that the order is confirmed. If the provider rejected it, check the buyer's address under the customer's **Portal users**.
 - For **Retry pending** or **Blocked**, ask the person who manages your email setup to investigate; do not resend an uncertain email as a new message.
 
@@ -1057,7 +1062,15 @@ Select **Print** to print the sheet without the staff navigation. If nothing is 
 
 ## Invoices and credit memos [#invoices]
 
-Invoices show up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest invoices, while keeping the current filters. Select a page number to jump directly there, or **Previous** and **Next** to move one page, keeping the filters and chosen page size. An ellipsis marks skipped page numbers. **Show** picks **All invoices**, **Unpaid** or **Not sent to QuickBooks**; changing a filter returns to page **1**. Unpaid shows invoices with a positive balance in MGR or QuickBooks. It also keeps invoices whose QuickBooks balance is unknown until they are marked paid. It excludes written-off, voided and deleted invoices. With none left it says **No unpaid invoices**. **Not sent to QuickBooks** lists each invoice and credit memo that still has to go to QuickBooks. That includes one never pushed, one whose push failed, and one whose push result is unknown. It leaves out written-off invoices, invoices from before the books opened, and any invoice with a payment recorded in MGR, because MGR does not send those. It also leaves out a credit memo whose sale has such a payment or was written off, voided or deleted. A credit memo whose own push result is unknown stays listed even then, because that push can still be retried. An invoice deleted in QuickBooks was already sent, so it is not listed unless pushing it again failed or that push's result is unknown. After a switch to another QuickBooks company, invoices sent to the earlier company are listed again, because the new company does not have them. That includes invoices already paid there. Pushing one of those creates an open invoice in the new company, or links to the copy already there if you returned to an earlier company. With none left it says **No invoices left to send to QuickBooks**. **Open balance** on a customer's page opens the list filtered to that customer: a **Customer** line names them, **Show** keeps them, and **Clear** returns to every customer. The short QuickBooks connection status stays above the list. The QuickBooks row, with **Connect** for Admin when needed or **Sync QuickBooks** while connected, stays below the list and paging.
+Invoices show up to 50 records per page by default, newest first. **Rows per page** offers **10**, **25**, **50**, or **100**; changing it returns to page **1**, the newest invoices, while keeping the current filters. Select a page number to jump directly there, or **Previous** and **Next** to move one page, keeping the filters and chosen page size. An ellipsis marks skipped page numbers. **Show** picks **All invoices**, **Unpaid**, **Overdue** or **Not sent to QuickBooks**; changing a filter returns to page **1**.
+
+**Unpaid** shows invoices with a positive balance in MGR or QuickBooks. It also keeps invoices whose QuickBooks balance is unknown until they are marked paid. It excludes written-off, voided and deleted invoices. With none left it says **No unpaid invoices**.
+
+**Overdue** shows only unpaid invoices with a known positive balance due before today in the brewery’s time zone. Each page starts with the earliest due day on that page unless your browser remembers another invoice sort. Admin and Sales see the amount owed and invoice count across every page for either filter, limited to the chosen customer if any. An unknown balance makes the **Unpaid** total unknown but does not appear in **Overdue**.
+
+**Not sent to QuickBooks** lists each invoice and credit memo that still has to go to QuickBooks. That includes one never pushed, one whose push failed, and one whose push result is unknown. It leaves out written-off invoices, invoices from before the books opened, and any invoice with a payment recorded in MGR, because MGR does not send those. It also leaves out a credit memo whose sale has such a payment or was written off, voided or deleted. A credit memo whose own push result is unknown stays listed even then, because that push can still be retried. An invoice deleted in QuickBooks was already sent, so it is not listed unless pushing it again failed or that push's result is unknown. After a switch to another QuickBooks company, invoices sent to the earlier company are listed again, because the new company does not have them. That includes invoices already paid there. Pushing one of those creates an open invoice in the new company, or links to the copy already there if you returned to an earlier company. With none left it says **No invoices left to send to QuickBooks**.
+
+**Open balance** on a customer's page opens the list filtered to that customer: a **Customer** line names them, **Show** keeps them, and **Clear** returns to every customer. The short QuickBooks connection status stays above the list. The QuickBooks row, with **Connect** for Admin when needed or **Sync QuickBooks** while connected, stays below the list and paging.
 
 An empty list says **No invoices yet**. An invoice appears when you ship an order, or when its stop is delivered if you shipped it **On delivery**. It does not need a QuickBooks push. MGR cannot tell whether QuickBooks emailed an invoice.
 
@@ -1075,7 +1088,7 @@ When QuickBooks has the invoice, record its payment in QuickBooks. MGR takes a p
 
 A one-way keg line instead adds a **One-way keg fee** line for the kegs shipped, or for the kegs the customer kept when the invoice is written at delivery. Returning the beer never credits the fee, so the Beer return page does not list it. Crediting beer refused at the stop does, for the refused kegs: the credit memo adds that fee line, and the return form's preview total includes it.
 
-**Open in QuickBooks** opens the invoice in QuickBooks, where you may need to sign in. Admin and Sales see it on the invoice and its list row when the pushed invoice matches the connected company and connection. When it is unavailable, the invoice says why: it is unpushed or deleted, the company is disconnected, its identity is missing, or the connection does not match. Reconnecting cannot reuse a previous connection's link. Credit memos have no link; find them in QuickBooks. This is not the buyer's payment link.
+**Open in QuickBooks** opens the invoice in QuickBooks, where you may need to sign in. Admin and Sales see it on the invoice and its list row when the pushed invoice matches the connected company and connection. When it is unavailable, the invoice says why: it is unpushed or deleted, the company is disconnected, its identity is missing, or the connection does not match. Reconnecting cannot reuse a previous connection's link. Credit memos have no link. Look in QuickBooks only for a credit memo MGR has sent there. This is not the buyer's payment link.
 
 **Credit memos.** A credit memo's total is negative and includes tax refunded by QuickBooks. It is not an amount to collect. A known QuickBooks zero reads **$0.00**; a credit not yet synced uses its original line amounts. Its page keeps those lines unchanged and shows **Tax refunded (QuickBooks)** separately. **Other QuickBooks changes** is any remaining difference to the current total, not an estimate of tax. A credit memo deleted or voided in QuickBooks can no longer be applied, and its page says so.
 
@@ -1101,7 +1114,6 @@ The **Payment** and **Accounting** columns use these labels. For Admin and Sales
 | **Voided in QuickBooks**, **Deleted in QuickBooks**, **Written off in MGR** | Accounting | QuickBooks voided or deleted the invoice, or MGR wrote it off. |
 | **Before the books opened** | Accounting | A historical invoice that was never sent to QuickBooks. |
 | **Not pushed to QuickBooks** | Accounting | The invoice is waiting for its first push. |
-| **Not synced to QuickBooks** | Accounting | The invoice is waiting for its first push, and QuickBooks is not connected. The invoice page says **QuickBooks connection required**. |
 | **push result unknown** | Accounting | The last push may or may not have reached QuickBooks. Reconnect first if QuickBooks is disconnected, then retry as described below. |
 | **nothing was sent to QuickBooks** | Accounting | You came back to an earlier QuickBooks company and pushed again, and MGR has sent nothing yet. Either QuickBooks did not answer, or the copy already there did not match. Every role sees this. Retry first. If the retry reports a conflict, an Admin can start over, as described below. If the QuickBooks company or connection changed again after the push started, **Retry exact push** and **Start over** are both refused. |
 
@@ -1143,7 +1155,8 @@ Switching QuickBooks companies clears the previous balance and cash breakdown. I
 
 **On the invoice page**, the number, its state in words and the customer come first. Then:
 
-- **Issued**, **Due** (**Not set** without a due date) and **Order**; select the order number to open it. A credit memo has no Order. **Paid** shows a date only from payments recorded in MGR or a historical import, never from the day QuickBooks was synced.
+- **Issued**, **Due** (**Not set** without a due date) and **Order**; select the order number to open it. **Paid** shows a date only from payments recorded in MGR or a historical import, never from the day QuickBooks was synced.
+- On an invoice, **Credits** links to each credit memo. A credit memo has no **Due** or **Order**. **Credits invoice** links back to the original invoice. If MGR sent the credit memo to QuickBooks, search for it there by number. MGR cannot link directly to a credit memo in QuickBooks.
 - **Price summary** adds the stored line amounts by kind: **Items**, **Keg deposits** (refunds included), **One-way keg fees**, and **Adjustments** for anything else. **Total** is the QuickBooks total once QuickBooks has one, even zero, and otherwise the sum of the lines.
   - If accounting edited the invoice in QuickBooks, the summary shows **Current invoice total** and **Frozen MGR line subtotal**. The original lines do not change; review the difference in QuickBooks.
   - If QuickBooks only added tax, a **Tax (QuickBooks)** row accounts for it.
@@ -1151,7 +1164,7 @@ Switching QuickBooks companies clears the previous balance and cash breakdown. I
   - An invoice still owed shows **Outstanding balance** and any **Cash received in QuickBooks**. If QuickBooks never received it, **Credited in MGR** shows live linked credit memos and **Paid in MGR** shows the unvoided payments; the balance is the total minus both.
   - A balance QuickBooks has not supplied reads **Unknown**, never $0.00. A paid invoice shows its balance only when it is known: from QuickBooks, or $0.00 with a **Paid in MGR** row. Credit memos and voided, deleted, or written-off invoices show no balance due.
 - **Line items** lists each line's name, quantity, unit price, and stored amount, which is not recalculated from quantity and price. A beer line is named by its brand and format, as on the order (for example *Copper Kite · Case*); a stored description that reads differently shows under it.
-- **Payments** lists each payment recorded in MGR, newest received first, with its amount, received day, method and reference. A voided payment shows **Voided** and its reason. Admin and Sales see **Record payment** only on an invoice that [can take one](#record-payment).
+- Admin and Sales see **Record payment** below **Outstanding balance** only on an invoice that [can take one](#record-payment). Once a payment is recorded, **Payments** lists each payment, newest received first, with its amount, received day, method and reference. A voided payment shows **Voided** and its reason.
 - **QuickBooks and accounting** states the accounting status, then **Open in QuickBooks**, any mapping that needs action, and the permitted push, retry, re-push, or write-off. While the invoice has an unvoided payment recorded in MGR, it reads **Payments recorded in MGR · not sent to QuickBooks**, with no push action and no mapping rows.
 - **Buyer questions**, unanswered first.
 - **Return**, last, under **Correct a shipment**.
@@ -1233,7 +1246,7 @@ A rejected push can leave no blank mappings but still need a correction. The pag
 
 Admin and Sales can record a payment received outside QuickBooks, such as cash or a check, on an invoice QuickBooks never received. That includes an invoice never pushed, one QuickBooks rejected, and every invoice at a brewery that never connected QuickBooks. MGR's payments then own that invoice's balance, paid state and overdue mark.
 
-1. On the invoice, select **Record payment** under **Payments**.
+1. On the invoice, select **Record payment** under **Outstanding balance**.
 2. Check **Amount ($)**, which starts at the balance due. Type over it for a partial payment. It must be more than $0.00 and no more than the balance, in dollars and cents; anything else is marked once you leave the field, such as *Enter an amount from $0.01 to $450.00, in dollars and cents.*
 3. Enter **Received on**. It cannot be after today in the brewery's time zone. A day before the invoice was issued is accepted, for a payment taken at order time.
 4. Choose **Method**: **Cash**, **Check**, **ACH**, or **Other**. It starts on the method of the customer's last unvoided payment recorded in MGR, on any of its invoices, and is empty when there is none.
@@ -1524,11 +1537,13 @@ If **Return route** is blocked, follow its reason: **Give every remaining stop a
 | --- | --- |
 | **Not filed · Ready to review** | Open it to review. |
 | **Not filed · No activity** | It ended with nothing for the report: no finished-goods movement, cellar removal, or invoice dated in it. It still opens, and you still record its filing. |
-| **In progress · File after the month ends** (or quarter, or year) | The current period. You can review it, but not record it as filed until its last day has passed. |
+| **In progress · File after the month ends** (or quarter, or year) | The current period has no warning dot. You can review it, but not record it as filed until its last day has passed. |
 | **Filed** | Shows its filing date and taxpaid barrels. |
 | **Needs amendment** | A basis correction changed it after filing. |
 
 If the brewery has a **Books opened on** date in [Brewery details](#brewery-details), MGR reports from the first full month, quarter or year that starts on or after that day. Activity dated earlier, such as a lot packaged the week before, falls in no period. Periods that start before the date are left out of the list. When that leaves a tab empty, it names the first period MGR will report, such as **First monthly period: November 2026**, and the period is listed once it starts. Opening an earlier period shows **Books opened** with the date (**Books open** while that day is still ahead) instead of a report, and Admin gets an **Open Settings** button. A period already filed still shows its snapshot. Without that date, MGR reports all history.
+
+Ended, unfiled periods have a yellow warning dot, even with no activity. **Needs amendment** also has a yellow dot. Filed periods have a green dot.
 
 A TTB filing always covers one whole calendar month, quarter, or year. Any other TTB range, such as February 1 through April 30 or a partial month, can be reviewed but not recorded as filed. Other jurisdictions and date ranges are available through the API.
 
@@ -1546,6 +1561,8 @@ Open a period from the Monthly, Quarterly or Annual list, then follow its three 
 
 A saved filing reserves every day in its period for that jurisdiction. If you open a month inside a filed quarter, or a quarter containing a filed month, **Review generated figures** shows live figures, not the saved snapshot. Once the period ends, **Save filed snapshot** stays off. If the figures balance, **Record the filing** shows the dates the existing snapshot covers. Otherwise, it explains the imbalance first. To see **Review original filed figures**, open the exact period you filed in **Compliance**.
 
+The info icons beside **Review cellar losses** and **Destination-state totals** open their explanations, including on filed snapshots. **Review generated figures** has a live-figures explanation only on unfiled periods. **Package-class balances** has an info icon when the figures balance, including on filed snapshots; otherwise, a visible blocking note takes its place. Filing cautions, warnings and loss reattribution notes stay visible.
+
 Destination-state totals show **Removed (bbl)**, **Returned (bbl)**, signed
 **Adjustments (bbl)**, and **Net (bbl)** alongside invoiced beer **Sales**,
 **Credits**, and **Net sales**. **Net (bbl)** is **Removed** less
@@ -1553,7 +1570,11 @@ Destination-state totals show **Removed (bbl)**, **Returned (bbl)**, signed
 **Credits**. Deposits are excluded from beer sales. Movement dates and invoice dates remain separate.
 On a phone each state is a card with its figures labeled, instead of a table that scrolls sideways.
 **Export state transactions** downloads the exact transactions, source IDs,
-bbl, and cents behind those totals. Returns retain the original shipment state,
+bbl, and cents behind those totals. After `event_date`, the CSV adds `document`
+(an INV-, CM- or ORD- number), `customer`, and signed `beer_sales_dollars`.
+Every existing column keeps its name and value. Document and customer are blank
+when no source document exists, or when a filed snapshot predates those labels.
+Returns retain the original shipment state,
 even when the shipment predates the books opening; only the return counts in the current period.
 Later address edits do not reassign sales. Transactions without a recorded destination (shipments, returns,
 adjustments, invoices, or credits) appear under **Unassigned** for review. MGR does not infer their state. Export
@@ -2178,7 +2199,7 @@ The valid preview says **This cannot be undone.** Check the tank, material, lot 
 3. Set **Emptied on** to the day the tanks were emptied. It starts at today and offers no later day.
 4. Check the tanks, turn on the write-off switch if it appears (see below), and select **Complete batch**.
 
-You cannot enter an amount or cause. MGR recalculates as it saves. It refuses while any packaging run for that batch is open, or when packaged and attributed volume exceed the baseline. Otherwise it closes the batch and every open occupancy that still belongs to it. A residual at or above the greater of 0.05 bbl or 0.5% of baseline becomes one automatic generic loss for later compliance review; a smaller residual closes without an adjustment. A batch whose whole volume was transferred into another batch's tank with no loss has a zero baseline and closes the same way. Packaged volume is frozen when each run closes, so later format edits and the run's barrels-drawn figure do not change it.
+You cannot enter an amount or cause. MGR recalculates as it saves. It refuses while any packaging run for that batch is open, or when packaged and attributed volume exceed the baseline by more than 0.0001 bbl; smaller differences count as package-size rounding, without a gain or loss. Otherwise it closes the batch and every open occupancy that still belongs to it. A residual at or above the greater of 0.05 bbl or 0.5% of baseline becomes one automatic generic loss for later compliance review; a smaller residual closes without an adjustment. A batch whose whole volume was transferred into another batch's tank with no loss has a zero baseline and closes the same way. Packaged volume is frozen when each run closes, so later format edits and the run's barrels-drawn figure do not change it.
 
 **An earlier Emptied on.** The batch and its open tanks end on that day, after anything else recorded that day, so the next brew in the same tank can be dated that day too. The loss is reported on that day as well. The figures on the sheet are what the ledger holds now, and MGR checks them again when you save. MGR refuses a day in the future, a day before the tanks held the beer, a day on or before the last day of a filed report's period, and a day before a later reading, transfer, adjustment, addition, brew turn or packaged lot. If it refuses the day, select **Review completion again** and pick another. An assistant's proposal, the [HTTP API](/docs/api) and [Compliance](#compliance) call the same date **Completed on**.
 

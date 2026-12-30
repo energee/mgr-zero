@@ -154,8 +154,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   }, [opening, router]);
   const ready = !recovery.error;
   const inFlight = useRef(false);
-  // Edit delivery leaves Review because the PO, ship-to and date are frozen in the quote.
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  // Only delivery edits opened by Review return to a fresh quote when the sheet closes.
+  const [detailsFrom, setDetailsFrom] = useState<"shop" | "review" | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
   useEffect(() => {
     // Follows what other tabs do to the kept cart: the new cart, the rest of a split draft, or its unanswered order until
@@ -392,7 +392,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     : reviews?.[0].model.placeVerb ?? "";
   const placingLabel = splitTotals ? "Placing orders…" : "Placing order…";
   return <>
-    <ShopView model={shopModel} section={section} sharedCart={!attempt && !shared?.draft} details={{ open: detailsOpen, onOpenChange: setDetailsOpen }}
+    <ShopView model={shopModel} section={section} sharedCart={!attempt && !shared?.draft} details={{
+      open: detailsFrom !== null,
+      onOpenChange: open => {
+        setDetailsFrom(open ? "shop" : null);
+        if (!open && detailsFrom === "review") void openReview();
+      },
+    }}
       brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),
@@ -425,13 +431,17 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         </div> : null}
         {dropped.releasesClosed.length ? E.info(`The release you chose has closed for ${dropped.releasesClosed.join(", ")}. Check where each now orders from and the requested date.`, "alert") : null}
         {!lines && E.info(`Enter whole quantities from 0 to ${MAX_LINE_QTY}. For a larger order, contact the brewery.`, "alert")}
-        {dateError && E.info(`${dateError} Change it under delivery details.`, "alert")}
+        {dateError && <div ref={detailsFrom === null ? intoView : undefined} className="scroll-mb-24">
+          {E.info(`${dateError} Change it under delivery details.`, "alert")}
+        </div>}
         {/* An empty cart is where every buyer starts, so it is a hint; a cart with lines and no ship-to is an alert. */}
         {missingInput && (lines?.length ? E.info(missingInput, "alert") : E.polite(missingInput))}
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
         {feedback}
       </>} />
-    <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
+    {/* Unmount Review when handing off to Delivery. A fast requote can otherwise reopen the
+        phone sheet during its exit animation, with the new backdrop above the old sheet. */}
+    {detailsFrom !== "review" && <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
       footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
         disabled={disabled || quantityEdit !== null} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
@@ -439,13 +449,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {reviews.length > 1 ? E.group(title) : null}
         <ReviewOrderView model={model} locked={locked} quantityEdit={quantityEdit} onEditQuantity={setQuantityEdit}
           onQuantity={(id, value) => { setQty(prev => ({ ...prev, [id]: value })); backToEdit(); }}
-          onChangeDetails={() => { backToEdit(); setDetailsOpen(true); }} messages={index === reviews.length - 1 ? feedback : undefined} />
+          onChangeDetails={() => { backToEdit(); setDetailsFrom("review"); }} messages={index === reviews.length - 1 ? feedback : undefined} />
       </Fragment>)}
       {splitTotals ? <section aria-label="Combined order totals" className="flex flex-col border-t py-3">
         {E.group(`Total for ${splitTotals.count} orders`)}
         {E.fld("Before tax", splitTotals.beforeTax)}
         {splitTotals.estimated ? E.fld("Estimated total", splitTotals.estimated) : E.info("Tax is pending. Your invoices will show the final tax and total.")}
       </section> : null}
-    </CommandForm>
+    </CommandForm>}
   </>;
 }

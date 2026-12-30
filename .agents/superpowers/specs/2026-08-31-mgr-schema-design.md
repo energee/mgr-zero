@@ -258,7 +258,9 @@ A Taproom removal freezes its tax treatment from the channel whose immutable
 appends one nonphysical loss row only when the residual reaches `greatest(0.05, baseline * 0.005)`.
 A deferred constraint proves that row belongs to exactly one completed batch. It refuses an
 unbrewed or completed batch, a missing stay, a negative baseline, an open packaging run, a
-negative residual, and unconfirmed beer still in a tank (`brewing-domain.md`, "Loss accounting").
+negative residual beyond the 0.0001 bbl format-rounding allowance, and unconfirmed beer still
+in a tank (`brewing-domain.md`, "Loss accounting"). A smaller negative residual becomes zero;
+the underlying baseline, packaged and attributed volumes stay exact.
 Rows with `affects_occupancy = false` do not change tank volume.
 
 `volume_adjustment_reclassifications` is the append-only allocation ledger. Each allocation owns
@@ -474,7 +476,7 @@ interval names no lot or bin.
 
 **Fill levels are estimates for a report, never ledger quantities.** `bbl` feeds excise math, and an
 eyeball figure has no place in a federal filing. Opening fill is .25, .5, .6 or 1. Closing fill is 0,
-.25 or .5.
+.25, .5, .75 or 1.
 
 Two open kegs of one SKU split sales, and the number is labelled as split.
 
