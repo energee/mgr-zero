@@ -115,6 +115,10 @@ async function namesForCard(ctx: Ctx, kind: string, ids: string[], input: unknow
   }
 }
 
+/** Inputs that say what the agent last read, so the save is refused if the record has changed since. They change
+ * nothing, so they get no row on the card. */
+const OUTDATED_CHECKS = new Set(["expected", "expectedLines", "expectedVersion"]);
+
 /** The optional fields each edit clears when its input leaves them out, because its handler or
  * SQL replaces the column. A field a command keeps when left out is not listed. Remove an entry when its
  * command learns to keep it. A command's own basis rules (a keg has no case count) are not modelled:
@@ -322,8 +326,7 @@ function prepareProposal(commandName: string, input: unknown, record: Row | null
   if (!definition) throw new Error(`proposal labels: unknown command ${commandName}`);
   // A union lists a field once per alternative shape, so keep one entry per place in the input.
   // `id` stays null for a null id: that means "no record", not an unrecognised one.
-  // expectedLines is adjust_order_lines' own check that no line changed since the agent read them, keyed by line id.
-  const leaves = leafFields(definition.input).filter(leaf => leaf.name !== "expectedLines");
+  const leaves = leafFields(definition.input).filter(leaf => !OUTDATED_CHECKS.has(leaf.path[0]));
   const found = new Map(leaves.flatMap(field =>
     valuesAt(input, field.path).map(({ at, value }) => [at, {
       at, value, field, id: isIdField(field.name) && typeof value === "string" ? value : null,
