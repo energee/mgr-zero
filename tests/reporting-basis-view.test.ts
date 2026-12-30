@@ -43,7 +43,7 @@ describe("reporting basis correction presentation", () => {
   });
 
   it("locks the ordinary field after filing and draws the correction form", () => {
-    const initial = { name: "Demo Brewing", timezone: DEMO_TIME_ZONE, ttb: "", phone: "", booksOpenedOn: "2026-01-01" };
+    const initial = { name: "Demo Brewing", timezone: DEMO_TIME_ZONE, ttb: "", phone: "", invoiceAddress: "", booksOpenedOn: "2026-01-01" };
     const correction = renderToStaticMarkup(createElement(ReportingBasisView, { basis: "2026-01-01", history: [basisCorrectionDemo], timeZone: DEMO_TIME_ZONE }));
     expect(correction).toContain("Correct reporting basis");
     expect(correction).toContain("Current books opened on");

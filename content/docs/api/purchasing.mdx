@@ -55,7 +55,8 @@ is reconciled. It sets no `needed_by`, so a material required only by pending
 turns returns `null` there and in `buy_by`.
 
 `list_vendors_and_contracts` states contract quantities in each contract's `purchase_uom`, and names the
-material even when it is inactive. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
+material even when it is inactive. Each contract also returns the material's `pack_name`; use that word
+to label a purchase unit of `each`, without converting the contract quantities. With `vendorId`, it adds `lead_time_evidence`: the marked-sent and receipt
 dates of the ten most recent completed orders and up to ten partial orders. Only completed orders count
 toward observed lead times. Dates before the marked-sent date stay visible.
 
@@ -66,9 +67,11 @@ asset account serves all materials, and connecting a different company clears bo
 vendor-name matching or per-material account.
 
 `post_receipt_bill` takes a saved `receiptId` and creates one Bill for that receipt and its corrections,
-never a QuickBooks purchase order. Each positive receipt line is the frozen movement's base quantity times
-`unit_cost_cents`, rounded to cents. A missing vendor mapping, account mapping or recorded cost blocks the
-first attempt before QuickBooks is contacted.
+never a QuickBooks purchase order. Each positive receipt line uses its frozen `purchase_unit_cost_cents`
+times the counted purchase quantity, rounded once to cents. A historical receipt without that captured
+purchase price keeps its frozen movement valuation. Existing pending or posted Bill attempts keep their
+original amounts. A missing vendor mapping, account mapping or recorded cost blocks the first attempt
+before QuickBooks is contacted.
 
 The first call saves the exact payload and company. Success returns
 `{ receiptId, status: "pushed", remoteId }`. What to do otherwise:

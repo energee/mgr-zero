@@ -97,7 +97,7 @@ describe("orderFormReadiness", () => {
   });
 
   it("an empty catalog yields a hint naming what to create first", () => {
-    const empty = { kind: "wholesale" as const, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }] };
+    const empty = { kind: "wholesale" as const, canCreateCustomer: true, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }] };
     expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 0, skus: 0 } }).hint)
       .toBe("Before creating an order, add a customer, a location, and a SKU.");
     expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 1, skus: 1 } }).hint)
@@ -110,8 +110,22 @@ describe("orderFormReadiness", () => {
     expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 1, skus: 1 } })).toMatchObject({ submittable: false, reason: null });
   });
 
-  it("the hint's Go to sentence links only the pages where Sales can add what is missing (#1127)", () => {
-    const empty = { kind: "wholesale" as const, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }] };
+  it("asks Sales to contact an Admin or Pricing manager without a dead-end Customers link", () => {
+    const empty = { kind: "wholesale" as const, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }], canCreateCustomer: false };
+    expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 1, skus: 1 } })).toMatchObject({
+      submittable: false, reason: null,
+      hint: "Before creating an order, you need a customer. Ask an Admin or Pricing manager to add the customer.",
+      goTo: [],
+    });
+    expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 0, skus: 0 } })).toMatchObject({
+      hint: "Before creating an order, you need a customer, a location, and a SKU. Ask an Admin or Pricing manager to add the customer.",
+      goTo: ["Go to ", { label: "Catalog", href: "/catalog" }, "."],
+    });
+    expect(orderFormReadiness({ ...empty, kind: "taproom_transfer", catalog: { customers: 0, locations: 1, skus: 1 } }).hint).toBeNull();
+  });
+
+  it("the hint's Go to sentence links only the pages where the member can add what is missing (#1127)", () => {
+    const empty = { kind: "wholesale" as const, canCreateCustomer: true, customerId: "", shipToId: "", fromLocationId: "", toLocationId: "", lines: [{ skuId: "", qty: "" }] };
     const customers = { label: "Customers", href: "/customers" };
     const catalog = { label: "Catalog", href: "/catalog" };
     expect(orderFormReadiness({ ...empty, catalog: { customers: 0, locations: 0, skus: 0 } }).goTo).toEqual(["Go to ", customers, " or ", catalog, "."]);
@@ -145,6 +159,9 @@ describe("SKU picker", () => {
   });
   it("keeps a SKU read without brand and format under its own name", () => {
     expect(toSkuOptions([{ id: "s", name: "½ bbl", brands: null, formats: null }])).toEqual([{ id: "s", label: "½ bbl" }]);
+  });
+  it("keeps the unit price of a SKU read for a sale channel (#2875)", () => {
+    expect(toSkuOptions([{ id: "s", name: "Case", brands: null, formats: null, unit_price_cents: 4800 }])).toEqual([{ id: "s", label: "Case", unitPriceCents: 4800 }]);
   });
   it("sorts the options by the name they show, not the stored SKU name", () => {
     const options = toSkuOptions([

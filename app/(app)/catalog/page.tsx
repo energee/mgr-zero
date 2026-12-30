@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { CatalogView } from "@/components/mgr/views/catalog";
 import { toCatalogScopes, toCatalogViewProps, type CatalogBrandRow } from "@/lib/mgr/catalog-view";
 import { toFormatsViewProps } from "@/lib/mgr/formats-view";
+import type { BrandSellsSnapshot } from "@/lib/mgr/brand-sells-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -55,16 +56,17 @@ export default async function CatalogPage({ searchParams }: { searchParams?: Pro
   // Only a role that may open Brand gets its sheet; anyone else would be sent to No access.
   const sheet = canOpenBrand ? sheetId(given[BRAND_SHEET_PARAM]) : undefined;
   const uncategorized = params.uncategorized === "1";
-  const [brands, formats, groups, categories] = await Promise.all([
+  const [brands, formats, groups, categories, prices] = await Promise.all([
     runCommand("list_brands", { ...params, uncategorized }, ctx) as Promise<Brand[]>, runCommand("list_formats", { basis: "packaged" }, ctx) as Promise<Format[]>, runCommand("list_price_groups", {}, ctx) as Promise<PriceGroup[]>,
     runCommand("list_catalog_categories", {}, ctx) as Promise<{ name: string }[]>,
+    canRun(ctx, "list_channel_prices") ? runCommand("list_channel_prices", {}, ctx) as Promise<BrandSellsSnapshot["prices"]> : undefined,
   ]);
   // Each option links to this page with that one setting changed; the other params stay.
   const scopes = toCatalogScopes({ ...params, uncategorized, categories: categories.map(c => c.name), href: patch => hrefWith("/catalog", patch) });
   // The search form resubmits only q, so it carries every other non-default param along.
   const keep = Object.fromEntries(queryWith({ q: "" }));
   const controls = <ListControls resultCount={brands.length} search={{ label: "Search brands or aliases", value: params.q, keep, path: "/catalog" }} scopes={scopes} />;
-  const model = toCatalogViewProps({ brands, priceGroups: groups, backHref: "/more", filtered: Boolean(params.q || params.category || uncategorized) });
+  const model = toCatalogViewProps({ brands, prices, priceGroups: groups, backHref: "/more", filtered: Boolean(params.q || params.category || uncategorized) });
   return (
     <CatalogView
       model={model}

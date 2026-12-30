@@ -33,17 +33,18 @@ function useNumberNotation(input: RefObject<HTMLInputElement | null>, value: str
  *  The −/+ buttons say which field they step ("Decrease Line 1 quantity"), named from the input's own name. They are
  *  not Tab stops: the arrow keys step the input as the buttons do, by one, or by the field's own `step` with `fineStep`.
  *  A compact input has no buttons to match, so its arrow keys keep the field's own `step`. */
-export function StepQuantity({ label, value, defaultValue, onChange, compact, fineStep, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
+export function StepQuantity({ label, value, defaultValue, onChange, compact, fineStep, startingValue, ...attributes }: Omit<FieldControls, "hideLabel" | "error"> & { label: string; value?: string; defaultValue?: string }) {
   const input = useRef<HTMLInputElement>(null);
   // The input's accessible name: an explicit aria-label replaces the label on the input below.
   const name = attributes["aria-label"] ?? label;
   const notation = useNumberNotation(input, onChange ? value : undefined, value ?? defaultValue);
   const notationError = attributes["aria-invalid"] ? undefined : notation.error;
+  const current = !value?.trim() && startingValue !== undefined ? startingValue : Number(value);
   const step = (direction: -1 | 1) => {
     const field = input.current;
     if (!field || field.matches(":disabled") || field.readOnly || notation.error) return;
     const change = direction * (fineStep ? Number(attributes.step) : 1);
-    const next = stepQuantity(field.value, change, attributes.min === undefined ? undefined : Number(attributes.min), attributes.max === undefined ? undefined : Number(attributes.max));
+    const next = stepQuantity(field.value, change, attributes.min === undefined ? undefined : Number(attributes.min), attributes.max === undefined ? undefined : Number(attributes.max), startingValue);
     if (onChange) onChange(next);
     else field.value = next;
   };
@@ -62,9 +63,9 @@ export function StepQuantity({ label, value, defaultValue, onChange, compact, fi
     onKeyDown={compact ? undefined : stepOnArrow}
     className={cn("field-sizing-content [appearance:textfield] text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none", compact ? "w-full min-w-16 tabular-nums" : "w-auto min-w-14")} />;
   return <div className="flex flex-col gap-2">{compact ? control : <ButtonGroup className="rounded-lg bg-muted [&>*]:h-7 [&>*]:border-0 [&>button]:w-9 [&>input]:bg-foreground/10! [&>input]:tabular-nums [&>button:disabled]:text-muted-foreground [&>button:disabled]:opacity-100">
-    <Button type="button" variant="ghost" size="icon" tabIndex={-1} aria-label={`Decrease ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.min !== undefined && Number(value) <= Number(attributes.min))} onClick={() => step(-1)}>−</Button>
+    <Button type="button" variant="ghost" size="icon" tabIndex={-1} aria-label={`Decrease ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && current != null && attributes.min !== undefined && current <= Number(attributes.min))} onClick={() => step(-1)}>−</Button>
     {control}
-    <Button type="button" variant="ghost" size="icon" tabIndex={-1} aria-label={`Increase ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && attributes.max !== undefined && Number(value) >= Number(attributes.max))} onClick={() => step(1)}>+</Button>
+    <Button type="button" variant="ghost" size="icon" tabIndex={-1} aria-label={`Increase ${name}`} disabled={Boolean(notation.error) || attributes.disabled || attributes.readOnly || Boolean(onChange && current != null && attributes.max !== undefined && current >= Number(attributes.max))} onClick={() => step(1)}>+</Button>
   </ButtonGroup>}{notationError && <FieldError id={notation.errorId}>{notationError}</FieldError>}</div>;
 }
 

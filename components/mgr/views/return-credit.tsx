@@ -5,6 +5,7 @@ import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
 import { OrderQuantity } from "./new-order";
 import { returnQuantityError, type ReturnCreditViewModel } from "@/lib/mgr/return-credit-view";
 import { useTouchedLines } from "@/lib/mgr/touched-lines";
+import { plural } from "@/lib/mgr/plural";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 
@@ -42,7 +43,8 @@ export function ReturnCreditView({ model, warning, sources, footer, tape, reason
   const touched = useTouchedLines(!onQuantity);
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
-    {model.lines.every(line => line.maxReturning === 0) && E.info("No quantities remaining to return or refund")}
+    {model.refusedHref && E.row("Refused beer to return and credit", plural(model.qtyRefused, "unit"), E.act("Return and credit", "attention", model.refusedHref), "w")}
+    {model.qtyRefused === 0 && model.lines.every(line => line.maxReturning === 0) && E.info("No quantities remaining to return or refund")}
     {model.lines.map((line, index) => {
       const value = quantities?.[line.key] ?? String(line.qty);
       const shown = touched.shown(index) || Number(value) > line.maxReturning;

@@ -12,6 +12,7 @@ import { InviteForm } from "../../settings/team/invite-form";
 import { InvitationActions, InvitedBuyerActions } from "../../settings/team/invitation-actions";
 import type { TaxTreatment } from "../customer-form";
 import type { CustomerType } from "@/lib/mgr/enums";
+import { CUSTOMER_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import { ShipToForm, type ShipToEditData } from "../ship-to-form";
 import { DeleteCommandButton } from "../../delete-command-button";
 import { DeleteCustomerControl } from "@/components/mgr/views/delete-customer";
@@ -23,7 +24,7 @@ import { invoicesHref, unpaidBalance, type InvoiceListRecord } from "@/lib/mgr/i
 import type { HistoryPage, HistoryRow } from "@/lib/mgr/history-page";
 import type { Ctx } from "@/lib/commands/registry";
 
-type Customer = { id: string; name: string; alias: string | null; type: CustomerType; country: string; state: string | null; sale_channel_id: string; license_no: string | null; payment_terms: string; tax_treatment: TaxTreatment | null; sale_channels: { name: string } };
+type Customer = { id: string; name: string; alias: string | null; type: CustomerType; country: string; state: string | null; sale_channel_id: string; license_no: string | null; payment_terms: string; tax_treatment: TaxTreatment | null; release_delay_days: number; release_share_pct: number | null; sale_channels: { name: string } };
 type ShipTo = ShipToEditData;
 type SaleChannel = { id: string; name: string };
 
@@ -52,7 +53,7 @@ export async function CustomerDetail({ id }: { id: string }) {
     canWrite ? runCommand("list_customer_invitations", { customerId: id }, ctx) : [],
     canWrite ? unpaidInvoices(id, ctx) : null,
   ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], InvoiceListRecord[] | null];
-  return <CustomerDetailForm key={JSON.stringify(customer)} customerId={customer.id} canWrite={canWrite} canPrice={canPrice}
+  return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite} canPrice={canPrice}
     model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid ? unpaidBalance(unpaid) : undefined, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
     deleteAction={isAdmin && inUse === false ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
@@ -60,14 +61,14 @@ export async function CustomerDetail({ id }: { id: string }) {
       shipTos: shipTos.map(s => ({
         key: s.id,
         title: `${s.label}${s.is_default ? " · default" : ""}`,
-        detail: shipToAddress(s),
-        action: canWrite ? <ShipToForm key={JSON.stringify(s)} customerId={customer.id} customerCountry={customer.country} shipTo={s} shipTos={shipTos} /> : null,
+        detail: [shipToAddress(s), s.country === "US" && !s.address1 ? "Street address not recorded" : ""].filter(Boolean).join(" · "),
+        action: canWrite ? <ShipToForm key={JSON.stringify(s)} customerId={customer.id} customerCountry={customer.country} customerState={customer.state} shipTo={s} shipTos={shipTos} /> : null,
         // delete_ship_to refuses the default (make another the default first, #1487), so it offers no Delete.
-        remove: canWrite && !s.is_default ? <DeleteCommandButton control={DeleteShipToControl} command="delete_ship_to" input={{ shipToId: s.id }} name={s.label} redirect={`/customers/${customer.id}`} /> : null,
+        remove: canWrite && !s.is_default ? <DeleteCommandButton control={DeleteShipToControl} command="delete_ship_to" input={{ shipToId: s.id }} name={s.label} /> : null,
       })),
-      addShipTo: canWrite ? <ShipToForm customerId={customer.id} customerCountry={customer.country} shipTos={shipTos} /> : null,
+      addShipTo: canWrite ? <ShipToForm customerId={customer.id} customerCountry={customer.country} customerState={customer.state} shipTos={shipTos} /> : null,
       portalUsers: canWrite ? <InviteForm customerId={customer.id} /> : null,
-      revokePortalUser: Object.fromEntries(portalUsers.map(u => [u.userId, <DeleteCommandButton key={u.userId} control={RevokePortalUserControl} command="revoke_customer_user" input={{ customerId: customer.id, userId: u.userId }} name={u.email} redirect={`/customers/${customer.id}`} />])),
+      revokePortalUser: Object.fromEntries(portalUsers.map(u => [u.userId, <DeleteCommandButton key={u.userId} control={RevokePortalUserControl} command="revoke_customer_user" input={{ customerId: customer.id, userId: u.userId }} name={u.email} />])),
       // Resend is Admin only (resend_customer_invite, resend_account_invitation); Sales can cancel.
       invitationActions: Object.fromEntries(invitations.map(i => [invitationKey(i), i.userId
         ? <InvitedBuyerActions key={i.userId} customerId={customer.id} userId={i.userId} email={i.email} canResend={isAdmin} />

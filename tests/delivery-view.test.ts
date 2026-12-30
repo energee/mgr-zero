@@ -6,9 +6,9 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 // The stop page runs for real; only its reads are answered here.
-const { stop } = vi.hoisted(() => ({ stop: vi.fn() }));
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", userId: "driver", roles: ["warehouse"] }) }));
+const { stop, viewer } = vi.hoisted(() => ({ stop: vi.fn(), viewer: { roles: ["warehouse"] } }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "America/New_York" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", userId: "driver", roles: viewer.roles }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: stop }));
 import DeliveryStopPage from "../app/(app)/work/deliveries/[id]/page";
 import { ConfirmDeliveryView, DeliveryReadoutView } from "../components/mgr/views/confirm-delivery";
@@ -19,7 +19,7 @@ import { RoutesView } from "../components/mgr/views/routes";
 import {
   confirmDeliveryStop1, driverRouteA, returnRouteA, routeAPlan, routesDriver,
 } from "./fixtures/delivery";
-import { routePlanEdited, toggleRouteStop, type RoutePlan } from "../lib/mgr/route-view";
+import { moveRouteStop, routePlanEdited, toggleRouteStop, type RoutePlan } from "../lib/mgr/route-view";
 import { workHrefsFor } from "../components/mgr/work-tabs";
 import { routeNext, toRoutesViewProps } from "../lib/mgr/routes-view";
 import { driverLabel, driverOptions } from "../app/(app)/routes/labels";
@@ -84,7 +84,6 @@ describe("Routes", () => {
   it("capitalizes the stop and document states (#1486)", () => {
     // A picked transfer has not shipped, so a waiting document never says it has. An On delivery order adds that it is not invoiced.
     expect(src("app/(app)/routes/page.tsx")).toContain('"No route yet"');
-    expect(src("app/(app)/routes/route-form.tsx")).toContain('"On this route" : "No route yet"');
     expect(htmlOf(createElement(DriverRouteView, { model: returnRouteA }))).toMatch(/>Done</);
   });
 
@@ -157,11 +156,25 @@ describe("Routes", () => {
 });
 
 describe("Route", () => {
-  it("keeps stop selection immutable and numbers new stops after the highest selected one", () => {
-    const selected = { a: 2, b: 5 };
-    expect(toggleRouteStop(selected, "c", true)).toEqual({ a: 2, b: 5, c: 6 });
-    expect(toggleRouteStop(selected, "a", false)).toEqual({ b: 5 });
-    expect(selected).toEqual({ a: 2, b: 5 });
+  it("appends, moves and removes stops in driving order without leaving gaps or collisions", () => {
+    const selected = { b: 5, a: 2 };
+    const added = toggleRouteStop(selected, "c", true);
+    expect(added).toEqual({ a: 1, b: 2, c: 3 });
+    const moved = moveRouteStop(added, 2, -1);
+    expect(moved).toEqual({ a: 1, c: 2, b: 3 });
+    expect(toggleRouteStop(moved, "a", false)).toEqual({ c: 1, b: 2 });
+    expect(moveRouteStop(moved, 0, 1)).toEqual({ c: 1, a: 2, b: 3 });
+    expect(selected).toEqual({ b: 5, a: 2 });
+  });
+  it("lists the chosen stops first with named arrows and the load still visible", () => {
+    const model = { ...routeAPlan, selection: { s3: 1, s2: 2 } };
+    const html = htmlOf(createElement(RouteView, { model }));
+    expect(html.indexOf("TRF-0004")).toBeLessThan(html.indexOf("ORD-0233"));
+    expect(html.indexOf("ORD-0233")).toBeLessThan(html.indexOf("ORD-0231"));
+    expect(html).toContain('aria-label="Move TRF-0004 · Storage down"');
+    expect(html).toContain('aria-label="Move ORD-0233 · Al’s Bar · Dock up"');
+    expect(html).toContain("2 cases, 1 keg");
+    expect(html).not.toContain("Stop number for");
   });
   it("knows a plan that differs from the one last saved, whatever order its stops were ticked in", () => {
     const saved = { date: "2026-10-27", driverId: "u1", vehicle: "Van 1", name: "", selection: { a: 1, b: 2 } };
@@ -179,11 +192,17 @@ describe("Route", () => {
     expect(clean).not.toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
     expect(clean).not.toContain("before departing");
   });
+  it("opens a confirmation dialog for off-date departures only", () => {
+    const model = { ...routeAPlan, saved: true, savedDriverId: "u1" };
+    const trigger = /<button[^>]*aria-haspopup="dialog"[^>]*>Depart route<\/button>/;
+    expect(htmlOf(createElement(RouteView, { model: { ...model, confirmDepartureDate: "2026-10-28" } }))).toMatch(trigger);
+    expect(htmlOf(createElement(RouteView, { model }))).not.toMatch(trigger);
+  });
   it("locks delivered stops and departs only with the saved driver, not an unsaved selection", () => {
     const html = htmlOf(createElement(RouteView, { model: { ...routeAPlan, savedDriverId: null, stops: [{ key: "s1", title: "Delivered stop", detail: "delivered", locked: true }] }, error: "Plan changed" }));
     expect(html).toContain("Plan changed");
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled/);
-    expect(html).toMatch(/<input[^>]*type="number"[^>]*disabled/);
+    expect(html).not.toContain("Move Delivered stop");
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Depart route/);
     expect(html).toContain("Assign a driver and save before departing");
     const empty = htmlOf(createElement(RouteView, { model: { ...routeAPlan, saved: false, selection: {} } }));
@@ -245,23 +264,76 @@ describe("Route", () => {
         routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
         shipments: { invoice_timing: "now", orders: { order_no: 231, note, customers: { name: "Ridgeline" }, ship_tos: null } },
       },
-      lines: [], invoice: null, signers: [],
+      lines: [], invoice: null, signers: [], corrections: [],
     });
     const page = await DeliveryStopPage({ params: Promise.resolve({ id: `s-${note}` }) });
     expect(page.props.model.note).toBe(shown);
   });
 
-  it.each([["now", true], ["on_delivery", false]])("tells a finished stop invoiced %s whether the invoice already bills its refused beer (#2516)", async (invoice_timing, billed) => {
+  it.each([
+    ["customer", { invoice_timing: "now", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } }, null, "/kegs/customers/c1?from=/work/deliveries/s1"],
+    ["transfer", null, { id: "t1", transfer_no: 4, status: "in_transit", to_location: { name: "Storage" } }, undefined],
+  ])("#2529 a finished %s stop links to its customer's keg balance, if it has a customer", async (kind, shipments, stock_transfers, href) => {
     stop.mockResolvedValue({
       delivery: {
-        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "partial", stock_transfers: null,
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "delivered", shipments, stock_transfers,
         routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
-        shipments: { invoice_timing, orders: { order_no: 231, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
       },
-      lines: [], invoice: null, signers: [],
+      lines: [], corrections: [], invoice: null, signers: [],
     });
-    const page = await DeliveryStopPage({ params: Promise.resolve({ id: `finished-${invoice_timing}` }) });
-    expect(page.props.readout.billedAtShip).toBe(billed);
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `empties-${kind}` }) }));
+    expect(html.includes("Record empties")).toBe(Boolean(href));
+    if (href) expect(html).toContain(`href="${href}"`);
+  });
+
+  it.each([["before", 0], ["after", 2]])("#2529 a wholly refused stop still links to the keg balance %s an Admin corrects it", async (when, corrected) => {
+    stop.mockResolvedValueOnce({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: null, outcome: "refused", needs_credit: false, stock_transfers: null,
+        shipments: { invoice_timing: "on_delivery", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } },
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+      },
+      lines: [{ id: "stout", name: "Stout · Keg", qty: 2, refused: 2, corrected }], corrections: [], invoice: null, signers: [],
+    });
+    if (!corrected) stop.mockResolvedValueOnce([{ order_line_id: "stout", outstanding_qty: 2 }]);
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `empties-${when}-correction` }) }));
+    expect(html.includes("Check in refused beer")).toBe(corrected === 0);
+    expect(html).toContain('href="/kegs/customers/c1?from=/work/deliveries/s1"');
+  });
+
+  describe("a finished stop with beer marked refused", () => {
+    const finished = {
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "partial", stock_transfers: null, needs_credit: false,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+        shipments: { invoice_timing: "on_delivery", orders: { order_no: 231, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
+      },
+      lines: [{ id: "pils", name: "Pils · Case", qty: 5, refused: 2.3, corrected: 0.2 }, { id: "stout", name: "Stout · Keg", qty: 1, refused: 0, corrected: 0 }],
+      corrections: [{ id: "e1", created_at: "2026-09-10T19:05:00Z", reason: "Wrong line", lines: [{ order_line_id: "pils", qty: 0.2 }] }],
+      invoice: null, signers: [],
+    };
+    const outstanding = [{ order_line_id: "pils", outstanding_qty: 2.1 }];
+    let visit = 0;
+    const page = async (roles: string[], returns: unknown[] = outstanding) => {
+      viewer.roles = roles;
+      stop.mockImplementation(async (name: string) => name === "get_delivery_stop" ? finished : returns);
+      return (await DeliveryStopPage({ params: Promise.resolve({ id: `finished-${visit++}` }) })).props;
+    };
+
+    it("reads each line after its corrections and says what each correction changed", async () => {
+      const { model, readout } = await page(["warehouse"]);
+      expect(model.lines.map((line: { qty: string }) => line.qty)).toEqual(["2.9 accepted · 2.1 refused", "1 accepted · 0 refused"]);
+      expect(readout).toMatchObject({ outcome: "Partly delivered", corrections: [{ when: expect.stringContaining("3:05"), text: "0.2 × Pils · Case was delivered: Wrong line" }] });
+      expect(htmlOf(createElement(DeliveryReadoutView, { state: readout }))).toContain("0.2 × Pils · Case was delivered: Wrong line");
+    });
+
+    it("offers the correction to an Admin alone, and only while refused beer is outstanding", async () => {
+      expect((await page(["warehouse", "sales"])).correction).toBeFalsy();
+      expect((await page(["admin"], [])).correction).toBeFalsy();
+      expect((await page(["admin"])).correction.props).toMatchObject({
+        deliveryId: "s1", billingNote: "The customer is billed for this beer on the stop's invoice. This cannot be undone.", lines: [{ key: "pils", title: "Pils · Case", qty: "2.1" }],
+      });
+    });
   });
 
   it("wraps a long unbroken note, such as a pasted map link, inside its row", () => {
@@ -301,16 +373,49 @@ describe("Driver route", () => {
 
 describe("Confirm delivery", () => {
   it("omits a success badge for an invoice-less refusal, keeping invoice and transfer readouts", () => {
-    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, billedAtShip: false, invoice: null, refused: true, checkInHref: "/work/deliveries/refused/return" };
+    const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, checkInHref: "/work/deliveries/refused/return" };
     const refused = htmlOf(createElement(DeliveryReadoutView, { state }));
     expect(refused).toContain("Refused");
     expect(refused).toContain('href="/work/deliveries/refused/return"');
+    expect(refused).not.toContain("Received by");
+    expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, receivedBy: "Lee" } }))).toContain("Lee");
     expect(refused).not.toContain("Delivered");
     expect(refused).not.toContain("bg-dot-success");
     expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, invoice: "INV-0007" } }))).toContain("INV-0007");
     expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, transfer: true } }))).toContain("Transfer remains in transit until received or cancelled");
   });
 
+  it.each([
+    { timing: "on_delivery", count: 0, needsCredit: false },
+    { timing: "on_delivery", count: 1, needsCredit: false },
+    { timing: "now", count: 1, needsCredit: false },
+    { timing: "now", count: 1, needsCredit: true },
+  ])("keeps refusal facts but only links Warehouse to outstanding stock-only returns ($timing, $count, credit: $needsCredit)", async ({ timing, count, needsCredit }) => {
+    viewer.roles = ["warehouse"];
+    stop.mockResolvedValueOnce({ delivery: {
+      id: "completed", stop_no: 2, delivered_at: "2026-10-12T12:00:00Z", signed_by: "Kim", outcome: "partial",
+      refusal_reason: "damaged", refusal_note: "Broken case", stock_transfers: null, needs_credit: needsCredit,
+      routes: { id: "r1", name: "North", driver_user_id: "driver", departed_at: "2026-10-12T09:00:00Z" },
+      shipments: { invoice_timing: timing, orders: { customers: { name: "Jetty" }, ship_tos: null } },
+    }, lines: [{ id: "case", name: "Pale", qty: 0.3, refused: 0.1 }], invoice: null, signers: [], corrections: [] });
+    if (!needsCredit) stop.mockResolvedValueOnce(count ? [{ outstanding_qty: 0.1 }] : []);
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `completed-${count}` }) }));
+    for (const fact of ["Damaged in transit", "Broken case", "0.2 accepted · 0.1 refused"]) expect(html).toContain(fact);
+    expect(html.includes('href="/work/deliveries/completed/return"')).toBe(count > 0 && !needsCredit);
+  });
+
+  it("pairs each beer with its refusal count and preserves read-only and transfer lists", () => {
+    const live = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1 }));
+    expect(live.match(/>Hazy IPA · ½ bbl keg</g)).toHaveLength(1);
+    expect(live).toContain("Shipped 4");
+    expect(live).toContain('aria-label="Hazy IPA · ½ bbl keg · refused"');
+    const readOnly = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: { kind: "not_assigned" } }));
+    const transfer = htmlOf(createElement(ConfirmDeliveryView, { model: { ...confirmDeliveryStop1, transfer: true } }));
+    for (const html of [readOnly, transfer]) {
+      expect(html).toContain("Hazy IPA · ½ bbl keg");
+      expect(html).not.toContain("Hazy IPA · ½ bbl keg · refused");
+    }
+  });
   it("allows hundredth-case return allocations while keeping keg controls whole", () => {
     const model = {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
@@ -342,8 +447,8 @@ describe("Confirm delivery", () => {
   it("names the transfer's current terminal state rather than claiming it remains in transit", () => {
     for (const transferStatus of ["received", "cancelled"]) {
       const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
-        kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, billedAtShip: false, transferStatus,
-        transferHref: "/transfers/transfer", invoice: "", refused: true,
+        kind: "delivered", receivedBy: "", outcome: "Refused", transfer: true, transferStatus,
+        transferHref: "/transfers/transfer", invoice: "",
       } }));
       expect(html).toContain(`Transfer ${transferStatus}`);
       expect(html).not.toContain("remains in transit");
@@ -353,7 +458,7 @@ describe("Confirm delivery", () => {
 
   it("suppresses a refused-beer mutation link when the live caller cannot perform it", () => {
     const html = htmlOf(createElement(ConfirmDeliveryView, { model: confirmDeliveryStop1, readout: {
-      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, billedAtShip: true, invoice: "INV-0001", refused: true, checkInHref: null,
+      kind: "delivered", receivedBy: "", outcome: "Refused", transfer: false, invoice: "INV-0001",
     } }));
     expect(html).toContain("Refused");
     expect(html).not.toContain("Check in refused beer");

@@ -1,5 +1,5 @@
 // components/mgr/views/contracts.tsx — Contracts list shared by the Vendors page and one vendor's page, whose rows carry no verb (#1586).
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import type { ContractsViewModel } from "@/lib/mgr/contracts-view";
 
@@ -20,9 +20,9 @@ export function ContractsView({
       {model.empty
         ? E.blank(model.empty)
         : model.rows.map((row) => (
-          <Fragment key={row.key}>
+          <div key={row.key} className="[&_[data-slot=item-title]]:whitespace-normal [&_[data-slot=item-description]]:line-clamp-none">
             {E.row(row.title, row.detail, rowTrailing?.(row) ?? (row.verb ? E.act(row.verb) : null), row.warning ? "w" : "")}
-          </Fragment>
+          </div>
         ))}
     </>
   );
