@@ -7,6 +7,7 @@ import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { recordEmptiesHref } from "@/lib/mgr/record-empties-link";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
@@ -70,6 +71,7 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
               href: `/work/deliveries/${s.id}`,
               needsCredit: s.needs_credit,
               returnHref: s.outstanding_qty ? refusedReturnHref(ctx, s.id, s.needs_credit) : undefined,
+              emptiesHref: recordEmptiesHref(ctx, s.customer_id, `/routes/${route.id}`),
             };
           }
           return { ...stop, next: s === next, deliverHref: canDeliver ? `/work/deliveries/${s.id}` : undefined };

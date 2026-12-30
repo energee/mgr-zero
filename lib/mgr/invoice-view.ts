@@ -215,7 +215,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     const group = kindGroup(line.kind);
     byGroup.set(group, (byGroup.get(group) ?? 0) + line.amount_cents);
   }
-  const rows = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
+  const rows: PriceSummaryModel["rows"] = [...KIND_GROUPS.map(([label]) => label), "Adjustments"]
     .filter((label) => byGroup.has(label))
     .map((label) => ({ label, value: money(byGroup.get(label)!) }));
   if (invoice.kind === "credit_memo") {
@@ -226,7 +226,7 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
     return { rows, total: { label: "Credit memo total", value: money(totalCents) }, note };
   }
   const edited = Boolean(invoice.qbo_accountant_drift);
-  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents) });
+  if (edited) rows.push({ label: "Frozen MGR line subtotal", value: money(localCents), staffOnly: true });
   else if (invoice.qbo_tax_cents != null && invoice.qbo_tax_cents > 0) rows.push({ label: "Tax (QuickBooks)", value: money(invoice.qbo_tax_cents) });
   const cash = invoice.qbo_cash_collected_cents ?? 0;
   const showSettlement = state === "unpaid" || (state === "paid" && balance != null);
@@ -239,9 +239,10 @@ function invoiceSummary(snapshot: InvoiceSnapshot, { localCents, totalCents, cur
   return {
     rows,
     total: { label: edited ? "Current invoice total" : "Total", value: money(totalCents) },
-    note: edited ? "Edited in QuickBooks. The original lines do not change; review the difference in QuickBooks."
+    note: edited ? "Edited in QuickBooks. The original lines do not change."
       : state === "voided" ? "Voided in QuickBooks. Nothing is owed."
       : invoice.qbo_total_cents != null ? "From QuickBooks." : "Sum of the invoice lines.",
+    staffNote: edited ? "Review the difference in QuickBooks." : undefined,
     settlement,
   };
 }

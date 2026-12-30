@@ -58,7 +58,7 @@ it("returns a bookmarked Square locations page to setup until the seller reconne
 it("gates invoice navigation using deployment configuration, not Admin permission", async () => {
   const page = await InvoicesPage({ searchParams: Promise.resolve({}) });
   const html = renderToStaticMarkup(page);
-  expect(html).toContain("QuickBooks isn’t turned on in MGR yet.");
+  expect(html).toContain("QuickBooks isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(html).not.toMatch(/>Connect</);
   expect(html).not.toContain('href="/settings/accounting"');
   expect(html).not.toContain("reconnected");
@@ -73,7 +73,7 @@ it("gates Connect Square on Point of sale itself (#1509)", async () => {
   const renderPos = async () => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
     await PosPage({ searchParams: Promise.resolve({}) })));
   const html = await renderPos();
-  expect(html).toContain("Square isn’t turned on in MGR yet.");
+  expect(html).toContain("Square isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(html.match(/<button[^>]*>Connect Square<\/button>/)?.[0]).toContain(' disabled=""');
   state.configured = true;
   expect((await renderPos()).match(/<button[^>]*>Connect Square<\/button>/)?.[0]).not.toContain(' disabled=""');
@@ -84,7 +84,7 @@ it("passes deployment availability through Menu before offering Square setup (#1
   const renderMenu = async () => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "staff" },
     await MenuPage({ searchParams: Promise.resolve({}) })));
   const html = await renderMenu();
-  expect(html).toContain("Square isn’t turned on in MGR yet.");
+  expect(html).toContain("Square isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(html).not.toContain('href="/settings/pos"');
   expect(html).not.toContain("Set up Square");
   state.configured = true;
@@ -95,8 +95,8 @@ it("passes deployment availability through Menu before offering Square setup (#1
 it("uses the same unavailable reasons at both entry and final Connect controls", () => {
   const qbo = renderToStaticMarkup(createElement(QboConnectionView, { configured: false }));
   const square = renderToStaticMarkup(createElement(ConnectSquareView, { configured: false }));
-  expect(qbo).toContain("QuickBooks isn’t turned on in MGR yet.");
-  expect(square).toContain("Square isn’t turned on in MGR yet.");
+  expect(qbo).toContain("QuickBooks isn’t available for your brewery yet. Ask MGR support to turn it on.");
+  expect(square).toContain("Square isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(qbo).toContain("disabled");
   expect(square).toContain("disabled");
 });
@@ -121,7 +121,7 @@ it("does not describe a never-connected Square seller as a reconnect", () => {
 it("keeps Admin-only guidance distinct from an integration that is unavailable", () => {
   const connection = { connected: false, detail: "Not connected", canConnect: false, configured: false };
   const html = renderToStaticMarkup(createElement(InvoicesView, { rows: [], connection }));
-  expect(html).toContain("QuickBooks isn’t turned on in MGR yet.");
+  expect(html).toContain("QuickBooks isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(html).not.toContain("Admin must connect");
 });
 
@@ -130,5 +130,5 @@ it("does not replace a healthy connection with an unavailable Connect action", (
   const html = renderToStaticMarkup(createElement(PointOfSaleView, { model }));
   expect(html).toContain("Verified seller");
   expect(html).toContain("Disconnect");
-  expect(html).not.toContain("isn’t turned on");
+  expect(html).not.toContain("Ask MGR support to turn it on.");
 });

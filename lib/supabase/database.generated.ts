@@ -5549,7 +5549,7 @@ isOneToOne: false
 { Args: { "p_delivery": string,"p_note"?: string,"p_reason"?: string,"p_refused"?: Json,"p_request_id": string,"p_signed_by": string,"p_transfer_refused"?: boolean }; Returns: Json
                            },
 "confirm_order":
-{ Args: { "p_order": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_expected_lines"?: Json,"p_order": string,"p_request_id": string }; Returns: Json
                            },
 "confirm_portal_qbo_payment":
 { Args: { "p_actor": string,"p_brewery": string,"p_connection": string,"p_customer": string,"p_expected_version": number,"p_granted_scopes": (string)[],"p_invoice": string,"p_realm_id": string,"p_remote_invoice_id": string }; Returns: boolean
@@ -6417,7 +6417,7 @@ isOneToOne: false
 { Args: { "p_action": string,"p_brewery": string,"p_confirm_in_tank_bbl": number,"p_occupancy": string,"p_on": string,"p_reason": string,"p_request_id": string }; Returns: Json
                            },
 "resolve_short_pick":
-{ Args: { "p_line": string,"p_order": string,"p_qty_picked": number,"p_reason": string,"p_request_id": string,"p_resolution": string }; Returns: Json
+{ Args: { "p_line": string,"p_order": string,"p_qty_ordered"?: number,"p_qty_picked": number,"p_reason": string,"p_request_id": string,"p_resolution": string }; Returns: Json
                            },
 "retire_pos_location_mapping":
 { Args: { "p_brewery": string,"p_external_location": string,"p_request_id": string }; Returns: Json
@@ -6667,6 +6667,11 @@ isOneToOne: false
 "taproom_on_hand_rows":
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"location_id": string,"qty": number,"sku_id": string
+            }[]
+                           },
+"taproom_on_order":
+{ Args: { "p_brewery": string }; Returns: {
+              "location_id": string,"qty": number,"sku_id": string
             }[]
                            },
 "today_live_reasons":

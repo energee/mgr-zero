@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { E } from "@/components/mgr/e";
 import { DriverRouteView } from "@/components/mgr/views/driver-route";
 import { runCommand, type Ctx, type StaffRole } from "@/lib/commands/registry";
+import { recordEmptiesHref } from "@/lib/mgr/record-empties-link";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import "@/lib/commands/all";
 import { formatTime } from "@/lib/time-window";
@@ -32,12 +33,12 @@ const { outputText } = ts.transpileModule(declarations, {
 type Phase = "open stops" | "all stops done" | "returned";
 type Timing = "now" | "on_delivery";
 
-async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver", needsCredit = invoiceTiming === "now") {
+async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timing, outstanding = 2, driverId: string | null = "driver", needsCredit = invoiceTiming === "now", customerId: string | null = "customer") {
   const refused = returnRouteA.stops[1];
   const stop: Stop = {
     id: refused.key, route_id: ROUTE_ID, stop_no: 2, label: refused.title,
     delivered_at: "2026-09-10T13:15:00Z", outcome: "partial", outstanding_qty: outstanding,
-    invoice_timing: invoiceTiming, needs_credit: needsCredit, shipment_id: "shipment", stock_transfer_id: null,
+    invoice_timing: invoiceTiming, needs_credit: needsCredit, shipment_id: "shipment", stock_transfer_id: null, customer_id: customerId,
   };
   const route: Route = {
     id: ROUTE_ID, name: "Route A", delivery_date: "2026-09-10", driver_user_id: driverId, driver_email: driverId ? "sam@example.test" : null,
@@ -51,7 +52,7 @@ async function renderRoute(roles: StaffRole[], phase: Phase, invoiceTiming: Timi
   const ctx: Ctx = { db: null as unknown as Ctx["db"], userId: "driver", breweryId: "brewery", roles };
   const list: RouteList = { routes: [route], unassigned: [], drivers: [], today: "2026-09-10", anyReturned: phase === "returned" };
   const bindings = {
-    cache, isUuid, orNotFound, refusedReturnHref, formatTime, driverLabel, routeTitle, routeReturnPolicy, deliveryOutcomeLabel,
+    cache, isUuid, orNotFound, recordEmptiesHref, refusedReturnHref, formatTime, driverLabel, routeTitle, routeReturnPolicy, deliveryOutcomeLabel,
     E, DriverRouteView, driverBlock,
     getActiveBrewery: async () => ({ id: ctx.breweryId, timeZone: "UTC" }),
     buildContext: async () => ctx,
@@ -121,6 +122,25 @@ describe.each(["open stops", "all stops done", "returned"] as const)("route chec
     expect(html).not.toContain(">Check in<");
     expect(html).not.toContain("awaiting check-in");
     expect(html).toContain(">Done<");
+  });
+});
+
+describe.each(["open stops", "all stops done", "returned"] as const)("#2529 Record empties with %s", phase => {
+  const EMPTIES_HREF = `/kegs/customers/customer?from=/routes/${ROUTE_ID}`;
+
+  it.each([["warehouse", true], ["admin", true], ["sales", false]] as const)("a finished customer stop's link for %s: %s", async (role, allowed) => {
+    for (const outstanding of [0, 2]) {
+      const html = await renderRoute([role], phase, "on_delivery", outstanding);
+      // One finished stop, so an open stop never carries the link.
+      expect(html.match(/>Record empties</g) ?? []).toHaveLength(allowed ? 1 : 0);
+      expect(html.includes(`href="${EMPTIES_HREF}"`)).toBe(allowed);
+      // Every row has this link, so each names its stop to a screen reader.
+      expect(html.includes(`Record empties<span class="sr-only"> Stop 2 · ${returnRouteA.stops[1].title}</span>`)).toBe(allowed);
+    }
+  });
+
+  it("a transfer stop has no customer and no link", async () => {
+    expect(await renderRoute(["admin"], phase, "on_delivery", 0, "driver", false, null)).not.toContain("Record empties");
   });
 });
 
