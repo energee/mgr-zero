@@ -60,6 +60,17 @@ describe("POS UI truth", () => {
     expect(isTerminalPublication("prepared")).toBe(false);
   });
 
+  it("explains that a confirmed deleted item needs a corrected attempt, not a manual repair", () => {
+    const notice = publicationNotice({ requestId: "deleted-17", status: "rejected", errorCode: "provider_missing" });
+    expect(notice.label).toBe("Rejected");
+    expect(notice.detail).toContain("deleted-17");
+    expect(notice.detail).toContain("Square item was deleted");
+    expect(notice.detail).toContain("Start corrected attempt");
+    expect(notice.detail).not.toContain("Fix the cause");
+    expect(publicationNotice({ requestId: "invalid-18", status: "rejected", errorCode: "provider_invalid" }).detail)
+      .toContain("Fix the cause");
+  });
+
   it("consumes the durable publication command envelope instead of inventing status", () => {
     expect(readPublicationOutcome({ publication: { attemptId: "attempt-ok", status: "succeeded", errorCode: null } }))
       .toEqual({ attemptId: "attempt-ok", status: "succeeded", errorCode: null });
