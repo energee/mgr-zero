@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { UNCATEGORIZED } from "@/lib/mgr/catalog-view";
+import type { BinMoveStock } from "@/lib/commands/inventory";
+import { toBinCount } from "@/lib/mgr/bin-count-view";
 import { CommandQueryProvider } from "@/components/mgr/query-provider";
 import { BreweryProvider } from "@/lib/brewery-provider";
 // These pages live under app/(app), whose layout mounts BreweryProvider and
@@ -10,7 +12,7 @@ import { BreweryProvider } from "@/lib/brewery-provider";
 const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
-const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown>, stock: undefined as BinMoveStock[] | undefined }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles, timeZone: "America/New_York" }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
@@ -25,9 +27,10 @@ const shipTo = { id: "ship", label: "Dock", country: "US", address1: "1 Main", a
 async function query(name: string, input?: { basis?: string; missingPortalEmail?: boolean }) {
   state.calls.push(name);
   switch (name) {
-    case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [] }];
+    case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [], pours: [{ id: "pour", name: "Pint", ounces: 16 }] }];
+    case "get_format_composition": return { format: { id: "pour", name: "Pint", basis: "poured", ounces: 16, price_group_id: "group", price_groups: { name: "Core" } } };
     case "list_catalog_categories": return [{ name: "Core" }, { name: "Barrel & Wood" }];
-    case "list_skus": return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
+    case "list_skus": state.inputs[name] = input; return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
     case "list_formats": return [{ id: "keg", name: "Half keg", basis: "packaged", bbl_per_unit: ".5", brand_id: null }, { id: "pour", name: "Pint", basis: "poured", ounces: 16, brand_id: null, price_group_id: "group", price_groups: { name: "Core" } }].filter(f => !input?.basis || f.basis === input.basis);
     case "list_keg_pools": return [];
     case "list_price_groups": return [{ id: "group", name: "Core", position: 1, cost_ceiling_cents: null }];
@@ -47,13 +50,16 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_customers": state.customerInput = input ?? {}; return [customer];
     case "list_locations": return [{ id: "location", name: "Cold room", uses: ["warehouse"] }];
     case "list_bins": return [{ id: "bin", name: "Cold" }];
-    case "get_bin_move_stock": return [{ bin_id: "bin", skuId: "sku", qty: 4 }];
+    case "get_bin_move_stock": return state.stock ?? [{ bin_id: "bin", skuId: "sku", qty: 4 }];
+    case "get_inventory_sku": return { id: "sku", name: "Hazy keg", active: true };
+    case "get_on_hand": return [{ location_id: "location", qty: 4, locations: { name: "Cold room" } }];
     // #994: the searched lists record their input and find nothing, so the no-match copy shows.
     case "list_recipes": case "list_vendors_and_contracts": case "list_materials": state.inputs[name] = input; return [];
     case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
-    case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
+    case "get_bin_on_hand": return [{ location_id: "location", bin_id: "bin", qty: 4 }];
+    case "list_vendors": case "get_material_on_hand": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
@@ -71,10 +77,12 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
 }
 import CatalogPage from "@/app/(app)/catalog/page";
 import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
+import FormatPage from "@/app/(app)/catalog/formats/[id]/page";
 import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
 import InventoryPage from "@/app/(app)/inventory/page";
+import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
 import RecipesPage from "@/app/(app)/recipes/page";
@@ -92,7 +100,7 @@ import PackagingPage from "@/app/(app)/packaging/page";
 import { ScheduleRunForm } from "@/app/(app)/packaging/schedule-run-form";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
 import { toSchedulePackagingRunView } from "@/lib/mgr/schedule-packaging-run-view";
-beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; });
+beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; state.stock = undefined; });
 it("assembles shared Catalog with the brand link and the shared format list", async () => {
   const page = await CatalogPage();
   expect(page.type).toBe(CatalogView);
@@ -127,6 +135,14 @@ it.each([
   const page = await PackagingPage({ searchParams: Promise.resolve({}) });
   expect(render(page.props.actions).includes(">Repack<")).toBe(allowed);
   expect(state.calls.includes("list_repack_parents")).toBe(allowed);
+});
+
+// #2759: beer packaged into a switched-off package cannot be sold. Late packaging
+// records what already happened, so it keeps reading the full list itself.
+it("offers Schedule run only the packages the brewery sells", async () => {
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(state.inputs.list_skus).toEqual({ active: true });
+  expect(page.props.pending.props).not.toHaveProperty("skus");
 });
 
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
@@ -173,6 +189,22 @@ it("assembles the shared SKU list with the brand's packages and the edit sheet, 
   expect(html).not.toMatch(/New SKU|Add SKU/);
   expect(html).toContain('href="/catalog/brands/brand#sells-as"');
 });
+it.each([
+  { roles: ["sales"], editable: false },
+  { roles: ["sales", "warehouse"], editable: false },
+  { roles: ["sales", "pricing_manager"], editable: true },
+  { roles: ["admin"], editable: true },
+])("keeps pour editing separate from package editing on catalog links for $roles", async ({ roles, editable }) => {
+  state.roles = roles;
+  const skus = render(await SkuListPage({ params: Promise.resolve({ id: "brand" }) }));
+  const format = render(await FormatPage({ params: Promise.resolve({ id: "pour" }) }));
+  expect(skus).toContain("Edit SKU");
+  for (const html of [skus, format]) {
+    expect(html).toContain("16 oz");
+    expect(html.includes("Edit pour")).toBe(editable);
+  }
+});
+
 it.each(["warehouse", "taproom"])("keeps the saved SKU list read-only for %s", async role => {
   state.roles = [role];
   const readonly = render(await SkuListPage({ params: Promise.resolve({ id: "brand" }) }));
@@ -194,6 +226,8 @@ it.each(["warehouse", "brewer"])("shared catalog and customers suppress denied c
 it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invite and Remove access", async () => {
   const page = await CustomerDetail({ id: "buyer" });
   expect(page.type).toBe(CustomerDetailForm);
+  // Not keyed on the saved values: the refresh after a save would then remount the form and drop what was typed since.
+  expect(page.key).toBe("buyer");
   expect(page.props.model.editValues.taxTreatment).toBe("research");
   expect(page.props.detail.shipTos[0].action.props.shipTo.is_default).toBe(true);
   // Only a non-default ship-to offers Delete: the default goes once another is the default (#1487).
@@ -245,6 +279,57 @@ it("Location detail's Bins section retains actual stock move inputs and suppress
   // Sales never reads bin stock, so the row claims neither a count nor Empty.
   expect(render(readonly)).not.toMatch(/Add bin|Edit bin|Move stock|of stock|Empty|Nothing is stored/);
 });
+it.each(["admin", "sales", "warehouse"])("SKU detail shows %s the location's bin balances without reading privileged move stock", async role => {
+  state.roles = [role];
+  const page = await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve({}) });
+  expect(render(page)).toContain("Cold 4");
+  expect(page.props.headerAction !== null).toBe(role !== "sales");
+});
+
+it("Contents and Move stock share name then lot order for beer, material and empty keg stock", async () => {
+  const row = { bin_id: "bin", kind: "sku" as const, stock_id: "sku", lot_id: null, keg_size: null, lot_code: null, name: "Pils case", qty: 4, unit: "case" };
+  state.stock = [
+    { ...row, name: "Zebra keg pool", kind: "keg", keg_size: "half_bbl", unit: "keg" },
+    { ...row, lot_id: "b", lot_code: "B" },
+    { ...row, name: "Barley malt", kind: "material", unit: "lb" },
+    { ...row, lot_id: "a", lot_code: "A" },
+    row,
+  ];
+  const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
+  const section = page.props.bins.props;
+  expect(section.footer.props.stock.map((s: BinMoveStock) => [s.name, s.lot_code])).toEqual([
+    ["Barley malt", null], ["Pils case", null], ["Pils case", "A"], ["Pils case", "B"], ["Zebra keg pool", null],
+  ]);
+  expect(section.model.rows[0].contents).toEqual([
+    { name: "Barley malt", lot: "Untracked stock", quantity: "4 lb" },
+    { name: "Pils case", lot: "Untracked stock", quantity: "4 case" },
+    { name: "Pils case", lot: "Lot A", quantity: "4 case" },
+    { name: "Pils case", lot: "Lot B", quantity: "4 case" },
+    { name: "Zebra keg pool", lot: "½ bbl", quantity: "4 keg" },
+  ]);
+  expect(toBinCount(section.footer.props.stock, "bin", {}, "2026-12-29").lines.map(line => [line.name, line.detail])).toEqual([
+    ["Pils case", "Untracked stock · MGR has 4 · not counted"],
+    ["Pils case", "Lot A · MGR has 4 · not counted"],
+    ["Pils case", "Lot B · MGR has 4 · not counted"],
+  ]);
+});
+
+it.each(["admin", "warehouse"])("material-only and empty-keg bins keep %s's Move stock without offering a beer count", async role => {
+  state.roles = [role];
+  state.stock = [
+    { bin_id: "bin", kind: "material", stock_id: "malt", lot_id: "lot", keg_size: null, lot_code: "M1", name: "Malt", qty: 1.2345, unit: "lb" },
+    { bin_id: "bin", kind: "keg", stock_id: "pool", lot_id: null, keg_size: "half_bbl", lot_code: null, name: "Empty kegs", qty: 6, unit: "keg" },
+  ];
+  const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
+  const html = render(page);
+  expect(html).toContain("1.2345 lb");
+  expect(html).toContain("6 keg");
+  expect(html).not.toMatch(/>Count</);
+  // This location has one bin: the section explains why Move stock needs another.
+  expect(html).toContain("Moving stock needs at least two bins");
+  expect(html).not.toContain("Nothing is stored");
+});
+
 it("opens Move stock from the taproom pages' link", async () => {
   for (const [moveStock, open] of [[undefined, false], ["1", true]] as const) {
     const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({ moveStock }) });
@@ -381,10 +466,10 @@ it("passes Catalog's URL filters to list_brands", async () => {
 it("routes list: an assigned route not yet departed is a row link; Resume and Assign stay verbs (#1026)", async () => {
   const html = render(await RoutesPage({ searchParams: Promise.resolve({}) }));
   expect(html).toMatch(/<a[^>]*href="\/routes\/planned"[^>]*>(?:(?!<\/a>)[\s\S])*North loop · Sep 11, 2026/);
-  expect(html).toMatch(/<a[^>]*href="\/routes\/gone"[^>]*>Resume<\/a>/);
-  expect(html).toMatch(/<a[^>]*href="\/routes\/nobody"[^>]*>Assign<\/a>/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/gone"[^>]*>Resume<span/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/nobody"[^>]*>Assign<span/);
   // Every stop has an outcome: Return opens the route, where the driver records the truck back (#1505).
-  expect(html).toMatch(/<a[^>]*href="\/routes\/done"[^>]*>Return<\/a>/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/done"[^>]*>Return<span/);
   // "Open" is the Status pick's value; the route row itself has no Open verb.
   expect(html).not.toMatch(/<(?:a|button)\b[^>]*>Open<\/(?:a|button)>/);
 });

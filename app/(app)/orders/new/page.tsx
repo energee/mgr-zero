@@ -9,6 +9,7 @@ import { requirePagePermission } from "@/lib/mgr/page-query";
 import { NewOrderClient } from "./new-order-client";
 import "@/lib/commands/all";
 import { navTitle } from "@/lib/mgr/nav";
+import { hasAnyRole } from "@/lib/mgr/roles";
 
 export const metadata = { title: navTitle("/orders/new") };
 
@@ -16,5 +17,5 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   const [params, brewery] = await Promise.all([searchParams, getActiveBrewery()]);
   const ctx = await buildContext(brewery.id);
   requirePagePermission(ctx, "create_order", "New order");
-  return <NewOrderClient timeZone={brewery.timeZone} customerId={typeof params.customerId === "string" ? params.customerId : undefined} />;
+  return <NewOrderClient timeZone={brewery.timeZone} canCreateCustomer={hasAnyRole(brewery.roles, ["admin", "pricing_manager"])} customerId={typeof params.customerId === "string" ? params.customerId : undefined} />;
 }
