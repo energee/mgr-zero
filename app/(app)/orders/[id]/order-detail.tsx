@@ -24,6 +24,7 @@ import { toOrderViewProps, type OrderSnapshot } from "@/lib/mgr/order-view";
 import { orderAllows, type DeliveryOutcome, type OrderStatus } from "@/lib/mgr/order-status";
 import "@/lib/commands/all";
 import { getOrderPageData } from "../order-data";
+import type { SkuRow } from "../order-form";
 import { CancelOrderAction, LifecycleButtons, OrderActionScope } from "./lifecycle-buttons";
 import { OrderDateAndPoForm } from "./order-date-and-po-form";
 import { OrderLinesForm } from "./order-lines-form";
@@ -35,7 +36,6 @@ type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: 
 type OrderEvent = { id: string; event: string; actor: string; payload: Record<string, unknown>; created_at: string };
 type Atp = { sku_id: string; qty: number };
 type CustomerShipTos = Pick<ComponentProps<typeof OrderDateAndPoForm>, "shipTos">;
-type SkuRow = { id: string; name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null };
 
 export async function OrderDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getOrderPageData(id);
