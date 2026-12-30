@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ checked: true, slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between renders of one editor; `slots = []` is a fresh visit to the order.
@@ -17,6 +17,7 @@ vi.mock("react", async importOriginal => ({
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
@@ -66,6 +67,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
+  harness.checked = true;
   vi.clearAllMocks();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -170,4 +172,13 @@ it("answers a save with no reason in the bar, not with the browser's own prompt"
   harness.setError.mockClear();
   render().edit!.discard();
   expect(harness.setError).toHaveBeenLastCalledWith(null);
+});
+
+it("restores nothing over a copy of the order that is not checked yet, and leaves the kept changes alone", () => {
+  visit().view.onQuantity!("ipa", "60");
+  harness.checked = false;
+  const order = visit();
+  expect(order.bar).toBeUndefined();
+  expect(order.view.quantities).toMatchObject({ ipa: "500" });
+  expect(kept()).toEqual(["mgr:order-lines:actor:brewery:order"]);
 });

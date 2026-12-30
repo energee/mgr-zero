@@ -5,7 +5,7 @@ import type * as ReactModule from "react";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], checked: true, run: vi.fn(), setError: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one form; effects run once, after its first render.
@@ -16,6 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
 }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
@@ -62,6 +63,7 @@ function enter() {
 
 beforeEach(() => {
   tab = new Map();
+  harness.checked = true;
   harness.run.mockReset();
   harness.setError.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
@@ -183,4 +185,13 @@ it("does not bring back older entries after a later one could not be kept", () =
   form.onCarrier("Another truck");
   expect(notice(draw())).toContain("could not be kept");
   expect(tab.has(key)).toBe(false);
+});
+
+it("restores nothing over a copy of the page that is not checked yet, and leaves the kept entries alone", () => {
+  enter();
+  harness.checked = false;
+  const view = load();
+  expect(view.quantities).toEqual({ a: "6" });
+  expect(notice(view)).toBe("");
+  expect([...tab.keys()]).toEqual([key]);
 });

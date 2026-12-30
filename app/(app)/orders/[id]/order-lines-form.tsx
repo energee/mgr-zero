@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { linesBasis, orderLinesDraftKey, readLinesDraft, writeLinesDraft, type LineEdits, type SavedLine } from "@/lib/mgr/order-lines-draft";
@@ -133,6 +134,7 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
 }) {
   const key = orderLinesDraftKey(useCommandContext(), orderId);
   const basis = linesBasis(lines);
+  const checked = useKeptChecked();
   const [notice, setNotice] = useState<string | null>(null);
   function keep(next: LineEdits) {
     try {
@@ -158,8 +160,8 @@ export function OrderLinesEditor({ orderId, lines, editable, skus, warnings, onS
         }
       } catch { setNotice(UNREADABLE); }
     }
-    if (editable) restore();
-  }, [key, basis, editable, setEdits]);
+    if (editable && checked) restore();
+  }, [key, basis, editable, checked, setEdits]);
   const pickupAction = useCommandAction();
   // Held here and flipped on success: busy clears before the save's refresh
   // lands, and a click in that window must send the new value, not the old prop.

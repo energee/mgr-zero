@@ -7,6 +7,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { E } from "@/components/mgr/e";
 import { BrewDayView } from "@/components/mgr/views/brew-day";
 import { BrewTimelineView } from "@/components/mgr/views/brew-timeline";
@@ -21,7 +22,7 @@ const RESTORED = "Restored what you had entered. Check it before you record.";
 const NEW_PLAN = "The plan or recipe changed since you entered this, so the ingredient lines come from the new plan. Everything else you entered is kept. Check it before you record.";
 const BATCH_CHANGED = "This batch changed since you entered this turn, so what you had entered was dropped. Check the batch below.";
 const NOT_RESTORED = "What you had entered could not be restored. Enter it again.";
-const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before recording.";
+export const NOT_KEPT = "What you enter could not be kept in this tab. It is lost if you leave the page before recording.";
 
 /** The batch's record request, which both forms send. `disabled` holds from sending it until the page shows its result. */
 function useBrewRecord(batchId: string, vessels: BrewDayVessel[]) {
@@ -49,6 +50,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
     try { sessionStorage.removeItem(draftKey); }
     catch { /* Without storage nothing was kept, and useCommandAction already shows that it cannot be read. */ }
   }, [draftKey]);
+  const checked = useKeptChecked();
   // The page as it loaded: a kept turn is checked against it once, and a later refresh leaves an open turn alone.
   const [loaded] = useState(model);
   // The server drew this page without the tab's storage, so a kept turn opens after it loads.
@@ -65,8 +67,8 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
         }
       } catch { setNotice(NOT_RESTORED); }
     }
-    restore();
-  }, [turnKey, loaded]);
+    if (checked) restore();
+  }, [turnKey, loaded, checked]);
   function change(patch: Partial<BrewDayViewModel>) {
     // The history's Add brew turn and Correct turn send the whole form; every later patch is an entry on it.
     const next = turn ? { ...turn, entries: { ...turn.entries, ...patch } } : { opened: { ...model, ...patch }, entries: {} };
@@ -89,7 +91,7 @@ export function RecordBrewDayForm({ batchId, model, actions }: { batchId: string
   const restored = turn && (notice === RESTORED || notice === NEW_PLAN);
   return <>
     {pending && E.info(UNANSWERED)}
-    {notice && !disabled && <DraftNotice onStartOver={restored ? () => clear({ ...turn, entries: {} }) : undefined}>{notice}</DraftNotice>}
+    {notice && <div hidden={disabled}><DraftNotice onStartOver={restored ? () => clear({ ...turn, entries: {} }) : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice></div>}
     <BrewDayView model={view} busy={disabled} error={error} actions={actions}
       onChange={change}
       onRecord={() => { if (!disabled) void run(...brewRecordPayload(view, batchId), () => sessionStorage.removeItem(turnKey)); }}
@@ -104,7 +106,7 @@ export function RecordBrewTimelineForm({ batchId, model, onChange, notice, onSta
   const { busy, disabled, pending, error, setError, run } = useBrewRecord(batchId, model.vessels);
   return <>
     {pending && E.info(UNANSWERED)}
-    {notice && !disabled && <DraftNotice onStartOver={onStartOver && (() => { onStartOver(); setError(null); })}>{notice}</DraftNotice>}
+    {notice && <div hidden={disabled}><DraftNotice onStartOver={onStartOver && (() => { onStartOver(); setError(null); })} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice></div>}
     <BrewTimelineView model={model} busy={busy} disabled={disabled} error={error} planActions={planActions} brand={brand} tabHrefs={tabHrefs}
       onChange={onChange}
       onRecord={() => { if (!disabled) void run(...timelineRecordPayload(model, batchId), onRecorded); }}

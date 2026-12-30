@@ -8,6 +8,7 @@ import { useCommandContext } from "@/lib/brewery-provider";
 import { breweryDate } from "@/lib/date-format";
 import type { ShipSources } from "@/lib/commands/orders";
 import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ShipView } from "@/components/mgr/views/ship";
@@ -100,6 +101,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   const transfer = snapshot.order.kind === "taproom_transfer";
   const { busy, error, setError, run } = useCommandAction();
   const key = shipDraftKey(useCommandContext(), snapshot.order.id);
+  const checked = useKeptChecked();
   // Fixed when the page loads: a later refresh of the stock must not vouch for choices made before it.
   const [basis] = useState(() => shipBasis(snapshot.lines, available));
   const [initial] = useState((): ShipChoices => {
@@ -128,8 +130,8 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
         }
       } catch { setNotice(NOT_RESTORED); }
     }
-    restore();
-  }, [key, basis]);
+    if (checked) restore();
+  }, [key, basis, checked]);
   function change(patch: Partial<ShipChoices>) {
     const next = { ...choices, ...patch };
     setChoices(next);
@@ -168,7 +170,7 @@ export function ShipForm({ snapshot, available, timeZone }: { snapshot: Shipping
   // A refused ship's error describes the old quantities; editing them clears it (#1385).
   const onQuantity = (id: string, value: string) => { setError(null); change({ qtys: { ...qtys, [id]: value } }); };
   const messages = <CommandFormMessage error={error} />;
-  const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>;
+  const noticeView = notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>;
   if (result) return <ShipmentDoneView model={result} />;
   return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();

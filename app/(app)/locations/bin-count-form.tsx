@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
 import { E } from "@/components/mgr/e";
+import { UncheckedNotice, useFreshPage } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { readRecoveries } from "@/lib/commands/recovery";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -63,22 +64,35 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
     setEntries(BLANK); setNotice(null);
     try { sessionStorage.removeItem(key); } catch { /* No storage, so nothing was kept. */ }
   }
-  /** Opens the sheet on the count kept in the tab, unless this page still holds one. A count that was sent
-   *  goes once its request is settled, because it may be saved. */
+  // Back can draw this page from an older copy, so a kept count waits for the stock as it is now.
+  const { state, read } = useFreshPage(stock);
+  const held = state === "reading" || state === "unanswered";
+  /** Opens the sheet, and has the stock read again for a count kept in the tab, unless this page still holds one. */
   function changeOpen(next: boolean) {
     form.setOpen(next);
     if (!next) return setNotice(null);
     if (hasCounts(entries)) return;
     try {
-      const kept = readBinCountDraft(sessionStorage.getItem(key));
-      if (!kept) return;
-      if (kept.sent && !unanswered()) { clear(); return setNotice(SETTLED); }
-      // With no count left to show, the old day must not date a new one.
-      const anyLeft = toBinCount(stock, bin.id, kept.counts, today).lines.some(line => line.typed !== "");
-      if (!anyLeft && !kept.sent) { clear(); return setNotice(STOCK_CHANGED); }
-      setEntries(anyLeft ? { counts: kept.counts, pickedDay: kept.pickedDay } : BLANK); setNotice(kept.sent ? UNANSWERED : RESTORED);
+      if (sessionStorage.getItem(key) !== null) void read();
     } catch { setNotice(NOT_RESTORED); }
   }
+  // Brings back the kept count over the current stock. A count that was sent goes once its request is settled,
+  // because it may be saved.
+  useEffect(() => {
+    function restore() {
+      try {
+        const kept = readBinCountDraft(sessionStorage.getItem(key));
+        if (!kept) return;
+        if (kept.sent && !unanswered()) { clear(); return setNotice(SETTLED); }
+        // With no count left to show, the old day must not date a new one.
+        const anyLeft = toBinCount(stock, bin.id, kept.counts, today).lines.some(line => line.typed !== "");
+        if (!anyLeft && !kept.sent) { clear(); return setNotice(STOCK_CHANGED); }
+        setEntries(anyLeft ? { counts: kept.counts, pickedDay: kept.pickedDay } : BLANK); setNotice(kept.sent ? UNANSWERED : RESTORED);
+      } catch { setNotice(NOT_RESTORED); }
+    }
+    if (state === "fresh") restore();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
   /** A refused count was not saved, so its sent mark comes off again. */
   async function submit(event: React.FormEvent) {
     keep(entries, true);
@@ -93,8 +107,9 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   useEffect(() => { if (form.failure) router.refresh(); }, [form.failure, router]);
   return <CommandForm open={form.open} onOpenChange={changeOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
-    <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
-      {notice && <DraftNotice onStartOver={notice === RESTORED || notice === UNANSWERED ? () => { clear(); form.setError(null); } : undefined}>{notice}</DraftNotice>}
+    {held && <UncheckedNotice unanswered={state === "unanswered"} onCheckAgain={() => void read()} />}
+    <form inert={held} className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
+      {notice && <DraftNotice onStartOver={notice === RESTORED || notice === UNANSWERED ? () => { clear(); form.setError(null); } : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>}
       {E.edit("Counted on", day, "date", undefined, { onChange: value => keep({ ...entries, pickedDay: value }), max: today, required: true })}
       {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.
         {day < today && " Leave a beer blank if any of it moved after you counted, even later that same day."}</>)}

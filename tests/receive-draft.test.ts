@@ -5,7 +5,7 @@ import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const h = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], actorId: "actor", run: vi.fn(), setError: vi.fn(), push: vi.fn() }));
+const h = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], actorId: "actor", checked: true, run: vi.fn(), setError: vi.fn(), push: vi.fn() }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between the renders of one page load; effects run once, after its first render.
@@ -16,6 +16,7 @@ vi.mock("react", async importOriginal => ({
   },
   useEffect: (effect: () => void) => { h.effects.push(effect); },
 }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => h.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: h.actorId, breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: h.run, setError: h.setError }) }));
@@ -64,7 +65,7 @@ function enter(input = page) {
 let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
-  h.actorId = "actor";
+  h.actorId = "actor"; h.checked = true;
   h.run.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
@@ -153,4 +154,13 @@ it("says when they cannot be read or kept, and still takes them", () => {
   load().controls.quantity("malt", "6");
   expect(draw().said).toContain("could not be kept in this tab");
   expect(draw().lines[0][0]).toBe("6");
+});
+
+it("restores nothing over a copy of the page that is not checked yet, and leaves the kept entries alone", () => {
+  enter();
+  h.checked = false;
+  const view = load();
+  expect(view.lines).toEqual(opened);
+  expect(view.said).toBe("");
+  expect([...tab.keys()]).toEqual([key]);
 });

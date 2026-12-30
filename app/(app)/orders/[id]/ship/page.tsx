@@ -4,6 +4,7 @@ import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { getOrderPageData, getOrderShipSources } from "../../order-data";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { ShipForm, type ShippingSnapshot } from "../ship-form";
 import { ShipmentDoneView } from "@/components/mgr/views/shipment-done";
 import { toShipmentDoneViewProps } from "@/lib/mgr/shipment-done-view";
@@ -52,5 +53,5 @@ export default async function ShipPage({ params }: { params: Promise<{ id: strin
   const away = stepRedirect("ship_order", order);
   if (away) redirect(away);
   const available = await getOrderShipSources(id);
-  return <ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} />;
+  return <KeptEntries form="ship" recordId={order.id}><ShipForm snapshot={{ order, lines, locations, backHref: `/orders/${order.id}` }} available={available} timeZone={brewery.timeZone} /></KeptEntries>;
 }

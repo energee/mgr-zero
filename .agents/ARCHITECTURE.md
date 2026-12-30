@@ -132,7 +132,9 @@ Start at the route. A page reads authorized data and hands it to the form. The f
 owns input state, submission, navigation and recovery; a saved draft survives a
 failed send (`app/(app)/purchase-orders/new-po-form.tsx`). Entries that must also
 survive a reload build on `lib/mgr/order-draft.ts` or `lib/mgr/ship-draft.ts` and
-`components/mgr/draft-notice.tsx`. The view renders the
+`components/mgr/draft-notice.tsx`. If the form compares them with what the page
+read, wrap it in `components/mgr/kept-entries.tsx`: after Back the page can be an
+old copy, so the wrapper reads it again before the form restores. The view renders the
 actual options, values and actions. Put calculations shared between callers in the
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.

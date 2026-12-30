@@ -61,12 +61,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { InView } from "@/components/mgr/draft-notice";
 import { E } from "@/components/mgr/e";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { BLANK_RECIPE, NewRecipeFieldsView, type NewRecipeBrand, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { GravityUnit } from "@/lib/mgr/gravity-unit";
 import { brandPickOptions } from "@/lib/mgr/labels";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { gravityBlockers, recipeGravity } from "@/lib/recipe-gravity";
 import { readRecipeDraft, recipeDraftKey, shouldKeepDraft, writeRecipeDraft } from "@/lib/mgr/recipe-draft";
@@ -130,6 +132,7 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
   const baseAction = useCommandAction();
   const context = useCommandContext();
   const key = recipeDraftKey(context, recipeId);
+  const checked = useKeptChecked();
   const creating = recipeId === undefined;
   const start = initial ?? BLANK_DRAFT;
   const [parent, setParent] = useState(BLANK_RECIPE);
@@ -177,8 +180,8 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
       const restored = kept.stale ? "Restored your unsaved changes. The recipe has been saved again since you made them." : "Restored your unsaved changes";
       setNotice((shown) => shown ?? restored);
     };
-    settle();
-  }, [key, baseVersionId, creating, loaded, recipeId, router, setError]);
+    if (checked) settle();
+  }, [key, baseVersionId, checked, creating, loaded, recipeId, router, setError]);
 
   // A parent that saved before its sheet failed is kept, so a retry writes
   // only the sheet instead of a second recipe; the parent fields lock at
@@ -388,9 +391,10 @@ export function RecipeEditor({ recipeId, title, backHref, brandId = null, brands
         {newNotice && touched ? <div className="basis-full">{E.info(newNotice)}</div> : null}
         <NewRecipeFieldsView brands={brands} bases={bases} values={parent} onChange={changeParent} onNewBrand={canCreateBrand ? () => setNewBrandOpen(true) : undefined} busy={action.busy || parentLocked || sentId !== undefined} />
         {parentLocked ? <div className="basis-full">{E.info("The recipe is saved under this name; only its sheet is still to save.")}</div> : null}
-      </> : notice && dirty
-        // The notice is about an unsaved change, so it goes once the sheet is back to what is saved.
-        ? <div className="basis-full">{E.info(notice)}</div>
+      </> : notice
+        // The notice is about an unsaved change, so it is hidden once the sheet is back to what is saved. It is not
+        // removed: drawn again, it would scroll into view under someone's hands.
+        ? <div className="basis-full" hidden={!dirty}><InView>{E.info(notice)}</InView></div>
         : undefined}
       controls={{
         // A recipe being created has no change to note: its bar asks for none.

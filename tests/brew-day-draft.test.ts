@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const harness = vi.hoisted(() => ({
-  actorId: "actor", slots: [] as unknown[], next: 0, changed: false, effects: [] as (() => void)[],
+  actorId: "actor", checked: true, slots: [] as unknown[], next: 0, changed: false, effects: [] as (() => void)[],
   action: { busy: false, blocked: false, pending: null as object | null, succeeded: null as string | null, error: null, setError: vi.fn(), run: vi.fn() },
 }));
 vi.mock("react", async importOriginal => ({
@@ -28,6 +28,7 @@ vi.mock("react", async importOriginal => ({
     harness.slots[slot] = deps;
   },
 }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => harness.checked }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: harness.actorId, breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => harness.action }));
@@ -72,12 +73,16 @@ function settle<T>(component: () => T): T {
 const forms = (tab: "prep" | "brew-day", model: BrewTimelineViewModel) =>
   PlannedBatchForms({ tab, batchId: "batch", tabHrefs: { Prep: "/p", "Brew day": "/b" }, prep: model, brewDay: model }) as Forms;
 const prep = (model = planned) => settle(() => forms("prep", model)).props;
+type Notice = ReactElement<{ onStartOver?: () => void }>;
+/** The notices on screen: one is hidden, not removed, while a request is out, so that it does not scroll into view again. */
+const shown = (parts: unknown[]) => (parts.filter(Boolean) as ReactElement<{ hidden?: boolean; children?: Notice }>[])
+  .flatMap(part => part.props.hidden ? [] : part.type === "div" ? [part.props.children!] : [part as Notice]);
 /** The Brew day tab: the timeline's props, and the notices drawn above it. */
 function draw(model = planned) {
   const screen = settle(() => RecordBrewTimelineForm(forms("brew-day", model).props)) as Screen;
   const [view] = screen.props.children.filter(child => (child as ReactElement)?.type === BrewTimelineView) as ReactElement<Required<Parameters<typeof BrewTimelineView>[0]>>[];
-  const notices = screen.props.children.filter(child => child !== view) as ReactElement<{ onStartOver?: () => void }>[];
-  return { ...view.props, startOver: notices.find(Boolean)?.props.onStartOver, notice: renderToStaticMarkup(createElement("div", null, ...notices)) };
+  const notices = shown(screen.props.children.filter(child => child !== view));
+  return { ...view.props, startOver: notices[0]?.props.onStartOver, notice: renderToStaticMarkup(createElement("div", null, ...notices)) };
 }
 /** Open the page afresh, as a reload or a return from another page does. */
 function load(model?: BrewTimelineViewModel) { harness.slots = []; return draw(model); }
@@ -101,7 +106,7 @@ let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
   harness.slots = [];
-  harness.actorId = "actor";
+  harness.actorId = "actor"; harness.checked = true;
   Object.assign(harness.action, { busy: false, blocked: false, pending: null, succeeded: null, setError: vi.fn(), run: vi.fn() });
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   return () => { vi.unstubAllGlobals(); };
@@ -265,9 +270,9 @@ function drawTurn(model = recorded, batchId = "batch") {
   const screen = settle(() => RecordBrewDayForm({ batchId, model })) as Screen;
   const parts = screen.props.children.filter(Boolean) as ReactElement<Record<string, unknown>>[];
   const view = (parts.find(part => part.type === BrewDayView) as ReactElement<Required<Parameters<typeof BrewDayView>[0]>>).props;
-  const notices = parts.filter(part => part.type !== BrewDayView && part.type !== Button);
+  const notices = shown(parts.filter(part => part.type !== BrewDayView && part.type !== Button));
   return { ...view, cancel: parts.find(part => part.type === Button)?.props.onClick as (() => void) | undefined,
-    startOver: notices.map(part => part.props.onStartOver).find(Boolean) as (() => void) | undefined, notice: renderToStaticMarkup(createElement("div", null, ...notices)) };
+    startOver: notices[0]?.props.onStartOver, notice: renderToStaticMarkup(createElement("div", null, ...notices)) };
 }
 function loadTurn(model?: BrewDayViewModel, batchId?: string) { harness.slots = []; return drawTurn(model, batchId); }
 function enterTurn(patch: Partial<BrewDayViewModel>, model?: BrewDayViewModel) { drawTurn(model).onChange(patch); return drawTurn(model); }
@@ -390,4 +395,15 @@ it("says so when a turn cannot be read or kept", () => {
   enterTurn(brewTurnModel(recorded));
   expect(enterTurn({ process: readings }).notice).toContain("could not be kept in this tab");
   expect(drawTurn().model.process).toEqual(readings);
+});
+
+it("restores neither a turn nor a planned brew over a copy of the page that is not checked yet", () => {
+  enterSecondTurn();
+  tab.set(key, JSON.stringify({ entries: { initialBbl: "8" } }));
+  harness.checked = false;
+  expect(loadTurn().model).toEqual(recorded);
+  expect(tab.has(turnKey)).toBe(true);
+  tab.set(key, JSON.stringify({ entries: { initialBbl: "8" } }));
+  expect(load().model.initialBbl).toBe("10");
+  expect(tab.has(key)).toBe(true);
 });

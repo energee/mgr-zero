@@ -23,6 +23,7 @@
 // when no recipe starts from this one, Starts from is a pick (set_recipe_base)
 // over the recipes that start from no base (list_recipes with bases).
 import { redirect } from "next/navigation";
+import { KeptEntries } from "@/components/mgr/kept-entries";
 import { RecipeView } from "@/components/mgr/views/recipe";
 import { canRun } from "@/lib/commands/registry";
 import { RecipeEditor } from "./recipe-version-form";
@@ -88,7 +89,7 @@ export default async function RecipePage({ params, searchParams }: Props) {
   if (from !== undefined && !loaded) redirect(`/recipes/${id}`);
   const { description, saved, savedNote, scheduleHref, recipeNote, actuals, actualsNote, history, figures, figureNotes, startsFrom, madeFromThis } = model;
   return (
-    <RecipeEditor
+    <KeptEntries form="recipe" recordId={id}><RecipeEditor
       // A save makes a new current copy, so the editor remounts on it with nothing unsaved.
       key={version?.id ?? "unsaved"}
       recipeId={recipe.id} title={model.title} backHref="/recipes"
@@ -100,6 +101,6 @@ export default async function RecipePage({ params, searchParams }: Props) {
       initial={initial} baseVersionId={version?.id ?? null} loaded={loaded}
       materials={materials.map(toRecipeMaterial)} profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}
-    />
+    /></KeptEntries>
   );
 }

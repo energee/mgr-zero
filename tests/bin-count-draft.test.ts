@@ -3,12 +3,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
+import type * as KeptEntriesModule from "@/components/mgr/kept-entries";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[], next: 0, actorId: "actor",
   opts: {} as { build: () => unknown; onSuccess: (data: unknown) => void; target: string },
   submit: vi.fn(async () => {}), setOpen: vi.fn(), setError: vi.fn(),
+  /** Whether the stock was read again (useFreshPage), and what the next read comes to. */
+  page: "idle", answer: "fresh", effects: [] as (() => void)[],
 }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
@@ -18,9 +21,14 @@ vi.mock("react", async importOriginal => ({
     if (!(slot in h.slots)) h.slots[slot] = typeof initial === "function" ? initial() : initial;
     return [h.slots[slot], (value: unknown) => { h.slots[slot] = value; }];
   },
-  useEffect: () => {},
+  // Only the last draw's effects, run when the sheet has opened.
+  useEffect: (effect: () => void) => { h.effects.push(effect); },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
+vi.mock("@/components/mgr/kept-entries", async importOriginal => ({
+  ...await importOriginal<typeof KeptEntriesModule>(),
+  useFreshPage: () => ({ state: h.page, read: () => { h.page = h.answer; } }),
+}));
 vi.mock("sonner", () => ({ toast: { success() {} } }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: h.actorId, breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({
@@ -46,19 +54,25 @@ function all(node: unknown, is: (element: Node) => boolean): Node[] {
   return [...(is(element) ? [element] : []), ...all(element.props.children, is)];
 }
 function draw(bin = "cold", rows = stock) {
-  h.next = 0;
+  h.next = 0; h.effects = [];
   const sheet = BinCountForm({ bin: { id: bin, name: bin }, stock: rows.map(row => ({ ...row, bin_id: bin })), timeZone: "UTC" }) as Node;
   const form = all(sheet, element => element.type === "form")[0];
   const field = (label: string) => all(sheet, element => String(element.props["aria-label"] ?? element.props.label ?? "").startsWith(label))[0].props as { value: string; onChange: (value: string) => void };
   const [notice] = all(sheet, element => element.type === DraftNotice) as ReactElement<{ onStartOver?: () => void }>[];
   return {
-    field, notice: notice ? renderToStaticMarkup(notice) : "", startOver: notice?.props.onStartOver,
+    held: form.props.inert, field, notice: notice ? renderToStaticMarkup(notice) : "", startOver: notice?.props.onStartOver,
     open: (next: boolean) => (sheet.props.onOpenChange as (open: boolean) => void)(next),
     submit: () => (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {}, stopPropagation() {} }),
   };
 }
 /** Load the page afresh and open the sheet, as after a reload. */
-function load(bin?: string, rows?: BinMoveStock[]) { h.slots = []; draw(bin, rows).open(true); return draw(bin, rows); }
+function load(bin?: string, rows?: BinMoveStock[]) {
+  h.slots = []; h.page = "idle";
+  draw(bin, rows).open(true);
+  draw(bin, rows);
+  h.effects.forEach(effect => effect());
+  return draw(bin, rows);
+}
 const input = () => h.opts.build() as { countedOn: string; lines: { skuId: string; qty: number }[] };
 const counted = () => input().lines.map(line => [line.skuId, line.qty]);
 const context = { actorId: "actor", breweryId: "brewery" };
@@ -66,7 +80,7 @@ const context = { actorId: "actor", breweryId: "brewery" };
 let tab: Map<string, string>;
 beforeEach(() => {
   tab = new Map();
-  h.actorId = "actor";
+  h.actorId = "actor"; h.answer = "fresh";
   h.submit.mockReset();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => { tab.set(k, v); }, removeItem: (k: string) => { tab.delete(k); } });
   vi.useFakeTimers({ now: new Date("2026-12-30T23:00:00Z") });
@@ -195,4 +209,17 @@ it("says when a kept count cannot be read or kept, and still takes the count", (
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   draw().field("Counted · Pils").onChange("9");
   expect(draw().notice).toBe("");
+});
+
+it.each(["reading", "unanswered"])("holds the sheet and keeps the count while the stock is %s", answer => {
+  enter();
+  h.answer = answer;
+  const view = load();
+  expect(view.held).toBe(true);
+  expect(view.field("Counted · Pils").value).toBe("");
+  expect(tab.has(key)).toBe(true);
+});
+it("does not read the stock again when no count is kept", () => {
+  h.answer = "reading";
+  expect(load().held).toBe(false);
 });

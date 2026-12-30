@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { EditDraftOrderView, type EditDraftOrderModel } from "@/components/mgr/views/edit-draft-order";
 import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
@@ -18,6 +19,7 @@ export function EditDraftForm({ orderId, model }: { orderId: string; model: Edit
   const router = useRouter();
   const action = useCommandAction();
   const key = editDraftKey(useCommandContext(), orderId);
+  const checked = useKeptChecked();
   // Fixed when the page loads: a later refresh must not vouch for changes typed over the older draft.
   const [saved] = useState((): EditDraftFields => ({
     shipToId: model.shipToId, requestedShipDate: model.requestedShipDate, poNumber: model.poNumber, pickup: model.pickup, lines: model.lines,
@@ -38,8 +40,8 @@ export function EditDraftForm({ orderId, model }: { orderId: string; model: Edit
         }
       } catch { setNotice(NOT_RESTORED); }
     }
-    restore();
-  }, [key, saved]);
+    if (checked) restore();
+  }, [key, saved, checked]);
   function change(next: EditDraftFields) {
     setFields(next);
     try {
@@ -57,7 +59,7 @@ export function EditDraftForm({ orderId, model }: { orderId: string; model: Edit
     action.setError(null);
   }
   return <EditDraftOrderView model={model} busy={action.busy} error={action.error}
-    fields={fields} onChange={change} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>}
+    fields={fields} onChange={change} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>}
     onSave={changes => { void action.run("update_draft_order", { orderId, ...changes }, () => {
       sessionStorage.removeItem(key);
       router.push(`/orders/${orderId}`);

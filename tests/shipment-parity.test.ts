@@ -169,7 +169,7 @@ it("guards both shipment pages before reading data", async () => {
 });
 
 it("supplies actual source options and redirects a transfer to its own flow", async () => {
-  const page = await ShipPage({ params });
+  const { children: page } = (await ShipPage({ params })).props;
   expect(page.type).toBe(ShipForm);
   expect(page.props.available).toBe(available);
   expect(page.props.snapshot.lines).toBe(lines);

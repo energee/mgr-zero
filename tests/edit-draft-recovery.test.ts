@@ -1,6 +1,7 @@
 // The existing order identity scopes recovery; a failed edit must not block another order.
 import { expect, it, vi } from "vitest";
 const { run, push } = vi.hoisted(() => ({ run: vi.fn(), push: vi.fn() }));
+vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ run, busy: false, error: null }) }));
 import { EditDraftForm } from "@/app/(app)/orders/[id]/edit-draft-form";

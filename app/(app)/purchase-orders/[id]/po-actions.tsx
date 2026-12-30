@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
+import { useKeptChecked } from "@/components/mgr/kept-entries";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
@@ -72,6 +73,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const key = receiveDraftKey(useCommandContext(), poId);
   // Only a new receipt is kept: Mark sent has nothing typed, and a correction starts from its saved receipt.
   const kept = mode === "receive";
+  const checked = useKeptChecked();
   // Fixed when the page loads: a later refresh of the order must not vouch for counts made before it.
   const [{ basis, places }] = useState(() => ({ basis: receiveBasis(lines, model.history ?? []), places: { locations, bins } }));
   // The server drew this page without the tab's storage, so the kept entries come in after it loads.
@@ -88,8 +90,8 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
         }
       } catch { setNotice(NOT_RESTORED); }
     }
-    if (kept) restore();
-  }, [key, basis, places, kept]);
+    if (kept && checked) restore();
+  }, [key, basis, places, kept, checked]);
   function change(patch: Partial<ReceiveEntries>) {
     const next = { ...entries, ...patch };
     setEntries(next);
@@ -146,7 +148,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       if (receiptId) router.push(receiptHref(`/purchase-orders/${poId}`, receiptId));
     });
   }}>
-    <ReceivePoView model={view} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined}>{notice}</DraftNotice>} controls={{
+    <ReceivePoView model={view} notice={notice && <DraftNotice onStartOver={notice === RESTORED ? startOver : undefined} whileTyping={notice === NOT_KEPT}>{notice}</DraftNotice>} controls={{
       quantity: (id, value) => change({ counts: { ...counts, [id]: value } }),
       cost: (id, value) => change({ costs: { ...costs, [id]: value } }),
       lot: (id, value) => change({ lots: { ...lots, [id]: value } }),
