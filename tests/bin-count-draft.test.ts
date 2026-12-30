@@ -198,6 +198,30 @@ it("brings back a count sent without an answer until its request is settled, the
   expect(load().notice).toBe("");
 });
 
+// Discard saved request leaves this page, and the counts typed on it, as they are.
+it("clears a sent count still on the page once its request is settled there", async () => {
+  enter();
+  let attempt: Parameters<typeof finishRecovery>[1];
+  h.submit.mockImplementation(async () => { ({ attempt } = beginRecovery(sessionStorage, context, "/locations/1", "record_bin_count", input(), { target: h.opts.target })); });
+  await draw().submit();
+  const reopen = () => { draw().open(false); draw().open(true); return draw(); };
+  expect(reopen().notice).toBe("");
+  expect(counted()).toEqual([["pils", 8], ["stout", 0]]);
+  finishRecovery(sessionStorage, attempt!);
+  expect(reopen().notice).toContain("has been settled since");
+  expect(counted()).toEqual([]);
+  expect(tab.size).toBe(0);
+});
+
+it("keeps the counts on the page when the tab cannot be read as the sheet opens again", () => {
+  enter();
+  draw().open(false);
+  vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); } });
+  draw().open(true);
+  expect(draw().notice).toContain("could not be kept in this tab");
+  expect(counted()).toEqual([["pils", 8], ["stout", 0]]);
+});
+
 it("says when a kept count cannot be read or kept, and still takes the count", () => {
   tab.set(key, "not-json");
   expect(load().notice).toMatch(/role="alert"[\s\S]*could not be restored/);

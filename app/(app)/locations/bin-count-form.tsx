@@ -67,23 +67,30 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   // Back can draw this page from an older copy, so a kept count waits for the stock as it is now.
   const { state, read } = useFreshPage(stock);
   const held = state === "reading" || state === "unanswered";
+  /** Clears a count that was sent and has since been settled, because it may be saved. Says whether it did. */
+  function clearSettled(kept: ReturnType<typeof readBinCountDraft>) {
+    if (!kept?.sent || unanswered()) return false;
+    clear(); setNotice(SETTLED);
+    return true;
+  }
   /** Opens the sheet, and has the stock read again for a count kept in the tab, unless this page still holds one. */
   function changeOpen(next: boolean) {
     form.setOpen(next);
     if (!next) return setNotice(null);
-    if (hasCounts(entries)) return;
+    const onPage = hasCounts(entries);
     try {
-      if (sessionStorage.getItem(key) !== null) void read();
-    } catch { setNotice(NOT_RESTORED); }
+      const kept = sessionStorage.getItem(key);
+      // Discard saved request leaves this page as it is, so its count can be settled while still on screen.
+      if (onPage) clearSettled(readBinCountDraft(kept));
+      else if (kept !== null) void read();
+    } catch { setNotice(onPage ? NOT_KEPT : NOT_RESTORED); }
   }
-  // Brings back the kept count over the current stock. A count that was sent goes once its request is settled,
-  // because it may be saved.
+  // Brings back the kept count over the current stock, unless it was sent and is settled.
   useEffect(() => {
     function restore() {
       try {
         const kept = readBinCountDraft(sessionStorage.getItem(key));
-        if (!kept) return;
-        if (kept.sent && !unanswered()) { clear(); return setNotice(SETTLED); }
+        if (!kept || clearSettled(kept)) return;
         // With no count left to show, the old day must not date a new one.
         const anyLeft = toBinCount(stock, bin.id, kept.counts, today).lines.some(line => line.typed !== "");
         if (!anyLeft && !kept.sent) { clear(); return setNotice(STOCK_CHANGED); }
