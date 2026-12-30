@@ -42,7 +42,7 @@ export function TransferActionsView({ lines, busy = false, blocked = false, canc
     <div className="flex flex-col gap-2">
       {lines.map(line => (
         <div key={line.id} className="flex flex-col gap-2 border-b pb-3">
-          <p>{transferLineStatus(line, quantities[line.id])}</p>
+          <p>{transferLineStatus(line, quantities[line.id], Boolean(onAddToRoute) && !pickFixed)}</p>
           {line.sources.map(source => {
             const sourceKey = source.lotId ?? "";
             return <div key={sourceKey}>

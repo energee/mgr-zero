@@ -191,6 +191,23 @@ describe("transfer source allocation", () => {
     expect(transferLineStatus(sole, undefined)).toBe("Receiving 4 of 4.");
   });
 
+  it("names the pick and the request while the pick can still be raised, and only the pick otherwise", () => {
+    const source = { lotId: "a", name: "Hazy", lotCode: "A", qty: 20 };
+    const line: TransferSourceLine = { id: "beer", qty: 6, requested: 10, step: 0.01, sources: [source, { ...source, lotId: "b", lotCode: "B" }] };
+    expect(transferLineStatus(line, {}, true)).toBe("Enter up to 6 to receive, or up to 10 to add to a route.");
+    expect(transferLineStatus(line, { a: "10" }, true)).toBe("10 entered: 6 picked, 10 requested.");
+    expect(transferLineStatus(line, { a: "6" }, true)).toBe("Receiving 6 of 6 picked, 10 requested.");
+    expect(transferLineStatus(line, { a: "5" }, true)).toBe("Receiving 5 of 6 picked, 10 requested. The other 1 stay recorded in the source bin.");
+    // Picked in full, or not picked yet: one limit.
+    expect(transferLineStatus({ ...line, qty: 10 }, {}, true)).toBe("Enter up to 10 from these sources.");
+    expect(transferLineStatus(line, {}, false)).toBe("Enter up to 6 from these sources.");
+
+    const drawn = (props: Partial<Parameters<typeof TransferActionsView>[0]>) => renderToStaticMarkup(createElement(TransferActionsView, { lines: [line], ...props }));
+    expect(drawn({ onAddToRoute: () => {} })).toContain("or up to 10 to add to a route");
+    expect(drawn({ onAddToRoute: () => {}, pickFixed: true })).toContain("Enter up to 6 from these sources.");
+    expect(drawn({})).toContain("Enter up to 6 from these sources.");
+  });
+
   it("accepts only whole empty kegs", () => {
     const kegs: TransferSourceLine[] = [{ id: "k", qty: 3, requested: 3, step: 1, sources: [{ lotId: null, name: "Owned", lotCode: null, qty: 5 }] }];
     expect(transferReceiveReason(kegs, { k: { "": "1.5" } })).toBe("Enter whole kegs.");

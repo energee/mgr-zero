@@ -132,12 +132,15 @@ function transferLineTotal(line: TransferSourceLine, typed: TypedSources | undef
   return filled.length ? fromTicks(filled.reduce((ticks, text) => ticks + toTicks(Number(text)), 0)) : null;
 }
 
-/** The sentence above a line's sources: how much is being received, and where any shortfall stays. */
-export function transferLineStatus(line: TransferSourceLine, typed: TypedSources | undefined): string {
+/** The sentence above a line's sources: how much is being received, and where any shortfall stays.
+ *  With `canRaisePick`, a line picked short also names what was requested, which Add to route still accepts. */
+export function transferLineStatus(line: TransferSourceLine, typed: TypedSources | undefined, canRaisePick = false): string {
   const total = transferLineTotal(line, typed);
-  if (total === null) return `Enter up to ${line.qty} from these sources.`;
+  const twoLimits = canRaisePick && line.qty < line.requested;
+  if (total === null) return twoLimits ? `Enter up to ${line.qty} to receive, or up to ${line.requested} to add to a route.` : `Enter up to ${line.qty} from these sources.`;
   const short = fromTicks(toTicks(line.qty) - toTicks(total));
-  return `Receiving ${total} of ${line.qty}.${short > 0 ? ` The other ${short} stay recorded in the source bin.` : ""}`;
+  if (twoLimits && short < 0) return `${total} entered: ${line.qty} picked, ${line.requested} requested.`;
+  return `Receiving ${total} of ${line.qty}${twoLimits ? ` picked, ${line.requested} requested` : ""}.${short > 0 ? ` The other ${short} stay recorded in the source bin.` : ""}`;
 }
 
 /** Why the receipt cannot be sent yet, or null. A line may take less than its `limit`, never more:
