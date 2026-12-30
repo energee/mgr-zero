@@ -32,6 +32,12 @@ export function emptyKegOptions(stock: EmptyKegStock[], locationId: string): { i
   }).sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** The lines after From changes: empty kegs the new location does not hold are cleared, so their line asks for a SKU again. */
+export function linesForLocation<L extends { skuId: string }>(lines: L[], kegs: EmptyKegStock[], locationId: string): L[] {
+  const held = new Set(emptyKegOptions(kegs, locationId).map(option => option.id));
+  return lines.map(line => line.skuId.includes("|") && !held.has(line.skuId) ? { ...line, skuId: "" } : line);
+}
+
 /** The form's lines with their limits. */
 export function checkedTransferLines(lines: { skuId: string; qty: string }[], skus: { id: string; whole?: "kegs" }[], kegs: EmptyKegStock[], fromBinId: string): TransferLine[] {
   return lines.map(line => {

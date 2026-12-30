@@ -16,7 +16,7 @@ import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components
 import { NewTransferView } from "@/components/mgr/views/new-transfer";
 import { E } from "@/components/mgr/e";
 import { useCommandForm } from "@/lib/commands/use-command-form";
-import { checkedTransferLines, emptyKegOptions, newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
+import { checkedTransferLines, emptyKegOptions, linesForLocation, newTransferReason, onlyOtherLocation, transferBinStock, transferDraftLines, transferPayloadLines, type EmptyKegStock } from "@/lib/mgr/new-transfer-view";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 
 type Location = { id: string; name: string };
@@ -70,7 +70,7 @@ export function NewTransferForm({ locations, bins, skus, kegs, onHand, skusHref,
           controls={{
             from: value => {
               const id = locations.find(location => location.name === value)?.id ?? "";
-              setFromId(id); setFromBin(countDefaultBin(onHand, [{ id }], bins).binId);
+              setFromId(id); setFromBin(countDefaultBin(onHand, [{ id }], bins).binId); setLines(previous => linesForLocation(previous, kegs, id));
               if (!toId || toId === id) { const other = onlyOtherLocation(locations, id); setToId(other); setToBin(firstBin(other)); }
             },
             fromBin: value => setFromBin(fromBins.find(bin => bin.name === value)?.id ?? ""),

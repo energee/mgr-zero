@@ -1,6 +1,7 @@
 // lib/mgr/return-credit-view.ts — view-model for Return and credit, and what
 // Return shipment still needs (#1485).
 import { docNo } from "./doc-no";
+import { kegCounts } from "./keg-balance-view";
 import { money } from "./money";
 import { orderLineCents } from "./order-view";
 import { isNumber, numberNotationError, toTicks } from "./quantity-input";
@@ -68,10 +69,10 @@ export type ReturnCreditSnapshot = {
 /** What the customer holds of a deposit line's pool and size. Lines with the same `poolSize` share these kegs. */
 export type ReturnKegs = { poolSize: string; out: number; onDeposit: number };
 
-/** Whether the refunds entered for any pool and size add up to more kegs than the customer has out. */
+/** Whether the refunds entered for any pool and size add up to more kegs than the customer has out. A balance below zero counts as none out. */
 function refundsMoreThanOut(lines: ReturnCreditSnapshot["lines"]): boolean {
   const byPoolSize = Map.groupBy(lines.filter(line => line.kegs), line => line.kegs!.poolSize);
-  return [...byPoolSize.values()].some(group => group.reduce((sum, line) => sum + line.qty_returning, 0) > group[0].kegs!.out);
+  return [...byPoolSize.values()].some(group => group.reduce((sum, line) => sum + line.qty_returning, 0) > Math.max(group[0].kegs!.out, 0));
 }
 
 export type ReturnDeposit = { id: string; matches: boolean; qtyReturnable: number };
@@ -189,7 +190,7 @@ export function toReturnCreditViewProps({
       const shipped = Number(l.qty_shipped ?? 0);
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
-      const held = l.kegs ? ` · ${l.kegs.out} out · ${l.kegs.onDeposit} on deposit` : "";
+      const held = l.kegs ? ` · ${kegCounts({ kegs_out: l.kegs.out, kegs_on_deposit: l.kegs.onDeposit, mismatch: false })}` : "";
       const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
       return {
         key: l.id,

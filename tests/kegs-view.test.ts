@@ -73,7 +73,7 @@ describe("Keg fleet", () => {
   it("#815 prints each saved location shortage with its pool and size", () => {
     const shortages = [{ pool: "Owned", keg_size: "half_bbl", location: "Warehouse", short: 2 }];
     const model = toKegFleetViewProps({ ...kegFleet, shortages: shortages.map(kegShortageText) });
-    expect(model.shortages).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · record Acquired kegs to reconcile"]);
+    expect(model.shortages).toEqual(["Owned ½ bbl · Warehouse: 2 kegs short · check your other locations, then record Acquired kegs"]);
     expect(htmlOf(createElement(KegFleetView, { model }))).toContain(model.shortages![0]);
   });
   it("shows the empty pool state without inventing actions", () => {

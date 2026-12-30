@@ -11,7 +11,7 @@ import { submitReason } from "@/lib/mgr/submit-reason";
 import { draftLineErrors, orderFormReadiness, orderLineError, orderLineErrors } from "@/lib/order-form-rules";
 import { scheduleBatchReason } from "@/lib/mgr/schedule-batch-view";
 import { newPoReason, poLineErrors } from "@/lib/mgr/new-po-view";
-import { checkedTransferLines, emptyKegOptions, newTransferReason, transferDraftLines, transferLineError, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
+import { checkedTransferLines, emptyKegOptions, linesForLocation, newTransferReason, transferDraftLines, transferLineError, transferPayloadLines } from "@/lib/mgr/new-transfer-view";
 import { withoutLine } from "@/lib/mgr/touched-lines";
 import { PrintButton } from "@/app/(app)/pick/print-button";
 import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
@@ -145,6 +145,9 @@ describe("per-form reasons", () => {
       { sku: "sku-id", title: "Pils", qty: "2", whole: "kegs", stockNote: "5 on hand in Dry" },
       { sku: option.id, title: option.label, qty: "3", whole: "kegs", emptyKegs: { held: 3, asked: 3 } },
     ]);
+    const entered = [{ skuId: "sku-id", qty: "2" }, { skuId: option.id, qty: "3" }];
+    expect(linesForLocation(entered, stock, "warehouse")).toEqual(entered);
+    expect(linesForLocation(entered, stock, "elsewhere")).toEqual([entered[0], { skuId: "", qty: "3" }]);
     const ends = { fromId: "tap", toId: "warehouse", fromBinId: "dry", toBinId: "b1" };
     expect(newTransferReason({ ...ends, lines })).toBeNull();
     const refused = [check("dry", "4"), check("dry", "1.5"), check("dry", "2", "2"), checkedTransferLines([{ skuId: "sku-id", qty: "1.5" }], [beer], stock, "dry")];

@@ -64,7 +64,7 @@ it("says on each deposit line what the customer holds of its own pool and size (
   expect(query).toHaveBeenCalledWith("get_customer_keg_balance", { customerId: "bar" }, expect.anything());
   const html = renderToStaticMarkup(page);
   expect(html).toContain("deposit on 2 kegs · 1 remaining to refund · 1 out · 2 on deposit");
-  expect(html).toContain("deposit on 2 kegs · 1 remaining to refund · 0 out · 0 on deposit");
+  expect(html).toContain("deposit on 2 kegs · 1 remaining to refund · 0 out<");
 });
 
 it("does not read keg balances for an invoice with no deposit", async () => {
@@ -74,10 +74,13 @@ it("does not read keg balances for an invoice with no deposit", async () => {
 });
 
 it("offers to check in empties only up to the kegs the customer has out, across lines that share a pool and size (#2750)", () => {
-  const depositLine = (id: string, qty_returning: number) => ({ id, kind: "keg_deposit" as const, qty_shipped: 2, qty_returning, unit_price_cents: 3000, skus: null, kegs: { poolSize: "fleet half_bbl", out: 2, onDeposit: 4 } });
+  const depositLine = (id: string, qty_returning: number, out = 2) => ({ id, kind: "keg_deposit" as const, qty_shipped: 2, qty_returning, unit_price_cents: 3000, skus: null, kegs: { poolSize: "fleet half_bbl", out, onDeposit: 4 } });
   const model = (...entered: number[]) => toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: entered.map((qty, index) => depositLine(`d${index}`, qty)) });
   expect(model(2)).toMatchObject({ offerCheckIn: true, checkInNote: undefined });
   expect(model(1, 1).offerCheckIn).toBe(true);
+  // Beer returned after its keg was recorded lost leaves the customer below zero.
+  const below = toReturnCreditViewProps({ invoice: { invoice_no: 35 }, locations: [], reason: "", lines: [depositLine("d", 0, -1)] });
+  expect(below).toMatchObject({ offerCheckIn: true, checkInNote: undefined });
   const tooMany = model(2, 1);
   expect(tooMany.offerCheckIn).toBe(false);
   expect(renderToStaticMarkup(createElement(ReturnCreditView, { model: tooMany }))).toContain("You entered more kegs than this customer has out, so this saves the refund only.");
