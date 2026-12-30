@@ -33,6 +33,33 @@ async function order(status: "submitted" | "confirmed", twoLines = false) {
 }
 
 describe("order integrity", () => {
+  // #2756: a draft save replaces every line, so the last of two open Edit drafts used to win.
+  it("refuses a draft save from an older page, replays the first one, and saves from the current lines", async () => {
+    const { order_id: orderId } = await runCommand("create_order", {
+      kind: "wholesale", customerId, shipToId, fromLocationId: locationId, lines: [{ skuId, qty: 20 }],
+    }, seller) as { order_id: string };
+    const read = async () => {
+      const { order, lines } = await runCommand("get_order", { orderId }, seller) as { order: { po_number: string | null }; lines: { id: string; qty_ordered: number }[] };
+      return { po: order.po_number, qty: lines.map(line => line.qty_ordered), expectedLines: Object.fromEntries(lines.map(line => [line.id, line.qty_ordered])) };
+    };
+    const { expectedLines } = await read();
+    const requestId = crypto.randomUUID();
+    const execution = { requestId, correlationId: requestId };
+    const first = { orderId, expectedLines, lines: [{ skuId, qty: 33 }] };
+    const saved = await runCommand("update_draft_order", first, seller, execution);
+    await expect(runCommand("update_draft_order", { orderId, expectedLines, poNumber: "PO-55", lines: [{ skuId, qty: 20 }] }, seller))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This draft was changed after you opened it. Reload the page, then make your change again." });
+    const current = await read();
+    expect(current).toMatchObject({ po: null, qty: [33] });
+    expect(await runCommand("update_draft_order", first, seller, execution)).toEqual(saved);
+    // A save that keeps every quantity still replaces the lines, so its PO is not overwritten either.
+    await runCommand("update_draft_order", { orderId, expectedLines: current.expectedLines, poNumber: "PO-77", lines: [{ skuId, qty: 33 }] }, seller);
+    await expect(runCommand("update_draft_order", { orderId, expectedLines: current.expectedLines, poNumber: "", lines: [{ skuId, qty: 40 }] }, seller)).rejects.toMatchObject({ code: "conflict" });
+    expect(await read()).toMatchObject({ po: "PO-77", qty: [33] });
+    await runCommand("update_draft_order", { orderId, lines: [{ skuId, qty: 5 }] }, seller);
+    expect((await read()).qty).toEqual([5]);
+  });
+
   it.each(["submitted", "confirmed"] as const)("refuses a stale full %s replacement and preserves both the concurrent quantity and added line", async status => {
     const original = await order(status);
     const reason = status === "confirmed" ? { reasonCode: "customer_request" } : { reason: "Buyer changed order" };

@@ -10,7 +10,7 @@ import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import type { EmptyKegStock } from "@/lib/mgr/new-transfer-view";
 import { skuLabel } from "@/lib/mgr/finished-goods-view";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { singleTransferSku, toTransfersViewProps } from "@/lib/mgr/transfers-view";
 import "@/lib/commands/all";
 import { NewTransferForm } from "./new-transfer-form";
@@ -28,6 +28,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const { newTransfer } = await searchParams;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
+  requirePagePermission(ctx, "list_stock_transfers", "Transfers");
   const [transfers, locations, bins, skus, onHand, fleet] = (await Promise.all([
     runCommand("list_stock_transfers", {}, ctx), runCommand("list_locations", {}, ctx), runCommand("list_bins", {}, ctx), runCommand("list_skus", {}, ctx),
     runCommand("get_bin_on_hand", {}, ctx), canRun(ctx, "create_stock_transfer") ? runCommand("get_keg_fleet", {}, ctx) : null,

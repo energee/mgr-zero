@@ -3,7 +3,8 @@ const { after } = vi.hoisted(() => ({ after: vi.fn() }));
 vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after }));
 import "@/lib/commands/all";
 import { runCommand } from "@/lib/commands/registry";
-import { orderLineBaseline, admin, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
+import { docNo } from "@/lib/mgr/doc-no";
+import { orderLineBaseline, admin, allowFractionalOrders, asUser, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 
 import { rawDatabase } from "./raw-database";
 import * as jobs from "@/lib/email/jobs";
@@ -25,8 +26,8 @@ beforeAll(async () => {
   locationId = (await seedLocation(brewery.id)).id;
   await priceSku(brewery.id, { ...catalog, saleChannelId: customer.saleChannelId, cents: 2400 });
 });
-async function submittedOrder() {
-  const created = await staff.db.rpc("create_order", { p_brewery: staff.breweryId, p_kind: "wholesale", p_customer: customer.customerId, p_ship_to: customer.shipToId, p_from_location: locationId, p_to_location: null, p_requested: "2026-10-01", p_po: null, p_note: null, p_lines: [{ sku_id: skuId, qty: 2 }], p_request_id: crypto.randomUUID() });
+async function submittedOrder({ qty = 2, requested = "2026-10-01" as string | null } = {}) {
+  const created = await staff.db.rpc("create_order", { p_brewery: staff.breweryId, p_kind: "wholesale", p_customer: customer.customerId, p_ship_to: customer.shipToId, p_from_location: locationId, p_to_location: null, p_requested: requested, p_po: null, p_note: null, p_lines: [{ sku_id: skuId, qty }], p_request_id: crypto.randomUUID() });
   expect(created.error).toBeNull();
   const id = (created.data as { order_id: string }).order_id;
   expect((await staff.db.rpc("submit_order", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
@@ -43,7 +44,30 @@ describe("buyer confirmation outbox", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ recipient: buyer.email, state: "pending", payload: { to: buyer.email } });
     expect(rows[0].payload.text).toContain("IPA case");
-    expect(rows[0].payload.text).toContain("2.00");
+  });
+
+  it("names the order, quantities and ship date as the portal does", async () => {
+    const email = async (id: string) => {
+      expect((await staff.db.rpc("confirm_order", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+      return JSON.parse(sql(`select payload::text from private.order_email_deliveries where order_id='${id}'`, true)[0]) as { subject: string; text: string };
+    };
+    const id = await submittedOrder({ requested: "2026-12-09" });
+    const name = docNo("ORD", (await admin.from("orders").select("order_no").eq("id", id).single()).data!.order_no, "Order");
+    const { subject, text } = await email(id);
+    expect(subject).toContain(`: ${name} confirmed for `);
+    expect(text).toContain(`Your order ${name} for `);
+    expect(text).toContain("\nRequested ship date: Dec 9, 2026\n");
+    expect(text).toContain("\n2 × IPA case");
+    expect(text).not.toContain("2.00");
+
+    // A fraction, no ship date, and a number past the four padded digits.
+    allowFractionalOrders(staff.breweryId);
+    const large = await submittedOrder({ qty: 2.5, requested: null });
+    sql(`update public.orders set order_no=12345 where id='${large}'`);
+    const other = await email(large);
+    expect(other.subject).toContain(": ORD-12345 confirmed for ");
+    expect(other.text).toContain("\n2.5 × IPA case");
+    expect(other.text).not.toContain("Requested ship date");
   });
 });
 

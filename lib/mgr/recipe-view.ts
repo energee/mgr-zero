@@ -306,11 +306,12 @@ export const pctToFraction = (s: string) => Number(s) / 100;
 /** What Save sends to create_recipe_version for this draft: the ready lines, the schedules, the batch size, the
  *  process numbers and water, and the two assumptions typed as percents, sent as fractions. A final recipe (one that
  *  starts from a base) sends no brew day: no mash schedule, boil time, water, process number but the batch size, or
- *  assumption, because the save refuses them and the page does not draw them. */
-export function versionInput(recipeId: string, draft: RecipeDraft, final: boolean) {
+ *  assumption, because the save refuses them and the page does not draw them. `expectedVersion` is the number of the
+ *  copy the draft started from, 0 for none; the save is refused when a newer one was saved since. */
+export function versionInput(recipeId: string, draft: RecipeDraft, final: boolean, expectedVersion: number) {
   const { batchBbl, numbers, notes, water } = draft;
   const shared = {
-    recipeId, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
+    recipeId, expectedVersion, fermentationSchedule: draft.fermentationSchedule, note: notes || undefined,
     ingredients: draft.lines.filter(lineReady).map((l) => ({ materialId: l.materialId, perBblQty: Number(l.perBblQty), stage: l.stage, timingMinutes: l.timingMinutes ? Number(l.timingMinutes) : undefined })),
   };
   if (final) return { ...shared, mashSchedule: [], process: { batchBbl: optionalNumber(batchBbl) } };
