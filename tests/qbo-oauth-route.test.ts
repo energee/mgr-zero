@@ -6,7 +6,10 @@ const lifecycle = vi.hoisted(() => ({
 const session = vi.hoisted(() => ({ breweryCookie: "brewery-1" as string | undefined, roles: ["admin"] }));
 
 vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => ({ get: vi.fn((name: string) => name === "brewery" && session.breweryCookie ? { value: session.breweryCookie } : undefined) })),
+  cookies: vi.fn(async () => ({
+    get: vi.fn((name: string) => name === "brewery" && session.breweryCookie ? { value: session.breweryCookie } : undefined),
+    delete: vi.fn((name: string) => { if (name === "brewery") session.breweryCookie = undefined; }),
+  })),
 }));
 
 vi.mock("@/lib/brewery", () => ({
@@ -196,6 +199,8 @@ describe("QuickBooks OAuth callback route", () => {
     expect(response.headers.get("location")).toBe("https://mgr.test/settings/accounting?error=oauth");
     expect(lifecycle.claim).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
+    // The stale choice is cleared, so it cannot refuse the next attempt too; a real one is kept.
+    expect(session.breweryCookie).toBe(role === "admin" ? undefined : cookie);
   });
 
   it("logs missing configuration before any session or provider work", async () => {

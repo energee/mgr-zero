@@ -1,8 +1,8 @@
 import { canRun, type Ctx } from "@/lib/commands/registry";
 
-/** Billed refusals need a credit; deferred ones only need a stock check-in. */
-export function refusedReturnHref(ctx: Ctx, deliveryId: string, timing: "now" | "on_delivery" | null | undefined) {
-  if (!timing) return;
-  const command = timing === "now" ? "return_shipment" : "check_in_refused_return";
+/** The refusal projection decides whether stock recovery still needs a credit. */
+export function refusedReturnHref(ctx: Ctx, deliveryId: string, needsCredit: boolean | null | undefined) {
+  if (needsCredit == null) return;
+  const command = needsCredit ? "return_shipment" : "check_in_refused_return";
   if (canRun(ctx, command)) return `/work/deliveries/${deliveryId}/return`;
 }
