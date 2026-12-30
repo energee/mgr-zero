@@ -54,6 +54,13 @@ describe("item 1: Reading from each tile, back to where it opened", () => {
     expect(toCellarMapViewProps(vessels, two).tiles.some(tile => tile.overdue)).toBe(false);
   });
 
+  // Two loose pieces in the tile's flex line became two columns, and the tank's name broke between its letters (#2737).
+  it("draws a tile's tank and beer as one run of text", () => {
+    const model = toCellarMapViewProps([{ ...vessels[0], name: "FV10" }], [{ ...two[0], brand_name: "Orchard Row Saison" }], {}, {}, reading);
+    const html = renderToStaticMarkup(createElement(CellarMapView, { model }));
+    expect(html).toMatch(/<span class="min-w-0">FV10 <span class="[^"]*">Orchard Row Saison[^<]*<\/span><\/span>/);
+  });
+
   it("returns to Cellar, Batches or the batch the sheet opened from, else the vessel", () => {
     const batch = "/batches/0f8fad5b-d9cb-469f-a165-70867728950e";
     expect(readingReturnHref("/cellar", "v1")).toBe("/cellar");

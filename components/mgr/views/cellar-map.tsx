@@ -25,7 +25,7 @@ type Tile = CellarMapViewModel["tiles"][number];
 const readingLink = (tile: Tile, linkClassName?: string): ReactNode => {
   const label = tile.readToday
     ? <><span aria-hidden="true">✓ </span>Today<span className="sr-only">: read. Add another reading for {tile.name}</span></>
-    : <>Add reading<span className="sr-only"> for {tile.name}</span></>;
+    : E.verb("Add reading", `for ${tile.name}`);
   const className = cn("whitespace-nowrap text-sm", tile.readToday ? "text-muted-foreground" : "text-primary", linkClassName ?? cn(TOUCH_HIT, "pointer-coarse:after:-top-0.5 pointer-coarse:after:-bottom-6.5"));
   return tile.readingHref
     ? <Link href={tile.readingHref} prefetch={rowLinkPrefetch(tile.readingHref)} data-tap className={className}>{label}</Link>
@@ -47,8 +47,8 @@ function tileReading(tile: Tile): ReactNode {
 const vesselLink = (tile: Tile, text: ReactNode, className?: string): ReactNode =>
   <Link key={tile.name} href={tile.href ?? "#"} prefetch={tile.href ? rowLinkPrefetch(tile.href) : false} className={className}>{text}</Link>;
 
-/** A tile's first line: the tank, then its beer, quieter. */
-const tileName = (tile: Tile): ReactNode => <>{tile.name}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></>;
+/** A tile's first line: the tank, then its beer, quieter. One run of text, so it wraps between words and not inside a short tank name (#2737). */
+const tileName = (tile: Tile): ReactNode => <span className="min-w-0">{tile.name}{" "}<span className="font-normal text-muted-foreground">{tile.detail}</span></span>;
 
 /** A tank as a list row: the same facts and reading actions as its tile, on one or two lines. Add reading covers the row, so a tap anywhere on it opens Reading; the tank's name sits above that cover and still opens Vessel detail. */
 const tankRow = (tile: Tile): ReactNode => <Fragment key={tile.name}>{E.row(

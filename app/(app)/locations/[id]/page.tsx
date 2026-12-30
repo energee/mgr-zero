@@ -41,6 +41,10 @@ export default async function LocationPage({ params, searchParams }: { params: P
     runCommand("list_bins", { locationId: id }, ctx) as Promise<BinRow[]>,
     canWrite ? runCommand("get_bin_move_stock", { locationId: id }, ctx) as Promise<BinMoveStock[]> : undefined,
   ]);
+  // Sort once so Contents and every stock action use the same name/lot order.
+  stock?.sort((a, b) => a.name.localeCompare(b.name)
+    || (a.lot_code ?? "").localeCompare(b.lot_code ?? "")
+    || (a.keg_size ?? "").localeCompare(b.keg_size ?? ""));
   const taproom = location.uses.includes("taproom");
   const taproomBin = bins.find(b => b.for_taproom);
   return <LocationView
