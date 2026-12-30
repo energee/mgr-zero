@@ -426,7 +426,7 @@ describe("Shop Pre-order page", () => {
     expect(order).not.toMatch(/From Dec 4, 2026|Planned for the week/);
   });
 
-  it("says the cart is shared only when it is: a draft or reorder cart is not kept between the pages", () => {
+  it("says the cart is shared only when it is: an opened draft is its own cart", () => {
     const model = shop([sku("2", "Stout", { qty: 1 })]);
     expect(htmlOf(createElement(ShopView, { model, footer: null }))).toContain("Same cart.");
     expect(htmlOf(createElement(ShopView, { model, footer: null, sharedCart: false }))).not.toContain("Same cart.");

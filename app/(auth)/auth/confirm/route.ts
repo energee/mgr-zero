@@ -1,9 +1,9 @@
 import type { Database } from "@/lib/supabase/database";
 // app/(auth)/auth/confirm/route.ts — where a Supabase Auth email link lands
-// (password recovery today). Exchanges the one-time code for a session cookie,
-// then continues to `next` (Set new password); a code that is used, timed out or
-// asked for by another browser lands on Expired reset copy at /reset instead of
-// opening the password form, on the portal's page when `next` is a buyer's.
+// (password reset and Email me a link). Exchanges the one-time code for a session
+// cookie, then continues to `next`. A link that is used, timed out or was asked for
+// by another browser goes where a new one of its kind is sent: a reset link to
+// /reset (the buyer's page with `portal=1`), a sign-in link to /login with its `next`.
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { hasPendingInvitations, inviteAudience, safeNextUrl } from "@/lib/auth/invite";
@@ -52,7 +52,10 @@ export async function GET(req: NextRequest) {
     return redirect("/invite-expired");
   }
   const wanted = new URL(next);
-  const expired = expiredResetPath(wanted.pathname.startsWith("/portal") || wanted.searchParams.get("portal") === "1");
+  // Only a reset link asks for /password; emailLogin never does (passwordReturnHref).
+  const expired = wanted.pathname === "/password"
+    ? expiredResetPath(wanted.searchParams.get("portal") === "1")
+    : `/login?${new URLSearchParams({ error: "link", next: `${wanted.pathname}${wanted.search}` })}`;
   if (code) {
     const { db, redirect } = authClient(req);
     const { data, error } = await db.auth.exchangeCodeForSession(code);
