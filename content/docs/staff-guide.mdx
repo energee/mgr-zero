@@ -1866,7 +1866,7 @@ MGR never guesses an alpha acid. A hop with no **Alpha acid**, a boil hop with n
 - A row with no price reads **No price**. The total then covers the priced rows and says how many it leaves out, and the summary gives a floor: *Ingredients cost at least $48.10/bbl · 1 ingredient has no price yet: House yeast.* With nothing priced it reads *Ingredient cost unknown*.
 - **Hide items** folds the table to its summary line, such as *Ingredients cost $48.10/bbl, $721.50 for 15 bbl. Typed price, no receipt cost: Citra, Vienna. None in stock: Mosaic.* It names up to three ingredients of each kind and counts the rest.
 - The cost follows the sheet as you edit it, before you save. It uses the prices and stock from when the page opened, so reload to pick up a new receipt or a changed price.
-- Water salts, and a line with no ingredient or amount yet, are not counted. An earlier copy opened from **As brewed** shows no cost, because the cost and stock are today's.
+- Water salts, and a line with no ingredient or amount yet, are not counted. A recipe with water additions says *Water salts not counted.* in the cost summary and beside **Total**. An earlier copy opened from **As brewed** shows no cost, because the cost and stock are today's.
 
 ### Batch size and packs [#batch-size-and-packs]
 
@@ -1941,6 +1941,8 @@ Both tabs sit under the batch title, its number and brand such as **B-0003 · Ha
 
 Prep works like the order [pick sheet](#pick-sheet). Lines are grouped under **Mash**, **Boil** and **Whirlpool**, the stages that use them. Each line starts at the recipe plan for the batch's planned barrels, as whole packs plus loose pounds, such as `4 × 50 lb + 20 lb`. A pack is the material's purchase unit, and its size is the material's **Base units per purchase unit**, set under [Materials](#purchasing). A material with no pack size is counted in its base unit alone.
 
+Planned salts and acids also appear on Prep and the printed pull list, under **Mash**, **Sparge** or **Boil** for kettle additions. Their amounts are in recipe units and scale to the planned barrels when the recipe has a batch size. Without a recipe batch size, the screen and printed list warn that water, salts and pre-boil volume are not scaled. These are plain reminders, not pull fields: **Done pulling** does not need their sources. Confirm their actual amounts and sources on **Brew day**.
+
 Touch only the exceptions. Each line has a packs field and, for a material with a pack size, a loose field beside it. A line planned at less than one pack shows only its loose field. Type what you actually pulled. Packs take decimals, so `4.4` sacks of 50 lb is 220 lb. A partly used bag is just loose pounds: MGR doesn't track open bags. A blank field counts as zero. Under each line's name you see its plan, its lot and its bin, such as *plan 220 lb = 4 × 50 lb + 20 lb · C-2 · Malt room / A2*. An untracked material reads *untracked* in place of a lot.
 
 A line is amber while it's short (pulled less than plan), has no source chosen, or pulls more than its lot and bin hold. A material held in exactly one bin starts with that source already chosen.
@@ -1965,7 +1967,7 @@ If saving is refused, the message shows above **Done pulling** and your entries 
 
 ### Brew day: log and record the brew [#brew-day]
 
-Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. A stage heading with ingredients shows how many you've confirmed, such as *2 of 4 confirmed*, and adds *short* when one is below plan, unless **Ingredients pending** is on. Headings also show any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. When the recipe has a batch size, these volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Knockout opens instead when no ingredient is left to confirm, or when **Ingredients pending** is on. Tap another stage's heading to open it.
+Brew day runs in process order: **Mash**, **Lauter**, **Boil**, **Whirlpool**, **Knockout**. A stage heading with ingredients shows how many you've confirmed, such as *2 of 4 confirmed*, and adds *short* when one is below plan, unless **Ingredients pending** is on. Headings also show any targets for that stage. **Mash** includes mash water, such as *400 gal · 152 °F · 60 min · pH 5.3*. **Lauter** shows sparge water and pre-boil volume. When the recipe has a batch size, these volumes scale to the planned barrels. On a phone one stage is open at a time: the first one with an ingredient you haven't confirmed. Knockout opens instead when no ingredient is left to confirm, or when **Ingredients pending** is on. Tap another stage's heading to open it. Each phone heading has an arrow pointing right when closed and down when open. Desktop headings have no arrow.
 
 Each ingredient sits in the stage the recipe gives it. Lines start from the saved Prep pulls, already confirmed. A line Prep left off starts at zero and unconfirmed. Before Prep is saved, every line starts at plan. Either way, its source is already chosen when the material sits in only one bin. A line pulled above or below plan reads *pulled …* before its plan. A line short of plan is amber, confirmed or not, and still records at the amount it shows.
 
@@ -2008,7 +2010,7 @@ When nothing was actually used, choose **Confirm no ingredients used** instead. 
 
 Changing an amount on Brew day doesn't change the Prep list.
 
-The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep doesn't list them. Each amount scales to the planned barrels before conversion to stock units, so a planned 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Without a recipe batch size, the **not scaled** notice means water, salts and pre-boil volume stay as entered. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**.
+The recipe's planned water additions are rows too, confirmed and recorded with the brew like any ingredient. Prep lists their planned amounts without asking for sources. Each amount scales to the planned barrels before conversion to stock units, so a planned 40 g of gypsum stocked in pounds reads *plan 0.0882 lb*. Without a recipe batch size, the **not scaled** notice means water, salts and pre-boil volume stay as entered. Mash and sparge additions sit under **Mash**, and kettle additions under **Boil**.
 
 An addition whose unit can't be converted, such as millilitres of an acid stocked by weight, is listed under **Mash** as a reminder, such as *5 mL planned · add with Correct turn after recording*. Record the brew, then add it with **Add ingredient** in that turn's [**Correct turn**](#after-the-brew).
 
@@ -2053,6 +2055,7 @@ A stock shortage leaves the turn pending. Reconciliation still works after a tra
 Both use a one-page brew form with a row per ingredient. Confirm each source (the exact lot and bin), **Stage**, and **Actual quantity** before recording. Enter water additions in stock units rather than assuming a conversion. Use **Add ingredient** for substitutions or other actual use, and **Remove ingredient** to drop a line. If none were used, remove the rows and select **Confirm no ingredients used**. Optional process observations record measured values; blanks stay absent. **Knockout barrels** takes at most three decimal places. On a new turn, **Knockout baseline** lists what the knockout still needs, such as *Still needed: knockout barrels above zero.* A new turn goes into the same tank, so its **Vessel** is fixed. A correction also fixes **Brewed on** and asks for a **Correction reason**.
 
 - On a new turn, each recipe ingredient's source is named for it, such as *Chit Malt source*, and lists only that material's lots and bins. Its **Actual quantity** is the recipe amount for the knockout barrels you entered, and changes when they do. A quantity you type stays as you typed it.
+- While **Record brew turn** or **Confirm correction** is disabled, the line beside it says what is still needed. It names an ingredient whose source or quantity is missing, says when amounts exceed what the sources hold, and asks for a correction reason when needed. The line disappears when the form is ready.
 - A row you add with **Add ingredient** has a **Material source** that lists every material in stock.
 - A correction starts from the recorded sources and amounts, which don't change with the barrels. Each row has a **Material source** that lists every material in stock.
 
