@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { UNCATEGORIZED } from "@/lib/mgr/catalog-view";
+import type { BinMoveStock } from "@/lib/commands/inventory";
+import { toBinCount } from "@/lib/mgr/bin-count-view";
 import { CommandQueryProvider } from "@/components/mgr/query-provider";
 import { BreweryProvider } from "@/lib/brewery-provider";
 // These pages live under app/(app), whose layout mounts BreweryProvider and
@@ -10,7 +12,7 @@ import { BreweryProvider } from "@/lib/brewery-provider";
 const render = (node: Parameters<typeof renderToStaticMarkup>[0]) =>
   renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
     createElement(CommandQueryProvider, { scope: { actorId: "actor", breweryId: "brewery" } }, node)));
-const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown> }));
+const state = vi.hoisted(() => ({ roles: ["admin"], inUse: false, calls: [] as string[], customerInput: {} as Record<string, unknown>, brandInput: {} as Record<string, unknown>, inputs: {} as Record<string, unknown>, stock: undefined as BinMoveStock[] | undefined }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: state.roles, timeZone: "America/New_York" }) }));
 // The real command registry loads (the pages import @/lib/commands/all), so canRun
 // answers each role the way it does live.
@@ -48,13 +50,16 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_customers": state.customerInput = input ?? {}; return [customer];
     case "list_locations": return [{ id: "location", name: "Cold room", uses: ["warehouse"] }];
     case "list_bins": return [{ id: "bin", name: "Cold" }];
-    case "get_bin_move_stock": return [{ bin_id: "bin", skuId: "sku", qty: 4 }];
+    case "get_bin_move_stock": return state.stock ?? [{ bin_id: "bin", skuId: "sku", qty: 4 }];
+    case "get_inventory_sku": return { id: "sku", name: "Hazy keg", active: true };
+    case "get_on_hand": return [{ location_id: "location", qty: 4, locations: { name: "Cold room" } }];
     // #994: the searched lists record their input and find nothing, so the no-match copy shows.
     case "list_recipes": case "list_vendors_and_contracts": case "list_materials": state.inputs[name] = input; return [];
     case "list_packaging_runs": case "list_occupancies": case "list_repack_parents": case "list_label_needs": return [];
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
-    case "list_vendors": case "get_material_on_hand": case "get_bin_on_hand": case "get_atp": return [];
+    case "get_bin_on_hand": return [{ location_id: "location", bin_id: "bin", qty: 4 }];
+    case "list_vendors": case "get_material_on_hand": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
@@ -77,6 +82,7 @@ import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
 import InventoryPage from "@/app/(app)/inventory/page";
+import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
 import RecipesPage from "@/app/(app)/recipes/page";
@@ -94,7 +100,7 @@ import PackagingPage from "@/app/(app)/packaging/page";
 import { ScheduleRunForm } from "@/app/(app)/packaging/schedule-run-form";
 import { SchedulePackagingRunView } from "@/components/mgr/views/schedule-packaging-run";
 import { toSchedulePackagingRunView } from "@/lib/mgr/schedule-packaging-run-view";
-beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; });
+beforeEach(() => { state.roles = ["admin"]; state.inUse = false; state.calls = []; state.stock = undefined; });
 it("assembles shared Catalog with the brand link and the shared format list", async () => {
   const page = await CatalogPage();
   expect(page.type).toBe(CatalogView);
@@ -270,6 +276,57 @@ it("Location detail's Bins section retains actual stock move inputs and suppress
   // Sales never reads bin stock, so the row claims neither a count nor Empty.
   expect(render(readonly)).not.toMatch(/Add bin|Edit bin|Move stock|of stock|Empty|Nothing is stored/);
 });
+it.each(["admin", "sales", "warehouse"])("SKU detail shows %s the location's bin balances without reading privileged move stock", async role => {
+  state.roles = [role];
+  const page = await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve({}) });
+  expect(render(page)).toContain("Cold 4");
+  expect(page.props.headerAction !== null).toBe(role !== "sales");
+});
+
+it("Contents and Move stock share name then lot order for beer, material and empty keg stock", async () => {
+  const row = { bin_id: "bin", kind: "sku" as const, stock_id: "sku", lot_id: null, keg_size: null, lot_code: null, name: "Pils case", qty: 4, unit: "case" };
+  state.stock = [
+    { ...row, name: "Zebra keg pool", kind: "keg", keg_size: "half_bbl", unit: "keg" },
+    { ...row, lot_id: "b", lot_code: "B" },
+    { ...row, name: "Barley malt", kind: "material", unit: "lb" },
+    { ...row, lot_id: "a", lot_code: "A" },
+    row,
+  ];
+  const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
+  const section = page.props.bins.props;
+  expect(section.footer.props.stock.map((s: BinMoveStock) => [s.name, s.lot_code])).toEqual([
+    ["Barley malt", null], ["Pils case", null], ["Pils case", "A"], ["Pils case", "B"], ["Zebra keg pool", null],
+  ]);
+  expect(section.model.rows[0].contents).toEqual([
+    { name: "Barley malt", lot: "Untracked stock", quantity: "4 lb" },
+    { name: "Pils case", lot: "Untracked stock", quantity: "4 case" },
+    { name: "Pils case", lot: "Lot A", quantity: "4 case" },
+    { name: "Pils case", lot: "Lot B", quantity: "4 case" },
+    { name: "Zebra keg pool", lot: "½ bbl", quantity: "4 keg" },
+  ]);
+  expect(toBinCount(section.footer.props.stock, "bin", {}, "2026-12-29").lines.map(line => [line.name, line.detail])).toEqual([
+    ["Pils case", "Untracked stock · MGR has 4 · not counted"],
+    ["Pils case", "Lot A · MGR has 4 · not counted"],
+    ["Pils case", "Lot B · MGR has 4 · not counted"],
+  ]);
+});
+
+it.each(["admin", "warehouse"])("material-only and empty-keg bins keep %s's Move stock without offering a beer count", async role => {
+  state.roles = [role];
+  state.stock = [
+    { bin_id: "bin", kind: "material", stock_id: "malt", lot_id: "lot", keg_size: null, lot_code: "M1", name: "Malt", qty: 1.2345, unit: "lb" },
+    { bin_id: "bin", kind: "keg", stock_id: "pool", lot_id: null, keg_size: "half_bbl", lot_code: null, name: "Empty kegs", qty: 6, unit: "keg" },
+  ];
+  const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({}) });
+  const html = render(page);
+  expect(html).toContain("1.2345 lb");
+  expect(html).toContain("6 keg");
+  expect(html).not.toMatch(/>Count</);
+  // This location has one bin: the section explains why Move stock needs another.
+  expect(html).toContain("Moving stock needs at least two bins");
+  expect(html).not.toContain("Nothing is stored");
+});
+
 it("opens Move stock from the taproom pages' link", async () => {
   for (const [moveStock, open] of [[undefined, false], ["1", true]] as const) {
     const page = await LocationPage({ params: Promise.resolve({ id: "location" }), searchParams: Promise.resolve({ moveStock }) });
