@@ -12,7 +12,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
-import { acceptInviteErrorPath, inviteAudience, inviteLanding, signInDestination } from "@/lib/auth/invite";
+import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination } from "@/lib/auth/invite";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
@@ -167,6 +167,28 @@ function savedPath(portal: boolean, error: string) {
   return `/password?saved=1${portal ? "&portal=1" : ""}&error=${error}`;
 }
 
+/** Accept invitation on the page the email opens. Only this press spends the emailed code: opening
+ *  the link must not, because Auth counts a spent code as the person's first sign-in. */
+export const openInvite = formAction(async (form: FormData) => {
+  if (await hasMasquerade()) redirect("/masquerade");
+  const audience = inviteAudience(form.get("audience"));
+  const tokenHash = String(form.get("token_hash") ?? "");
+  if (!audience || !tokenHash) redirect(inviteExpiredPath(audience));
+  const db = await createServerClient();
+  const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
+  // Auth is unreachable, failing or busy: the code may still be good, so do not call it expired.
+  if (error && (!error.status || error.status >= 500 || error.status === 429)) throw error;
+  // The code works once. An earlier press may have signed this browser in already.
+  const user = error ? (await db.auth.getUser()).data.user : data.user;
+  if (user?.user_metadata?.mgr_invite_kind === audience) redirect(`/accept?audience=${audience}`);
+  if (!error) {
+    const { error: signOutError } = await db.auth.signOut();
+    // A failed global sign-out keeps the session; local scope clears this browser before it asks Auth.
+    if (signOutError) await db.auth.signOut({ scope: "local" });
+  }
+  redirect(inviteExpiredPath(audience));
+});
+
 export const acceptInvite = formAction(async (form: FormData) => {
   if (await hasMasquerade()) redirect("/masquerade");
   const audience = inviteAudience(form.get("audience"));
@@ -178,12 +200,13 @@ export const acceptInvite = formAction(async (form: FormData) => {
   const auth = createRequestAuthContext(() => Promise.resolve(db));
   const { data } = await db.auth.getUser();
   if (data.user?.user_metadata?.mgr_invite_kind !== audience || data.user.user_metadata.mgr_invite_accepted || !(await inviteLanding(auth, audience))) {
-    redirect("/invite-expired");
+    // The page tells a joined person from an invitation that no longer works.
+    redirect(`/accept?audience=${audience}`);
   }
   // full_name is the key every staff label reads (private.staff_identity_label).
   const { error } = await db.auth.updateUser({ password, data: { full_name: name, mgr_invite_accepted: true } });
   if (error) redirect(`/accept?audience=${audience}&error=1`);
-  redirect(audience === "staff" ? "/" : "/portal");
+  redirect(inviteHome(audience));
 });
 
 /** Me: operate as another of the caller's breweries. lib/brewery.ts reads the cookie. */

@@ -37,7 +37,7 @@ vi.mock("@/lib/chat/slack-adapter", () => ({ slackOAuthPort: vi.fn() }));
 
 import {
   acceptInvite, approveAgent, denyAgent, emailLogin, endPasswordSessions, login,
-  logout, revokeAgent, savePassword, sendReset, switchBrewery, switchCustomer,
+  logout, openInvite, revokeAgent, savePassword, sendReset, switchBrewery, switchCustomer,
 } from "@/app/(auth)/actions";
 import PasswordPage from "@/app/(auth)/password/page";
 import AcceptPage from "@/app/(auth)/accept/page";
@@ -68,6 +68,7 @@ const protectedActions = [
   ["password reset", () => sendReset({}, new FormData())],
   ["password change", () => savePassword(new FormData())],
   ["session revocation", () => endPasswordSessions()],
+  ["emailed invitation code", () => openInvite(new FormData())],
   ["Auth invitation acceptance", () => acceptInvite(new FormData())],
   ["agent approval", () => approveAgent(new FormData())],
   ["agent denial", () => denyAgent(new FormData())],

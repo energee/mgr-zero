@@ -103,6 +103,9 @@ template by hand:
 - Do not use the stock invite template. Its `{{ .ConfirmationURL }}` signs the
   person in through a URL fragment the server never sees, so they land on `/login`
   instead of `/accept` and never set a password.
+- The invite link only opens a page in MGR. Its code is used when the person selects
+  **Accept invitation** there, so a mail scanner that opens every link cannot use it up
+  (#2697). The template and the hosted settings did not change for this.
 - Keep the hosted Site URL free of a trailing slash: the invite template appends
   `/auth/confirm` to it. Both were set on 2026-11-23.
 - Keep `{{ .ConfirmationURL }}` in `recovery.html`. The app exchanges its code with

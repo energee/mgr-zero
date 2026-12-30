@@ -42,6 +42,11 @@ export const portalSignInModel: EntryViewModel = {
   switchLink: { label: "Brewery staff? Sign in to MGR", description: "Order beer and check invoices." },
 };
 
+/** The page an emailed invitation opens. It names no brewery or role: MGR knows them only once the code is used. */
+export const openInviteModel: EntryViewModel = {
+  title: "You're invited to MGR", inputs: [], primary: "Accept invitation", pendingLabel: "Accepting…",
+};
+
 export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[]): EntryViewModel {
   return { title: `Join ${breweryName}`, inputs: ["Your name", "Choose a password"], field: { label: "Role", value: roles.map(sentenceCase).join(", ") }, primary: `Join ${breweryName}` };
 }

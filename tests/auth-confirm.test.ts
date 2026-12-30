@@ -1,12 +1,35 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+// tests/auth-confirm.test.ts — the invitation email from link to joined, on real Auth: a mail
+// scanner's requests change nothing (#2697), only the person's press spends the code, and a
+// link opened again tells them where they stand (#2768).
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
-import { GET } from "@/app/(auth)/auth/confirm/route";
-import { makeBrewery, makeStaffCtx } from "./helpers";
-import { runCommand } from "@/lib/commands/registry";
-import "@/lib/commands/all";
 
-// Route calls here run without Next's request-local cookie store.
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+/** One browser's cookies. The GET route answers with its own; the pages and actions use these. */
+const browser = vi.hoisted(() => ({ jar: new Map<string, string>() }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => browser.jar.has(name) ? { name, value: browser.jar.get(name)! } : undefined,
+    getAll: () => [...browser.jar].map(([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => { if (value) browser.jar.set(name, value); else browser.jar.delete(name); },
+  }),
+}));
+vi.mock("next/navigation", () => ({
+  redirect: (path: string): never => { throw new Error(`redirect:${path}`); },
+  unstable_rethrow: (error: unknown) => { throw error; },
+}));
+
+import { GET } from "@/app/(auth)/auth/confirm/route";
+import AcceptPage from "@/app/(auth)/accept/page";
+import InviteExpiredPage from "@/app/(auth)/invite-expired/page";
+import { acceptInvite, openInvite } from "@/app/(auth)/actions";
+import type { InviteAudience } from "@/lib/auth/invite";
+import { runCommand } from "@/lib/commands/registry";
+import type { CustomerInvitation, TeamMember } from "@/lib/commands/invites";
+import { createServerClient } from "@/lib/supabase/server";
+import "@/lib/commands/all";
+import { admin, makeBrewery, makeStaff, makeStaffCtx, seedCustomer, sql } from "./helpers";
 
 const mailpit = () => {
   const url = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
@@ -14,6 +37,7 @@ const mailpit = () => {
   return url;
 };
 
+/** The link in the newest email to this address. */
 async function inviteLink(email: string) {
   const url = mailpit();
   url.pathname = "/api/v1/search";
@@ -23,30 +47,177 @@ async function inviteLink(email: string) {
   return new URL(message.HTML.match(/href="([^"]+)"/)[1].replaceAll("&amp;", "&"));
 }
 
-describe("Auth confirmation callback", () => {
-  let ctx: Awaited<ReturnType<typeof makeStaffCtx>>;
-  beforeAll(async () => { ctx = await makeStaffCtx((await makeBrewery()).id); });
+/** Where a request for the emailed link leads, as path and query. */
+async function follow(link: URL) {
+  const response = await GET(new NextRequest(link));
+  expect(response.headers.get("set-cookie")).toBeNull();
+  const target = new URL(response.headers.get("location")!);
+  return target.pathname + target.search;
+}
 
-  it("sets a session cookie once, then rejects replay", async () => {
+/** Follow the link and draw the page it opens, without pressing anything. */
+async function openLink(link: URL) {
+  const path = await follow(link);
+  const query = Object.fromEntries(new URL(path, link).searchParams);
+  return renderToStaticMarkup(await AcceptPage({ searchParams: Promise.resolve(query) }));
+}
+
+/** Press Accept invitation on the page the link opens; answers where that goes. */
+async function press(link: URL) {
+  const form = new FormData();
+  form.set("audience", link.searchParams.get("audience")!);
+  form.set("token_hash", link.searchParams.get("token_hash")!);
+  return destination(openInvite(form));
+}
+
+const destination = (result: Promise<unknown>) => result.then(
+  () => { throw new Error("expected a redirect"); },
+  (error: Error) => { if (!error.message.startsWith("redirect:")) throw error; return error.message.slice("redirect:".length); },
+);
+const acceptPage = (audience: InviteAudience) => AcceptPage({ searchParams: Promise.resolve({ audience }) });
+
+async function join(audience: InviteAudience) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries({ audience, name: "Casey Miller", password: "test-password-1" })) form.set(name, value);
+  return destination(acceptInvite(form));
+}
+
+const signedInAs = async () => (await (await createServerClient()).auth.getUser()).data.user?.id;
+
+describe("invitation email", () => {
+  let ctx: Awaited<ReturnType<typeof makeStaffCtx>>, customerId: string;
+  beforeAll(async () => {
+    ctx = await makeStaffCtx((await makeBrewery()).id);
+    ({ customerId } = await seedCustomer(ctx.breweryId));
+  });
+  beforeEach(() => { browser.jar = new Map(); });
+
+  async function invite(audience: InviteAudience) {
     const email = `${crypto.randomUUID()}@test.local`;
-    await runCommand("invite_staff", { email, role: "warehouse" }, ctx);
-    const link = await inviteLink(email);
-    const first = await GET(new NextRequest(link));
-    expect(first.headers.get("location")).toContain("/accept?audience=staff");
-    expect(first.headers.get("set-cookie")).toContain("auth-token");
-    const replay = await GET(new NextRequest(link));
-    expect(replay.headers.get("location")).toContain("/invite-expired");
+    const { userId } = await (audience === "staff"
+      ? runCommand("invite_staff", { email, role: "warehouse" }, ctx)
+      : runCommand("invite_customer_user", { email, customerId }, ctx)) as { userId: string };
+    /** Whether the inviter still sees this person as not joined. */
+    const waiting = async () => audience === "staff"
+      ? (await runCommand("list_team_members", {}, ctx) as TeamMember[]).some(member => member.userId === userId && member.invited)
+      : (await runCommand("list_customer_invitations", { customerId }, ctx) as CustomerInvitation[]).some(row => row.userId === userId);
+    return { email, userId, waiting, link: await inviteLink(email) };
+  }
+
+  describe.each(["staff", "customer"] as const)("for a new %s", audience => {
+    const home = audience === "staff" ? "/" : "/portal";
+
+    it("survives a mail scanner that requests the link twice, then accepts one press (#2697)", async () => {
+      const { userId, waiting, link } = await invite(audience);
+      const before = sql(`select last_sign_in_at, email_confirmed_at, confirmation_token from auth.users where id = '${userId}'`);
+      for (let request = 0; request < 2; request++) {
+        const html = await openLink(link);
+        expect(html).toContain("Accept invitation");
+        // The page knows nothing about the person until they press.
+        expect(html).not.toContain("Your name");
+      }
+      expect(browser.jar.size).toBe(0);
+      expect(sql(`select last_sign_in_at, email_confirmed_at, confirmation_token from auth.users where id = '${userId}'`)).toEqual(before);
+      expect(await waiting()).toBe(true);
+
+      expect(await press(link)).toBe(`/accept?audience=${audience}`);
+      expect(await signedInAs()).toBe(userId);
+      expect(renderToStaticMarkup(await acceptPage(audience))).toContain("Your name");
+      expect(await join(audience)).toBe(home);
+      expect(await waiting()).toBe(false);
+    });
+
+    it("takes a half-finished person back to Join, and a joined one home, in the same browser (#2768)", async () => {
+      const { link } = await invite(audience);
+      await press(link);
+      expect(await press(link)).toBe(`/accept?audience=${audience}`);
+      expect(renderToStaticMarkup(await acceptPage(audience))).toContain("Your name");
+      await join(audience);
+      expect(await press(link)).toBe(`/accept?audience=${audience}`);
+      expect(await destination(acceptPage(audience))).toBe(home);
+      // Pressing Join twice is not an expired invitation either.
+      expect(await join(audience)).toBe(`/accept?audience=${audience}`);
+    });
+
+    it("gives no access to a used link in another browser", async () => {
+      const { link } = await invite(audience);
+      await press(link);
+      browser.jar = new Map();
+      expect(await press(link)).toBe(`/invite-expired?audience=${audience}`);
+      expect(browser.jar.size).toBe(0);
+      expect(await destination(acceptPage(audience))).toBe(`/invite-expired?audience=${audience}`);
+    });
+  });
+
+  it("can still be sent again after a scanner; only the newest email works", async () => {
+    const { email, userId, waiting, link } = await invite("staff");
+    await openLink(link);
+    await runCommand("resend_staff_invite", { userId }, ctx);
+    const newest = await inviteLink(email);
+    expect(await press(link)).toBe("/invite-expired?audience=staff");
+    expect(await waiting()).toBe(true);
+    expect(await press(newest)).toBe("/accept?audience=staff");
+  });
+
+  it("gives no access once it has timed out, and stays listed for the inviter", async () => {
+    const { userId, waiting, link } = await invite("staff");
+    sql(`update auth.users set confirmation_sent_at = now() - interval '25 hours' where id = '${userId}'`);
+    expect(await press(link)).toBe("/invite-expired?audience=staff");
+    expect(browser.jar.size).toBe(0);
+    expect(await waiting()).toBe(true);
+  });
+
+  it("gives no access once it is withdrawn", async () => {
+    const { userId, link } = await invite("staff");
+    await runCommand("revoke_staff", { userId }, ctx);
+    await press(link);
+    expect(await destination(acceptPage("staff"))).toBe("/invite-expired?audience=staff");
+    expect(await join("staff")).toBe("/accept?audience=staff");
+    expect((await admin.from("brewery_users").select("user_id").eq("user_id", userId)).data).toEqual([]);
+    expect(sql(`select raw_user_meta_data->>'mgr_invite_accepted' is null from auth.users where id = '${userId}'`)).toEqual(["t"]);
+  });
+
+  it("never joins the account already signed in, and leaves it alone when the link is dead", async () => {
+    const other = await makeStaff((await makeBrewery()).id);
+    const signIn = async () => (await createServerClient()).auth.signInWithPassword({ email: other.email, password: "test-password-1" });
+    const { userId, link } = await invite("staff");
+    await signIn();
+    // Pressing a live link signs in the invited person, not the one who was here.
+    expect(await press(link)).toBe("/accept?audience=staff");
+    expect(await signedInAs()).toBe(userId);
+    browser.jar = new Map();
+    await signIn();
+    expect(await press(link)).toBe("/invite-expired?audience=staff");
+    expect(await signedInAs()).toBe(other.id);
+    expect(await join("staff")).toBe("/accept?audience=staff");
+    expect((await admin.from("brewery_users").select("user_id").eq("user_id", other.id).eq("brewery_id", ctx.breweryId)).data).toEqual([]);
   });
 
   it("clears the verified session for a wrong audience", async () => {
-    const email = `${crypto.randomUUID()}@test.local`;
-    await runCommand("invite_staff", { email, role: "warehouse" }, ctx);
-    const link = await inviteLink(email);
+    const { link } = await invite("staff");
     link.searchParams.set("audience", "customer");
-    const response = await GET(new NextRequest(link));
-    expect(response.headers.get("location")).toContain("/invite-expired");
-    const cookies = response.headers.get("set-cookie") ?? "";
-    expect(cookies).not.toMatch(/auth-token=[^;,]+eyJ/);
-    expect(cookies).toMatch(/Max-Age=0/);
+    expect(await press(link)).toBe("/invite-expired?audience=customer");
+    expect(await signedInAs()).toBeUndefined();
+  });
+
+  it("answers a made-up code exactly like a real one, so the page reveals nothing", async () => {
+    const { link } = await invite("staff");
+    const invented = new URL(link);
+    invented.searchParams.set("token_hash", "0".repeat(link.searchParams.get("token_hash")!.length));
+    const hidden = (html: string) => html.replace(/name="token_hash" value="[^"]*"/, "");
+    expect(hidden(await openLink(invented))).toBe(hidden(await openLink(link)));
+    expect(await press(invented)).toBe("/invite-expired?audience=staff");
+  });
+
+  it("links a buyer's expired invitation to the portal's pages, and anyone else's to the staff's (#2768)", async () => {
+    const html = async (query: { audience?: string }) => renderToStaticMarkup(createElement("div", null, await InviteExpiredPage({ searchParams: Promise.resolve(query) })));
+    const buyer = await html({ audience: "customer" });
+    expect(buyer).toContain('href="/portal/login"');
+    expect(buyer).toContain('href="/reset?portal=1"');
+    for (const query of [{}, { audience: "staff" }, { audience: "//evil.example" }]) {
+      const staff = await html(query);
+      expect(staff).toContain('href="/login"');
+      expect(staff).toContain('href="/reset"');
+    }
   });
 });

@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Registry from "@/lib/commands/registry";
 
-const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), getUser: vi.fn(), getClaims: vi.fn(), signOut: vi.fn() }));
+const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(), getUser: vi.fn(), getClaims: vi.fn(), signOut: vi.fn(), verifyOtp: vi.fn() }));
 const redirect = vi.hoisted(() => vi.fn((path: string): never => { throw new Error(`redirect:${path}`); }));
 const verifyCurrentPassword = vi.hoisted(() => vi.fn());
 const memberships = vi.hoisted(() => ({ staff: [{}] as unknown[], customer: [] as unknown[] }));
@@ -33,7 +33,7 @@ vi.mock("next/navigation", () => ({
   unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith("redirect:")) throw error; },
 }));
 
-import { acceptAccountInvitation, acceptInvite, emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import { acceptAccountInvitation, acceptInvite, emailLogin, login, openInvite, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
 import CreateBreweryPage from "@/app/(auth)/create-brewery/page";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
@@ -302,6 +302,30 @@ describe("reset submission outcome (#1398)", () => {
     await expect(sendReset({ sent: true }, form)).resolves.toEqual({
       email: "buyer@example.com", error: "The reset link could not be requested. Try again.",
     });
+  });
+});
+
+describe("accepting an emailed invitation (#2697)", () => {
+  beforeEach(() => vi.clearAllMocks());
+  const press = (audience: string) => {
+    const form = new FormData();
+    form.set("audience", audience);
+    form.set("token_hash", "synthetic");
+    return openInvite(form);
+  };
+
+  it("ends a wrong-audience session locally when Auth cannot revoke it", async () => {
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: { user_metadata: { mgr_invite_kind: "staff" } } }, error: null });
+    auth.signOut.mockResolvedValueOnce({ error: { code: "unexpected_failure" } }).mockResolvedValueOnce({ error: null });
+    await expect(press("customer")).rejects.toThrow(new Error("redirect:/invite-expired?audience=customer"));
+    expect(auth.signOut.mock.calls).toEqual([[], [{ scope: "local" }]]);
+  });
+
+  it.each([0, 429, 500, 503])("does not call the invitation expired when Auth cannot answer (status %s)", async status => {
+    const cause = { status };
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: cause });
+    await expect(press("staff")).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+    expect(redirect).not.toHaveBeenCalled();
   });
 });
 

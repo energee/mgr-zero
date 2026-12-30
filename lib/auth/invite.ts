@@ -23,8 +23,18 @@ export function safeNextUrl(requestUrl: string, wanted: string | null) {
   }
 }
 
+/** Where an accepted invitation lands. */
+export function inviteHome(audience: InviteAudience) {
+  return audience === "staff" ? "/" : "/portal";
+}
+
+/** The audience only picks which sign-in pages Invite expired links to. */
+export function inviteExpiredPath(audience: InviteAudience | null) {
+  return audience ? `/invite-expired?audience=${audience}` : "/invite-expired";
+}
+
 export function acceptInviteErrorPath(audience: InviteAudience | null, name: string) {
-  if (!audience) return "/invite-expired";
+  if (!audience) return inviteExpiredPath(null);
   const query = new URLSearchParams({ audience, error: "1" });
   if (name) query.set("name", name);
   return `/accept?${query}`;
