@@ -136,6 +136,7 @@ defineCommand({
       stage: z.enum(INGREDIENT_STAGES),
       timingMinutes: z.number().int().nonnegative().optional(),
     })).min(1),
+    expectedVersion: z.number().int().nonnegative().optional().describe("The recipe's current version number as last read, 0 before its first; the save is refused if a newer version was saved since; omit to save without the check"),
   }).superRefine((v, issue) => {
     // Each line's timing stays within its stage's range: the boil time, the fermentation schedule (at least 120 days),
     // or one day; fermentation and dry hop are whole days (#1478). The editor enforces the same timingLimitMinutes.
@@ -165,6 +166,7 @@ defineCommand({
       material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
     })),
     p_request_id: execution.requestId,
+    p_expected_version: i.expectedVersion,
   })),
 });
 
