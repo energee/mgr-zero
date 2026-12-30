@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 type Detail = {
-  transfer: { id: string; from_location_id: string; transfer_no: number | null; status: string; note: string | null; cancel_reason: string | null; received_at: string | null; deliveries: { delivered_at: string | null }[]; from_location: { name: string } | null; to_location: { name: string } | null };
+  transfer: { id: string; from_location_id: string; transfer_no: number | null; status: string; note: string | null; cancel_reason: string | null; created_at: string; received_at: string | null; deliveries: { delivered_at: string | null }[]; from_location: { name: string } | null; to_location: { name: string } | null };
   lines: { id: string; sku_id: string | null; material_id: string | null; qty: number; qty_picked: number | null; qty_received?: number | null; from_bin_id: string; to_bin_id: string; keg_pool_id: string | null; keg_size: string | null; skus: { name: string } | null; materials: { name: string; base_uom: string } | null; keg_pools: { name: string } | null }[];
   bins: { id: string; name: string }[];
 };
@@ -44,7 +44,10 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   return (
     <TransferActions
       model={toTransferDetailViewProps({
+        timeZone: brewery.timeZone,
         transfer: {
+          created_at: transfer.created_at,
+          received_at: transfer.received_at,
           id: transfer.id,
           transfer_no: transfer.transfer_no,
           status: transfer.status,

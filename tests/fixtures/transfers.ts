@@ -10,11 +10,14 @@ const TRF_7 = "00000000-0000-4000-8000-0000000000t7";
 const TRF_6 = "00000000-0000-4000-8000-0000000000t6";
 
 export const transfersList: TransfersSnapshot = {
+  timeZone: "America/New_York",
   transfers: [
     {
       id: TRF_7,
       transfer_no: 7,
       status: "submitted",
+      created_at: "2026-12-25T02:00:00Z",
+      received_at: null,
       from_name: LOC_WAREHOUSE.name,
       to_name: LOC_TAPROOM.name,
       line_count: 2,
@@ -23,6 +26,8 @@ export const transfersList: TransfersSnapshot = {
       id: TRF_6,
       transfer_no: 6,
       status: "picked",
+      created_at: "2026-12-24T02:00:00Z",
+      received_at: null,
       from_name: LOC_WAREHOUSE.name,
       to_name: LOC_STORAGE.name,
       line_count: 1,
@@ -47,11 +52,14 @@ export const newTransferDraft: NewTransferViewModel = {
 };
 
 export const transferDetailSubmitted: TransferDetailSnapshot = {
+  timeZone: transfersList.timeZone,
   backHref: "#",
   transfer: {
     id: TRF_7,
     transfer_no: 7,
     status: "submitted",
+    created_at: "2026-12-25T02:00:00Z",
+    received_at: null,
     from_name: LOC_WAREHOUSE.name,
     to_name: LOC_TAPROOM.name,
   },
