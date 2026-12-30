@@ -15,7 +15,7 @@ import { QuantityForm, ReleaseAllocationForm } from "./quantity-form";
 
 export function ReplenishForm({ model, skus, workHrefs }: {
   model: ReplenishmentViewModel;
-  skus: { id: string; name: string }[];
+  skus: { id: string; name: string; active: boolean }[];
   workHrefs: Record<string, string>;
 }) {
   const [fromLocationId, setFromLocationId] = useState(model.sources[0]?.id ?? "");

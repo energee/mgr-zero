@@ -46,7 +46,7 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
   return { navs: navs.filter((n) => canOpen(s.roles, n.href)) };
 }
 
-/** One beer at one taproom, as get_beer_overview returns it to Taproom. `par` is null when none is set. `onOrder` is 0 when none is on its way. */
+/** One beer at one taproom, as get_beer_overview returns it to Taproom. `par` is null when none is set or the SKU is switched off. `onOrder` is 0 when none is on its way. */
 export type TaproomStockRow = { skuId: string; locationId: string; sku: string; location: string; qty: number; par: number | null; onOrder: number };
 
 export function taproomBeerView(stock: TaproomStockRow[]): BeerViewModel {
