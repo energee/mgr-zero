@@ -28,7 +28,9 @@ export function CustomerDetailForm({ customerId, expected, ...props }: Component
       toast.success("Customer saved");
       setFilledFrom(savedColumns(row as SavedCustomer, CUSTOMER_COLUMNS));
     }, { target: customerId })}
-    onSaveSaleChannel={saleChannelId => run("set_customer_sale_channel", { customerId, saleChannelId }, () => {
+    onSaveSaleChannel={saleChannelId => run("set_customer_sale_channel", {
+      customerId, saleChannelId, expected: { sale_channel_id: filledFrom.sale_channel_id },
+    }, () => {
       toast.success("Sale channel saved");
       // Only the channel was saved; the rest of the row may hold someone else's change the fields do not show.
       setFilledFrom(from => ({ ...from, sale_channel_id: saleChannelId }));

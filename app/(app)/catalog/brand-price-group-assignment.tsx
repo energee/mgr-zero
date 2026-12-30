@@ -12,16 +12,19 @@ export function BrandPriceGroupAssignment({ brands, groups }: {
   brands: { id: string; name: string; price_group_id: string | null }[];
   groups: { id: string; name: string }[];
 }) {
-  const [brandId, setBrandId] = useState("");
+  // Keep the brand the picker was filled from, even if the page refreshes while the dialog is open.
+  const [selected, setSelected] = useState<(typeof brands)[number]>();
+  const brandId = selected?.id ?? "";
   const [groupId, setGroupId] = useState<string>(UNPRICED);
   const form = useCommandForm("set_brand_price_group", {
-    build: () => ({ brandId, priceGroupId: groupId === UNPRICED ? null : groupId }),
-    reset: () => { setBrandId(""); setGroupId(UNPRICED); },
+    build: () => ({ brandId, priceGroupId: groupId === UNPRICED ? null : groupId, expected: { price_group_id: selected?.price_group_id } }),
+    reset: () => { setSelected(undefined); setGroupId(UNPRICED); },
     target: brandId,
   });
   function selectBrand(id: string) {
-    setBrandId(id);
-    setGroupId(brands.find(brand => brand.id === id)?.price_group_id ?? UNPRICED);
+    const brand = brands.find(brand => brand.id === id);
+    setSelected(brand);
+    setGroupId(brand?.price_group_id ?? UNPRICED);
   }
   return <CommandForm open={form.open} onOpenChange={form.setOpen} title="Assign brand price group" trigger={<Button variant="outline" size="sm">Assign brand</Button>}>
     <form onSubmit={form.submit} className="flex flex-col gap-4">

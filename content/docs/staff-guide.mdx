@@ -745,6 +745,8 @@ Save before leaving a customer or brand sheet. Reloading or closing the browser 
 
 **Change only the sale channel.** If you have Pricing manager without Admin or Sales, open the customer, choose the **Sale channel**, and select **Save sale channel**. MGR confirms **Sale channel saved**. The other account fields stay disabled.
 
+If someone changed the channel while the page was open, MGR keeps your selection on screen without saving it. Reload the page and review the current channel before choosing again. Changes to other account details don’t block this save.
+
 **Sales and sale channels.** Without Admin or Pricing manager, you can't change an existing customer's sale channel. If saving says the sale channel differs from the current one, reload the customer, reapply your changes, and save again.
 
 The customer form has no ship-to fields. **Create customer** shows **Customer created** and opens the new customer's record over the list so you can add ship-to addresses and invite portal users. Closing the record returns to the same search, even when the new customer's name does not match it. See **Create or edit a ship-to** below.
@@ -808,6 +810,8 @@ An Admin can also open the list from **Settings** → **Accounting**: select **R
 *Admin and Pricing manager manage prices. Sales can read the grid, but cannot change prices, groups or assignments. An order line captures its price when it is saved; saving a draft captures current prices again. Changing a line's quantity after submit keeps its price.*
 
 In **Price groups**, select **Assign brand**, choose the brand and its group or **No price group**, then **Save assignment**. Sales alone can create an unpriced brand and edit its other details without changing the group. To assign a group directly in **Catalog** or add a pour to a group, you need Admin or both Sales and Pricing manager.
+
+If someone assigned or cleared the group after you selected the brand, MGR leaves the dialog open with your choice and doesn’t save it. Reload the page and review the current group before assigning again. Changes to other brand details don’t block the assignment.
 
 Price groups are the rows of the price grid, with formats across the top. Each [sale channel](#channels) has its own tab above the grid. **Price groups** opens on **Wholesale** if you have it, otherwise on the first tab. A link to a particular channel opens that tab instead. With groups but no formats, choose **Add a format** below the grid to open **Formats** in Catalog. You can still open a group by its name.
 

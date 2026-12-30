@@ -6490,7 +6490,7 @@ isOneToOne: false
 { Args: { "p_batch": string,"p_brewery": string,"p_recipe_version": string,"p_request_id": string }; Returns: Json
                            },
 "set_brand_price_group":
-{ Args: { "p_brand": string,"p_brewery": string,"p_price_group": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_brand": string,"p_brewery": string,"p_expected"?: Json,"p_price_group": string,"p_request_id": string }; Returns: Json
                            },
 "set_brewery_agents_enabled":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
@@ -6520,7 +6520,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_format": string,"p_price_group": string,"p_request_id": string,"p_sale_channel": string,"p_unit_price_cents": number }; Returns: Json
                            },
 "set_customer_sale_channel":
-{ Args: { "p_brewery": string,"p_customer": string,"p_request_id": string,"p_sale_channel": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_customer": string,"p_expected"?: Json,"p_request_id": string,"p_sale_channel": string }; Returns: Json
                            },
 "set_fractional_order_quantities":
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_request_id": string }; Returns: Json
