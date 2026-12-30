@@ -6,7 +6,7 @@ import type { PendingInvitation, TeamMember } from "@/lib/commands/invites";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { getRequestIdentity } from "@/lib/auth/request-context";
 import { deniedHref } from "@/lib/mgr/denied";
-import { toInvitedMemberRows, toPendingInvitationRows, toTeamMemberRow } from "@/lib/mgr/team-view";
+import { joinedTeamMembers, toInvitedMemberRows, toPendingInvitationRows, toTeamMemberRow } from "@/lib/mgr/team-view";
 import "@/lib/commands/all";
 import { InviteForm } from "./invite-form";
 import { InvitationActions, InvitedMemberActions } from "./invitation-actions";
@@ -23,7 +23,7 @@ export default async function TeamPage() {
     runCommand("list_team_members", {}, ctx) as Promise<TeamMember[]>,
     runCommand("list_pending_invitations", {}, ctx) as Promise<PendingInvitation[]>,
   ]);
-  const joined = members.filter((m) => !m.invited);
+  const joined = joinedTeamMembers(members);
   return (
     <TeamView
       model={{

@@ -18,6 +18,7 @@ import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, keg
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
 import { numberedHistoryPage } from "../lib/mgr/history-page";
 import { kegEventPlace, kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
+import { kegBalanceBack } from "../lib/mgr/record-empties-link";
 import { formatDate } from "../lib/date-format";
 import { activeTab, STAFF_NAV } from "../lib/mgr/nav";
 
@@ -364,4 +365,29 @@ describe("Keg event history", () => {
     expect(src("app/(app)/kegs/event-form.tsx")).toMatch(/defaultOpen: autoOpen/);
   });
 
+});
+
+describe("#2529 Customer keg balance's way back", () => {
+  const ID = "afffffff-ffff-4fff-8fff-ffffffffffff";
+  const KEG_FLEET = { backHref: "/kegs" };
+
+  it.each([
+    [`/work/deliveries/${ID}`, { backTo: "Delivery stop", backHref: `/work/deliveries/${ID}` }],
+    [`/routes/${ID}`, { backTo: "Delivery route", backHref: `/routes/${ID}` }],
+    [undefined, KEG_FLEET],
+    [[`/routes/${ID}`, `/routes/${ID}`], KEG_FLEET],
+    ["https://example.com", KEG_FLEET],
+    [`//example.com/routes/${ID}`, KEG_FLEET],
+    [`/routes/${ID}/../../settings`, KEG_FLEET],
+  ])("from %j", (from, back) => {
+    expect(kegBalanceBack(from)).toEqual(back);
+  });
+
+  it("is the page's back link, even for a customer with no kegs out", () => {
+    const back = kegBalanceBack(`/work/deliveries/${ID}`);
+    const html = htmlOf(createElement(KegBalanceView, { model: toKegBalanceViewProps({ ...back, customer: "Ridgeline", kegs: "0 kegs", deposits: "$0.00 deposits held" }) }));
+    expect(html).toMatch(new RegExp(`<a[^>]*href="${back.backHref}"[^>]*>.*?Delivery stop</a>`));
+    expect(html).toContain("No kegs currently out");
+    expect(src("app/(app)/kegs/customers/[customerId]/page.tsx")).toContain("...kegBalanceBack(from)");
+  });
 });

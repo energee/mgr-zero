@@ -55,7 +55,7 @@ export function PickSheetView({
                       ? E.row(
                         row.title,
                         row.detail,
-                        E.act(row.action.verb, row.action.tone, linkRows ? row.action.href : undefined),
+                        E.act(E.verb(row.action.verb, row.title), row.action.tone, linkRows ? row.action.href : undefined),
                         row.changedAfterPick ? "w" : "",
                       )
                       : E.nav(row.title, row.detail, row.changedAfterPick ? "w" : "", undefined, linkRows ? row.href : undefined)}

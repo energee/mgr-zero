@@ -18,9 +18,10 @@ import type { PaymentMethod } from "@/lib/mgr/enums";
 import { submitReason } from "@/lib/mgr/submit-reason";
 
 /** `today` is breweryDate(timeZone), from the server page; `balanceCents` starts and caps the amount, and
- *  `lastMethod` (get_invoice's lastPaymentMethod, the customer's last one) starts the method (#1506). */
-export function RecordPaymentForm({ invoiceId, balanceCents, today, quickbooksConnected, lastMethod }: {
-  invoiceId: string; balanceCents: number; today: string; quickbooksConnected: boolean; lastMethod?: PaymentMethod | null;
+ *  `lastMethod` (get_invoice's lastPaymentMethod, the customer's last one) starts the method (#1506).
+ *  `invoiceLabel` names the invoice in the form's title and the button's accessible name (#2725). */
+export function RecordPaymentForm({ invoiceId, invoiceLabel, balanceCents, today, quickbooksConnected, lastMethod }: {
+  invoiceId: string; invoiceLabel: string; balanceCents: number; today: string; quickbooksConnected: boolean; lastMethod?: PaymentMethod | null;
 }) {
   const initial = (): InvoicePaymentValue => ({ amount: dollarsInput(balanceCents), receivedOn: today, method: lastMethod ?? "", reference: "" });
   const [value, setValue] = useState(initial);
@@ -33,8 +34,8 @@ export function RecordPaymentForm({ invoiceId, balanceCents, today, quickbooksCo
     reset: () => { setValue(initial()); setAmountTouched(false); },
   });
   return (
-    <CommandForm open={form.open} onOpenChange={form.setOpen} title="Record payment"
-      trigger={<Button variant="outline" size="sm" type="button">Record payment</Button>}>
+    <CommandForm open={form.open} onOpenChange={form.setOpen} title={`Record payment · ${invoiceLabel}`}
+      trigger={<Button variant="outline" size="sm" type="button">{E.verb("Record payment", invoiceLabel)}</Button>}>
       <form onSubmit={form.submit} className="flex flex-col gap-4">
         <RecordPaymentView value={value} maxCents={balanceCents} maxDate={today} quickbooksConnected={quickbooksConnected} onChange={setValue}
           amountTouched={amountTouched} onAmountBlur={() => setAmountTouched(true)}

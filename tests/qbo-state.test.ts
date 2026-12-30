@@ -564,7 +564,7 @@ describe("QuickBooks current invoice state", () => {
     expect(list.find((row) => row.id === f.invoice.id)).toMatchObject({ subtotal_cents: 10000, total_cents: 10500 });
     const invoice = detail.invoice;
     expect(toInvoiceViewProps({ ...detail, questions: [], timeZone: "America/New_York" }).summary).toMatchObject({
-      total: { label: "Current invoice total", value: "$105.00" }, rows: expect.arrayContaining([{ label: "Frozen MGR line subtotal", value: "$100.00" }]),
+      total: { label: "Current invoice total", value: "$105.00" }, rows: expect.arrayContaining([{ label: "Frozen MGR line subtotal", value: "$100.00", staffOnly: true }]),
     });
     const customerUser = await makeCustomerUser(f.customer.customerId);
     const portalCtx = {

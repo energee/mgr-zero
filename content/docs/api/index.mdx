@@ -227,6 +227,7 @@ filter.
 | `correct_packaging_material_record` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
 | `correct_packaging_run_outputs` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
 | `correct_purchase_receipt` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
+| `correct_refused_delivery` | Delivery & routes | ✓ |  |  |  |  |  |  |
 | `correct_reporting_basis` | Compliance | ✓ |  |  |  |  |  |  |
 | `correct_taproom_count` | Taproom & kegs | ✓ |  |  |  |  |  |  |
 | `count_customers_missing_portal_email` | Customers | ✓ | ✓ |  |  |  |  |  |
@@ -534,6 +535,7 @@ filter.
 | `ship_order` | Orders & invoicing | ✓ |  | ✓ |  |  |  |  |
 | `snooze_notification` | Today & notifications | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | `split_batch` | Production | ✓ |  |  | ✓ |  |  |  |
+| `start_over_invoice_push` | Orders & invoicing | ✓ |  |  |  |  |  |  |
 | `submit_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
 | `suggest_material_category` | Purchasing & materials | ✓ |  | ✓ | ✓ |  |  |  |
 | `swap_keg` | Taproom & kegs | ✓ |  | ✓ |  | ✓ |  |  |
@@ -769,8 +771,12 @@ cancelled runs together.
 
 `list_batches` and `list_packaging_runs` return arrays of every unfinished
 record, not history envelopes. On `list_batches`, `open: true` selects brewed,
-unclosed batches, `open: false` selects unstarted plans, and omitting `open`
-returns both. [list_batches](/docs/api/production#list_batches) explains the
+unclosed batches. `open: false` selects unstarted plans, soonest planned date
+first. Omitting `open` returns both. The combined and brewed-only lists use
+newest planned date first. On both `list_batches` and `list_batch_history`,
+`knockout_bbl` totals the current revision of every brew turn. It is `null`
+without a brew record, including when a transfer started the batch.
+[list_batches](/docs/api/production#list_batches) explains the
 gravity fields that `readings: true` adds. `current_gravity` and `og_reading` each
 hold `id` and `gravity_plato`, or `null`. When the occupancy has no gravity reading
 of its own, `current_gravity` can as a last resort come from another occupancy of
