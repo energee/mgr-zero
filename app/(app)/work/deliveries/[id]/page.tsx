@@ -68,7 +68,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
     }
     readout = {
       kind: "delivered", receivedBy: delivery.signed_by ?? "", outcome: deliveryOutcomeLabel(delivery.outcome),
-      transfer: Boolean(transfer), transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
+      transfer: Boolean(transfer), billedAtShip: delivery.shipments?.invoice_timing === "now", transferStatus: transfer?.status, transferHref: transfer ? `/transfers/${transfer.id}` : undefined,
       invoice: invoice || delivery.outcome !== "refused" ? docNo("INV", invoice?.invoice_no ?? null, "Delivered") : null,
       refusalReason: delivery.refusal_reason, refusalNote: delivery.refusal_note,
       checkInHref,
