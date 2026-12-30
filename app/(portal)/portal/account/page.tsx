@@ -10,7 +10,7 @@ import "@/lib/commands/all";
 export const metadata = { title: "Account" };
 
 export default async function PortalAccountPage() {
-  const { ctx } = await getPortalContext();
+  const { ctx, customer } = await getPortalContext();
   const acct = (await runCommand("get_portal_account", {}, ctx)) as PortalAccountSnapshot;
-  return <PortalAccountView model={toPortalAccountViewProps(acct)} />;
+  return <PortalAccountView model={toPortalAccountViewProps(acct)} breweryName={customer.breweryName} breweryPhone={customer.breweryPhone} />;
 }

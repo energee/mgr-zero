@@ -251,6 +251,36 @@ describe("Route", () => {
     expect(page.props.model.note).toBe(shown);
   });
 
+  it.each([
+    ["customer", { invoice_timing: "now", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } }, null, "/kegs/customers/c1?from=/work/deliveries/s1"],
+    ["transfer", null, { id: "t1", transfer_no: 4, status: "in_transit", to_location: { name: "Storage" } }, undefined],
+  ])("#2529 a finished %s stop links to its customer's keg balance, if it has a customer", async (kind, shipments, stock_transfers, href) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "delivered", shipments, stock_transfers,
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+      },
+      lines: [], corrections: [], invoice: null, signers: [],
+    });
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `empties-${kind}` }) }));
+    expect(html.includes("Record empties")).toBe(Boolean(href));
+    if (href) expect(html).toContain(`href="${href}"`);
+  });
+
+  it.each([["before", 0], ["after", 2]])("#2529 a wholly refused stop still links to the keg balance %s an Admin corrects it", async (when, corrected) => {
+    stop.mockResolvedValue({
+      delivery: {
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: null, outcome: "refused", needs_credit: false, stock_transfers: null,
+        shipments: { invoice_timing: "on_delivery", orders: { order_no: 231, note: null, customers: { id: "c1", name: "Ridgeline" }, ship_tos: null } },
+        routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
+      },
+      lines: [{ id: "stout", name: "Stout · Keg", qty: 2, refused: 2, corrected }], corrections: [], invoice: null, signers: [],
+    });
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `empties-${when}-correction` }) }));
+    expect(html.includes("Check in refused beer")).toBe(corrected === 0);
+    expect(html).toContain('href="/kegs/customers/c1?from=/work/deliveries/s1"');
+  });
+
   describe("a finished stop with beer marked refused", () => {
     const finished = {
       delivery: {

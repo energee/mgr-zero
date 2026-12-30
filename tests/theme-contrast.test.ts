@@ -65,6 +65,25 @@ for (const mode of [":root", ".dark"]) {
   });
 }
 
+// It outranks .dark, so a printed document looks the same from either theme (#2531).
+it("a printed document is dark text on white", () => {
+  const selector = ":root:has([data-print-document])";
+  const print = css.slice(css.indexOf("@media print {")).split("\n}\n")[0];
+  expect(print).toContain(`${selector} {`);
+  const tokens = tokensOf(selector);
+  expect(tokens.background).toBe("#ffffff");
+  for (const ink of ["foreground", "muted-foreground"]) expect(contrast(tokens[ink], tokens.background), ink).toBeGreaterThanOrEqual(7);
+  expect(contrast(tokens["warning-foreground"], tokens.warning)).toBeGreaterThanOrEqual(7);
+});
+
+// A toast is fixed to the window, so a printed page would repeat it on every sheet (#2531).
+it("no printed page carries a toast", () => {
+  const hidden = css.slice(css.indexOf("@media print {")).match(/^@media print \{([^{]*)\{\s*display: none;/)?.[1];
+  expect(hidden).toContain("[data-sonner-toaster]");
+  // The attribute is sonner's own; an upgrade that renames it must fail here.
+  expect(readFileSync(new URL("../node_modules/sonner/dist/index.mjs", import.meta.url), "utf8")).toContain('"data-sonner-toaster": true');
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

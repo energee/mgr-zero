@@ -64,11 +64,11 @@ export async function CustomerDetail({ id }: { id: string }) {
         detail: shipToAddress(s),
         action: canWrite ? <ShipToForm key={JSON.stringify(s)} customerId={customer.id} customerCountry={customer.country} shipTo={s} shipTos={shipTos} /> : null,
         // delete_ship_to refuses the default (make another the default first, #1487), so it offers no Delete.
-        remove: canWrite && !s.is_default ? <DeleteCommandButton control={DeleteShipToControl} command="delete_ship_to" input={{ shipToId: s.id }} name={s.label} redirect={`/customers/${customer.id}`} /> : null,
+        remove: canWrite && !s.is_default ? <DeleteCommandButton control={DeleteShipToControl} command="delete_ship_to" input={{ shipToId: s.id }} name={s.label} /> : null,
       })),
       addShipTo: canWrite ? <ShipToForm customerId={customer.id} customerCountry={customer.country} shipTos={shipTos} /> : null,
       portalUsers: canWrite ? <InviteForm customerId={customer.id} /> : null,
-      revokePortalUser: Object.fromEntries(portalUsers.map(u => [u.userId, <DeleteCommandButton key={u.userId} control={RevokePortalUserControl} command="revoke_customer_user" input={{ customerId: customer.id, userId: u.userId }} name={u.email} redirect={`/customers/${customer.id}`} />])),
+      revokePortalUser: Object.fromEntries(portalUsers.map(u => [u.userId, <DeleteCommandButton key={u.userId} control={RevokePortalUserControl} command="revoke_customer_user" input={{ customerId: customer.id, userId: u.userId }} name={u.email} />])),
       // Resend is Admin only (resend_customer_invite, resend_account_invitation); Sales can cancel.
       invitationActions: Object.fromEntries(invitations.map(i => [invitationKey(i), i.userId
         ? <InvitedBuyerActions key={i.userId} customerId={customer.id} userId={i.userId} email={i.email} canResend={isAdmin} />
