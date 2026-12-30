@@ -18,7 +18,16 @@ const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", nu
 describe("Price groups view", () => {
   const [wholesale, taproom] = pricingGrid.channels;
 
-  it("tabs every sale channel and tables the first by default", () => {
+  it("opens Wholesale ahead of an earlier channel unless the link picks another one", () => {
+    const channels = [{ id: "direct", name: "DTC" }, wholesale!, taproom!];
+    const current = (channelId?: string) => toPriceGroupsViewProps({ ...pricingGrid, channels, channelId }).channel?.id;
+    expect(current()).toBe(wholesale!.id);
+    expect(current("direct")).toBe("direct");
+    expect(current(taproom!.id)).toBe(taproom!.id);
+    expect(toPriceGroupsViewProps({ ...pricingGrid, channels: [channels[0], taproom!] }).channel?.name).toBe("DTC");
+  });
+
+  it("tabs every sale channel and shows Wholesale's prices by default", () => {
     const model = toPriceGroupsViewProps(pricingGrid);
     expect(model.tabs).toEqual(["Wholesale", "Taproom"]);
     expect(model.tab).toBe(0);
@@ -151,6 +160,17 @@ describe("Price groups view", () => {
     expect(html).toMatch(/G:2/);
     expect(html).toContain("<b>Taproom/2/3/8.00</b>");
     expect(html).toContain("<b>Taproom/3/4/none</b>");
+  });
+
+  it("keeps the group rows and links to Formats only when there are no formats", () => {
+    const grid = (formats: typeof pricingGrid.formats) => htmlOf(createElement(PriceGroupsView, {
+      model: toPriceGroupsViewProps({ ...pricingGrid, cells: [], formats }),
+      renderGroup: row => createElement("button", null, row.name),
+    }));
+    const empty = grid([]);
+    expect(empty).toContain("<button>1</button>");
+    expect(empty).toMatch(/href="\/catalog#formats"[^>]*>Add a format<\/a> to set prices\./);
+    expect(grid(pricingGrid.formats)).not.toContain("Add a format");
   });
 
   it("draws one blank state: no groups first, then no channels", () => {
