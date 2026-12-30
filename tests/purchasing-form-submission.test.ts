@@ -12,7 +12,7 @@ import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
 import { beginRecovery, discardRecovery, finishRecovery, readRecoveries, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
-  states: [] as unknown[], effects: [] as (() => void)[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
+  states: [] as unknown[], effects: [] as (() => (() => void) | undefined)[], cursor: 0, push: vi.fn(), refresh: vi.fn(), run: vi.fn(), setError: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
   /** The address's query, which Planning's Order link fills in. */
@@ -22,7 +22,7 @@ vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
   useMemo: (compute: () => unknown) => compute(),
-  useEffect: (effect: () => void) => { harness.effects.push(effect); },
+  useEffect: (effect: () => (() => void) | undefined) => { harness.effects.push(effect); },
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useState: (initial: unknown) => {
     const index = harness.cursor++;
@@ -32,9 +32,9 @@ vi.mock("react", async original => ({
     }];
   },
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(harness.search) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: harness.push, refresh: harness.refresh }), useSearchParams: () => new URLSearchParams(harness.search) }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => harness.context }));
-vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, run: harness.run, pending: harness.pending }) }));
+vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: harness.busy, succeeded: harness.succeeded, error: harness.error, setError: harness.setError, run: harness.run, pending: harness.pending }) }));
 import { NewPoForm } from "@/app/(app)/purchase-orders/new-po-form";
 import { ReceiveForm, ReceiptBillAdapter } from "@/app/(app)/purchase-orders/[id]/po-actions";
 
@@ -63,7 +63,7 @@ beforeEach(() => {
     setItem: (key: string, value: string) => storage.set(key, value),
     removeItem: (key: string) => storage.delete(key),
   });
-  harness.push.mockReset(); harness.run.mockReset();
+  harness.push.mockReset(); harness.refresh.mockReset(); harness.run.mockReset(); harness.setError.mockReset();
   return () => vi.unstubAllGlobals();
 });
 
@@ -129,10 +129,13 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
   });
 
   describe("once a purchase order from it exists or may exist", () => {
+    let cleanups: ((() => void) | undefined)[] = [];
+    const leave = () => cleanups.forEach(cleanup => cleanup?.());
     const show = () => {
       harness.effects = [];
       const { view } = draftForm(blank);
-      harness.effects.forEach(effect => effect());
+      leave();
+      cleanups = harness.effects.map(effect => effect());
       return view;
     };
     /** A reload or Back: the form starts again at the address it left behind. */
@@ -147,6 +150,7 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
     });
     const resolveRequests = () => readRecoveries(sessionStorage, harness.context).forEach(request => finishRecovery(sessionStorage, request));
     beforeEach(() => {
+      cleanups = [];
       vi.stubGlobal("window", { dispatchEvent() {}, history: { replaceState: (_state: unknown, _title: string, url: string) => {
         expect(url).toBe("/purchase-orders/new");
         harness.search = "";
@@ -173,12 +177,29 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
       expect(reopen().props.model).toMatchObject(empty);
     });
 
-    it("leaves an empty form when an unanswered save is resolved without leaving the page", async () => {
+    it("leaves an empty form and no error when an unanswered save is resolved without leaving the page", async () => {
       answer({ create_purchase_order: "unanswered" });
       await show().props.controls.saveAndSend();
       expect(show().props.locked).toBe(true);
+      expect(harness.setError).not.toHaveBeenCalled();
       resolveRequests();
       expect(show().props).toMatchObject({ locked: false, model: empty });
+      expect(harness.setError).toHaveBeenCalledWith(null);
+    });
+
+    it.each([false, true])("keeps an unanswered save's entries frozen when the tab cannot store them (typed first: %s)", async typed => {
+      if (typed) show().props.controls.quantity(0, "13");
+      const { setItem } = sessionStorage;
+      sessionStorage.setItem = (key, value) => {
+        if (key === kept) throw new Error("The quota has been exceeded.");
+        setItem(key, value);
+      };
+      answer({ create_purchase_order: "unanswered" });
+      await show().props.controls.saveAndSend();
+      const view = show();
+      expect(view.props).toMatchObject({ locked: true, model: typed ? { lines: [{ qty: "13" }] } : filledIn });
+      expect(renderToStaticMarkup(view)).toContain("may be saved already");
+      expect(harness.search).toBe("");
     });
 
     it.each(["unanswered", "refused"] as const)("is not offered again after Mark sent is %s, and the saved draft stays on screen until then", async sent => {
@@ -188,6 +209,21 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
       resolveRequests();
       expect(show().props).toMatchObject({ locked: true, model: filledIn });
       expect(reopen().props.model).toMatchObject(empty);
+    });
+
+    // Refreshed any sooner, the router loads the order's page twice before it shows.
+    it.each([
+      ["a sent order", { create_purchase_order: "answered", send_purchase_order: "answered" }, 1],
+      ["a draft whose Mark sent is unanswered", { create_purchase_order: "answered", send_purchase_order: "unanswered" }, 1],
+      ["a refused save", { create_purchase_order: "refused" }, 0],
+    ] satisfies [string, Record<string, Answer>, number][])("refreshes only when it is left, after %s, so Planning does not offer an ordered shortage again", async (_name, answers, refreshes) => {
+      answer(answers);
+      await show().props.controls.saveAndSend();
+      show();
+      harness.run.mock.calls.forEach(([, , , options]) => expect(options).toEqual({ refresh: false }));
+      expect(harness.refresh).not.toHaveBeenCalled();
+      leave();
+      expect(harness.refresh).toHaveBeenCalledTimes(refreshes);
     });
 
     it("is out of the address before a save leaves the page, so Back does not offer it again", async () => {

@@ -100,7 +100,9 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   const [storageNotice, setNotice] = useState<string | null>(null);
   const notice = entries.sent !== undefined ? UNANSWERED : storageNotice ?? (edited ? null : opening.notice);
   const canStartOver = notice === RESTORED || notice === NOT_CLEARED;
-  function keep(next: PoDraft, sent?: string) {
+  /** Shows `next` and stores New PO's copy in the tab. False when no copy was stored; Edit PO never stores one. */
+  function keep(next: PoDraft, sent?: string): boolean {
+    let stored = false;
     const kept: KeptPoDraft = {
       ...next, sent,
       lines: next.lines.map(line => ({ ...line, prefilledCost: startCost(line.materialId, next.vendorId) })),
@@ -110,11 +112,13 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
         const blank = !next.vendorId && !next.expectedOn && next.lines.every(line => !line.materialId && !line.qty && !line.cost && !line.lot);
         if (blank && sent === undefined) sessionStorage.removeItem(key);
         else sessionStorage.setItem(key, JSON.stringify(kept));
+        stored = true;
         setNotice(notice === RESTORED ? RESTORED : null);
       }
       catch { setNotice("This purchase order could not be kept in this tab. It is lost if you leave before saving."); }
     }
     setEdited(kept);
+    return stored;
   }
   function change(next: PoDraft) {
     if (saving || unsentId || entries.sent !== undefined) return;
@@ -130,8 +134,11 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       setNotice(null);
     } catch { setNotice(NOT_CLEARED); }
   }
-  // The draft Save and mark sent saved before marking it sent failed: no second save.
+  // The order this form saved: no second save. When Mark sent fails, the form stays open on it.
   const [unsentId, setUnsentId] = useState<string | null>(null);
+  // Leaving after a save drops the pages the router keeps for Back, so Planning does not offer an ordered shortage again.
+  // Refreshing sooner makes the router load the next page twice before it shows.
+  useEffect(() => unsentId ? () => router.refresh() : undefined, [unsentId, router]);
   const reason = unsentId ? "The draft is saved. Open it to mark it sent." : entries.sent !== undefined ? "Resolve the unanswered purchase-order request before starting another save." : newPoReason({ vendor: vendorId, lines });
   const action = useCommandAction();
   // A successful save stays off until navigation replaces the form.
@@ -139,6 +146,9 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   // An unanswered save may have made the order, also when New PO is opened again before the request is resolved.
   const unanswered = entries.sent !== undefined && !saving;
   useEffect(() => { if (unanswered) forgetShortage(address); }, [address, unanswered]);
+  // Discarding the unanswered save empties the form, so its error goes too.
+  const { setError } = action;
+  useEffect(() => unanswered ? () => setError(null) : undefined, [unanswered, setError]);
   const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
@@ -178,7 +188,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
     if (saving || reason) return;
     const payload = input();
     const sent = JSON.stringify(payload);
-    keep(entries, sent);
+    const stored = keep(entries, sent);
     let poId = "";
     const succeeded = await action.run(save, payload, data => {
       // The create/update command returns the saved purchase order.
@@ -191,13 +201,13 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       catch { setNotice("The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."); }
       forgetShortage(address);
       if (!andSend) router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders");
-    }, { refresh: !andSend });
+    }, { refresh: false });
     if (!succeeded) {
       try {
         const unresolved = readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent);
         if (!unresolved) keep(entries);
-        // The copy New PO keeps in the tab shows the entries until the request is resolved. Edit PO keeps no copy.
-        else if (!draft) setEdited(null);
+        // The stored copy shows the entries until the request is resolved. Without one they stay here, frozen.
+        else if (stored) setEdited(null);
       } catch { setNotice(UNANSWERED); }
       return;
     }
