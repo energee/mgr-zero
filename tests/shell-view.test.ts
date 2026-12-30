@@ -209,7 +209,7 @@ describe("Today view", () => {
     });
     expect(model.rows).toHaveLength(1);
     expect(model.rows[0]).toMatchObject({ title: "Route A · stop 1", state: "Next stop", detail: "", verb: "Resume", warning: false });
-    expect(htmlOf(createElement(TodayView, { model, linkRows: true }))).toMatch(/<a[^>]*href="\/work\/deliveries\/stop-1"[^>]*>Resume<\/a>/);
+    expect(htmlOf(createElement(TodayView, { model, linkRows: true }))).toMatch(/<a[^>]*href="\/work\/deliveries\/stop-1"[^>]*>Resume<span class="sr-only"> Route A · stop 1<\/span><\/a>/);
   });
 
   it("the live Today page mounts TodayView", () => {
@@ -222,22 +222,23 @@ describe("Today view", () => {
 
 describe("Beer view", () => {
   it("maps taproom navigation and returned stock without an alternate JSX list", () => {
-    const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7, par: 12 }]);
+    const model = taproomBeerView([{ skuId: "actual-sku", locationId: "actual-location", sku: "Actual SKU", location: "Actual taproom", qty: 7, par: 12, onOrder: 6 }]);
     expect(model.navs.map(row => row.title)).toEqual(["Weekly count", "Tap board", "Variance by brand"]);
     // The words the rest of the app uses for the same pages.
     expect(model.navs.map(row => row.detail)).toEqual(model.navs.map(row => navAbout(row.title)));
     expect(toBeerViewProps(beerOverview).navs.find(row => row.key === "variance")?.detail).toBe(navAbout("Variance by brand"));
-    expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7 on hand · par 12" }]);
+    expect(model.stock).toEqual([{ key: "actual-sku:actual-location", title: "Actual SKU", detail: "Actual taproom", qty: "7 on hand · par 12 · 6 on the way" }]);
   });
 
-  it("shows no par, rather than a par of zero, for a beer without one (#2525)", () => {
-    const row = { skuId: "sku", locationId: "location", sku: "Pils", location: "Back bar" };
+  it("leaves out a missing par and beer that is not on its way, rather than showing zero (#2525)", () => {
+    const row = { skuId: "sku", locationId: "location", sku: "Pils", location: "Back bar", onOrder: 0 };
     expect(taproomBeerView([{ ...row, qty: 5, par: null }]).stock?.[0]?.qty).toBe("5 on hand");
     expect(taproomBeerView([{ ...row, qty: 0, par: 3 }]).stock?.[0]?.qty).toBe("0 on hand · par 3");
+    expect(taproomBeerView([{ ...row, qty: 0, par: null, onOrder: 2.5 }]).stock?.[0]?.qty).toBe("0 on hand · 2.5 on the way");
   });
 
   it("lists taproom stock by location, then beer", () => {
-    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1, par: null });
+    const row = (sku: string, location: string) => ({ skuId: sku, locationId: location, sku, location, qty: 1, par: null, onOrder: 0 });
     const model = taproomBeerView([row("Pils", "Back bar"), row("Stout", "Annex"), row("Hazy", "Back bar")]);
     expect(model.stock?.map(line => `${line.detail} ${line.title}`)).toEqual(["Annex Stout", "Back bar Hazy", "Back bar Pils"]);
   });

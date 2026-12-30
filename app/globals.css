@@ -322,6 +322,27 @@
   --page-bleed: 0px;
 }
 
+/* A bar pinned to the bottom of a page or a record sheet (Save brand, Record
+   count, a buyer's order bar) covers the scroller's last rows. Tab brings a
+   control just to the scroller's edge, which is under that bar, so the edge is
+   moved up past the bar. The bar's own controls take the same distance back:
+   they are always in view, and focusing one must not scroll the page. A phone
+   needs more, because its bars wrap to several lines; on a desk a bar that is
+   md:static or md:hidden is not pinned and gets neither. A form sheet has its
+   own version for its row (PINNED_ROW, components/mgr/command-form.tsx). */
+@media (width < 48rem) {
+  :is([data-mgr-page-scroll], [data-slot="sheet-content"] > *) {
+    &:has(.sticky:is(.bottom-0, .-bottom-4)) { scroll-padding-bottom: 12rem; }
+    & .sticky:is(.bottom-0, .-bottom-4) * { scroll-margin-bottom: -12rem; }
+  }
+}
+@media (width >= 48rem) {
+  :is([data-mgr-page-scroll], [data-slot="sheet-content"] > *) {
+    &:has(.sticky:is(.bottom-0, .-bottom-4):not(.md\:static, .md\:hidden)) { scroll-padding-bottom: 7rem; }
+    & .sticky:is(.bottom-0, .-bottom-4):not(.md\:static, .md\:hidden) * { scroll-margin-bottom: -7rem; }
+  }
+}
+
 /* Pointer size, not viewport, chooses target height (plan §5): every control
    is ≥48px under a coarse pointer, and the primary action is ≥56px. Applied
    to the shadcn data-slot hooks so components/ui stays untouched. A button is
@@ -340,6 +361,12 @@
   [data-slot="tabs-list"],
   summary {
     min-height: 48px;
+  }
+  /* An explicit min-height replaces a flex child's content minimum. Without this,
+     a row in a page taller than the screen shrinks to 48px and its text runs
+     into the next row (#2761). */
+  [data-slot="item"] {
+    flex-shrink: 0;
   }
   summary {
     align-content: center;
@@ -360,7 +387,8 @@
   }
 }
 
-/* A sideways-scrolling strip (Work's kind tabs on a phone) fades out at each
+/* A sideways-scrolling strip (Work's kind tabs on a phone, Price groups'
+   channel tabs at any width) fades out at each
    edge that hides more tabs, so a clipped strip reads as scrollable (#1037).
    The fade follows the strip's own scroll position. A strip that fits has no
    scroll range, so its timeline is inactive and it draws no fade. A browser
