@@ -38,7 +38,7 @@ export function SchedulePackagingRunView({ model, controls = {}, messages, foote
         })}
         {row.listed === undefined ? null : E.sw(row.listed, "On the wholesale list")}
       </>)}</div>)
-      : E.polite(model.brandId ? <>This brand has no packages yet. {catalogHref === null
+      : E.polite(model.brandId ? <>This brand has no packages switched on. {catalogHref === null
         ? "An admin or sales member can add a package in Catalog."
         : <Link className="underline" href={catalogHref ?? "#"}>Add a package in Catalog</Link>}</> : "Pick a brand to plan its packages.")}
     {model.leftInSource ? E.fld(model.leftLabel, model.leftInSource) : null}

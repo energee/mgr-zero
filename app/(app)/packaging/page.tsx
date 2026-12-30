@@ -1,5 +1,5 @@
 // app/(app)/packaging/page.tsx — Work › Packaging: unfinished runs soonest
-// first (list_packaging_runs) and a page of finished ones grouped by planned
+// first (list_packaging_runs) and a page of finished ones grouped by packaged
 // day (list_packaging_history), each opening its own page to pick a tank,
 // start, or close. get_packaging_tanks reads schedule choices and ready tanks together:
 // each tank's Schedule link is ?schedule=<occupancy>, which opens the sheet on
@@ -11,7 +11,8 @@
 // Repack's parents come from list_repack_parents: each composed SKU with the
 // child it breaks into, so the sheet derives the outbound leg. With none, its
 // Break note links Catalog only for a user who may set a format's contents.
-// LatePackaging lists released tanks still awaiting their package counts.
+// LatePackaging lists released tanks still awaiting their package counts. It
+// reads its own SKUs: a package switched off since may still need counting.
 // Labels lists each canning date's labels from list_label_needs, read only for a
 // member who may run it; Create label order is label-order-button.tsx →
 // draft_label_order, on a row only for a member who may run that (toLabelRows).
@@ -52,7 +53,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const [runs, recent, brands, tanks, skus, locations, bins, parents, labelNeeds] = (await Promise.all([
     runCommand("list_packaging_runs", {}, ctx), runCommand("list_packaging_history", { page: currentPage, limit }, ctx),
     runCommand("list_brands", {}, ctx), runCommand("get_packaging_tanks", {}, ctx),
-    runCommand("list_skus", {}, ctx),
+    runCommand("list_skus", { active: true }, ctx),
     canRepack ? runCommand("list_locations", {}, ctx) : [], canRepack ? runCommand("list_bins", {}, ctx) : [],
     canRepack ? runCommand("list_repack_parents", {}, ctx) : [],
     canRun(ctx, "list_label_needs") ? runCommand("list_label_needs", {}, ctx) : [],
@@ -60,7 +61,7 @@ export default async function PackagingPage({ searchParams }: { searchParams: Pr
   const { occupancies, ready } = tanks;
   const page = numberedHistoryPage(recent, "/packaging", currentPage, limit);
   return <PackagingRunsView
-    pending={<LatePackaging ctx={ctx} brands={brands} skus={skus} locations={canRepack ? locations : undefined} bins={canRepack ? bins : undefined} />}
+    pending={<LatePackaging ctx={ctx} brands={brands} locations={canRepack ? locations : undefined} bins={canRepack ? bins : undefined} />}
     model={toPackagingRunsViewProps([...runs, ...page.rows], brewery.timeZone, (id) => `/packaging/${id}`, undefined, { needs: labelNeeds, canOrder: canRun(ctx, "draft_label_order") })} pagination={page.pagination}
     labelAction={(row) => <LabelOrderButton plannedOn={row.draftDate!} title={row.title} late={row.late} />}
     ready={toReadyToPackage(ready, (id) => `/packaging?schedule=${id}`, canOpen(brewery.roles, "/batches") ? (id) => `/batches/${id}` : undefined)}
