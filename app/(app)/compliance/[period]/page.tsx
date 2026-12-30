@@ -16,6 +16,7 @@ import "@/lib/commands/all";
 import { notFound } from "next/navigation";
 import { FileButton } from "./file-button";
 import { LossReviewForm } from "./loss-review-form";
+import { TransactionsButton } from "./transactions-button";
 import { JURISDICTION, periodLabel, periodRange, startsBeforeBooks } from "@/lib/compliance-period";
 
 export async function generateMetadata({ params }: { params: Promise<{ period: string }> }) {
@@ -29,6 +30,7 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
   const range = periodRange(period);
   if (!range) notFound();
   const brewery = await getActiveBrewery();
+  const isAdmin = hasAnyRole(brewery.roles, ["admin"]);
   const ctx = await buildContext(brewery.id);
   const [{ filings, today, booksOpenedOn }, losses] = await Promise.all([
     runCommand("list_compliance_reports", { jurisdiction: JURISDICTION, ...range, overlapping: true }, ctx) as Promise<{ filings: Filing[]; today: string; booksOpenedOn: string | null }>,
@@ -37,13 +39,14 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
   const filing = filings.find(row => row.period_start === range.periodStart && row.period_end === range.periodEnd);
   // generate_compliance_report refuses such a period; a filed one still shows its snapshot.
   if (!filing && booksOpenedOn && startsBeforeBooks(period, booksOpenedOn)) {
-    return <PeriodBeforeBooksView title={periodLabel(period)} state={beforeBooksState(booksOpenedOn, hasAnyRole(brewery.roles, ["admin"]), today)} backHref="/compliance" />;
+    return <PeriodBeforeBooksView title={periodLabel(period)} state={beforeBooksState(booksOpenedOn, isAdmin, today)} backHref="/compliance" />;
   }
   const report: Report = filing ? { figures: filing.figures, warnings: [] } : (await runCommand("generate_compliance_report", { jurisdiction: JURISDICTION, ...range }, ctx)) as Report;
   const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, losses, backHref: "/compliance" });
   return <MonthlyComplianceView
     model={model}
     lossAction={(loss) => <LossReviewForm loss={loss} />}
+    transactionsExport={isAdmin && <TransactionsButton jurisdiction={JURISDICTION} {...range} />}
     fileAction={filing ? undefined : <FileButton jurisdiction={JURISDICTION} {...range} reason={model.fileReason} />}
   />;
 }

@@ -27,7 +27,7 @@ async function publicationFixture() {
   await priceSku(brewery.id, { saleChannelId: channel, brandId: keg.brandId, formatId, cents: 700 });
   await runCommand("record_movement", { skuId: keg.skuId, locationId: location.id, binId: location.binId,
     qty: 1, type: "opening_balance" }, ctx, execution());
-  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, ctx, execution());
+  await runCommand("configure_pos_menu", { posLocationId: "L1", binId: location.binId, saleChannelId: channel }, await makeStaffCtx(brewery.id, "admin"), execution());
   return { brewery, ctx, location, connectionId: connection.data!.id, channel, keg, brandId: keg.brandId, formatId };
 }
 

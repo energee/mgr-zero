@@ -90,8 +90,8 @@ definePreTenantQuery({
   description: "The breweries this person works at, each with whether outside agents are allowed there",
   input: z.object({}),
   handler: async (ctx) => {
-    const rows = await completeRows("Brewery list", start => ctx.db.from("breweries")
-      .select("id, name, timezone, agents_enabled", { count: "exact" }).order("name").order("id").range(start, start + PAGE_SIZE - 1));
+    const rows = await completeRows("Brewery list", start => ctx.db.rpc("list_my_agent_breweries", {}, { count: "exact" })
+      .order("name").order("id").range(start, start + PAGE_SIZE - 1));
     return rows.map(row => ({ id: row.id, name: row.name, timezone: row.timezone, agentsEnabled: row.agents_enabled }));
   },
 });
