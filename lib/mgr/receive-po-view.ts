@@ -187,5 +187,5 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
 export const OPEN_PO_STATUSES = ["draft", "sent", "partially_received"] as const;
 
 /** The form the closure reason and button submit, a sibling of the receive form
- *  (forms cannot nest), so Enter in the reason submits closure, not a receipt. */
+ *  (forms cannot nest), so they belong to closure, not to the receipt. */
 export const CLOSURE_FORM_ID = "purchase-order-closure";

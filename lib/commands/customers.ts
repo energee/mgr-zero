@@ -29,9 +29,9 @@ defineCommand({
 });
 
 defineCommand({
-  name: "upsert_customer", description: "Create or update a customer account: its sale channel decides its prices and where its removals post; tax treatment may override the channel default",
+  name: "upsert_customer", description: "Create a customer (Admin/Pricing Manager), or edit account details (Admin/Sales). Changing its sale channel requires Admin/Pricing Manager; Sales must preserve it.",
   compensation: "Reverse an edit with upsert_customer and the previous values, or remove an unused new customer with delete_customer.",
-  roles: [...roles],
+  roles: ["admin", "sales", "pricing_manager"],
   input: z.object({
     // Keep the historical raw name through request lookup; SQL trims and
     // rejects blank names only after returning any completed replay.
@@ -52,12 +52,37 @@ defineCommand({
     releaseDelayDays: z.number().int().min(0).max(60).optional().describe("Days after a portal release opens before this customer sees it (0 to 60; 0 is right away); omit to keep it"),
     releaseSharePct: z.number().positive().max(100).multipleOf(0.01).nullable().optional().describe("Ceiling: the percent of a batch pool this customer may order until ceilings lift; null removes it, omit to keep it"),
   }).refine(hasStateIffUs, stateByCountry),
-  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_customer", {
-    p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_type: i.type, p_state: i.state ?? null,
-    p_sale_channel: i.saleChannelId, p_license_no: i.licenseNumber ?? null,
-    p_payment_terms: i.paymentTerms ?? null, p_tax_treatment: i.taxTreatment ?? null, p_request_id: execution.requestId,
-    p_alias: i.alias ?? null, p_country: i.country, p_release_delay_days: i.releaseDelayDays ?? null,
-    ...(i.releaseSharePct === null ? { p_clear_release_share: true } : i.releaseSharePct !== undefined ? { p_release_share_pct: i.releaseSharePct } : {}),
+  handler: async (ctx, i, execution) => {
+    const canPrice = hasAnyRole(ctx.roles, ["admin", "pricing_manager"]);
+    if ((!i.id && !canPrice) || (i.id && !hasAnyRole(ctx.roles, roles))) {
+      throw new CommandError("permission denied", 403, "permission_denied");
+    }
+    // The RPC compares the locked channel after request replay. A pre-read
+    // would reject a retry if a manager changed the channel after the save.
+    return unwrap(ctx.db.rpc("upsert_customer", {
+      p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_type: i.type, p_state: i.state ?? null,
+      p_sale_channel: i.saleChannelId, p_license_no: i.licenseNumber ?? null,
+      p_payment_terms: i.paymentTerms ?? null, p_tax_treatment: i.taxTreatment ?? null, p_request_id: execution.requestId,
+      p_alias: i.alias ?? null, p_country: i.country, p_release_delay_days: i.releaseDelayDays ?? null,
+      ...(i.releaseSharePct === null ? { p_clear_release_share: true } : i.releaseSharePct !== undefined ? { p_release_share_pct: i.releaseSharePct } : {}),
+    })).catch(async (error: unknown) => {
+      if (!(error instanceof CommandError) || error.code !== "permission_denied" || !i.id || canPrice) throw error;
+      // Diagnose only after the locked RPC refuses the write, so completed
+      // requests still replay even after a manager changes the channel.
+      const current = await unwrap(ctx.db.from("customers").select("sale_channel_id").eq("brewery_id", ctx.breweryId).eq("id", i.id).maybeSingle());
+      if (!current || current.sale_channel_id === i.saleChannelId) throw error;
+      throw new CommandError("The sale channel differs from the customer's current channel. Sales cannot change it. Reload the customer, then reapply your account changes and save.", 409, "conflict");
+    });
+  },
+});
+
+defineCommand({
+  name: "set_customer_sale_channel", description: "Reassign a customer's sale channel without changing account details; the channel decides its prices and default tax treatment",
+  compensation: "Reverse with set_customer_sale_channel and the previous sale channel.",
+  roles: ["admin", "pricing_manager"],
+  input: z.object({ customerId: z.string().uuid(), saleChannelId: z.string().uuid() }),
+  handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_customer_sale_channel", {
+    p_brewery: ctx.breweryId, p_customer: i.customerId, p_sale_channel: i.saleChannelId, p_request_id: execution.requestId,
   })),
 });
 
@@ -113,11 +138,11 @@ defineCommand({
 });
 
 // The near-duplicate warning under a name field (docs/plans/near-duplicate-names.md). The database
-// function checks the caller's roles for the kind asked, so a role that cannot create it gets 403.
+// function checks the caller's roles for the kind being created or edited.
 defineQuery({
   name: "find_similar_names",
-  description: "Up to three existing customer, vendor, material or brand names close to a typed name (spelling, case, punctuation, accents; a customer's or brand's alias counts), closest first, so a form can warn before a near-duplicate is created; only for the roles that may create that kind",
-  roles: ["admin", "sales", "warehouse", "brewer"],
+  description: "Up to three existing customer, vendor, material or brand names close to a typed name (spelling, case, punctuation, accents; a customer's or brand's alias counts), closest first; only for roles that may create or edit that kind",
+  roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   input: z.object({
     kind: z.enum(["customer", "vendor", "material", "brand"]).describe("Which records to compare against"),
     name: z.string().trim().min(1).max(120).describe("The typed name"),
@@ -130,7 +155,7 @@ defineQuery({
 
 defineQuery({
   name: "list_customers", description: "Customers alphabetical with sale channel name; optionally only those whose name or alias contains q; unmapped keeps only those with no QuickBooks id in the connected company",
-  roles: ["admin", "sales", "warehouse"],
+  roles: ["admin", "sales", "warehouse", "pricing_manager"],
   input: z.object({
     includeShipTos: z.boolean().optional().describe("Include ship-to picker options for each customer"),
     missingPortalEmail: z.boolean().optional().describe("Admin/Sales only: customers without a current portal login email"),
@@ -166,13 +191,16 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_customer", description: "One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it",
-  roles: ["admin", "sales", "warehouse"],
+  name: "get_customer", description: "One customer with its sale channel name and ship-tos; inUse says the customer is linked to QuickBooks or has an order, invoice or keg event, any of which makes delete_customer refuse it; omitted when the caller cannot check history",
+  roles: ["admin", "sales", "warehouse", "pricing_manager"],
   input: z.object({ customerId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customer = await unwrap(ctx.db.from("customers").select("*, sale_channels(name)").eq("brewery_id", ctx.breweryId).eq("id", i.customerId).single());
     // Its own statement: tests/unpaged-reads.test.ts counts this unpaged read up to the semicolon.
     const shipTos = await unwrap(ctx.db.from("ship_tos").select().eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).order("label"));
+    // Pricing-only callers cannot check history; omit inUse rather than
+    // claiming the customer is unused or exposing whether it has orders.
+    if (!hasAnyRole(ctx.roles, ["admin", "sales", "warehouse"])) return { customer, shipTos };
     const references = await Promise.all((["orders", "invoices", "keg_events"] as const).map(table =>
       unwrap(ctx.db.from(table).select("id").eq("brewery_id", ctx.breweryId).eq("customer_id", i.customerId).limit(1))));
     return { customer, shipTos, inUse: customer?.qbo_customer_id != null || references.some(rows => Boolean(rows?.length)) };
@@ -184,7 +212,7 @@ defineQuery({
 // its format read off its customer's channel — there is no per-SKU exception.
 defineQuery({
   name: "list_channel_prices", description: "The price grid: one cell per sale channel × price group × format (integer cents); saleChannelId narrows it to one channel",
-  roles: ["admin", "sales"],
+  roles: ["admin", "sales", "pricing_manager"],
   input: z.object({ saleChannelId: z.string().uuid().optional() }),
   // Paged past PostgREST's 1000-row cap (#424): channels × groups × formats
   // outgrows it. Ordered by the primary key so pages never overlap.
@@ -198,7 +226,7 @@ defineQuery({
 defineCommand({
   name: "set_channel_price", description: "Fill one cell of the price grid: every SKU on that group and format sells at it on that channel",
   compensation: "Reverse with set_channel_price and the previous price, or clear_channel_price if the cell was empty.",
-  roles: ["admin", "sales"],
+  roles: ["admin", "pricing_manager"],
   input: z.object({ saleChannelId: z.string().uuid(), priceGroupId: z.string().uuid(), formatId: z.string().uuid(), unitPriceCents: cents }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("set_channel_price", {
     p_brewery: ctx.breweryId, p_sale_channel: i.saleChannelId, p_price_group: i.priceGroupId, p_format: i.formatId,
@@ -209,7 +237,7 @@ defineCommand({
 defineCommand({
   name: "clear_channel_price", description: "Empty one cell of the price grid; SKUs on that group and format become unpriced on that channel",
   compensation: "Reverse with set_channel_price and the previous price.",
-  roles: ["admin", "sales"],
+  roles: ["admin", "pricing_manager"],
   input: z.object({ saleChannelId: z.string().uuid(), priceGroupId: z.string().uuid(), formatId: z.string().uuid() }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("clear_channel_price", {
     p_brewery: ctx.breweryId, p_sale_channel: i.saleChannelId, p_price_group: i.priceGroupId, p_format: i.formatId, p_request_id: execution.requestId,

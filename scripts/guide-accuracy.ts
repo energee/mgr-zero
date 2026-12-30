@@ -66,8 +66,8 @@ type Claim = Change & {
 type Plan = {
   tree: string;
   baseline: string;
-  /** Every claim's text and the hunk it belongs to, in ID order. */
-  passages: { hunk: number; diff: string[] }[];
+  /** Keep every passage for holdback and replay, even when a retry reviews only a subset. */
+  passages: { hunk: number; diff: string[]; checks: Check[]; risks: Risk[]; anchor?: string }[];
   changes: Claim[];
   keys: (string | null)[];
   approved: string[];
@@ -298,7 +298,6 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
     for (const { origin, start, changes: passages } of hunks) {
       for (const { offset, diff, checks, risks } of passages) {
         const id = changes.length + 1;
-        located.push({ hunk, diff: diff.slice(1) });
         const context = lines.length ? passageContext(lines, Math.max(0, Number(start) - 1) + (offset ?? 0)) : undefined;
         const change: typeof changes[number] = { id, path, diff, checks, risks };
         if (id > end) {
@@ -318,6 +317,7 @@ export function prepareGuide(baseline: string, attempt: string, before: string) 
           if (section.testHints.length) change.testHints ??= section.testHints;
           if (change.sources && change.testHints) break;
         }
+        located.push({ hunk, diff, checks, risks, anchor: change.anchor });
         changes.push(change);
         // Never key by a model ID or new line number. A repair can renumber
         // the whole diff. Recheck ambiguous duplicates and deletions.
@@ -1497,12 +1497,27 @@ function verify(attempt: string, retry: boolean) {
     return;
   }
   rmSync(planFile());
-  if (remaining.length) {
+  // A verified rejection has no evidence gap, but still needs a replay after the last repair.
+  const finalErrors = attempt === "2" && findings.length > 0;
+  if (finalErrors) {
+    const report = `Guide changes still needing correction: ${findings.map(change => change.id).join(", ")}.`;
+    console.log(report);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY!, `${report}\n\n`);
+  }
+  if (remaining.length || finalErrors) {
     const recipient = process.env.DREAMING_TRIAGE_PUBLIC_KEY;
     if (!recipient) console.log("Guide replay unavailable: no encryption recipient. No record saved.");
     else {
       try {
-        saveReplay(remaining, attempt, recipient);
+        let replay = remaining;
+        if (finalErrors) {
+          replay = remaining.slice();
+          for (const { id, path, sources, conflictingTests } of findings) {
+            const relatedTests = conflictingTests?.map(test => ({ path: test.path })) ?? [];
+            replay.push({ ...plan.passages[id - 1], id, path, verifiedSources: sources, relatedTests, missing: [] });
+          }
+        }
+        saveReplay(replay, attempt, recipient);
       } catch {
         // Diagnostics are optional. Never expose the record or interrupt a required repair.
         console.warn("::warning::Guide replay unavailable: could not prepare encrypted diagnostics.");
