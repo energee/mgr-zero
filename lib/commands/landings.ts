@@ -75,7 +75,7 @@ export function labeledTaproomStock(
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock and par (null when none is set) for each SKU at each taproom",
+  description: "Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock and par (null when none is set or the SKU is inactive) for each SKU at each taproom",
   input: z.object({}), roles: STAFF_ROLES,
   handler: async (ctx) => {
     const b = ctx.breweryId;
@@ -83,8 +83,8 @@ defineQuery({
       const [onHand, pars] = await Promise.all([
         completeRows("Stock", start => ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" })
           .eq("brewery_id", b).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
-        // Setting a par to zero removes it; a zero saved before that rule is no par either.
-        completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty", { count: "exact" })
+        // Setting a par to zero removes it; a zero saved before that rule is no par either. A switched-off SKU's par is kept, not shown (#2878).
+        completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty, skus!inner()", { count: "exact" }).eq("skus.active", true)
           .eq("brewery_id", b).gt("par_qty", 0).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
       ]);
       const stock = stockWithPars(onHand, pars);

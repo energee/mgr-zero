@@ -613,15 +613,16 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions",
+  name: "replenishment_suggestions", description: "Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const [brewery, pars, openLines, incoming] = await Promise.all([
       unwrap(ctx.db.from("breweries").select("fractional_order_quantities").eq("id", ctx.breweryId).single()),
+      // A SKU switched off in Catalog keeps its par row but is not restocked (#2878).
       completeRows("Taproom pars", start => ctx.db.from("taproom_pars")
-        .select("sku_id, par_qty, skus(name, formats(package_type))", { count: "exact" })
-        .eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
+        .select("sku_id, par_qty, skus!inner(name, formats(package_type))", { count: "exact" })
+        .eq("skus.active", true).eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId)
         .order("sku_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Open taproom orders", start => ctx.db.from("order_lines")
         .select("id, sku_id, qty_ordered, qty_picked, orders!inner()", { count: "exact" }).eq("brewery_id", ctx.breweryId)

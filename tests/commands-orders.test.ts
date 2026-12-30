@@ -327,6 +327,26 @@ describe("taproom pars", () => {
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
   });
 
+  it("does not suggest a switched-off package, and suggests it again with the same par when it is switched on (#2878)", async () => {
+    const tap = await seedLocation(b.id, { name: "Pier taproom", uses: ["taproom"] });
+    const kept = await seedCatalog(b.id, { product: "Pier Lager", sku: "Pier case" });
+    const retired = await seedCatalog(b.id, { product: "Pier Stout", sku: "Pier stout case" });
+    for (const { skuId } of [kept, retired]) await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 3 }, adminCtx);
+    await runCommand("create_replenishment_order", { fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId: retired.skuId, qty: 1 }] }, adminCtx);
+    const suggestions = async () => {
+      const rows = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { sku: string; par: number; onOrder: number; suggested: number }[];
+      return Object.fromEntries(rows.map(({ sku, par, onOrder, suggested }) => [sku, { par, onOrder, suggested }]));
+    };
+    const keptRow = { "Pier case": { par: 3, onOrder: 0, suggested: 3 } };
+    const bothRows = { ...keptRow, "Pier stout case": { par: 3, onOrder: 1, suggested: 2 } };
+    expect(await suggestions()).toEqual(bothRows);
+    // The stout still on its way does not keep its row.
+    await runCommand("update_sku", { skuId: retired.skuId, active: false }, adminCtx);
+    expect(await suggestions()).toEqual(keptRow);
+    await runCommand("update_sku", { skuId: retired.skuId, active: true }, adminCtx);
+    expect(await suggestions()).toEqual(bothRows);
+  });
+
   it("tracks an incoming stock transfer alongside orders until cancellation or receipt", async () => {
     const source = await seedLocation(b.id, { name: "Dispatch" });
     const tap = await seedLocation(b.id, { name: "Dock taproom", uses: ["taproom"] });
