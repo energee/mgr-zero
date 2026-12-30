@@ -47,11 +47,12 @@ export function useFreshPage(page: unknown) {
   return { state, read } as const;
 }
 
-/** What a form shows in place of its kept entries until they are checked. */
+/** What a form shows in place of its kept entries until they are checked. The key makes these two messages, so the second
+ *  is brought into view too when someone scrolled away while waiting. */
 export function UncheckedNotice({ unanswered, onCheckAgain }: { unanswered: boolean; onCheckAgain: () => void }) {
-  return unanswered
-    ? <InView>{E.info(<>What you had entered is still kept in this tab, but it could not be checked because MGR did not answer. <Button type="button" variant="ghost" size="sm" onClick={onCheckAgain}>Check again</Button></>, "alert")}</InView>
-    : E.info("Checking what you had entered against the latest version of this page.");
+  return <InView key={unanswered ? "unanswered" : "checking"}>{unanswered
+    ? E.info(<>What you had entered is still kept in this tab, but it could not be checked because MGR did not answer. <Button type="button" variant="ghost" size="sm" onClick={onCheckAgain}>Check again</Button></>, "alert")
+    : E.info("Checking what you had entered against the latest version of this page.")}</InView>;
 }
 
 /** Holds the form while kept entries wait for a fresh copy of the page, then draws it again from that copy, and the form

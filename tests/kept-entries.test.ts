@@ -22,7 +22,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) })
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 
 import { DraftNotice } from "@/components/mgr/draft-notice";
-import { KeptEntries } from "@/components/mgr/kept-entries";
+import { KeptEntries, UncheckedNotice } from "@/components/mgr/kept-entries";
 
 const key = "mgr:receive:actor:brewery:po";
 type Shown = ReactElement<{ value: boolean; children: [ReactNode, ReactElement<{ inert: boolean; children: ReactNode }>] }>;
@@ -114,6 +114,19 @@ it.each([
   ["recipe", "recipes/[id]/page.tsx", "RecipeEditor"],
 ])("wraps the %s form on %s", (form, page, component) => {
   expect(readFileSync(`app/(app)/${page}`, "utf8")).toMatch(new RegExp(`<KeptEntries form="${form}" recordId=\\{[\\w.]+\\}>\\s*<${component}\\b`));
+});
+
+it("brings each message about the check into view, because the form takes nothing until it is done", () => {
+  const messages = [false, true].map(unanswered => UncheckedNotice({ unanswered, onCheckAgain() {} }));
+  for (const message of messages) {
+    h.effects = []; h.scrolled.mockReset();
+    renderToStaticMarkup(message);
+    h.effects.forEach(effect => effect());
+    // "nearest" leaves the page alone when the message is on screen already, so one after the other is one move.
+    expect(h.scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+  }
+  // Drawn as two messages: someone who scrolled away while waiting is brought back to the second.
+  expect(messages[0].key).not.toBe(messages[1].key);
 });
 
 it("brings a notice about kept entries into view, but not one that appears while someone types", () => {
