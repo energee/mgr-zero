@@ -12,6 +12,10 @@ export type TeamRowView = {
   you?: boolean;
 };
 
+/** Settings counts the same people Team shows above Pending invitations. */
+export const joinedTeamMembers = (members: TeamMember[]) =>
+  members.filter(member => staffInvitationState(member.invited) === "staff_joined");
+
 /** The RPC's name is `Profile name <email>`, or the email alone when no name is
  *  saved (#1659), so the title identifies the account and the detail is only
  *  the roles. */

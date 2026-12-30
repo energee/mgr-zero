@@ -37,9 +37,10 @@ export const CancelOrderButton = (props: ComponentProps<typeof Button>) => (
   <Button variant="ghost" size="sm" type="button" className="-mr-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive" {...props}>Cancel order</Button>
 );
 
-/** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason. */
+/** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason.
+ *  Ship links to it by id when there is nothing to ship. */
 export function OrderCancelRow({ children }: { children: ReactNode }) {
-  return <div className="flex justify-end border-t pt-4">{children}</div>;
+  return <div id="cancel-order" className="flex justify-end border-t pt-4">{children}</div>;
 }
 
 /** Short reason and warning, in words, under a line's name. */

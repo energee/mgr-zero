@@ -33,6 +33,8 @@ import { AtpWarnings, atpWarnings, type AtpWarning } from "./atp-warnings";
 function noEdits(lines: SavedLine[]): LineEdits {
   return { qtys: Object.fromEntries(lines.map((l) => [l.id, String(Number(l.qty_ordered))])), added: [], removed: [], reason: "", reasonCode: "" };
 }
+/** The line ID to ordered quantity map a page was drawn from; adjust_order_lines and confirm_order refuse it once a line has changed. */
+export const reviewedQuantities = (lines: SavedLine[]) => Object.fromEntries(lines.map((l) => [l.id, Number(l.qty_ordered)]));
 const keptLines = (lines: SavedLine[], edits: LineEdits) => lines.filter((l) => !edits.removed.includes(l.id));
 /** Whether the edits would change the order. A reason alone does not. */
 function linesChanged(lines: SavedLine[], edits: LineEdits): boolean {
@@ -98,7 +100,7 @@ export function useLineQuantities(orderId: string, lines: SavedLine[], { onSaved
       if (added.some((l) => !skus.some((sku) => sku.id === l.skuId))) { action.setError("Choose a SKU for each added line, or remove it."); return; }
       // A blank quantity is held above with its line's correction, never dropped:
       // adjust_order_lines replaces every line, so dropping it would remove the SKU (#433).
-      void action.run("adjust_order_lines", { orderId, expectedLines: Object.fromEntries(reviewedLines.map(line => [line.id, Number(line.qty_ordered)])), ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
+      void action.run("adjust_order_lines", { orderId, expectedLines: reviewedQuantities(reviewedLines), ...(coded ? { reasonCode } : {}), ...(trimmedReason ? { reason: trimmedReason } : {}), lines: [
         ...kept.map((l) => ({ skuId: l.sku_id, qty: Number(qtys[l.id]) })),
         ...added.map((l) => ({ skuId: l.skuId, qty: Number(qtys[l.key]) })),
       ] }, onSaved);

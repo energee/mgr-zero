@@ -125,6 +125,8 @@ export type OrderSnapshot = {
     qty_picked: number | null;
     qty_shipped: number | null;
     qty_refused?: number;
+    /** How much of qty_refused an Admin corrected to delivered. */
+    qty_refusal_corrected?: number;
     unit_price_cents: number;
     short_reason?: string | null;
     /** A one-way keg line's channel fee, set when the line is saved and fixed once the order is submitted (order_lines.one_way_fee_cents). */

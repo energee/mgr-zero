@@ -31,7 +31,7 @@ import { breweryDate } from "@/lib/date-format";
 import { toSkuOptions } from "@/lib/order-form-rules";
 
 type Order = { id: string; order_no: number | null; customer_id: string | null; sale_channel_id: string; kind: "wholesale" | "taproom_transfer"; status: OrderStatus; po_number: string | null; requested_ship_date: string | null; ship_to_id: string | null; note: string | null; needs_restock: boolean; pickup: boolean; repick_since: string | null; from_location_id?: string; customers: { name: string } | null; ship_tos: { label: string; country: string; city: string | null; state: string | null } | null };
-type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: number | null; qty_shipped: number | null; qty_refused: number; unit_price_cents: number; one_way_fee_cents: number | null; short_reason: string | null; skus: { name: string } | null };
+type OrderLine = { id: string; sku_id: string; qty_ordered: number; qty_picked: number | null; qty_shipped: number | null; qty_refused: number; qty_refusal_corrected: number; unit_price_cents: number; one_way_fee_cents: number | null; short_reason: string | null; skus: { name: string } | null };
 type OrderEvent = { id: string; event: string; actor: string; payload: Record<string, unknown>; created_at: string };
 type Atp = { sku_id: string; qty: number };
 type CustomerShipTos = Pick<ComponentProps<typeof OrderDateAndPoForm>, "shipTos">;
