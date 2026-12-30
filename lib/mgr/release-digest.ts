@@ -5,7 +5,7 @@
 // and open to everyone. A user with nothing in any section gets no email.
 import { formatDate, formatMonthDay } from "@/lib/date-format";
 import { plural } from "./plural";
-import { bbl, packagesIn, shiftDays } from "./release-view";
+import { bbl, packagesIn, roundBbl, shiftDays } from "./release-view";
 
 /** One release_digest_rows row (numbers already parsed). */
 export type DigestRow = {
@@ -55,7 +55,7 @@ export function buildReleaseDigests(rows: DigestRow[], portalUrl: string): Diges
     const limit = (beer: (typeof all)[number]) => {
       if (beer.limitLeft == null || !beer.liftsOn) return undefined;
       const until = formatMonthDay(beer.liftsOn);
-      if (beer.limitLeft > 0) return `You can order ${bbl(beer.limitLeft)} bbl more of this batch until ${until}.`;
+      if (roundBbl(beer.limitLeft) > 0) return `You can order ${bbl(beer.limitLeft)} bbl more of this batch until ${until}.`;
       return `You have reached your limit on this batch until ${until}.`;
     };
     const section = (title: string, lines: string[]) => (lines.length ? [title, ...lines, ""] : []);

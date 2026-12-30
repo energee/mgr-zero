@@ -398,7 +398,7 @@ describe("Shop Pre-order page", () => {
 
 describe("Shop ship dates, limits and suggestions", () => {
   const rel = (id: string, shipsFrom: string, over: Partial<NonNullable<ShopCatalogItem["releases"]>[number]> = {}) =>
-    ({ releaseId: id, shipsFrom, ordersCloseOn: null, badge: "in", fromBatch: true, bblPerUnit: 0.5, ...over });
+    ({ releaseId: id, shipsFrom, ordersCloseOn: null, badge: "in", fromBatch: true, batchId: `batch-${shipsFrom}`, bblPerUnit: 0.5, ...over });
   const item = (skuId: string, product: string, qty: number, over: Partial<ShopCatalogItem> = {}): ShopCatalogItem =>
     ({ skuId, name: "Half", formatName: "Half", product, unitPriceCents: 10000, badge: null, qty, packageType: "keg", kegSize: "half_bbl", ...over });
   const cart = [
@@ -523,9 +523,32 @@ describe("Shop ship dates, limits and suggestions", () => {
       const model = toShopViewProps({ ...ridgelineShop, catalog: catalog(40) });
       const html = htmlOf(createElement(ShopView, { model, section: "pre-order" }));
       for (const date of ["Feb 11, 2027", "Mar 11, 2027"]) expect(html.match(new RegExp(`aria-label="Harbor Light Half, ships ${date}"`, "g"))).toHaveLength(1);
-      expect(html.match(/id="brand-harbor-light-2027-02-11"/g)).toHaveLength(1);
-      expect(html.match(/id="brand-harbor-light-2027-03-11"/g)).toHaveLength(1);
-      expect(model.summary.lines[0].anchor).toBe("brand-harbor-light-2027-03-11");
+      const [feb, , mar] = groupsOf(model).map((g) => g.anchor);
+      expect(feb).not.toBe(mar);
+      for (const anchor of [feb, mar]) expect(html.split(`id="${anchor}"`)).toHaveLength(2);
+      expect(model.summary.lines[0].anchor).toBe(mar);
+    });
+
+    it("counts a batch released under two dates once against its limit, whichever date the cart holds", () => {
+      const slipped = (id: string, shipsFrom: string, bblPerUnit: number) => rel(id, shipsFrom, { batchId: "slipped", bblPerUnit, limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+      const [keg, cases] = catalog(0);
+      const cart = [{ ...keg, qty: 3, releases: [slipped("r-1", "2027-02-11", 0.5)] }, { ...cases, releases: [slipped("r-2", "2027-02-18", 0.1)], offer: "r-2" }];
+      const limits = (items: ShopCatalogItem[]) => groupsOf(toShopViewProps({ ...ridgelineShop, catalog: items })).map((g) => g.limit);
+      expect(limits(cart)).toEqual(Array(2).fill("You can order 0.5 bbl more of this batch until Jan 28"));
+      expect(fitSuggestions([{ releaseId: "r-2", skuId: "case", qty: 9 }], cart)).toMatchObject([{ qty: 5 }]);
+      const both = [cart[0], { ...cart[1], qty: 4 }];
+      expect(limits(both)).toEqual(Array(2).fill("You can order 0.1 bbl more of this batch until Jan 28"));
+      expect(fillPallet(both, "2027-02-18")).toEqual({ case: 5 });
+      // Beer whose own limit has lifted still counts against the other date's, whose order is placed after it.
+      expect(limits([{ ...both[0], releases: [{ ...both[0].releases![0], limitLeftBbl: null, limitLiftsOn: null }] }, both[1]])).toEqual([undefined, "You can order 0.1 bbl more of this batch until Jan 28"]);
+    });
+
+    it("gives two batches that ship on one date their own limits, under one date heading", () => {
+      const brew = (batchId: string, limitLeftBbl: number) => rel(`r-${batchId}`, "2027-02-11", { batchId, limitLeftBbl, limitLiftsOn: "2027-01-28" });
+      const [keg] = catalog(0);
+      const model = toShopViewProps({ ...ridgelineShop, catalog: [{ ...keg, qty: 1, releases: [brew("one", 2), brew("two", 1)], offer: "r-two" }] });
+      expect(groupsOf(model).map((g) => g.limit)).toEqual(["You can order 2 bbl more of this batch until Jan 28", "You can order 0.5 bbl more of this batch until Jan 28"]);
+      expect(htmlOf(createElement(ShopView, { model, section: "pre-order", footer: null })).match(/Ships Feb 11, 2027/g)).toHaveLength(1);
     });
 
     it("keeps two releases that ship on one date together, and only the one with another order-by date names it", () => {
@@ -573,7 +596,7 @@ describe("Shop ship dates, limits and suggestions", () => {
   const half = (qty: number, extra = {}): ShopCatalogItem =>
     item("h", "Hazy", qty, { packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, palletFitMixed: 6, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5, releases: [rel("r-h", "2026-12-09", { bblPerUnit: 0.5, ...extra })] });
   const cases = (qty: number): ShopCatalogItem =>
-    item("c", "Pils", qty, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1, releases: [rel("r-c", "2026-12-09", { bblPerUnit: 0.1 })] });
+    item("c", "Pils", qty, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, unitsPerCase: 24, palletFit: 10, bblPerUnit: 0.1, packagingLb: 0.87, heightIn: 6.1, releases: [rel("r-c", "2026-12-09", { batchId: "pils", bblPerUnit: 0.1 })] });
   const later = item("l", "Later Lager", 3, { packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, releases: [rel("r-l", "2026-12-16")] });
 
   it("tops up one ship date's lines until another unit would need a second pallet", () => {
@@ -653,7 +676,7 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(orderRequestedDate(stock, false, "2026-12-20")).toBe("2026-12-20");
   });
   it("counts the order's lines with no pallet fit toward the batch limit", () => {
-    const loose = item("x", "Hazy", 10, { name: "Loose", formatName: "Loose", packageType: "can", kegSize: null, releases: [rel("r-x", "2026-12-09", { bblPerUnit: 0.1 })] });
+    const loose = item("x", "Hazy", 10, { name: "Loose", formatName: "Loose", packageType: "can", kegSize: null, releases: [rel("r-x", "2026-12-09", { bblPerUnit: 0.1, limitLeftBbl: 3 })] });
     // 3 bbl left: the ten loose cans take 1 bbl, so the halves stop at four.
     expect(fillPallet([half(2, { limitLeftBbl: 3 }), loose], "2026-12-09")).toEqual({ h: 4 });
   });

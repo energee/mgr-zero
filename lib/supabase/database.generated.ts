@@ -6162,7 +6162,7 @@ isOneToOne: false
                            },
 "portal_releases":
 { Args: { "p_customer": string }; Returns: {
-              "badge": string,"bbl_per_unit": number,"from_batch": boolean,"lb_per_bbl": number,"limit_left_bbl": number,"limit_lifts_on": string,"orders_close_on": string,"release_id": string,"ships_from": string,"sku_id": string
+              "badge": string,"batch_id": string,"bbl_per_unit": number,"from_batch": boolean,"lb_per_bbl": number,"limit_left_bbl": number,"limit_lifts_on": string,"orders_close_on": string,"release_id": string,"ships_from": string,"sku_id": string
             }[]
                            },
 "portal_schedule_rows":

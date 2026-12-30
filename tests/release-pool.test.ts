@@ -437,6 +437,31 @@ describe("suggested order", () => {
       await expect(submit(regular, linesOf(suggested))).resolves.toMatchObject({ order_id: expect.any(String) });
     });
 
+    it("still suggests a package when an earlier one of the batch did not fit", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 5, 1);
+      const firkin = await ins("formats", { brewery_id: breweryId, name: "Pool firkin", basis: "packaged", package_type: "keg", bbl_per_unit: 0.25 });
+      const withFirkin = async (name: string, wholesaleBbl: number) => {
+        const b = await beer(name, style.id);
+        const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: firkin.id, name: `${name} firkin` });
+        await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: firkin.id, cents: 5000 });
+        const { releases } = await runCommand("release_sku", { batchId: b.batchId, wholesaleBbl, shipsFrom: "2030-01-16", lines: [sku.id, b.kegId, b.caseId].map((skuId) => ({ skuId })) }, salesCtx) as { releases: Release[] };
+        // Packages take their turn by release id.
+        for (const [i, skuId] of [sku.id, b.kegId, b.caseId].entries()) {
+          const release = releases.find((r) => r.sku_id === skuId)!;
+          const id = `00000000-0000-4000-8000-${b.batchId.slice(-11)}${i}`;
+          sql(`update public.releases set id = '${id}' where id = '${release.id}'`);
+          release.id = id;
+        }
+        return { firkinId: sku.id, caseId: b.caseId, releases };
+      };
+      const past = await withFirkin("Past Porter", 5);
+      await submit(regular, [{ skuId: past.firkinId, qty: 2, releaseId: past.releases.find((r) => r.sku_id === past.firkinId)!.id }]);
+      const { firkinId, caseId, releases } = await withFirkin("Short Schwarzbier", 0.6);
+      // Two firkins take 0.5 of the 0.6 bbl. The usual keg does not fit, and one of the five cases does.
+      expect((await suggestedOn(regular, releases.map((r) => r.id))).map((s) => [s.skuId, s.qty])).toEqual([[firkinId, 2], [caseId, 1]]);
+    });
+
     it("still suggests the usual of both when they fit, and on a batch with no pool", async () => {
       const style = await newStyle();
       const regular = await regularOf(style.id, 8, 1);

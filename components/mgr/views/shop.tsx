@@ -6,7 +6,7 @@ import { OrderQuantity } from "./new-order";
 import { OrderSummary, type DeliveryDetailsOpen } from "./order-summary";
 import { BrandHeading } from "./brand-heading";
 import { formatDate } from "@/lib/date-format";
-import { brandAnchor, type ShopGroupView, type ShopViewModel } from "@/lib/mgr/shop-view";
+import { type ShopGroupView, type ShopViewModel } from "@/lib/mgr/shop-view";
 
 export type ShopControls = {
   quantity?: (id: string, value: string) => void;
@@ -81,9 +81,9 @@ export function ShopView({ model, footer, controls = {}, quantities, quantityErr
   </div>;
   /** A page's brands, one band each. Pre-order brands are listed by ship date, each date heading the brands that ship on it. */
   const brands = (groups: ShopGroupView[]) => <div className="flex flex-col">{groups.map((group, index) => {
-    const anchor = brandAnchor(group.product, group.shipsFrom);
+    const { anchor } = group;
     const startsDate = group.ships && group.ships !== groups[index - 1]?.ships;
-    return <Fragment key={`${group.product}|${group.shipsFrom}`}>
+    return <Fragment key={group.items[0].key}>
       {/* Each ship date is its own order, so each has its own suggestion to take or leave. */}
       {/* The date stays at the top while its beers scroll under it; the negative offset and matching padding cover the page's own top padding. */}
       {startsDate ? <div className="sticky -top-4 z-10 flex flex-wrap items-baseline justify-between gap-x-3 bg-background pb-1 pt-4 md:-top-6 md:pt-6">

@@ -47,6 +47,9 @@ describe("release digest", () => {
   it("keeps a usual order of sixtels that fills the limit exactly (#2701)", () => {
     const [digest] = buildReleaseDigests([row({ bbl_per_unit: 0.16666667, suggested_qty: 6, limit_left_bbl: 1, limit_lifts_on: "2026-12-02" })], "https://mgr.test");
     expect(digest.text).toContain("Your usual: 6 × Sixtel");
+    // 31 cases of 0.09677419 bbl leave a hair of a 3 bbl limit, which is nothing to order.
+    const [filled] = buildReleaseDigests([row({ bbl_per_unit: 0.09677419, limit_left_bbl: 3 - 31 * 0.09677419, limit_lifts_on: "2026-12-02" })], "https://mgr.test");
+    expect(filled.text).toContain("You have reached your limit on this batch");
   });
 
   it("names limits that lift within a week, and beer past its lift date as open to everyone", () => {

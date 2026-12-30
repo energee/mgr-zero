@@ -5,7 +5,7 @@
 create or replace function private.suggested_order(p_brewery uuid, p_customer uuid)
 returns table(release_id uuid, sku_id uuid, qty numeric, last_on date, can_round_up boolean)
 language sql stable set search_path = '' as $$
-  with c as (
+  with recursive c as (
     select sale_channel_id, release_delay_days from public.customers where id = p_customer and brewery_id = p_brewery
   ), lines as (
     -- Imported history carries its real date in shipped_at; created_at is when it was entered.
@@ -47,13 +47,17 @@ language sql stable set search_path = '' as $$
   ) usual
   where r.open and r.batch_id is not null and usual.qty is not null
   ), wanted as (
-    select b.*, least(b.qty - b.mine, b.remaining) as want from beers b where least(b.qty - b.mine, b.remaining) > 0
+    -- turn: a batch's packages draw on the same barrels, so they take what they want one after the other.
+    select b.*, least(b.qty - b.mine, b.remaining) as want, row_number() over (partition by b.batch_id order by b.ships_from, b.id) as turn
+    from beers b where least(b.qty - b.mine, b.remaining) > 0
   ), fitted as (
-    -- A batch's packages draw on the same barrels, so a later package gets what the earlier ones leave.
-    -- A batch with no pool has no barrels to share: its pool_left_bbl is null, and least() skips a null.
-    select w.*, least(w.want, floor(round((w.pool_left_bbl - coalesce(sum(w.want * w.bbl_per_unit) over (partition by w.batch_id
-      order by w.ships_from, w.id rows between unbounded preceding and 1 preceding), 0)) / w.bbl_per_unit, 3))) as fit
-    from wanted w
+    -- left_bbl is what the pool still holds after a package's turn. It is null for a batch with no pool, and least() skips a null.
+    select w.*, w.want as fit, w.pool_left_bbl - w.want * w.bbl_per_unit as left_bbl from wanted w where w.turn = 1
+    union all
+    select w.*, given.fit, f.left_bbl - given.fit * w.bbl_per_unit
+    from fitted f
+    join wanted w on w.batch_id = f.batch_id and w.turn = f.turn + 1
+    cross join lateral (select greatest(least(w.want, floor(round(f.left_bbl / w.bbl_per_unit, 3))), 0) as fit) given
   )
   -- can_round_up: after the suggestions there is still a whole layer to spare, on the release and, for every
   -- suggested package of its batch at once, in the pool. So the portal may round any of them up to a full layer.
