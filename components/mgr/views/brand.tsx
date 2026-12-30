@@ -4,7 +4,7 @@
 // the right is what saves on its own (Sells as, compliance sheets and saved
 // COLA labels, each a thumbnail that opens). Save brand is pinned under both
 // columns so it stays in view. Sells as is one switch per packaged format (on means the
-// brand sells it: an active SKU), then the packages inside the switched-on
+// brand sells it: an active SKU) and says whether portal buyers see it, then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
 // badges show COLA, price group, category, SKU count and missing package prices.
@@ -175,14 +175,14 @@ export function BrandView({
           {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.", "About Sells as"))}
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
               {model.sells.packages.map((row) => {
                 const missing = row.on && row.prices === "Unpriced";
                 const price = missing && linkRows ? E.link(row.prices, pricingHref) : row.prices;
-                return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
+                return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && ` · ${row.portal}`}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}

@@ -615,7 +615,7 @@ describe("Brand view", () => {
     const html = htmlOf(createElement(BrandView, { model: toBrandViewProps(brandHazy) }));
     expect(html).not.toContain('data-slot="alert"');
     expect(helpTexts(createElement(BrandView, { model: toBrandViewProps(brandHazy) }))).toMatchObject({
-      "Sells as": "Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.",
+      "Sells as": "Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.",
       pours: "Pours are servings from the tap, not SKUs. Every brand on this price group shares them.",
     });
   });
