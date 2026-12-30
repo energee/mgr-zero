@@ -69,11 +69,46 @@ describe("set_order_date_and_po", () => {
     }]);
   });
 
+  it.each(["submitted", "confirmed", "picked"] as const)("changes and clears only a %s order's note, recording who and what without duplicate events", async stage => {
+    const sales = await makeStaffCtx(breweryId, "sales");
+    const orderId = await order(stage);
+    const saved = await rest(orderId);
+    const edit = (note: string, requestId = crypto.randomUUID()) => runCommand("set_order_date_and_po", { orderId, note }, sales, { requestId, correlationId: crypto.randomUUID() });
+    const id = crypto.randomUUID();
+    await edit("Call first", id);
+    await edit("Call first", id);
+    await expect(edit("Replacement", id)).rejects.toThrow();
+    await edit("Call first");
+    await runCommand("set_order_date_and_po", { orderId, poNumber: "PO-2" }, adminCtx);
+    const current = () => admin.from("orders").select("note").eq("id", orderId).single().throwOnError();
+    expect((await current()).data.note).toBe("Call first");
+    await edit("Side door");
+    await edit("");
+    expect((await current()).data.note).toBeNull();
+    expect(await rest(orderId)).toEqual(saved);
+    const { data } = await admin.from("order_events").select("actor,payload").eq("order_id", orderId).eq("event", "details_changed").order("created_at").throwOnError();
+    expect(data).toMatchObject([
+      { actor: sales.userId, payload: { before: { note: null }, note: "Call first" } },
+      { actor: adminCtx.userId, payload: { po_number: "PO-2" } },
+      { actor: sales.userId, payload: { before: { note: "Call first" }, note: "Side door" } },
+      { actor: sales.userId, payload: { before: { note: "Side door" }, note: null } },
+    ]);
+  });
+
   it("keeps whatever is not sent, so a date change on a stale page cannot put back an old PO", async () => {
     const orderId = await order("submitted");
     await runCommand("set_order_date_and_po", { orderId, poNumber: "PO-2" }, adminCtx);
     await runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17" }, adminCtx);
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: "PO-2" });
+  });
+
+  it("treats an empty draft note as absent for both the comparison and history", async () => {
+    const orderId = await order("submitted");
+    sql(`update public.orders set note = '' where id = '${orderId}'`);
+    await runCommand("set_order_date_and_po", { orderId, note: " " }, adminCtx);
+    expect(await changes(orderId)).toEqual([]);
+    await runCommand("set_order_date_and_po", { orderId, note: "Ring bell" }, adminCtx);
+    expect(await changes(orderId)).toMatchObject([{ before: { note: null }, note: "Ring bell" }]);
   });
 
   it("records no PO change when the stored PO was blank text", async () => {
@@ -120,6 +155,8 @@ describe("set_order_date_and_po", () => {
     expect(await header(orderId)).toEqual({ requested_ship_date: "2030-01-17", po_number: null });
     await expect(runCommand("set_order_date_and_po", { orderId, requestedShipDate: "2030-01-17", poNumber: "PO-2" }, adminCtx)).rejects.toThrow(/no customer PO/);
     await expect(runCommand("set_order_date_and_po", { orderId, shipToId }, adminCtx)).rejects.toThrow(/no ship-to/);
+    await runCommand("set_order_date_and_po", { orderId, note: "Back bar" }, adminCtx);
+    expect((await changes(orderId)).at(-1)).toMatchObject({ note: "Back bar" });
   });
 
   it("keeps a pre-order on or after its release's ship date until the batch is packaged or cancelled", async () => {

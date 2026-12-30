@@ -1,11 +1,13 @@
 // tests/order-lines-draft.test.ts — unsaved line changes on a confirmed or picked order are kept in the
 // tab (#2457): they come back with a notice, Discard changes and a save clear them, and they are dropped
 // when the order's saved lines are no longer the ones they were typed against.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
-const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn() }));
+const harness = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => void)[], run: vi.fn(), setError: vi.fn(), stock: vi.fn() }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: harness.stock }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between renders of one editor; `slots = []` is a fresh visit to the order.
@@ -15,15 +17,20 @@ vi.mock("react", async importOriginal => ({
     return [harness.slots[slot], (value: unknown) => { harness.slots[slot] = typeof value === "function" ? value(harness.slots[slot]) : value; }];
   },
   useEffect: (effect: () => void) => { harness.effects.push(effect); },
+  useId: () => "draft",
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: harness.run, setError: harness.setError }) }));
 
-import { OrderLinesEditor, SaveLinesActions, type useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { OrderLinesEditor, SaveLinesActions, useLineQuantities } from "@/app/(app)/orders/[id]/order-lines-form";
+import { E } from "@/components/mgr/e";
+import { EditDraftOrderView } from "@/components/mgr/views/edit-draft-order";
+import { editDraftOrder } from "./fixtures/edit-draft-order";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
 import { OrderView } from "@/components/mgr/views/order";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
+import type { SkuOption } from "@/lib/order-form-rules";
 import { orderConfirmedWholesale } from "./fixtures/orders";
 
 type Node = ReactElement<Record<string, unknown> & { children?: unknown }>;
@@ -43,12 +50,18 @@ function words(node: unknown): string {
 
 const lines = [{ id: "ipa", sku_id: "sku-ipa", qty_ordered: 500 }, { id: "stout", sku_id: "sku-stout", qty_ordered: 12 }];
 const onSaved = vi.fn();
-function render(saved = lines, editable = true) {
+function submitFocus(onSubmit: ReturnType<typeof useLineQuantities>["onSubmit"]) {
+  let focused: string | undefined;
+  const target = { querySelector: (selector: string) => ({ focus: () => { focused = selector; } }) };
+  onSubmit({ preventDefault() {}, target, currentTarget: target } as never);
+  return focused;
+}
+function render(saved = lines, editable = true, skus: SkuOption[] = []) {
   harness.next = 0;
   harness.effects = [];
-  const form = OrderLinesEditor({ orderId: "order", lines: saved, editable, skus: [], warnings: [], onSaved, model: toOrderViewProps(orderConfirmedWholesale) });
+  const form = OrderLinesEditor({ orderId: "order", lines: saved, editable, skus, warnings: [], onSaved, model: toOrderViewProps(orderConfirmedWholesale) });
   const view = find(form, OrderView)!.props as unknown as Parameters<typeof OrderView>[0];
-  const submit = () => { const target = {}; (form.props as { onSubmit: (event: never) => void }).onSubmit({ preventDefault() {}, target, currentTarget: target } as never); };
+  const submit = () => submitFocus(form.props.onSubmit);
   const bar = find(form, SaveBar);
   const edit = find(bar, SaveLinesActions)?.props.edit as ReturnType<typeof useLineQuantities> | undefined;
   return { form, view, submit, bar: bar && words(bar), edit };
@@ -67,6 +80,7 @@ beforeEach(() => {
   tab = new Map();
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => { tab.set(key, value); }, removeItem: (key: string) => { tab.delete(key); } });
   vi.clearAllMocks();
+  harness.stock.mockReturnValue({ data: undefined, error: null });
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -77,6 +91,15 @@ it("shows the save bar as soon as a quantity changes, and nothing before", () =>
   order.view.onQuantity!("ipa", "60");
   expect(render().bar).toContain("Unsaved line changes");
   expect(kept()).toEqual(["mgr:order-lines:actor:brewery:order"]);
+});
+
+it("prints that the changes are unsaved, not the buttons that save or discard them (#2874)", () => {
+  visit().view.onQuantity!("ipa", "60");
+  const bar = renderToStaticMarkup(find(render().form, SaveBar)!);
+  // Pinned, it would cover an order line.
+  expect(bar).toMatch(/^<div class="sticky [^"]*print:static/);
+  expect(bar).toMatch(/<p role="status" class="(?![^"]*print:hidden)[^"]*">Unsaved line changes<\/p>/);
+  expect(bar).toMatch(/<div class="[^"]*print:hidden[^"]*"><button[^>]*>Save lines<\/button><button[^>]*>Discard changes<\/button><\/div>/);
 });
 
 it("brings back every unsaved change with a notice", () => {
@@ -91,7 +114,7 @@ it("brings back every unsaved change with a notice", () => {
   const again = visit();
   expect(again.bar).toContain("Restored your unsaved line changes");
   expect(again.view.quantities).toMatchObject({ ipa: "60", [key]: "3" });
-  expect(again.view.lineEdit!.added).toEqual([{ key, skuId: "sku-lager" }]);
+  expect(again.view.lineEdit!.added).toMatchObject([{ key, skuId: "sku-lager" }]);
   expect(again.edit!.removed).toEqual(["stout"]);
   expect([again.view.reasonCode, again.view.reason]).toEqual(["customer_request", "Called back"]);
 });
@@ -156,12 +179,47 @@ it("restores nothing where the lines cannot be edited", () => {
   expect(shipped.view.quantities).toEqual({ ipa: "500", stout: "12" });
 });
 
-it("answers a save with no reason in the bar, not with the browser's own prompt", () => {
+it("focuses the required free-text reason on Confirm order without submitting", () => {
+  harness.slots = [];
+  harness.next = 0;
+  useLineQuantities("order", lines).setQty("ipa", "60");
+  harness.next = 0;
+  expect(submitFocus(useLineQuantities("order", lines).onSubmit)).toBe("#line-change-reason");
+  expect(harness.setError).toHaveBeenLastCalledWith("Reason required");
+  expect(harness.run).not.toHaveBeenCalled();
+});
+
+it("omits an untouched draft note but sends an edit and an explicit clear", () => {
+  harness.slots = [];
+  const onSave = vi.fn();
+  const field = vi.spyOn(E, "edit");
+  function save() {
+    harness.next = 0;
+    const form = EditDraftOrderView({ model: editDraftOrder, onSave });
+    form.props.onSubmit({ preventDefault() {} });
+    return onSave.mock.lastCall![0].note;
+  }
+  try {
+    expect(save()).toBeUndefined();
+    const changeNote = field.mock.calls.find(([label]) => label === "Note")![4]!.onChange!;
+    changeNote("Side door");
+    expect(save()).toBe("Side door");
+    changeNote("");
+    expect(save()).toBe("");
+  } finally {
+    field.mockRestore();
+  }
+});
+
+it("focuses the missing reason or Other note without a browser prompt or a save", () => {
   visit().view.onQuantity!("ipa", "60");
   // The browser's prompt scrolls to the hidden select behind Reason and shifts the whole page.
   expect((render().form.props as { noValidate?: boolean }).noValidate).toBe(true);
-  render().submit();
+  expect(render().submit()).toBe("#line-change-code");
   expect(harness.setError).toHaveBeenLastCalledWith("Choose a reason");
+  render().view.onReasonCode!("other");
+  expect(render().submit()).toBe("#line-change-reason");
+  expect(harness.setError).toHaveBeenLastCalledWith("Add a note for Other");
   expect(harness.run).not.toHaveBeenCalled();
   // Choosing one, or dropping the change, answers it.
   render().view.onReasonCode!("short");
@@ -170,4 +228,55 @@ it("answers a save with no reason in the bar, not with the browser's own prompt"
   harness.setError.mockClear();
   render().edit!.discard();
   expect(harness.setError).toHaveBeenLastCalledWith(null);
+});
+
+describe("an added line's price and stock (#2875)", () => {
+  const skus = [{ id: "sku-ipa", label: "IPA", unitPriceCents: 9900 }, { id: "sku-lager", label: "Lager", unitPriceCents: 4800 }];
+  /** The order with one added line for `skuId`, drawn as the page draws it. */
+  function added(skuId: string, qty = "3", offered: SkuOption[] = skus) {
+    visit().view.lineEdit!.onAdd!();
+    const key = render().view.lineEdit!.added[0].key;
+    render().view.lineEdit!.onSku!(key, skuId);
+    render().view.onQuantity!(key, qty);
+    return render(lines, true, offered);
+  }
+  beforeEach(() => { harness.stock.mockReturnValue({ data: [{ sku_id: "sku-lager", qty: 2 }, { sku_id: "sku-ipa", qty: 7 }], error: null }); });
+
+  it("reads stock only once a line is added, so opening an order costs nothing", () => {
+    visit();
+    expect(harness.stock).toHaveBeenLastCalledWith("get_atp", {}, false);
+    added("sku-lager");
+    expect(harness.stock).toHaveBeenLastCalledWith("get_atp", {}, true);
+  });
+  it("shows both in New order's words with the line's amount, and still saves a line over stock", () => {
+    const order = added("sku-lager");
+    expect(order.view.lineEdit!.added[0]).toMatchObject({ detail: "$48.00 each · 2 available across all locations", amount: "$144.00" });
+    order.view.onReasonCode!("customer_request");
+    render(lines, true, skus).submit();
+    expect(harness.run).toHaveBeenCalledOnce();
+  });
+  it("leaves the amount out until the quantity is one the line takes", () => {
+    expect(added("sku-lager", "0").view.lineEdit!.added[0]).toMatchObject({ detail: expect.stringContaining("$48.00 each"), amount: undefined });
+  });
+  it.each([["kegs", "1.5", undefined], [undefined, "1.5", "$72.00"], ["kegs", "2", "$96.00"]] as const)(
+    "shows an amount only for a quantity the save takes: whole %s, %s", (whole, qty, amount) => {
+      expect(added("sku-lager", qty, [{ id: "sku-lager", label: "Lager", unitPriceCents: 4800, whole }]).view.lineEdit!.added[0].amount).toBe(amount);
+    });
+  it("shows a transfer's stock and no price", () => {
+    expect(added("sku-lager", "3", [{ id: "sku-lager", label: "Lager" }]).view.lineEdit!.added[0]).toMatchObject({ detail: "2 available across all locations", amount: undefined });
+  });
+  // Taken off and added again, a beer stays the same line: it keeps its price, and its stock is already reserved.
+  it("shows neither for a beer the order already holds, whether its own line is still there or taken off", () => {
+    for (const removed of [false, true]) {
+      added("sku-ipa");
+      if (removed) render().view.lineEdit!.onRemove!("ipa");
+      expect(render(lines, true, skus).view.lineEdit!.added[0]).toMatchObject({ skuId: "sku-ipa", detail: undefined, amount: undefined });
+    }
+  });
+  it("says when stock could not be read, and keeps the price", () => {
+    harness.stock.mockReturnValue({ data: undefined, error: new Error("Stock moved while it was read"), refetch: vi.fn() });
+    const { view } = added("sku-lager");
+    expect(view.lineEdit!.added[0].detail).toBe("$48.00 each");
+    expect(renderToStaticMarkup(view.lineActions as ReactElement)).toMatch(/Stock moved while it was read[\s\S]*Try again/);
+  });
 });
