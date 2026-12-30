@@ -1533,11 +1533,13 @@ If **Return route** is blocked, follow its reason: **Give every remaining stop a
 | --- | --- |
 | **Not filed · Ready to review** | Open it to review. |
 | **Not filed · No activity** | It ended with nothing for the report: no finished-goods movement, cellar removal, or invoice dated in it. It still opens, and you still record its filing. |
-| **In progress · File after the month ends** (or quarter, or year) | The current period. You can review it, but not record it as filed until its last day has passed. |
+| **In progress · File after the month ends** (or quarter, or year) | The current period has no warning dot. You can review it, but not record it as filed until its last day has passed. |
 | **Filed** | Shows its filing date and taxpaid barrels. |
 | **Needs amendment** | A basis correction changed it after filing. |
 
 If the brewery has a **Books opened on** date in [Brewery details](#brewery-details), MGR reports from the first full month, quarter or year that starts on or after that day. Activity dated earlier, such as a lot packaged the week before, falls in no period. Periods that start before the date are left out of the list. When that leaves a tab empty, it names the first period MGR will report, such as **First monthly period: November 2026**, and the period is listed once it starts. Opening an earlier period shows **Books opened** with the date (**Books open** while that day is still ahead) instead of a report, and Admin gets an **Open Settings** button. A period already filed still shows its snapshot. Without that date, MGR reports all history.
+
+Ended, unfiled periods have a yellow warning dot, even with no activity. **Needs amendment** also has a yellow dot. Filed periods have a green dot.
 
 A TTB filing always covers one whole calendar month, quarter, or year. Any other TTB range, such as February 1 through April 30 or a partial month, can be reviewed but not recorded as filed. Other jurisdictions and date ranges are available through the API.
 
@@ -1555,6 +1557,8 @@ Open a period from the Monthly, Quarterly or Annual list, then follow its three 
 
 A saved filing reserves every day in its period for that jurisdiction. If you open a month inside a filed quarter, or a quarter containing a filed month, **Review generated figures** shows live figures, not the saved snapshot. Once the period ends, **Save filed snapshot** stays off. If the figures balance, **Record the filing** shows the dates the existing snapshot covers. Otherwise, it explains the imbalance first. To see **Review original filed figures**, open the exact period you filed in **Compliance**.
 
+The info icons beside **Review cellar losses** and **Destination-state totals** open their explanations, including on filed snapshots. **Review generated figures** has a live-figures explanation only on unfiled periods. **Package-class balances** has an info icon when the figures balance, including on filed snapshots; otherwise, a visible blocking note takes its place. Filing cautions, warnings and loss reattribution notes stay visible.
+
 Destination-state totals show **Removed (bbl)**, **Returned (bbl)**, signed
 **Adjustments (bbl)**, and **Net (bbl)** alongside invoiced beer **Sales**,
 **Credits**, and **Net sales**. **Net (bbl)** is **Removed** less
@@ -1562,7 +1566,11 @@ Destination-state totals show **Removed (bbl)**, **Returned (bbl)**, signed
 **Credits**. Deposits are excluded from beer sales. Movement dates and invoice dates remain separate.
 On a phone each state is a card with its figures labeled, instead of a table that scrolls sideways.
 **Export state transactions** downloads the exact transactions, source IDs,
-bbl, and cents behind those totals. Returns retain the original shipment state,
+bbl, and cents behind those totals. After `event_date`, the CSV adds `document`
+(an INV-, CM- or ORD- number), `customer`, and signed `beer_sales_dollars`.
+Every existing column keeps its name and value. Document and customer are blank
+when no source document exists, or when a filed snapshot predates those labels.
+Returns retain the original shipment state,
 even when the shipment predates the books opening; only the return counts in the current period.
 Later address edits do not reassign sales. Transactions without a recorded destination (shipments, returns,
 adjustments, invoices, or credits) appear under **Unassigned** for review. MGR does not infer their state. Export
