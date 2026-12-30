@@ -137,6 +137,14 @@ actual options, values and actions. Put calculations shared between callers in t
 domain model, and stock changes in transactional commands. Test the result or
 failure at its owner, with small typed inputs, not a parallel UI.
 
+A command that replaces a whole record can undo a coworker's change when it comes from a
+page opened earlier. Such a command takes what the page read (`expected`, `expectedLines`
+or `expectedVersion`), and its function compares that with the locked row through
+`private.refuse_outdated_save`, which refuses with a 409 and one wording. The older exception
+is `adjust_order_lines`: it takes `expectedLines` but makes its own comparison and has its own
+message. Add a new input to the request hash only when it is sent, so completed requests still
+replay.
+
 A view slot left `undefined` draws the view's default; `null` draws nothing. A slot never
 replaces the whole drawing.
 
@@ -250,6 +258,9 @@ a gap to close, not a convention to trust.
      memberships use `taproom_on_hand_rows`, which exposes taproom quantities without
      raw history. A mixed-role member uses the staff branch, once.
      `keg_bin_on_hand_rows` resolves memberships once per query (#756).
+   - **Taproom reads no orders or stock transfers.** `taproom_on_order` gives it one
+     quantity per SKU and taproom, the same figure as **On order** in Replenishment
+     (#2525).
 
    *Enforced by:* RLS policies in migrations, proven by `tests/rls-tenancy.test.ts`,
    `tests/rls-portal-columns.test.ts`, `tests/rls-portal-order-columns.test.ts`,
