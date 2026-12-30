@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Stop = {
   delivery: {
-    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
+    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null; needs_credit: boolean;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
@@ -78,7 +78,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
         key: c.id, when: formatDateTime(c.created_at, brewery.timeZone),
         text: `${andList(c.lines.map((l) => `${l.qty} × ${names.get(l.order_line_id) ?? "Beer"}`))} was delivered: ${c.reason}`,
       })),
-      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) ?? null,
+      checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments ? delivery.needs_credit : null) ?? null,
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };

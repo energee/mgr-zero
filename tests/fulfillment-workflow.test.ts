@@ -175,12 +175,12 @@ describe("stock and replenishment decisions", () => {
   });
 
   it("handles mixed refusal billing without selecting the first row", () => {
-    const lines = [{ outstanding_qty: 2, invoice_timing: "on_delivery" }, { outstanding_qty: 1, invoice_timing: "now" }];
+    const lines = [{ outstanding_qty: 2, needs_credit: false }, { outstanding_qty: 1, needs_credit: true }];
     expect(fulfillmentWorkflow("list_refused_returns", lines)?.actions).toEqual([
       { command: "check_in_refused_return", label: "Check in refused beer" },
       { command: "return_shipment", label: "Return and credit" },
     ]);
-    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, invoice_timing: "now" }])?.state).toBe("no_outstanding_returns");
+    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, needs_credit: true }])?.state).toBe("no_outstanding_returns");
   });
 
   it("distinguishes missing pars from satisfied pars and asks for fulfillment locations before creating", () => {
