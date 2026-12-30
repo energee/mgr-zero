@@ -199,7 +199,6 @@ function ShipChoicesForm({ snapshot, available, timeZone, canCancel, canReturn =
     ...(transfer ? [] : shortReasonNeeds(snapshot.lines, qtys, reasons)),
     ...shipmentSourceNeeds(snapshot.lines, qtys, allocations, available, transfer),
   ];
-  // Picking the chosen day again in the calendar clears it.
   if (pickedDay === "") needs.unshift("a shipped date");
   const nothing = shipsNothing(snapshot.lines, qtys);
   const nothingToShip = `Nothing to ship. ${canCancel ? "Cancel this order instead." : "Ask Admin or Sales to cancel this order."}`;

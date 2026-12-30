@@ -37,6 +37,7 @@ const AUTHENTICATED_RPCS = [
   "order_packaging_shortfall_rows()",
   "order_change_rows(uuid,text,uuid,uuid)",
   "pos_order_versions()",
+  "pos_variation_was_published(uuid,uuid,text,text)",
   "get_chat_integration_health(uuid)",
   "get_chat_link_intent(uuid,text)",
   "get_staff_chat_installation(uuid)",
