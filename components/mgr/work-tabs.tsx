@@ -1,5 +1,6 @@
 // components/mgr/work-tabs.tsx — where each Work chip goes for a role
-// (workHrefsFor, read by views/work-kind-tabs.tsx). Server pages call it.
+// (workHrefsFor, read by views/work-kind-tabs.tsx). Server pages
+// and the client Orders list both call it, so it holds no code for one side only.
 import { navFor, STAFF_NAV } from "@/lib/mgr/nav";
 import type { StaffRole } from "@/lib/commands/registry";
 import { WORK_HREFS } from "@/lib/mgr/work-view";

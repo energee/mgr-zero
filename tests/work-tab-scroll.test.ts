@@ -8,12 +8,13 @@ import type * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { LinkTabs } from "../components/mgr/link-tabs";
 import { PriceGroupsView } from "../components/mgr/views/price-groups";
-import { nearestScroll, useSelectedTabInView } from "../components/mgr/views/work-kind-tabs";
+import { nearestScroll } from "../components/mgr/views/work-kind-tabs";
 import { toPriceGroupsViewProps } from "../lib/mgr/price-groups-view";
 import { pricingGrid } from "./fixtures/pricing";
 
-// Run the hook's effect against a measured strip, without a DOM.
+// Run the tabs' effect against a measured strip, without a DOM.
 const dom = vi.hoisted(() => ({ box: null as unknown }));
 vi.mock("react", async original => {
   const react = await original<typeof React>();
@@ -71,12 +72,15 @@ describe("Price groups' channel tabs (#2764)", () => {
     }
   });
 
-  it("scroll the selected tab into view, moving only the strip", () => {
+  it("open with the selected tab in view, moving only the strip", () => {
     const tab = { getBoundingClientRect: () => ({ left: 451, right: 529 }) };
     const tablist = { scrollLeft: 10, querySelector: () => tab, getBoundingClientRect: () => strip };
     vi.stubGlobal("getComputedStyle", () => ({ scrollPaddingInlineStart: "32px" }));
     dom.box = { querySelector: () => tablist };
-    try { useSelectedTabInView("Wholesale"); } finally { dom.box = null; vi.unstubAllGlobals(); }
-    expect(tablist.scrollLeft).toBe(200);
+    try {
+      const tabs = LinkTabs({ items: [["Wholesale", "/pricing?channel=w"]], current: "Wholesale", className: "" });
+      expect(tabs.props.ref.current).toBe(dom.box);
+      expect(tablist.scrollLeft).toBe(200);
+    } finally { dom.box = null; vi.unstubAllGlobals(); }
   });
 });
