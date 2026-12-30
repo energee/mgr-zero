@@ -5,7 +5,7 @@
 // and open to everyone. A user with nothing in any section gets no email.
 import { formatDate, formatMonthDay } from "@/lib/date-format";
 import { plural } from "./plural";
-import { bbl, shiftDays } from "./release-view";
+import { bbl, packagesIn, shiftDays } from "./release-view";
 
 /** One release_digest_rows row (numbers already parsed). */
 export type DigestRow = {
@@ -26,7 +26,7 @@ function beers(rows: DigestRow[]) {
     let room = first.limit_left_bbl;
     const usual = batch.flatMap((row) => {
       if (!row.suggested_qty) return [];
-      const qty = room == null || !row.bbl_per_unit ? row.suggested_qty : Math.min(row.suggested_qty, Math.floor(room / row.bbl_per_unit + 1e-9));
+      const qty = room == null || !row.bbl_per_unit ? row.suggested_qty : Math.min(row.suggested_qty, packagesIn(room, row.bbl_per_unit));
       if (room != null && row.bbl_per_unit) room -= qty * row.bbl_per_unit;
       return qty > 0 ? [`${qty} × ${row.package}`] : [];
     });

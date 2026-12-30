@@ -108,6 +108,53 @@ describe("batch release pool", () => {
   });
 });
 
+// A sixtel is a sixth of a barrel, stored as 0.16666667, so whole sixtels come to a hair more than their barrels (#2701).
+describe("packages whose barrels are rounded", () => {
+  /** A beer with half barrels, and sixtels at `batchShare` of the batch. */
+  async function sixtelBeer(name: string, batchShare?: number) {
+    const b = await beer(name);
+    const format: { id: string } = (await admin.from("formats").select("id").eq("brewery_id", breweryId).eq("name", "Pool sixtel").maybeSingle()).data
+      ?? await ins("formats", { brewery_id: breweryId, name: "Pool sixtel", basis: "packaged", package_type: "keg", bbl_per_unit: 0.16666667 });
+    const sku = await ins("skus", { brewery_id: breweryId, brand_id: b.brandId, format_id: format.id, name: `${name} sixtel`, batch_share: batchShare ?? null });
+    await priceSku(breweryId, { saleChannelId, brandId: b.brandId, formatId: format.id, cents: 5000 });
+    return { ...b, caseId: sku.id };
+  }
+
+  it("offers and sells every sixtel the pool holds, and not one more", async () => {
+    const b = await sixtelBeer("Sixtel Pils");
+    const r = await releasePool(b, 10);
+    expect((await rows(b.batchId)).get(r.keg)).toMatchObject({ remaining: 20 });
+    expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 60 });
+    await expect(submit(buyer, [{ skuId: b.caseId, qty: 61, releaseId: r.case }])).rejects.toThrow(/Only 60 of/);
+    // Across packages too: 57 sixtels and a half barrel are 10 bbl.
+    await expect(submit(buyer, [{ skuId: b.caseId, qty: 58, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }])).rejects.toThrow(/Only 10 bbl of Sixtel Pils/);
+    const order = await submit(buyer, [{ skuId: b.caseId, qty: 57, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }]);
+    expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 0 });
+    await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
+    const pool = (wholesaleBbl: number) => runCommand("update_release", { releaseId: r.case, qty: null, ordersCloseOn: null, wholesaleBbl }, salesCtx);
+    await expect(pool(9.9)).rejects.toThrow(/below the 10 bbl already confirmed/);
+    await expect(pool(10)).resolves.toBeTruthy();
+  });
+
+  it("sells every sixtel within the buyer's limit, and then says none of it is left", async () => {
+    const capped = await makeBuyer("Sixtel limit buyer");
+    await admin.from("customers").update({ release_share_pct: 10 }).eq("id", capped.customerId);
+    const b = await sixtelBeer("Sixtel Saison");
+    const r = await releasePool(b, 10);
+    await expect(submit(capped, [{ skuId: b.caseId, qty: 7, releaseId: r.case }])).rejects.toThrow(/limit on Sixtel Saison is 1 bbl until .*; 1 bbl of it is left/);
+    await submit(capped, [{ skuId: b.caseId, qty: 5, releaseId: r.case }]);
+    await expect(submit(capped, [{ skuId: b.caseId, qty: 2, releaseId: r.case }])).rejects.toThrow(/; 0.17 bbl of it is left/);
+    await submit(capped, [{ skuId: b.caseId, qty: 1, releaseId: r.case }]);
+    expect((await offers(capped)).find((o) => o.release_id === r.case)).toMatchObject({ limit_left_bbl: 0 });
+  });
+
+  it("projects whole sixtels from a planned batch", async () => {
+    const b = await sixtelBeer("Sixtel Stout", 0.5);
+    const { data } = await salesCtx.db.from("projected_batch_packaging_units").select("units").eq("batch_id", b.batchId);
+    expect(data).toEqual([{ units: 30 }]);
+  });
+});
+
 describe("customer ceiling", () => {
   it("holds a customer to their share of the pool until the ceiling lifts", async () => {
     const capped = await makeBuyer("Capped buyer");

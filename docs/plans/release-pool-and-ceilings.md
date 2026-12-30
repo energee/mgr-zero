@@ -57,6 +57,9 @@ history window calculates nothing.
 | A suggestion never exceeds what is left or the ceiling | `private.suggested_order` (left), `fitSuggestions` in `lib/mgr/shop-view.ts` (ceiling) |
 | What a batch can be released as: every active packaged SKU of its brand, with no batch package share needed | view `release_batch_skus` |
 
+Barrels are compared at three decimals, in the database and on screen, because a
+sixtel is stored as 0.16666667 bbl. Ten barrels sell 60 sixtels, not 59.
+
 Every path that draws on a pool locks the batch before its releases, so concurrent
 orders cannot oversell it. A path that also locks the SKU locks it first.
 

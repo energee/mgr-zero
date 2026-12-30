@@ -42,6 +42,12 @@ describe("Confirm order release flags", () => {
   it("flags pre-orders over a release lowered below confirmed plus pre-ordered", () => {
     expect(flagsOf({ ...snapshot, releases: [{ ...release, qty: 25 }] })["line-release"]).toEqual(["Over release: 30 ordered of 25"]);
   });
+
+  it("flags a pool ordered past its barrels, but not one that sixtels fill exactly (#2701)", () => {
+    const pooled = (pool_left_bbl: number) => flagsOf({ ...snapshot, releases: [{ ...release, qty: null, pool_bbl: 10, pool_left_bbl }] })["line-release"];
+    expect(pooled(10 - 60 * 0.16666667)).toEqual([]);
+    expect(pooled(10 - 61 * 0.16666667)).toEqual(["Over pool: batch is 0.17 bbl over its 10 bbl"]);
+  });
 });
 
 describe("Confirm order brand alias", () => {

@@ -44,6 +44,11 @@ describe("release digest", () => {
     expect(digest.text).toContain("Your usual: 4 × Sixtel, 2 × Case");
   });
 
+  it("keeps a usual order of sixtels that fills the limit exactly (#2701)", () => {
+    const [digest] = buildReleaseDigests([row({ bbl_per_unit: 0.16666667, suggested_qty: 6, limit_left_bbl: 1, limit_lifts_on: "2026-12-02" })], "https://mgr.test");
+    expect(digest.text).toContain("Your usual: 6 × Sixtel");
+  });
+
   it("names limits that lift within a week, and beer past its lift date as open to everyone", () => {
     const [digest] = buildReleaseDigests([
       // The limit lifts in five days.

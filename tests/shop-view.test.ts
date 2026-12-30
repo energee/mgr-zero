@@ -437,6 +437,17 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(html).toMatch(/role="alert"[^>]*>[\s\S]*?Your order is 0\.5 bbl over your limit/);
   });
 
+  it("lets the buyer take every sixtel their limit holds, whose barrels are rounded (#2701)", () => {
+    const sixtels = (qty: number, limitLeftBbl = 1) => item("six", "Sooner Saison", qty, { name: "Sixtel", formatName: "Sixtel", kegSize: "sixth_bbl", palletFit: 8,
+      releases: [rel("r-six", "2026-12-09", { bblPerUnit: 0.16666667, limitLeftBbl, limitLiftsOn: "2026-11-25" })], offer: "r-six" });
+    const limit = (qty: number) => toShopViewProps({ ...ridgelineShop, catalog: [sixtels(qty)] }).preOrder?.groups[0].limit;
+    expect(limit(5)).toBe("You can order 0.17 bbl more of this batch until Nov 25");
+    expect(limit(6)).toBe("You have reached your limit on this batch until Nov 25");
+    expect(limit(7)).toBe("Your order is 0.17 bbl over your limit on this batch until Nov 25");
+    expect(fitSuggestions([{ releaseId: "r-six", skuId: "six", qty: 9 }], [sixtels(0)])[0].qty).toBe(6);
+    expect(fillPallet([sixtels(1)], "2026-12-09")).toEqual({ six: 6 });
+  });
+
   it("lists each order with its own subtotal in the summary when the cart splits", () => {
     const html = htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog: cart }) }));
     expect(html).toMatch(/Ships now<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 9, 2026<\/span><span[^>]*>\$300\.00[\s\S]*Ships Dec 16, 2026/);

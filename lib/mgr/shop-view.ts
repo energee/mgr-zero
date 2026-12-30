@@ -12,7 +12,7 @@ import { lineLabel, packageName, type LineLabel } from "./brand-lines";
 import { brandTagline, type PortalBrand } from "./brand-reference-view";
 import { plural } from "./plural";
 import { KEG_SIZES, PACKAGE_TYPES } from "./enums";
-import { bbl, SHARE_FLOOR_PCT } from "./release-view";
+import { bbl, packagesIn, roundBbl, SHARE_FLOOR_PCT } from "./release-view";
 
 /** One open release of a SKU, as portal_catalog returns it. */
 export type ShopRelease = {
@@ -316,7 +316,7 @@ export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalog
     if (release.limitLeftBbl == null || !release.bblPerUnit) return [s];
     const batch = `${item.product}|${release.shipsFrom}`;
     const held = used.get(batch) ?? batchBbl(catalog, item.product, release.shipsFrom);
-    const qty = Math.min(s.qty, Math.floor((release.limitLeftBbl - held) / release.bblPerUnit + 1e-9));
+    const qty = Math.min(s.qty, packagesIn(release.limitLeftBbl - held, release.bblPerUnit));
     if (qty <= 0) return [];
     used.set(batch, held + qty * release.bblPerUnit);
     return [{ ...s, qty }];
@@ -378,7 +378,7 @@ export function fillPallet(catalog: ShopCatalogItem[], shipsFrom: string, rules:
   const overLimit = (item: ShopCatalogItem) => {
     const release = chosenRelease(item);
     if (release?.limitLeftBbl == null || !release.bblPerUnit) return false;
-    return batchBbl(order, item.product, release.shipsFrom, (i) => qty.get(i.skuId)!) + release.bblPerUnit > release.limitLeftBbl + 1e-9;
+    return roundBbl(batchBbl(order, item.product, release.shipsFrom, (i) => qty.get(i.skuId)!) + release.bblPerUnit - release.limitLeftBbl) > 0;
   };
   const growth = (item: ShopCatalogItem) => (qty.get(item.skuId)! - item.qty) / item.qty;
   // A package that adds neither weight nor height never fills a pallet; past FILL_STOP units there is nothing sound to offer.
@@ -449,8 +449,8 @@ function shopSummary(catalog: ShopCatalogItem[], floor: string, rules: PalletRul
 
 /** A pre-order brand's limit line: what the buyer can still add to the batch, or that the cart is at or over the limit. */
 function limitLine(left: number, until: string): Pick<ShopGroupView, "limit" | "overLimit"> {
-  if (left > 1e-9) return { limit: `You can order ${bbl(left)} bbl more of this batch${until}` };
-  if (left < -1e-9) return { limit: `Your order is ${bbl(-left)} bbl over your limit on this batch${until}`, overLimit: true };
+  if (roundBbl(left) > 0) return { limit: `You can order ${bbl(left)} bbl more of this batch${until}` };
+  if (roundBbl(left) < 0) return { limit: `Your order is ${bbl(-left)} bbl over your limit on this batch${until}`, overLimit: true };
   return { limit: `You have reached your limit on this batch${until}` };
 }
 
