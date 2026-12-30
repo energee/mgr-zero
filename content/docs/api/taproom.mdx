@@ -82,17 +82,20 @@ that changes while the query pages returns a conflict instead of partial totals;
 
 ### Kicking kegs
 
-`kick_keg` closes an open keg interval, opened with `tap_keg`, at `closeFill` `0`, `0.25` or `0.5`. `swap_keg`
+`kick_keg` closes an open keg interval, opened with `tap_keg`, at `closeFill` `0`, `0.25`, `0.5`, `0.75` or `1`. `swap_keg`
 closes its outgoing keg the same way and opens the replacement in one call.
 
 - Closing an own keg at `0` posts one taproom depletion of one unit of its beer. It comes from the location's
   taproom bin first, oldest lot first, then from another bin there. Stock already picked for an open order or
   transfer, and a keg another open tap holds, is not used. If no other stock is free, nothing leaves.
 - The response's `movement_id` names that depletion (`outgoing.movement_id` for `swap_keg`). It is `null` when no
-  stock leaves: a partly full keg, a guest keg, or no free stock of that beer at the location. The interval still
+  stock leaves: a keg with beer remaining, a guest keg, or no free stock of that beer at the location. The interval still
   closes.
 - Undo a mistaken kick with `reverse_inventory_movement` on `movement_id`, which needs a note. To put the keg back
   on tap, open it again with `tap_keg`.
+- `reason` is free text up to 200 characters. The staff sheet offers `Tapped by mistake` as well as
+  `Kicked empty`, `Flavor change`, and `Quality hold`. A mistake is a new closed entry, not an edit or deletion.
+  Existing history is unchanged.
 - Retry with the same `requestId`, as for every write. Closing an interval that is already closed returns a
   conflict that names who closed it and when.
 
@@ -312,12 +315,12 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse, taproom
 
-Close an open keg interval with estimated remaining fill (empty, quarter or half) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer, or held by another tap. movement_id is that depletion, or null when nothing left stock: a partly full or guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
+Close an open keg interval with estimated remaining fill (empty, quarter, half, three quarters or full) and a reason. An own keg closed empty leaves finished goods as one taproom depletion: from the taproom bin first, oldest lot first, then from another bin there, never a keg picked for an open order or transfer, or held by another tap. movement_id is that depletion, or null when nothing left stock: a keg with beer remaining or a guest keg, or no such keg free. An already-closed conflict returns its safe closer label and timestamp
 
 | Field | Type | Required |
 | --- | --- | --- |
 | `openIntervalId` | uuid | yes |
-| `closeFill` | 0 or 0.25 or 0.5 | yes |
+| `closeFill` | 0 or 0.25 or 0.5 or 0.75 or 1 | yes |
 | `reason` | string | yes |
 
 ```bash
@@ -459,7 +462,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions
+Per-taproom par gap for each active SKU with a par: par − on-hand − on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers to that taproom). Suggested quantities round up to whole units for kegs and where the brewery does not allow fractions
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -519,7 +522,7 @@ Atomically close the outgoing interval and open its replacement at the same loca
 | --- | --- | --- |
 | `openIntervalId` | uuid | yes |
 | `incomingOpeningFill` | 0.25 or 0.5 or 0.6 or 1 | yes |
-| `closeFill` | 0 or 0.25 or 0.5 | yes |
+| `closeFill` | 0 or 0.25 or 0.5 or 0.75 or 1 | yes |
 | `reason` | string | yes |
 | `incomingKeg` | object or object | no |
 | `tapNumber` | string | no |

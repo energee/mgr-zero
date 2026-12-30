@@ -28,7 +28,7 @@ no material holds a malt color today.
 | Per lot or per material | Per material | Color moves little between lots. |
 | Bounds | 0 to 600 | 0 is a real answer for rice hulls. 600 covers roasted barley. |
 | Formula | Morey: MCU = Σ(lb per bbl × °L) ÷ 31; SRM = 1.4922 × MCU^0.6859 | The standard estimate. Per barrel is post-boil, as gravity is. |
-| Which lines count | Mash-stage lines | Gravity also counts a kettle sugar added at boil; color does not (question 3). |
+| Which lines count | Mash-stage lines | Gravity also counts sugar added at boil or whirlpool; color does not (question 3). |
 | Missing data | No figure and a named gap. No lower bound, no default | v1 assumed 2 °L and looked precise while wrong. |
 | Where it is computed | One pure function, `lib/recipe-srm.ts`, used by `get_recipe` and the live preview | v1 kept a second SQL copy that drifted. |
 | Stored result | None. SRM is computed on read | Same as OG and IBU. |

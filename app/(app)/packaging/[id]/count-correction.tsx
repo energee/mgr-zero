@@ -5,6 +5,7 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { PackagingCountCorrection } from "@/components/mgr/views/close-packaging-run";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { countCorrectionReason, finishedGoodsStart, onlyBinIn } from "@/lib/mgr/close-packaging-run-view";
@@ -33,12 +34,12 @@ export function CountCorrection({ runId, previousCorrectionId, outputs, bblDrawn
     onOutput={(id, value) => setQuantities(previous => ({ ...previous, [id]: value }))}
     onSubmit={() => {
       if (busy) return;
-      if (retry) { void run(pending.name, pending.input, undefined, { requestId: pending.requestId }); return; }
+      if (retry) { void run(pending.name, pending.input, () => toast.success("Counts corrected"), { requestId: pending.requestId }); return; }
       if (blocked || countCorrectionReason(model)) return;
       void run("correct_packaging_run_outputs", {
         runId, previousCorrectionId, reason: fields.reason, bblDrawn: Number(fields.bblDrawn), locationId: fields.locationId, binId: fields.binId,
         outputs: outputs.map(row => ({ skuId: row.sku_id, qtyActual: Number(quantities[row.sku_id]) })),
-      });
+      }, () => toast.success("Counts corrected"));
     }}
     messages={<CommandFormMessage error={error} />} />;
 }

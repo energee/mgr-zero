@@ -51,6 +51,15 @@ describe("counting in packs", () => {
     expect(countLineView(bottled, "3", 3, null).units).toEqual(["bottles"]);
     expect(countLines([bottled], { kief: "3" })).toEqual([{ materialId: "kief", qty: 3 }]);
   });
+  it("keeps system and variance in each when packs have a sold-by word", () => {
+    const labels = { id: "labels", name: "Labels", uom: "each", packSize: 1000, packName: "box" as const };
+    expect(countLineView(labels, "", 4000, null).preview).toBe("system 4,000 each");
+    const packed = countLineView(labels, "3", 4000, null, true);
+    expect(packed.units).toEqual(["each", "boxes"]);
+    expect(packed.preview).toBe("3 boxes = 3,000 each · system 4,000 each · variance -1,000 each · preview before recording");
+    expect(countLineView(labels, "3000", 4000, null).preview).toBe("system 4,000 each · variance -1,000 each · preview before recording");
+  });
+
   it("sends a count typed in packs as base units", () => {
     expect(countLines([kief, cans], { kief: "3", cans: "3" }, { kief: true })).toEqual([{ materialId: "kief", qty: 780 }, { materialId: "cans", qty: 3 }]);
     expect(countLines([kief], { kief: "0.5" }, { kief: true })).toEqual([{ materialId: "kief", qty: 130 }]);
@@ -58,9 +67,9 @@ describe("counting in packs", () => {
   it("says what the packs come to and takes the variance in base units", () => {
     const line = countLineView(kief, "3", 520, null, true);
     expect(line.unitIndex).toBe(1);
-    expect(line.preview).toBe("3 bottles = 780 ml · system 520 · variance +260 · preview before recording");
-    expect(countLineView(kief, "1", 0, null, true).preview).toBe("1 bottle = 260 ml · system 0 · variance +260 · preview before recording");
-    expect(countLineView(kief, "", 520, null, true).preview).toBe("system 520 · not counted");
+    expect(line.preview).toBe("3 bottles = 780 ml · system 520 ml · variance +260 ml · preview before recording");
+    expect(countLineView(kief, "1", 0, null, true).preview).toBe("1 bottle = 260 ml · system 0 ml · variance +260 ml · preview before recording");
+    expect(countLineView(kief, "", 520, null, true).preview).toBe("system 520 ml");
   });
 });
 
@@ -70,24 +79,27 @@ describe("countLineView", () => {
     adjustments: [{ lot_id: "lot-1", lot_code: "L-0774", qty_expected: 3100, qty_counted: 3050, delta: -50 }],
   }] };
   it("names an uncounted line's system quantity only", () => {
-    expect(countLineView(lids, "", 40, plan)).toEqual({ key: "lids", material: "Lids · 202", qty: "", units: ["each"], unitIndex: 0, preview: "system 40 · not counted", adjustments: undefined });
+    expect(countLineView(lids, "", 40, plan)).toEqual({ key: "lids", material: "Lids · 202", qty: "", units: ["each"], unitIndex: 0, preview: "system 40 each", adjustments: undefined });
   });
   it("asks for a preview until the count is previewed", () => {
-    expect(countLineView(cans, "3050", 3100, null).preview).toBe("system 3,100 · variance -50 · preview before recording");
-    expect(countLineView(cans, "3150.5", 3100, null).preview).toBe("system 3,100 · variance +50.5 · preview before recording");
+    expect(countLineView(cans, "3050", 3100, null).preview).toBe("system 3,100 each · variance -50 each · preview before recording");
+    expect(countLineView(cans, "3150.5", 3100, null).preview).toBe("system 3,100 each · variance +50.5 each · preview before recording");
   });
   it("shows the previewed system quantity and each lot's signed adjustment", () => {
     expect(countLineView(cans, "3050", 9, plan)).toEqual({
       key: "cans", material: "Cans · 16 oz", qty: "3050", units: ["each"], unitIndex: 0,
-      preview: "system 3,100 · variance -50 · reviewed against current stock",
+      preview: "system 3,100 each · variance -50 each · reviewed against current stock",
       adjustments: [{ key: "lot-1", lot: "L-0774", expected: 3100, counted: 3050, delta: -50, unit: "each" }],
     });
   });
 });
 
 describe("countRecordedMessage", () => {
-  it("confirms a saved count, since the sheet closes and a matching count changes nothing on the page", () => {
+  it("confirms a saved count, including a count that matches stock", () => {
     expect(countRecordedMessage(1)).toBe("Count recorded");
     expect(countRecordedMessage(3)).toBe("Count recorded for 3 materials");
+    expect(countRecordedMessage(1, "Walk-in")).toBe("Count recorded in Walk-in");
+    expect(countRecordedMessage(3, "Dry")).toBe("Count recorded for 3 materials in Dry");
+    expect(countRecordedMessage(1, "Dry", "Overflow")).toBe("Count recorded in Dry at Overflow");
   });
 });

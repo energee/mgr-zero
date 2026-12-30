@@ -13,8 +13,8 @@ function press(key: string, props: Partial<Parameters<typeof StepQuantity>[0]> =
   input.value = props.value ?? "2.5";
   const [drawn] = StepQuantity({ label: "Price", value: input.value, step: 0.01, onChange, ...props }).props.children;
   const [minus, field, plus] = props.compact ? [undefined, drawn] : drawn.props.children;
-  if (key === "−") minus.props.onClick();
-  else if (key === "+") plus.props.onClick();
+  if (key === "−") { if (!minus.props.disabled) minus.props.onClick(); }
+  else if (key === "+") { if (!plus.props.disabled) plus.props.onClick(); }
   else field.props.onKeyDown?.({ key, preventDefault });
   return { value: onChange.mock.calls[0]?.[0], leftToBrowser: preventDefault.mock.calls.length === 0 };
 }
@@ -23,6 +23,15 @@ it("steps by one on the up and down arrows, as the −/+ buttons do, and leaves 
   expect(press("ArrowUp")).toEqual({ value: "3.5", leftToBrowser: false });
   expect(press("ArrowDown")).toEqual({ value: "1.5", leftToBrowser: false });
   expect(press("ArrowLeft")).toEqual({ value: undefined, leftToBrowser: true });
+});
+
+it("starts a blank temperature from its prior reading, but never invents one", () => {
+  const temperature = { value: "", min: 25, max: 212, startingValue: 68 };
+  expect(press("+", temperature).value).toBe("69");
+  expect(press("−", temperature).value).toBe("67");
+  expect(press("ArrowUp", temperature).value).toBe("69");
+  expect(press("+", { ...temperature, startingValue: null }).value).toBe("");
+  expect(press("+", { ...temperature, value: "70" }).value).toBe("71");
 });
 
 it("leaves a compact number, such as a recipe's, to the browser's own small step", () => {

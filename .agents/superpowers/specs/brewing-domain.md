@@ -29,7 +29,7 @@ A brew turn with unknown ingredient use counts toward knockout and can receive r
 - The run record freezes the reviewed BOM and material facts.
 - Materials are consumed by the run, never by a batch. Beer left in the tank after a run or a partial transfer is not a material loss. It stays on that tank stay until it is packaged, transferred, recorded as a loss, or written off when the batch is completed.
 
-Each packaging close must conserve its own draw. Frozen finished volume cannot exceed recorded barrels drawn by more than 0.0005 bbl (half the stored tank and draw precision). A draw must be nonnegative and finite, and is rounded to three decimals before comparison and storage. Tank availability uses the same tolerance. The batch-total check separately refuses any negative residual. The raw input stays in the request identity, and a completed request replays before any new validation. A failed close commits nothing: no lot, output, material use or request claim.
+Each packaging close must conserve its own draw. Frozen finished volume cannot exceed recorded barrels drawn by more than 0.0005 bbl (half the stored tank and draw precision). A draw must be nonnegative and finite, and is rounded to three decimals before comparison and storage. Tank availability uses the same tolerance. The batch-total balance treats a shortfall of up to 0.0001 bbl as format rounding and returns zero residual; a larger shortfall is refused. Baseline and packaged volume keep full precision, and rounding creates no gain or loss. The raw input stays in the request identity, and a completed request replays before any new validation. A failed close commits nothing: no lot, output, material use or request claim.
 
 ## Loss accounting
 

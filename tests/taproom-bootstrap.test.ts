@@ -257,6 +257,31 @@ it("rejects a real pending snooze callback after Sales becomes Taproom without c
   expect((await admin.rpc("issue_chat_action_intent", { p_installation: installation, p_external_user_id: "U-SNOOZE", p_action: "mgr_snooze", p_delivery: delivery.id })).data).toBeNull();
 });
 
+it("shows Taproom the stock of a switched-off package without its par (#2878)", async () => {
+  const brewery = await makeBrewery();
+  const owner = await makeStaffCtx(brewery.id), staff = await makeStaffCtx(brewery.id, "taproom");
+  const taproom = await seedLocation(brewery.id, { uses: ["taproom"] });
+  const stocked = (await seedCatalog(brewery.id, { product: "Stocked", sku: "Stocked" })).skuId;
+  const gone = (await seedCatalog(brewery.id, { product: "Gone", sku: "Gone" })).skuId;
+  const move = (qty: number, type: "opening_balance" | "adjustment") => ins("inventory_movements",
+    { brewery_id: brewery.id, sku_id: stocked, location_id: taproom.id, bin_id: taproom.binId, qty, type, created_by: owner.userId });
+  await move(2, "opening_balance");
+  for (const skuId of [stocked, gone]) await runCommand("set_taproom_par", { locationId: taproom.id, skuId, parQty: 8 }, owner);
+  const switchPackages = async (active: boolean) => {
+    for (const skuId of [stocked, gone]) await runCommand("update_sku", { skuId, active }, owner);
+  };
+  const stock = async () => (await runCommand("get_beer_overview", {}, staff) as { taproomStock: { sku: string; qty: number; par: number | null }[] })
+    .taproomStock.map(({ sku, qty, par }) => ({ sku, qty, par })).toSorted((a, b) => a.sku.localeCompare(b.sku));
+
+  await switchPackages(false);
+  expect(await stock()).toEqual([{ sku: "Stocked", qty: 2, par: null }]);
+  // Beer that ran out stays listed, as any SKU without a par does.
+  await move(-2, "adjustment");
+  expect(await stock()).toEqual([{ sku: "Stocked", qty: 0, par: null }]);
+  await switchPackages(true);
+  expect(await stock()).toEqual([{ sku: "Gone", qty: 0, par: 8 }, { sku: "Stocked", qty: 0, par: 8 }]);
+});
+
 it("shows Taproom the par beside stock for its own brewery's taprooms only (#2525)", async () => {
   const brewery = await makeBrewery(), other = await makeBrewery();
   const staff = await makeStaffCtx(brewery.id, "taproom");
