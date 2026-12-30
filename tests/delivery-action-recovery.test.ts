@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 const { action } = vi.hoisted(() => ({ action: { busy: false, error: null as string | null, pending: null as null | { name: string }, failure: null as null | { kind: string }, run: vi.fn() } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => action }));
 import { DeliveredForm } from "@/app/(app)/work/deliveries/[id]/delivered-form";
 
