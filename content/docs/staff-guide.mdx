@@ -735,13 +735,13 @@ Save before leaving a customer or brand sheet. Reloading or closing the browser 
 6. Optionally enter **License number**. Choose **Payment terms**: **Due on receipt**, **Net 15**, or **Net 30** (default), the same list vendors use. Each new invoice freezes its due date from its issue date plus 0, 15, or 30 days. Changing these terms later does not move existing invoice dates.
 7. Select **Create customer** for a new account or **Save customer** on customer detail. Saving waits for a name and a valid state for US customers. **Still needed** beside the button names each missing value. Leaving a name blank or containing only whitespace shows **Name required** directly underneath it. If someone else changed the customer after you opened it, **Save customer** is refused and keeps their change: reload the page, then make yours again.
 
-**Save customer** stays at the bottom of the page or sheet while you scroll. Saving customer detail keeps the page open and confirms **Customer saved**. A Pricing manager who is not also Admin or Sales can change only **Sale channel**, and the button reads **Save sale channel**. Staff without edit permission see the same fields disabled.
+**Save customer** stays at the bottom of the page or sheet while you scroll. Saving customer detail keeps the page open and confirms **Customer saved**. Staff without edit permission see the same fields disabled.
 
 **Change only the sale channel.** If you have Pricing manager without Admin or Sales, open the customer, choose the **Sale channel**, and select **Save sale channel**. MGR confirms **Sale channel saved**. The other account fields stay disabled.
 
 **Sales and sale channels.** Without Admin or Pricing manager, you can't change an existing customer's sale channel. If saving says the sale channel differs from the current one, reload the customer, reapply your changes, and save again.
 
-The customer form has no ship-to fields. Add ship-to addresses on the customer's page after you create the customer. **Create customer** shows **Customer created** with **Open customer**, which opens the new customer; a searched list does not show a new customer whose name misses the search. See **Create or edit a ship-to** below.
+The customer form has no ship-to fields. **Create customer** shows **Customer created** and opens the new customer's record over the list so you can add ship-to addresses and invite portal users. Closing the record returns to the same search, even when the new customer's name does not match it. See **Create or edit a ship-to** below.
 
 When you leave the customer's name, on **New customer** or after changing it on the customer's page, a line under the field says **Similar:** and lists up to three existing customers with a close name or alias, each opening that customer. It never blocks saving.
 
@@ -751,7 +751,7 @@ The new-customer form and customer detail show **Tax treatment**. Choose **Inher
 
 **Release share (%)** under **Trading terms** is the customer's limit on [pre-orders](#releases): the most of each batch's wholesale barrels they can order until limits lift. Enter a percent above 0 up to 100, with at most two decimals. Leave it blank for no typed limit. A typed share always wins over a calculated one. A new customer starts with none; set it on its page after you create it.
 
-On desktop, **Account details**, **Ship-tos**, and **Portal users** sit together, with **Trading terms** and **Customer activity** alongside them. Long customer names wrap in the page heading without shortening the saved name. **New ship-to** belongs to the Ship-tos section; **Delete customer** is separated below the account sections. The same sections stack on smaller screens.
+**Customer activity** sits directly below the customer's name, before the edit fields, with **Orders**, **New order** and **Open balance** where your role allows them. Orders filtered to one customer show a **Beer** column with the largest line's quantity, beer and format, plus a count of other lines; the main Orders list still shows Customer instead. On desktop, **Account details**, **Ship-tos**, and **Portal users** sit together, with **Trading terms** alongside them. Long customer names wrap in the page heading without shortening the saved name. **New ship-to** belongs to the Ship-tos section; **Delete customer** is separated below the account sections. The same sections stack on smaller screens.
 
 Admin and Sales also see **Open balance** under **Customer activity**: the customer's unpaid invoices added up, with how many there are, such as **$1,928.00 · 2 unpaid invoices**. Each invoice counts the balance the Invoices register shows for it: the QuickBooks balance, or the total less unvoided payments and live linked credit memos for an invoice QuickBooks never received. If any of those balances is unknown, Open balance reads **Unknown**, never $0.00. A customer that owes nothing reads **No unpaid invoices**. Select it to open **Invoices** filtered to this customer and **Unpaid**.
 
@@ -767,8 +767,8 @@ Select the customer name, then **New ship-to** or **Edit**.
 
 - **Country**: a new ship-to starts in the customer's country, and an edited one keeps its own.
 - **Label** is required, and each of a customer's ship-tos needs its own. A label another ship-to already uses (ignoring case and spaces) is marked "A ship-to labeled … already exists for this customer."
-- **State** is required for a US address, chosen from the list of US states. Outside the US there is no **State**.
-- **Address**, **City**, and **Postal code** are optional until you know them. A US postal code must be a 5-digit ZIP code or ZIP+4, such as 97201-1234. **Address 2 · optional** holds a suite or second address line.
+- **State** is required for a US address, chosen from the list of US states. A new ship-to starts with the customer's state; you can change it. Editing keeps the ship-to's own state. Outside the US there is no **State**.
+- **Address**, **City**, and **Postal code** are optional until you know them. A US ship-to with no street says **Street address not recorded** on the customer's record. A US postal code must be a 5-digit ZIP code or ZIP+4, such as 97201-1234. **Address 2 · optional** holds a suite or second address line.
 - **Default ship-to** selects this address for new staff and portal orders and replaces the previous default. With no default, new orders start with the first address.
 
 **Save ship-to** stays disabled until the form is complete, and the line beside it names what is still needed, such as *Still needed: a state.* Existing orders keep their chosen destination. Ship-to state is the destination used when a wholesale shipment leaves inventory.
@@ -787,7 +787,7 @@ After an uncertain response, use **Retry saved request** to recover the original
 | **Invited** a day **· accepts after signing in, no email sent** | The buyer already has an MGR sign-in. Tell them to sign in and accept in **Invitations** within seven days. |
 | **Invitation expired · sent** and a day | The link or the seven days ran out. An Admin can resend it. |
 
-An Admin can select **Resend**. A new buyer gets a fresh email, and the old link stops working. A buyer with a sign-in gets seven more days. Admin and Sales can select **Cancel**, then **Cancel invitation**. Prefer **Resend** to cancelling and inviting a new buyer again: their sign-in already exists, so the second invitation sends no email. If that has happened, ask the buyer to use **Forgot password?** on the portal sign-in page, set a password, and accept in **Invitations**.
+An Admin can select **Resend**. A new buyer gets a fresh email, and the old link stops working. A buyer with a sign-in gets seven more days. Admin and Sales can select **Cancel**, then confirm the cancellation for that email address. Prefer **Resend** to cancelling and inviting a new buyer again: their sign-in already exists, so the second invitation sends no email. If that has happened, ask the buyer to use **Forgot password?** on the portal sign-in page, set a password, and accept in **Invitations**.
 
 Admin and Sales can select **Remove access** beside a buyer and confirm. The buyer loses this customer's portal at once, even if they are signed in. Their orders, invoices, and sign-in account stay. To restore access, send a new invitation and have the buyer accept it; an old accepted invitation never restores it.
 
@@ -2575,7 +2575,7 @@ If the email service refuses an invitation, MGR explains whether the address is 
 **Pending invitations**, below the roster, lists invitations an existing account has not yet accepted, and new addresses whose person has not signed in yet. Each row shows the email, the role, and the day it was sent, but no expiry date.
 
 - **Resend** sends the invitation again with the same role and confirms **Invitation resent to** the email. For an existing account, the sent day updates and the recipient has seven days again. For a new address, a fresh setup email goes out.
-- **Cancel**, then **Cancel invitation**, revokes it and removes it from the list. **Keep invitation** leaves it.
+- **Cancel**, then confirming the cancellation for that email address, revokes it and removes it from the list. **Keep invitation** leaves it.
 
 After **Resend** or **Cancel**, accepting the old invitation is refused. A new address moves to the roster the first time its person signs in.
 

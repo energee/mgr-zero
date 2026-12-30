@@ -41,8 +41,10 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
   const [failed, setFailed] = useState(false);
   const toggle = (next: boolean) => { if (!busy) { setOpen(next); setFailed(false); } };
   const irreversible = tone === "irreversible";
+  let triggerVariant: "ghost" | "default" | "destructive" = irreversible ? "default" : "destructive";
+  if (size === "sm" && triggerLabel) triggerVariant = "ghost";
   return <CommandForm open={open} onOpenChange={toggle} title={title}
-    trigger={<SubmitButton type="button" variant={irreversible ? "default" : "destructive"} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
+    trigger={<SubmitButton type="button" variant={triggerVariant} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
       aria-label={triggerLabel && title.startsWith(triggerLabel) ? title : undefined} {...(irreversible ? { "data-variant": "irreversible", className: `w-full md:w-fit md:self-end ${IRREVERSIBLE}` } : {})} label={triggerLabel ?? title} />}>
     <form className="flex flex-col gap-4" onSubmit={async event => {
       event.preventDefault();

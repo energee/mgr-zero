@@ -17,8 +17,8 @@ vi.mock("@/components/ui/sheet", async original => ({
   ...await original<object>(), SheetContent: (props: typeof recordSheet.props) => { recordSheet.props = props; return null; },
 }));
 import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
-import { E } from "@/components/mgr/e";
 import { RecordSheet } from "@/components/mgr/record-sheet";
+import { E } from "@/components/mgr/e";
 import { AppShell, type AppShellProps } from "@/components/mgr/app-shell";
 import { navFor, PORTAL_NAV, STAFF_NAV } from "@/lib/mgr/nav";
 import { NewOrderView, OrderSkuPicker } from "@/components/mgr/views/new-order";
@@ -205,8 +205,9 @@ describe("RecordSheet focus return", () => {
     expect(link.focus).toHaveBeenCalledOnce();
   });
 
-  it("opens on the sheet itself under a coarse pointer, not on the record's first field", () => {
-    const { surface } = openFrom({ focus: vi.fn(), isConnected: true }, true);
+  it.each([false, true])("focuses a record surface instead of an edit field (coarse pointer: %s)", coarse => {
+    const { surface, event } = openFrom({ focus: vi.fn(), isConnected: true }, coarse);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(surface.focus).toHaveBeenCalledOnce();
   });
 
