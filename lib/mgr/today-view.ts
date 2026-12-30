@@ -62,7 +62,7 @@ const TODAY_ACTIONS: readonly (Required<TodayAction> & { roles: readonly string[
   { label: "New order", href: "/orders/new", roles: ["sales"] },
   { label: "Record movement", href: "/inventory?recordMovement=1&from=/", roles: ["warehouse"] },
   { label: "Receive PO", href: "/purchase-orders", roles: ["warehouse"] },
-  { label: "New batch", href: "/batches", roles: ["brewer"] },
+  { label: "New batch", href: "/batches?new=1", roles: ["brewer"] },
 ];
 
 /** The quick actions a person holding `roles` is offered on Today. */

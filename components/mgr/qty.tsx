@@ -10,7 +10,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -123,29 +123,12 @@ export function Qty({
   );
 }
 
-/** A segmented bar: a view switcher, a row filter, or the unit a quantity is
- *  entered in. Labels can differ from the keys used by hrefs and onChange.
- *
- *  Each tab's Radix value is its index, not its name: Radix builds the tab and
- *  panel ids from the value, and a name with a space ("Packaging runs") would
- *  split aria-controls into two ids that resolve to nothing. onChange still
- *  receives the name.
- *
- *  A11y: a filter that changes rows in place (Work) passes `panel`, the
- *  selected tab's content, with `label`, the tablist's name, and `onChange`,
- *  because the caller re-renders `panel` for the newly chosen tab. Every filter
- *  (a name without an href) gets a TabsContent: Radix mounts each tabpanel
- *  (empty and `hidden` unless selected), so its aria-controls resolves (#727).
- *  The panel is a gap-3 column like the page body it replaces (the bar grows to fill it,
- *  so an empty state can centre), and it is not a Tab stop
- *  (tabIndex -1) because its rows hold their own focusable actions.
- *  Without `panel` the body below is drawn outside the bar and aria-controls
- *  points at nothing: tolerable for a drawing or a bar of links. A bar of
- *  links still passes `label` alone, so its tablist has a name of its own
- *  rather than its tabs' text run together ("PrepBrew day"). A link tab is not
- *  prefetched: no route has a loading boundary, so a prefetch brings back
- *  nothing a click can use (docs/plans/hosted-latency.md, D1). VolumeField
- *  uses a named radiogroup for its unit choice instead. */
+/** A segmented bar for destinations, drawing switches and quantity units.
+ *  Labels can differ from the keys used by hrefs and onChange. Values use
+ *  indices so names containing spaces do not split Radix's generated ids.
+ *  A bar of links passes `label` to name its tablist. Links are not prefetched:
+ *  no route has a loading boundary (docs/plans/hosted-latency.md, D1).
+ *  Work's queue filter uses E.pick; VolumeField uses a named radiogroup. */
 export function TabBar({
   names,
   on,
@@ -154,7 +137,6 @@ export function TabBar({
   hrefs,
   labels,
   label,
-  panel,
 }: {
   names: string[];
   on: number;
@@ -162,10 +144,11 @@ export function TabBar({
   onChange?: (value: string) => void;
   hrefs?: Record<string, string>;
   labels?: Record<string, string>;
-} & ({ label?: string; panel?: never } | { label: string; panel: ReactNode; onChange: (value: string) => void })) {
+  label?: string;
+}) {
   const value = String(on);
   return (
-    <Tabs value={hrefs || onChange ? value : undefined} defaultValue={hrefs || onChange ? undefined : value} onValueChange={onChange && ((v) => onChange(names[Number(v)]))} className={panel === undefined ? "min-w-0" : "min-w-0 flex-1 gap-3"}>
+    <Tabs value={hrefs || onChange ? value : undefined} defaultValue={hrefs || onChange ? undefined : value} onValueChange={onChange && ((v) => onChange(names[Number(v)]))} className="min-w-0">
       {/* The stock segmented control, with no borders: a muted track, and the
           selected tab lifted on it. The dark theme's stock selected tab draws
           a border, so that one is cleared. */}
@@ -175,7 +158,6 @@ export function TabBar({
           return <TabsTrigger key={n} value={String(i)} className="px-3 dark:data-active:border-transparent" asChild={Boolean(hrefs?.[n])}>{hrefs?.[n] ? <Link prefetch={false} href={hrefs[n]}>{text}</Link> : text}</TabsTrigger>;
         })}
       </TabsList>
-      {panel === undefined ? null : names.map((n, i) => hrefs?.[n] ? null : <TabsContent key={n} value={String(i)} tabIndex={-1} className="flex flex-col gap-3">{panel}</TabsContent>)}
     </Tabs>
   );
 }
