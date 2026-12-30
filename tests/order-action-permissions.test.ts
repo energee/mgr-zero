@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { OrderView } from "@/components/mgr/views/order";
 import { orderPickedRestock } from "./fixtures/orders";
 import { toOrderViewProps } from "@/lib/mgr/order-view";
-import { canRun, type Ctx } from "@/lib/commands/registry";
+import { canRun, type Ctx, getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
 it("offers sales and fulfillment actions only to their registered roles", () => {
@@ -47,6 +47,11 @@ it.each([
   page.data = { brewery: { timeZone: "America/New_York" }, ctx: { roles: [role] }, snapshot: { ...rest, order: { ...order, kind }, shipment: null } };
   const html = renderToStaticMarkup(await OrderDetail({ id: order.id }));
   expect(html.includes(">Cancel order<")).toBe(shown);
+});
+
+it.each(["warehouse", "sales", "admin"] as const)("names a way to start again that %s can use after a cancel", role => {
+  const advice = getCommandDefinition("cancel_order")!.compensation!.match(/\b[a-z]+(?:_[a-z]+)+\b/g)!;
+  expect(advice.some(name => canRun({ roles: [role] } as Ctx, name))).toBe(true);
 });
 
 // #713: confirming always goes through the review, so stock and source
