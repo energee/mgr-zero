@@ -48,7 +48,11 @@ export function MonthlyComplianceView({ model, lossAction, fileAction, transacti
   let figuresStatus = model.balances ? "Live figures" : "Does not balance";
   if (model.filing) {
     figuresStatus = model.filing.date ? `Filed ${model.filing.date}` : "Filed";
-    record = E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok");
+    record = <>
+      {E.status(model.filing.date ? `Snapshot saved ${model.filing.date}` : "Snapshot saved", "ok")}
+      {model.filing.by ? E.fld("Recorded by", <span className="wrap-anywhere">{model.filing.by}</span>) : null}
+      {model.filing.note ? E.fld("Note", <span className="wrap-anywhere">{model.filing.note}</span>) : null}
+    </>;
   } else if (model.periodStatus !== "Past" && !model.alreadyCovered) {
     record = E.status(`You can record the filing after ${model.title} ends`, "w");
   } else {

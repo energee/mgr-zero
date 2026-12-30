@@ -19,6 +19,8 @@ export type MonthlyComplianceSnapshot = {
   report: Report;
   filing?: Filing;
   filings?: FilingRecord[];
+  /** Name by user id for the current team; anyone who has left is missing. */
+  names?: ReadonlyMap<string, string>;
   losses: LossReview[];
   backHref?: string;
 };
@@ -29,7 +31,7 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
   periodStatus: PeriodStatus;
   periodStart: string;
   backHref?: string;
-  filing?: { state: "filed" | "needs_amendment"; date?: string };
+  filing?: { state: "filed" | "needs_amendment"; date?: string; by?: string; note?: string };
   /** Another filing already holds days of this unfiled period, so it can never be filed. */
   alreadyCovered: boolean;
   amendments?: { id: string; oldBasis: string; newBasis: string; actor: string; at: string; reason: string; invalidPeriod: boolean; figures: ComplianceFiguresViewModel }[];
@@ -104,13 +106,15 @@ export function toMonthlyComplianceViewProps(snapshot: MonthlyComplianceSnapshot
     filing: snapshot.filing ? {
       state: filingState(snapshot.filing),
       date: snapshot.filing.filed_at ? formatDate(snapshot.filing.filed_at, snapshot.timeZone) : undefined,
+      by: snapshot.names?.get(snapshot.filing.filed_by ?? ""),
+      note: snapshot.filing.note?.trim() || undefined,
     } : undefined,
     alreadyCovered: !snapshot.filing && overlappingFiling(snapshot.report, snapshot.filings) !== undefined,
     amendments: snapshot.filing?.basis_amendments?.map(row => ({
       id: row.correction_id,
       oldBasis: row.correction.old_basis ? formatDate(row.correction.old_basis) : "Not set",
       newBasis: row.correction.new_basis ? formatDate(row.correction.new_basis) : "Not set",
-      actor: row.correction.corrected_by,
+      actor: snapshot.names?.get(row.correction.corrected_by) ?? "Former team member",
       at: row.correction.corrected_at,
       reason: row.correction.reason,
       invalidPeriod: row.correction.new_basis !== null && figures.periodStart < row.correction.new_basis,

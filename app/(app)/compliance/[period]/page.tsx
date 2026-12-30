@@ -9,6 +9,7 @@ import { MonthlyComplianceView, PeriodBeforeBooksView } from "@/components/mgr/v
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
 import type { Filing, FilingSummary, LossReview, Report } from "@/lib/commands/compliance";
+import type { TeamMember } from "@/lib/commands/invites";
 import { beforeBooksState, toMonthlyComplianceViewProps } from "@/lib/mgr/monthly-compliance-view";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { hasAnyRole } from "@/lib/mgr/roles";
@@ -43,7 +44,9 @@ export default async function PeriodPage({ params }: { params: Promise<{ period:
     return <PeriodBeforeBooksView title={periodLabel(period)} state={beforeBooksState(booksOpenedOn, isAdmin, today)} backHref="/compliance" />;
   }
   const report: Report = filing ? { figures: filing.figures, warnings: [] } : (await runCommand("generate_compliance_report", { jurisdiction: JURISDICTION, ...range }, ctx)) as Report;
-  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, losses, backHref: "/compliance" });
+  const team = filing ? (await runCommand("list_team_members", {}, ctx)) as TeamMember[] : [];
+  const names = new Map(team.map(member => [member.userId, member.name]));
+  const model = toMonthlyComplianceViewProps({ monthLabel: periodLabel(period), today, timeZone: brewery.timeZone, report, filing, filings, names, losses, backHref: "/compliance" });
   return <MonthlyComplianceView
     model={model}
     lossAction={(loss) => <LossReviewForm loss={loss} />}

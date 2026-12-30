@@ -231,6 +231,26 @@ describe("Monthly compliance view", () => {
     ]);
   });
 
+  it("shows who recorded a filing, its note, and who corrected its basis (#2740)", () => {
+    const filing = { ...monthlyComplianceAmended.filing!, filed_by: "user-dana", note: " Filed on Pay.gov, tracking 0042 " };
+    const corrector = filing.basis_amendments![0].correction.corrected_by;
+    const draw = (snapshot: Partial<typeof monthlyComplianceAmended>) => {
+      const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAmended, filing, ...snapshot });
+      return { model, html: htmlOf(createElement(MonthlyComplianceView, { model })) };
+    };
+    const known = draw({ names: new Map([["user-dana", "Dana <dana@example.com>"], [corrector, "Sam <sam@example.com>"]]) });
+    expect(known.model.filing).toMatchObject({ by: "Dana <dana@example.com>", note: "Filed on Pay.gov, tracking 0042" });
+    expect(known.html).toMatch(/Recorded by.*Dana &lt;dana@example\.com&gt;.*Note.*Filed on Pay\.gov, tracking 0042/);
+    expect(known.html).toContain("Actor Sam &lt;sam@example.com&gt;");
+    expect(known.html).not.toContain(corrector);
+    // Someone who has left the team has no name here, and a filing saved without a note shows no empty field.
+    const left = draw({ filing: { ...filing, note: "" }, names: new Map() });
+    expect(left.html).toContain("Snapshot saved Sep 2, 2026");
+    expect(left.html).not.toContain("Recorded by");
+    expect(left.html).not.toContain(">Note<");
+    expect(left.html).toContain("Actor Former team member");
+  });
+
   it.each([["an ended", "2026-09-15"], ["a current", "2026-08-15"]])("does not tell the reader to file %s period that another filing covers (#2739)", (_, today) => {
     const quarter = { ...monthlyComplianceAmended.filing!, period_start: "2026-07-01", period_end: "2026-09-30" };
     const model = toMonthlyComplianceViewProps({ ...monthlyComplianceAugust, today, filings: [quarter] });
