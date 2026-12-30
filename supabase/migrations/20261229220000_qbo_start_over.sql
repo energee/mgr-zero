@@ -1,9 +1,9 @@
 -- An Admin may start over a QuickBooks push that MGR knows it never sent, and choose the customer,
 -- items, sales tax and payment options again.
 --
--- That happens when a company already got this document before: MGR looks for that copy first, cannot
--- match it, and sends nothing. A push whose answer was lost after a send may be in QuickBooks, so it
--- can only be retried.
+-- That happens when a company already got this document before: MGR looks for that copy first, and
+-- sends nothing while QuickBooks does not answer or the copy does not match. A push whose answer was
+-- lost after a send may be in QuickBooks, so it can only be retried.
 
 alter table public.qbo_pushes add column never_sent boolean not null default false;
 comment on column public.qbo_pushes.never_sent is
