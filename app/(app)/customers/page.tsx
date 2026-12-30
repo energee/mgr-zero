@@ -40,8 +40,8 @@ export default async function CustomersPage({ searchParams }: { searchParams?: P
   const [customers, channels] = (await Promise.all([runCommand("list_customers", { missingPortalEmail, q: params.q }, ctx), runCommand("list_sale_channels", {}, ctx)])) as [Customer[], SaleChannel[]];
   // The search form resubmits only q, so it carries ?missingEmail along.
   const keep = Object.fromEntries(queryWith({ q: "" }));
-  // list_customers refuses missingPortalEmail to every other role.
-  const canFilterMissing = hasAnyRole(brewery.roles, ["admin", "sales"]);
+  // list_customers refuses missingPortalEmail to every other role, and a brewery with no customers has nothing to filter.
+  const canFilterMissing = hasAnyRole(brewery.roles, ["admin", "sales"]) && (customers.length || params.q || missingPortalEmail);
   const canWrite = brewery.roles.includes("admin") || brewery.roles.includes("pricing_manager");
   return <CustomersView
     model={toCustomersViewProps({ customers, missingPortalEmail, filtered: Boolean(params.q) })}

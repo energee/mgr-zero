@@ -213,7 +213,9 @@ describe("Square locations and Disconnect Slack sheets", () => {
   });
 
   // #2876: a disconnected installation keeps its record, so the record alone does not mean Slack is connected.
+  // Every other state needs the button: close_brewery refuses until the installation is disconnected.
   it.each([
+    ["pending", null, "Disconnect Slack"],
     ["active", null, "Disconnect Slack"],
     ["disabled", null, "Disconnect Slack"],
     ["needs_reauthorization", "token_revoked", "Disconnect Slack"],

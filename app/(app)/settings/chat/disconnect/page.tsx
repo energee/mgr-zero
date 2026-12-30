@@ -14,8 +14,10 @@ export const metadata = { title: navTitle("/settings/chat/disconnect") };
 export default async function DisconnectChatPage() {
   const { ctx } = await requireAdminContext("Disconnect Slack");
   const health = await runCommand("get_chat_integration_health", {}, ctx) as ChatHealth;
-  const { canDisconnect, cleanupPending } = chatConnectionDecision(health);
-  // A disconnected installation keeps its record, so the record alone does not mean Slack is connected.
-  if (health.installation && canDisconnect) return <ChatDisconnect installationId={health.installation.id} cleanupPending={cleanupPending} />;
+  const { installation } = health;
+  const { cleanupPending } = chatConnectionDecision(health);
+  // A disconnected installation keeps its record. Every other state, a half-finished connection included,
+  // still blocks closing the brewery, and only this sheet can clear it.
+  if (installation && (installation.state !== "disconnected" || cleanupPending)) return <ChatDisconnect installationId={installation.id} cleanupPending={cleanupPending} />;
   return <ChatRouteSheet title="Disconnect Slack" backHref="/settings/chat"><ChatDisconnectView connected={false} /></ChatRouteSheet>;
 }
