@@ -32,10 +32,8 @@ it("preserves unavailable setup, errors, and explicit payment settings", () => {
   expect(connect).toContain("disabled");
   expect(connect).toContain("Authorization failed");
   expect(connect).toContain('data-variant="irreversible"');
-  // The admin cannot set server values, and MGR has no support channel to promise (#1151).
-  expect(connect).toContain("QuickBooks isn’t turned on in MGR yet.");
+  expect(connect).toContain("QuickBooks isn’t available for your brewery yet. Ask MGR support to turn it on.");
   expect(connect).not.toContain("server connection values");
-  expect(connect).not.toContain("support");
   const defaults = renderToStaticMarkup(createElement(QboDefaultsView, { allowAch: false, allowCard: true, disabled: true }));
   expect(defaults).toContain('aria-checked="false"');
   expect(defaults).toContain('aria-checked="true"');

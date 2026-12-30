@@ -318,6 +318,19 @@ it("names the destination taproom on the order, the Orders list and the pick she
 });
 
 describe("taproom pars", () => {
+  let taproomCtx: typeof adminCtx;
+  beforeAll(async () => { taproomCtx = await makeStaffCtx(b.id, "taproom"); });
+
+  /** Replenishment's rows. Taproom cannot read orders or transfers, so taproom_on_order adds them up for its Beer page: both must give one figure (#2525). */
+  async function suggestionsSeenByBoth(locationId: string) {
+    const rows = await runCommand("replenishment_suggestions", { locationId }, adminCtx) as { skuId: string; sku: string; par: number; onOrder: number; suggested: number }[];
+    const { taproomStock } = await runCommand("get_beer_overview", {}, taproomCtx) as { taproomStock: { skuId: string; locationId: string; onOrder: number }[] };
+    for (const { skuId, onOrder } of rows) {
+      expect(taproomStock.find(beer => beer.skuId === skuId && beer.locationId === locationId)?.onOrder, "on the way for Taproom").toBe(onOrder);
+    }
+    return rows;
+  }
+
   it("par 0 removes the replenishment target (#472)", async () => {
     const tap = await seedLocation(b.id, { name: "Tap par", uses: ["taproom"] });
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 4 }, adminCtx);
@@ -325,6 +338,28 @@ describe("taproom pars", () => {
     expect(before.map(s => [s.skuId, s.par])).toEqual([[skuId, 4]]);
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 0 }, adminCtx);
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
+  });
+
+  it("does not suggest a switched-off package, and suggests it again with the same par when it is switched on (#2878)", async () => {
+    const tap = await seedLocation(b.id, { name: "Pier taproom", uses: ["taproom"] });
+    const kept = await seedCatalog(b.id, { product: "Pier Lager", sku: "Pier case" });
+    const retired = await seedCatalog(b.id, { product: "Pier Stout", sku: "Pier stout case" });
+    for (const { skuId } of [kept, retired]) await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 3 }, adminCtx);
+    await runCommand("create_replenishment_order", { fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId: retired.skuId, qty: 1 }] }, adminCtx);
+    const suggestions = async () => {
+      const rows = await suggestionsSeenByBoth(tap.id);
+      return Object.fromEntries(rows.map(({ sku, par, onOrder, suggested }) => [sku, { par, onOrder, suggested }]));
+    };
+    const keptRow = { "Pier case": { par: 3, onOrder: 0, suggested: 3 } };
+    const bothRows = { ...keptRow, "Pier stout case": { par: 3, onOrder: 1, suggested: 2 } };
+    expect(await suggestions()).toEqual(bothRows);
+    // The stout still on its way does not keep its row. Beer still shows it coming to Taproom, without a par (#2525).
+    await runCommand("update_sku", { skuId: retired.skuId, active: false }, adminCtx);
+    expect(await suggestions()).toEqual(keptRow);
+    const { taproomStock } = await runCommand("get_beer_overview", {}, taproomCtx) as { taproomStock: { skuId: string; locationId: string; par: number | null; onOrder: number }[] };
+    expect(taproomStock.find(beer => beer.skuId === retired.skuId && beer.locationId === tap.id)).toMatchObject({ par: null, onOrder: 1 });
+    await runCommand("update_sku", { skuId: retired.skuId, active: true }, adminCtx);
+    expect(await suggestions()).toEqual(bothRows);
   });
 
   it("tracks an incoming stock transfer alongside orders until cancellation or receipt", async () => {
@@ -388,7 +423,7 @@ describe("taproom pars", () => {
     const other = await seedLocation(b.id, { name: "Other tap", uses: ["taproom"] });
     await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 6 }, adminCtx);
     const suggestion = async () => {
-      const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onOrder: number; suggested: number }[];
+      const [row] = await suggestionsSeenByBoth(tap.id);
       return [row.onOrder, row.suggested];
     };
     const replenish = async (toLocationId: string, qty: number) => (await runCommand("create_replenishment_order",
@@ -416,6 +451,49 @@ describe("taproom pars", () => {
     expect(await suggestion()).toEqual([14, 0]);
     await runCommand("cancel_order", { orderId: draft, reason: "Not needed" }, adminCtx);
     expect(await suggestion()).toEqual([5, 1]);
+  });
+
+  it("shows Taproom the same stock transfers on the way as Replenishment, in every status", async () => {
+    const source = await seedLocation(b.id, { name: "Bay store" });
+    const tap = await seedLocation(b.id, { name: "Bay taproom", uses: ["taproom"] });
+    const other = await seedLocation(b.id, { name: "Cove taproom", uses: ["taproom"] });
+    const skus: string[] = [];
+    for (const name of ["Bay short", "Bay over", "Bay left out"]) {
+      const { skuId } = await seedCatalog(b.id, { product: name, sku: name });
+      skus.push(skuId);
+      await runCommand("record_movement", { skuId, locationId: source.id, binId: source.binId, qty: 40, type: "opening_balance" }, adminCtx);
+      await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 20 }, adminCtx);
+    }
+    const [short, over] = skus;
+    const send = async (to: typeof tap) => (await runCommand("create_stock_transfer", {
+      fromLocationId: source.id, toLocationId: to.id, lines: skus.map(skuId => ({ skuId, qty: 6, fromBinId: source.binId, toBinId: to.binId })),
+    }, adminCtx) as { transferId: string }).transferId;
+    const onOrder = async () => {
+      const rows = await suggestionsSeenByBoth(tap.id);
+      return skus.map(skuId => rows.find(row => row.skuId === skuId)!.onOrder);
+    };
+    await runCommand("create_replenishment_order", { fromLocationId: source.id, toLocationId: tap.id, lines: [{ skuId: short, qty: 1 }] }, adminCtx);
+    await send(other);
+    expect(await onOrder(), "to another taproom").toEqual([1, 0, 0]);
+
+    const transferId = await send(tap);
+    expect(await onOrder(), "submitted").toEqual([7, 6, 6]);
+    const { lines } = await runCommand("get_stock_transfer", { transferId }, adminCtx) as { lines: { id: string; sku_id: string }[] };
+    const lineId = (skuId: string) => lines.find(line => line.sku_id === skuId)!.id;
+    await runCommand("record_stock_transfer_pick", { transferId, picks: [{ lineId: lineId(short), qty: 4 }, { lineId: lineId(over), qty: 8 }] }, adminCtx);
+    expect(await onOrder(), "picked").toEqual([5, 6, 0]);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-15", stops: [{ stockTransferId: transferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, adminCtx);
+    expect(await onOrder(), "in transit").toEqual([5, 6, 0]);
+    const { data: stop } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    await runCommand("confirm_delivery", { deliveryId: stop!.id, signedBy: "Sam" }, adminCtx);
+    await runCommand("receive_stock_transfer", { transferId, lines: [{ lineId: lineId(short), qty: 4 }, { lineId: lineId(over), qty: 6 }] }, adminCtx);
+    expect(await onOrder(), "received").toEqual([1, 0, 0]);
+
+    const cancelled = await send(tap);
+    expect(await onOrder(), "submitted again").toEqual([7, 6, 6]);
+    await runCommand("cancel_stock_transfer", { transferId: cancelled, reason: "Duplicate" }, adminCtx);
+    expect(await onOrder(), "cancelled").toEqual([1, 0, 0]);
   });
 });
 

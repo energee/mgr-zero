@@ -113,7 +113,7 @@ describe("Customer detail", () => {
     const formId = editable.match(/<form id="([^"]+)"/)?.[1];
     expect(formId).toBeTruthy();
     expect(editable.match(new RegExp(`form="${formId}"`, "g"))?.length).toBeGreaterThanOrEqual(3);
-    const readonly = html(createElement(CustomerView, { model, canWrite: false, footer: null, deleteAction: null }));
+    const readonly = html(createElement(CustomerView, { model, canWrite: false, deleteAction: null }));
     expect(readonly).toContain("disabled");
     expect(readonly).not.toContain(">Save customer<");
     expect(readonly).not.toContain(">Delete customer<");

@@ -81,7 +81,7 @@ export function FinishedGoodsView({
             row.allocated === "0" ? <span key="allocated" className="text-muted-foreground">0</span> : row.allocated,
             <Available key="available" row={row} shortfallHref={row.shortfallHref} />,
             // Rows offer Record movement whenever the header does.
-            ...(createAction ? [row.movementHref && <span key="action" className="max-md:hidden">{E.act("Record movement", "primary", row.movementHref)}</span>] : []),
+            ...(createAction ? [row.movementHref && <span key="action" className="max-md:hidden">{E.act(E.verb("Record movement", row.brand ? `${row.brand} · ${row.name}` : row.name), "primary", row.movementHref)}</span>] : []),
           ],
           href: row.href,
         }))}
