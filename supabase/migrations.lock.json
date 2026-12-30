@@ -463,5 +463,7 @@
   "20261230050806_tap_board_full_closing_fill.sql": "ed4f1db4a55d3cd9c2655f7faf5c88806ec62195219631cb00bae1b300dcc20e",
   "20261230050807_batch_volume_format_rounding.sql": "17fd6f3853c9eb0c2535f2a9af91923ca03ebb392d03f027fd7a7080bc64ceb4",
   "20261230050809_authoritative_brew_dates.sql": "c9bfe34b2713a5257b3ba0c91d342dc5662ed22ce42d2fcb27ff8194fea87afb",
-  "20261230050810_block_negative_compliance_stock.sql": "26c5a383551dc35c67f2deade350e0cd1dec72d5a0ab7322aff74b8221c5cb61"
+  "20261230050810_block_negative_compliance_stock.sql": "26c5a383551dc35c67f2deade350e0cd1dec72d5a0ab7322aff74b8221c5cb61",
+  "20261230050811_receipt_concurrency.sql": "d1e15b55ca881754daf3ff040a14a1bfb854da2410b096a2116610febf86699b",
+  "20261230050812_receipt_concurrency_message.sql": "55bc70effab05acb5ce7f98b426c6cb36ccc879865d28448f22ee6484e91c2dc"
 }
