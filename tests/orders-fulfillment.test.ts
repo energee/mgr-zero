@@ -859,6 +859,20 @@ describe("adjust after pick (#811)", () => {
     expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -10 }]);
   });
 
+  it("taking an added line off while lowering a picked one leaves the order picked, and it ships only after put-back (#2799)", async () => {
+    const id = await confirmedOrder(10);
+    await pickAll(id);
+    expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }])).error).toBeNull();
+    expect((await adjust(id, [{ sku_id: skuId, qty: 6 }])).error).toBeNull();
+    expect(await orderRow(id)).toEqual({ status: "picked", needs_restock: true, repick_since: null });
+    const line = await lineOf(id);
+    const ship = () => staffDb.rpc("ship_order", { p_order: id, p_ship: [{ line_id: line.id, qty_shipped: 6 }], p_carrier: null, p_tracking: null, p_request_id: crypto.randomUUID() });
+    expect((await ship()).error?.message).toContain("waiting for restock");
+    expect((await staffDb.rpc("confirm_restock", { p_order: id, p_request_id: crypto.randomUUID() })).error).toBeNull();
+    expect((await ship()).error).toBeNull();
+    expect((await admin.from("inventory_movements").select("sku_id,qty").eq("ref", id).throwOnError()).data).toEqual([{ sku_id: skuId, qty: -6 }]);
+  });
+
   it("taking an added line off an order that was never picked leaves it confirmed (#2799)", async () => {
     const id = await confirmedOrder(10);
     expect((await adjust(id, [{ sku_id: skuId, qty: 10 }, { sku_id: pilsSkuId, qty: 5 }])).error).toBeNull();
