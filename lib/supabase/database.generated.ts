@@ -6390,7 +6390,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_components": Json,"p_format": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_batch":
-{ Args: { "p_batch": string,"p_brewery": string,"p_planned_on": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_batch": string,"p_brewery": string,"p_planned_bbl"?: number,"p_planned_on": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_packaging_run":
 { Args: { "p_brewery": string,"p_planned_on": string,"p_request_id": string,"p_run": string }; Returns: Json
@@ -6667,6 +6667,11 @@ isOneToOne: false
 "taproom_on_hand_rows":
 { Args: Record<PropertyKey, never>; Returns: {
               "brewery_id": string,"location_id": string,"qty": number,"sku_id": string
+            }[]
+                           },
+"taproom_on_order":
+{ Args: { "p_brewery": string }; Returns: {
+              "location_id": string,"qty": number,"sku_id": string
             }[]
                            },
 "today_live_reasons":

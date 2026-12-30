@@ -154,13 +154,18 @@ function orderTotals(status: string, lines: ChargedLine[]): [string, string][] {
   ];
 }
 
+/** Only an invoice issued on delivery excludes beer the buyer refused. */
+export function portalChargedQuantity(
+  line: Pick<ChargedLine, "qty_ordered" | "qty_shipped" | "qty_refused">,
+  timing: "now" | "on_delivery" | null | undefined,
+): number {
+  if (line.qty_shipped === null) return Number(line.qty_ordered);
+  return Number(line.qty_shipped) - (timing === "on_delivery" ? Number(line.qty_refused ?? 0) : 0);
+}
+
 /** Map a portal_order payload onto PortalOrderView. */
 export function toPortalOrderViewProps({ order, lines, events, changes = [], shipment, backHref, timeZone }: PortalOrderSnapshot): PortalOrderViewModel {
-  // On-delivery invoices bill what the buyer accepted; otherwise what shipped, or was ordered until then.
-  const chargedLines = lines.map((l) => {
-    const refused = shipment?.invoice_timing === "on_delivery" ? Number(l.qty_refused ?? 0) : 0;
-    return { ...l, qty: l.qty_shipped === null ? Number(l.qty_ordered) : Number(l.qty_shipped) - refused };
-  });
+  const chargedLines = lines.map(l => ({ ...l, qty: portalChargedQuantity(l, shipment?.invoice_timing) }));
   const invoice = shipment?.invoices.find((v) => v.kind === "invoice");
   const invoiceStatus = invoice ? portalInvoiceStatus(invoice) : null;
   const ship = order.ship_tos;

@@ -244,3 +244,15 @@ it("says so when entries cannot be read or kept", () => {
   load();
   expect(enter({ process: readings }).notice).toContain("could not be kept in this tab");
 });
+
+it("restores a line pulled from two sources, and entries kept before a line could have two (#2731)", () => {
+  load();
+  const [first, ...rest] = planned.ingredients;
+  const two = [first, { ...first, key: "added", lineId: first.key, loose: "5" }, ...rest];
+  enter({ ingredients: two });
+  expect(load().model.ingredients).toEqual(two);
+  // Kept without lineId: each row is its own line, as it was.
+  enter({ ingredients: pulled(planned) });
+  expect(tab.get(key)).not.toContain("lineId");
+  expect(load().model.ingredients).toEqual(pulled(planned));
+});

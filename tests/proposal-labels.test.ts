@@ -541,6 +541,23 @@ describe("a change that replaces every line of a record", () => {
     expect(brew.find(r => r.field === "actuals[0].recipeIngredientId")).toMatchObject(lineOfRecipe);
   });
 
+  it("shows the readings a brew correction changes, clears or, sending none, keeps (#2715)", async () => {
+    const vessel = await runCommand("upsert_vessel", { name: "FV readings", kind: "fermenter", capacityBbl: 10 }, adminCtx) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-10-01", plannedBbl: 5 }, adminCtx) as { id: string };
+    const { record } = await runCommand("record_brew_day", {
+      batchId: batch.id, vesselId: vessel.id, initialBbl: 5, brewedOn: "2026-10-01", actuals: [], confirmEmpty: true, process: { targetMashPh: 5.35, boilMinutes: 60 },
+    }, adminCtx) as { record: { id: string } };
+    const card = async (input: object) => (await labelProposal(adminCtx, "correct_brew_record", { recordId: record.id, reason: "Dipped", initialBbl: 5, actuals: [], confirmEmpty: true, ...input }))
+      .filter(row => row.field.startsWith("process")).map(({ field, value, before }) => ({ field, value, before }));
+    expect(await card({})).toEqual([]);
+    expect(await card({ process: { boilMinutes: 75, knockoutTempF: 66 } })).toEqual([
+      { field: "process.knockoutTempF", value: 66, before: null },
+      { field: "process.boilMinutes", value: 75, before: 60 },
+      { field: "process.targetMashPh", value: null, before: 5.35 },
+    ]);
+    expect((await card({ process: {} })).filter(row => row.value === null).map(row => row.before).sort()).toEqual([5.35, 60]);
+  });
+
   it("lists an ingredient a brew correction leaves out, and the knockout volume it had", async () => {
     const hopsId = await seedMaterial(adminCtx.breweryId, { name: "Kettle hops", category: "hop" });
     for (const [materialId, qty] of [[floorMaltId, 500], [hopsId, 20]] as const) await seedMovement(adminCtx.breweryId, { materialId, locationId, binId, qty, createdBy: adminCtx.userId });

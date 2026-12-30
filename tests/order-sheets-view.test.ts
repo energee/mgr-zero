@@ -98,8 +98,15 @@ describe("Short pick view", () => {
   it("previews the count as it is typed, and does not read a cleared count as zero", () => {
     const typed = (countedValue: string) => html(createElement(ShortPickView, { model: toShortPickViewProps(orderShortPick), countedValue }));
     expect(typed("1")).toMatch(/Order line 10 [\s\S]* 1\. The missing quantity is cancelled, not backordered, and the customer sees “adjusted”\./);
-    expect(typed("0")).toContain("Nothing to pick?");
+    expect(typed("0")).toContain("Nothing to pick? Ask Sales or Admin to remove the line or cancel the order.");
     expect(typed("")).not.toMatch(/Nothing to pick|Order line/);
+  });
+
+  // #2879: Warehouse can cancel a taproom transfer itself. Removing a line still needs Sales or Admin.
+  it("says on a taproom transfer that the picker can cancel the order", () => {
+    const transfer = { ...orderShortPick, order: { ...orderShortPick.order, kind: "taproom_transfer", customers: null, to_location: { name: "Demo Taproom" } } };
+    const markup = html(createElement(ShortPickView, { model: toShortPickViewProps(transfer), countedValue: "0" }));
+    expect(markup).toContain("Nothing to pick? Ask Sales or Admin to remove the line, or cancel this taproom transfer yourself on its order page.");
   });
 
   it("marks the short reason required once, through the shared field marker", () => {
