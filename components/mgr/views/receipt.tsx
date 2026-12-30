@@ -20,6 +20,7 @@ export function ReceiptView({ model, onPostBill, busy = false, error }: {
       {E.fld("Status", model.status)}
       {model.destination && E.fld("Received into", model.destination)}
       {E.fld("Still owed", model.stillOwed)}
+      {model.total && E.fld("Receipt total", model.total)}
       {E.tape(model.tape)}
       {model.info && E.info(model.info)}
       {bill && <>
