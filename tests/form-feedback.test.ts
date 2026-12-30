@@ -2,6 +2,7 @@
 // a withheld submit names what is missing (#1122, #1128), an empty picker says
 // where to add the record (#1123), and a bad value is marked at its field
 // (#1121). Pure reason builders first, then the shared controls' aria wiring.
+import { ReplenishmentQuantityView } from "@/components/mgr/views/replenishment-quantity";
 import { readFileSync } from "node:fs";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -483,6 +484,12 @@ describe("line errors in the views", () => {
     const other = html(createElement(NewTransferView, { model: { ...transfer, skusHref: null } }));
     expect(other).toContain("No SKUs yet. An admin or sales member adds them in Catalog.");
     expect(other).not.toContain("Add a SKU");
+  });
+
+  it("a par is only for active SKUs, so its empty picker does not claim there are none at all (#2878)", () => {
+    const sheet = (kind: "par" | "standing") => html(createElement(ReplenishmentQuantityView, { kind, location: "Lantern taproom", skus: [], skuId: "", qty: "", catalogHref: "/catalog" }));
+    expect(sheet("par")).toMatch(/No active SKUs yet\. <a [^>]*href="\/catalog"[^>]*>Add a SKU<\/a>/);
+    expect(sheet("standing")).toContain("No SKUs yet.");
   });
 
   it("Add contract's empty Vendor picker points at Add vendor on its page, its empty Material picker links Materials; each note is tied to its picker (#1123)", () => {
