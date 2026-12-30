@@ -80,7 +80,7 @@ export function labeledTaproomStock(
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders) for each SKU at each taproom",
+  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom",
   input: z.object({}), roles: STAFF_ROLES,
   handler: async (ctx) => {
     const b = ctx.breweryId;
@@ -91,7 +91,7 @@ defineQuery({
         // Setting a par to zero removes it; a zero saved before that rule is no par either.
         completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty", { count: "exact" })
           .eq("brewery_id", b).gt("par_qty", 0).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
-        // Taproom cannot read orders, so the database adds up their lines.
+        // Taproom cannot read orders or stock transfers, so the database adds up their lines.
         completeRows("Beer on order", start => ctx.db.rpc("taproom_on_order", { p_brewery: b }, { count: "exact" })
           .order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
       ]);

@@ -186,7 +186,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders) for each SKU at each taproom
+Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom
 
 Takes no input.
 

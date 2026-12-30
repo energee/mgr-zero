@@ -306,6 +306,10 @@ describe("beer on its way to the taproom (#2525)", () => {
     await send(taproom.id, stocked, 2);
     await send(taproom.id, incoming, 3);
     await send(cellar.id, incoming, 9);
+    await ins("inventory_movements", { brewery_id: brewery.id, sku_id: incoming, location_id: warehouse.id, bin_id: warehouse.binId, qty: 20, type: "opening_balance", created_by: owner.userId });
+    for (const to of [taproom, cellar]) {
+      await runCommand("create_stock_transfer", { fromLocationId: warehouse.id, toLocationId: to.id, lines: [{ skuId: incoming, qty: 5, fromBinId: warehouse.binId, toBinId: to.binId }] }, owner);
+    }
     ({ customerId } = await seedCustomer(brewery.id));
   });
 
@@ -313,19 +317,19 @@ describe("beer on its way to the taproom (#2525)", () => {
     const { taproomStock } = await runCommand("get_beer_overview", {}, staff) as { taproomStock: { sku: string }[] };
     const at = { locationId: taproom.id, location: "Taproom", par: null };
     expect(taproomStock.toSorted((a, b) => a.sku.localeCompare(b.sku))).toEqual([
-      { ...at, skuId: incoming, sku: "Incoming", qty: 0, onOrder: 3 },
+      { ...at, skuId: incoming, sku: "Incoming", qty: 0, onOrder: 8 },
       { ...at, skuId: stocked, sku: "Stocked", qty: 2, onOrder: 6 },
     ]);
   });
 
-  it("tells Taproom a quantity per SKU and taproom, and still no orders, lines or customers", async () => {
+  it("tells Taproom a quantity per SKU and taproom, and still no orders, transfers, lines or customers", async () => {
     const { data, error } = await staff.db.rpc("taproom_on_order", { p_brewery: brewery.id });
     expect(error).toBeNull();
     expect(data!.toSorted((a, b) => a.qty - b.qty)).toEqual([
-      { location_id: taproom.id, sku_id: incoming, qty: 3 },
       { location_id: taproom.id, sku_id: stocked, qty: 6 },
+      { location_id: taproom.id, sku_id: incoming, qty: 8 },
     ]);
-    for (const table of ["orders", "order_lines", "customers"] as const) {
+    for (const table of ["orders", "order_lines", "stock_transfers", "stock_transfer_lines", "customers"] as const) {
       expect((await owner.db.from(table).select("id").eq("brewery_id", brewery.id)).data, table).not.toEqual([]);
       expect((await staff.db.from(table).select("id")).data, table).toEqual([]);
     }
