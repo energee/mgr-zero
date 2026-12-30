@@ -227,18 +227,32 @@ describe("renaming a brand or a format", () => {
     expect(await namesOf(brown.id)).toEqual(["Rename Brown · 16 oz case", "Rename Brown · Tray"]);
   });
 
-  it("takes both new names when the brand and its format are renamed at the same time", async () => {
-    const [format, brand] = [await save("upsert_format", can("Half tray")), await save("upsert_brand", { name: "Twin Kiet" })];
-    await sku(brand.id, format.id);
-    const [formatSave, brandSave, observer] = [await staffSession(salesCtx.userId), await staffSession(salesCtx.userId), await pgSession()];
-    await formatSave.query("select public.upsert_format($1,$2,'Full tray','packaged','can',null,null,0.004,gen_random_uuid())", [salesCtx.breweryId, format.id]);
-    const { pid } = (await brandSave.query("select pg_backend_pid() as pid")).rows[0];
-    const waiting = brandSave.query("select public.upsert_brand($1,$2,'Twin Kite',null,null,null,null,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id]);
+  it("refuses a rename while an order holds one of the SKUs, so the two cannot deadlock, and saves it on a retry", async () => {
+    const [format, brand] = [await save("upsert_format", can("Held case")), await save("upsert_brand", { name: "Held Kiet" })];
+    const { id } = await sku(brand.id, format.id);
+    const order = await pgSession();
+    await order.query("begin");
+    await order.query("select 1 from public.skus where id = $1 for update", [id]);
+    const busy = "Another change is using these packages. Nothing was saved. Save again.";
+    await expect(save("upsert_brand", { id: brand.id, name: "Held Kite" })).rejects.toThrow(busy);
+    await expect(save("upsert_format", { id: format.id, ...can("Held tray") })).rejects.toThrow(busy);
+    await order.query("commit");
+    await save("upsert_brand", { id: brand.id, name: "Held Kite" });
+    await save("upsert_format", { id: format.id, ...can("Held tray") });
+    expect(await namesOf(brand.id)).toEqual(["Held Kite · Held tray"]);
+  });
+
+  it("gives a SKU created during a rename the new name", async () => {
+    const [format, brand] = [await save("upsert_format", can("Late case")), await save("upsert_brand", { name: "Late Kiet" })];
+    const [rename, create, observer] = [await staffSession(salesCtx.userId), await staffSession(salesCtx.userId), await pgSession()];
+    await rename.query("select public.upsert_brand($1,$2,'Late Kite',null,null,null,null,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id]);
+    const { pid } = (await create.query("select pg_backend_pid() as pid")).rows[0];
+    const waiting = create.query("select public.create_sku($1,$2,$3,null,null,gen_random_uuid())", [salesCtx.breweryId, brand.id, format.id]);
     await expect.poll(async () => (await observer.query("select wait_event_type from pg_stat_activity where pid=$1", [pid])).rows[0]?.wait_event_type, { timeout: 3000 }).toBe("Lock");
-    await formatSave.query("commit");
+    await rename.query("commit");
     await waiting;
-    await brandSave.query("commit");
-    expect(await namesOf(brand.id)).toEqual(["Twin Kite · Full tray"]);
+    await create.query("commit");
+    expect(await namesOf(brand.id)).toEqual(["Late Kite · Late case"]);
   });
 });
 

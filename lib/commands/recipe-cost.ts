@@ -4,7 +4,7 @@
 // at all while any ingredient has neither. These reads turn the view's material
 // ids into names and add the recipe a beer starts from, for
 // get_brand_recipe_cost. The recipe page does not read them: the editor costs the sheet as typed (lib/mgr/recipe-cost-view.ts).
-import { latestOf, unwrap, type Ctx } from "./registry";
+import { unwrap, type Ctx } from "./registry";
 
 export type RecipeVersionCost = {
   costCentsPerBbl: number | null;
@@ -38,7 +38,8 @@ export async function beerCost(ctx: Ctx, versionId: string): Promise<RecipeVersi
   ]);
   const baseRecipeId = version!.recipes.base_recipe_id;
   if (!baseRecipeId) return own;
-  const newest = await latestOf<{ id: string }>(ctx.db.from("recipe_versions").select("id").eq("recipe_id", baseRecipeId), "version");
+  const newest = await unwrap(ctx.db.from("recipe_versions").select("id").eq("recipe_id", baseRecipeId)
+    .order("version", { ascending: false }).limit(1).maybeSingle());
   if (!newest) return { ...own, costCentsPerBbl: null };
   const base = await recipeVersionCost(ctx, newest.id);
   return {
