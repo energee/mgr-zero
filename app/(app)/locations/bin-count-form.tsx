@@ -19,6 +19,7 @@ import { binCountDraftKey, hasCounts, readBinCountDraft, writeBinCountDraft, typ
 import { binCountSaved, toBinCount } from "@/lib/mgr/bin-count-view";
 
 const RESTORED = "Restored the count you had not saved. Any beer whose stock has changed since is blank.";
+const UNANSWERED = "This count was sent, but no answer came back, so it may be saved already. Settle it in Unresolved requests before you count again.";
 const NOT_RESTORED = "The count you had not saved could not be restored. Count again.";
 const NOT_KEPT = "This count could not be kept in this tab. It is lost if you leave the page before saving.";
 const BLANK: BinCountEntries = { counts: {} };
@@ -69,7 +70,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
       const kept = readBinCountDraft(sessionStorage.getItem(key));
       if (!kept) return;
       if (kept.sent && !unanswered()) return clear();
-      setEntries({ counts: kept.counts, pickedDay: kept.pickedDay }); setNotice(RESTORED);
+      setEntries({ counts: kept.counts, pickedDay: kept.pickedDay }); setNotice(kept.sent ? UNANSWERED : RESTORED);
     } catch { setNotice(NOT_RESTORED); }
   }
   /** A refused count was not saved, so its sent mark comes off again. */
@@ -87,7 +88,7 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
   return <CommandForm open={form.open} onOpenChange={changeOpen} title={`Count · ${bin.name}`}
     trigger={<Button variant="ghost" size="sm" aria-label={`Count ${bin.name}`}>Count</Button>}>
     <form className="flex flex-col gap-4" onSubmit={event => { if (count.reason) { event.preventDefault(); event.stopPropagation(); return; } void submit(event); }}>
-      {notice && <DraftNotice onStartOver={notice === RESTORED ? () => { clear(); form.setError(null); } : undefined}>{notice}</DraftNotice>}
+      {notice && <DraftNotice onStartOver={notice === RESTORED || notice === UNANSWERED ? () => { clear(); form.setError(null); } : undefined}>{notice}</DraftNotice>}
       {E.edit("Counted on", day, "date", undefined, { onChange: value => keep({ ...entries, pickedDay: value }), max: today, required: true })}
       {E.info(<>Leave out beer on an order already shipped in MGR, even if it is still here.
         {day < today && " Leave a beer blank if any of it moved after you counted, even later that same day."}</>)}

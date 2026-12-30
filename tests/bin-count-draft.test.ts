@@ -150,7 +150,9 @@ it("brings back a count sent without an answer until its request is settled, the
   h.submit.mockImplementation(async () => { ({ attempt } = beginRecovery(sessionStorage, context, "/locations/1", "record_bin_count", input(), { target: h.opts.target })); });
   await draw().submit();
   const sent = input();
-  load();
+  // It may be saved by now, so the notice must not say that it is not.
+  expect(load().notice).toContain("may be saved already");
+  expect(draw().notice).not.toContain("had not saved");
   // Unchanged, it is sent under the same request id, so it cannot be saved twice.
   expect(input()).toEqual(sent);
   // A change made while it waits does not make it a new count.
