@@ -14,7 +14,7 @@ import { customerRidgeline } from "./fixtures/customers";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { toBrandViewProps } from "../lib/mgr/brand-view";
 import { toCustomerViewProps } from "../lib/mgr/customer-view";
-import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
+import { changedOrderDetails, orderLineCents, previewOrderLines, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
 
 // The Order screen's live body; the order page and the order sheet both mount it.
@@ -74,6 +74,8 @@ describe("Order view loop", () => {
       .toBe("Requested ship date Nov 2, 2026 to Not scheduled; Customer PO Not specified to PO-2");
     const kept = { requested_ship_date: "2026-11-02", po_number: "PO-1" };
     expect(detail({ before: { ...kept, ship_to: "Dock" }, ...kept, ship_to: "Cellar" }).detail).toBe("Ship-to Dock to Cellar");
+    expect(detail({ before: { ...kept, note: "Call Jo" }, ...kept, note: "Use dock" }).detail).toBe("Note Call Jo to Use dock");
+    expect(detail({ before: { ...kept, note: "Call Jo" }, ...kept, note: null }).detail).toBe("Note Call Jo to Not specified");
   });
 
   it("draws the date and PO edit beside Order details only when supplied", () => {
@@ -671,12 +673,28 @@ describe("Order page quantity correction", () => {
   });
 });
 
+it("previews incremental availability and half-up cents while the price summary stays saved", () => {
+  const line = { ...orderConfirmedWholesale.lines[0], qty_ordered: 1, qty_picked: null, unit_price_cents: 50 };
+  const model = toOrderViewProps({ ...orderConfirmedWholesale, lines: [line], atp: [{ sku_id: line.sku_id, qty: 0.1 }] });
+  const preview = (qty: string, error?: string) => previewOrderLines(model, { qtys: { [line.id]: qty }, qtyErrors: error ? { [line.id]: error } : {}, removed: [] });
+  const shortage = preview("1.15");
+  expect(shortage.lines[0]).toMatchObject({ atp: "-0.05", amount: "$0.58", warning: "Available is below zero" });
+  expect(shortage.summary.rows).toEqual(model.summary.rows);
+  expect(shortage.summary.note).toContain("From the last save");
+  expect(preview("1.10").lines[0]).toMatchObject({ atp: "0", amount: "$0.55", warning: undefined });
+  expect(preview("0.9").lines[0].atp).toBe("0.2");
+  expect(preview("", "Enter a quantity above zero.").lines[0]).toEqual(model.lines[0]);
+  expect(preview("3.456", "Enter at most two decimal places.").lines[0]).toEqual(model.lines[0]);
+});
+
 describe("changedOrderDetails", () => {
-  const opened = { date: "2030-01-10", po: "PO-1", shipTo: "dock", openedDate: "2030-01-10", openedPo: "PO-1", openedShipTo: "dock" };
+  const opened = { date: "2030-01-10", po: "PO-1", shipTo: "dock", note: "Call", openedDate: "2030-01-10", openedPo: "PO-1", openedShipTo: "dock", openedNote: "Call" };
   it("sends only the field that was changed, so the other keeps what is saved", () => {
     expect(changedOrderDetails({ ...opened, date: "2030-01-17" })).toEqual({ requestedShipDate: "2030-01-17" });
     expect(changedOrderDetails({ ...opened, po: "PO-2" })).toEqual({ poNumber: "PO-2" });
     expect(changedOrderDetails({ ...opened, shipTo: "cellar" })).toEqual({ shipToId: "cellar" });
+    expect(changedOrderDetails({ ...opened, note: "Ring bell" })).toEqual({ note: "Ring bell" });
+    expect(changedOrderDetails({ ...opened, note: "" })).toEqual({ note: "" });
     expect(changedOrderDetails(opened)).toEqual({});
   });
   it("clears a field that was emptied", () => {

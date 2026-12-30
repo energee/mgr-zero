@@ -10,8 +10,8 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { TabBar } from "@/components/mgr/qty";
 import { Button } from "@/components/ui/button";
-import { CHANGE_PLAN_ID, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, showsPacks, sourceChoices, type BrewDayStage, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
-import { vesselOptions } from "@/lib/mgr/brew-day-view";
+import { addSource, canAddSource, CHANGE_PLAN_ID, isShort, needsSource, noStockNote, prepReason, pullDetail, pullTone, rowChoices, rowTitle, showsPacks, type sourceChoices, type BrewDayStage, type BrewIngredient, type BrewPrepViewModel } from "@/lib/mgr/brew-prep-view";
+import { vesselOptions, type BrewMaterialSource } from "@/lib/mgr/brew-day-view";
 import { materialSourceKey } from "@/lib/mgr/material-source";
 import { BREW_DAY_STAGES } from "@/lib/mgr/recipe-process-view";
 import { sentenceCase } from "@/lib/mgr/labels";
@@ -91,13 +91,24 @@ export function SourcePick({ row, choices, onChange, disabled = false }: {
   return E.pick("Source", row.source ? materialSourceKey(row.source) : "", choices, { onChange: key => onChange(choices.find(choice => choice.value === key)?.source ?? null), disabled, placeholder: "Choose exact source" });
 }
 
+/** A row's source verbs, on both tabs: Add another source under a line whose other lots or bins can still give, and
+ *  Remove on a row it added (#2731). `onChange` takes the whole changed list. */
+export function SourceActions({ row, rows, sources, onChange, disabled = false }: {
+  row: BrewIngredient; rows: BrewIngredient[]; sources?: BrewMaterialSource[]; onChange: (rows: BrewIngredient[]) => void; disabled?: boolean;
+}) {
+  return <>
+    {row.lineId && <Button type="button" size="sm" variant="ghost" className="w-fit" aria-label={`Remove ${rowTitle(row, rows)}`} disabled={disabled} onClick={() => onChange(rows.filter(other => other.key !== row.key))}>Remove</Button>}
+    {canAddSource(row, rows, sources) && <Button type="button" size="sm" variant="ghost" className="w-fit" aria-label={`Add another source for ${row.name}`} disabled={disabled} onClick={() => onChange(addSource(row, rows))}>Add another source</Button>}
+  </>;
+}
+
 /** Short and Choose lot act in place: Short moves to the line's first amount field to enter what was pulled (Pick's Short
  *  opens the same amount entry); Choose lot opens the line's source pick when `sources` holds stock of its material.
  *  A material with no stock gets no Choose lot: one note above the list (noStockNote) names them all. Done pulling is withheld with prepReason beside it; while a line needs
  *  a source, tapping the reason scrolls to the first one and focuses its amount field, as Weekly count's does (#1508). */
 export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planActions, brand, submitting = false, tabHrefs }: {
   model: BrewPrepViewModel;
-  /** The batch's brand pick (BatchBrandPick), under the planned line and outside the pull form. */
+  /** The batch's brand pick and recipe, under the planned line and outside the pull form. */
   brand?: ReactNode;
   onChange?: (patch: Partial<BrewPrepViewModel>) => void;
   onPrint?: () => void;
@@ -131,14 +142,15 @@ export function BrewPrepView({ model, onChange, onPrint, onSave, messages, planA
         {BREW_DAY_STAGES.filter(stage => byStage(stage).length).map(stage => <Fragment key={stage}>
           {E.ttl(sentenceCase(stage))}
           {byStage(stage).map(row => {
-            const choices = sourceChoices(value.sources ?? [], row.materialId), fieldId = qtyId(row.key);
+            const choices = rowChoices(row, value.ingredients, value.sources ?? []), name = rowTitle(row, value.ingredients), fieldId = qtyId(row.key);
             return <div key={row.key} id={lineId(row.key)}>
-              {E.row(row.name, <DetailParts text={pullDetail(row)} />, "", pullTone(row), undefined, <div className="flex flex-wrap items-center gap-2">
-                <PackQuantity row={row} id={fieldId} onChange={patch => patchLine(row.key, patch)} disabled={submitting} />
-                {isShort(row) && <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(fieldId)?.focus()}>Short</Button>}
+              {E.row(name, <DetailParts text={pullDetail(row)} />, "", pullTone(row, value.ingredients, value.sources), undefined, <div className="flex flex-wrap items-center gap-2">
+                <PackQuantity row={{ ...row, name }} id={fieldId} onChange={patch => patchLine(row.key, patch)} disabled={submitting} />
+                {isShort(row, value.ingredients) && <Button type="button" size="sm" variant="outline" onClick={() => document.getElementById(fieldId)?.focus()}>Short</Button>}
                 {choosing === row.key
                   ? <SourcePick row={row} choices={choices} disabled={submitting} onChange={source => patchLine(row.key, { source })} />
                   : !row.source && (value.sources === undefined || choices.length > 0) && E.submit("Choose lot", { type: "button", size: "sm", variant: "outline", disabled: submitting, onClick: choices.length ? () => setChoosing(row.key) : undefined })}
+                <SourceActions row={row} rows={value.ingredients} sources={value.sources} disabled={submitting} onChange={ingredients => change({ ingredients })} />
               </div>)}
             </div>;
           })}

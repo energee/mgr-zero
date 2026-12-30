@@ -6,19 +6,12 @@ import { numberedHistoryPage, pageNumber, pageSize, type NumberedHistoryPage, ty
 import { PortalOrdersView } from "@/components/mgr/views/portal-orders";
 import { getPortalContext } from "@/lib/portal";
 import { runCommand } from "@/lib/commands/registry";
-import { toPortalOrdersViewProps } from "@/lib/mgr/portal-orders-view";
+import { toPortalOrdersViewProps, type PortalOrdersSnapshot } from "@/lib/mgr/portal-orders-view";
 import "@/lib/commands/all";
 
 export const metadata = { title: "Order history" };
 
-type Order = {
-  id: string;
-  order_no: number | null;
-  status: string;
-  requested_ship_date: string | null;
-  shipped_at: string | null;
-  order_lines: { id: string; qty_ordered: number; qty_shipped: number | null; unit_price_cents?: number | null; skus?: { name: string } | null }[];
-};
+type Order = PortalOrdersSnapshot["orders"][number];
 
 export default async function PortalOrdersPage({ searchParams }: { searchParams: Promise<{ page?: string | string[]; limit?: string | string[] }> }) {
   const params = await searchParams;
