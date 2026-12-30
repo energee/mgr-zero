@@ -41,3 +41,15 @@ it("prefills persisted headers and lines, scopes options to the frozen order cha
 it("passes the brewery's day, so a past requested ship date can warn", async () => {
   expect((await (await page())({ params })).props.model.today).toBe(breweryDate("Pacific/Kiritimati"));
 });
+
+it("keeps a purchase order draft's inactive material choosable, marked inactive, and hides other inactive ones", async () => {
+  const material = (id: string, active: boolean) => ({ id, name: `Material ${id}`, active, purchase_uom: "each", lot_tracked: true });
+  query.mockImplementation(async (name, input) => name === "get_purchase_order"
+    ? { id: "order", po_no: 7, vendor_id: "vendor", status: "draft", expected_on: null, lines: [{ material_id: "retired", qty_ordered: 5, unit_cost_cents: 300, expected_lot_code: "LOT-1" }] }
+    : name === "list_materials" ? [material("current", true), material("retired", false), material("unrelated", false)].filter(row => row.active || input.includeInactive)
+      : name === "get_brewery" ? {} : []);
+  const { default: editPurchaseOrder } = await import("@/app/(app)/purchase-orders/[id]/edit/page");
+  const { props } = await editPurchaseOrder({ params });
+  expect(props.materials.map(({ id, name }: { id: string; name: string }) => [id, name])).toEqual([["current", "Material current"], ["retired", "Material retired · inactive"]]);
+  expect(props.draft.lines).toEqual([{ materialId: "retired", qty: "5", cost: "3.00", lot: "LOT-1" }]);
+});

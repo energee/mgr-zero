@@ -72,8 +72,13 @@ wording is approved: the first run emails every portal user.
   no beer open to everyone) is skipped.
 - A failed read queues no partial digests. Re-dispatch `hosted jobs` on the
   chosen day or the following day to retry.
+- A beer is new when it opened to the customer on or after the previous digest
+  day, so a digest sent a day late skips none. A beer released on a digest day,
+  before that day's run, is listed as new twice.
 - Failures log `Release digest failure` with a `stage` of `configuration`,
-  `read`, `build` or `queue`, and never an address or message body.
+  `read`, `build` or `queue`, and never an address or message body. After
+  configuration they also carry the error's `code`. At `read`, `57014` means the
+  database read ran out of time: `release_digest_rows` allows itself 60 seconds.
 
 ## Status codes
 

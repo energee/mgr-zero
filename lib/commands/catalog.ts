@@ -102,7 +102,7 @@ defineCommand({
 // Formats (§16.2): the physical shape, and the only place bbl_per_unit is
 // typed. A poured format holds no stock and carries no package facts.
 defineCommand({
-  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
+  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume and units_per_case always come from the children",
   compensation: "Reverse with delete_format while the format is unused.",
   input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(PACKAGE_TYPES), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
   roles: ["admin", "sales"],
@@ -113,19 +113,19 @@ defineCommand({
 });
 
 defineCommand({
-  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.",
+  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.",
   compensation: "Reverse by creating it again with upsert_format or create_composed_format, then replace_format_bom; it gets a new ID.",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("delete_format", { p_brewery: ctx.breweryId, p_id: i.formatId, p_request_id: execution.requestId })),
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
-    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
+    unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
       if (message) issue.addIssue({ code: "custom", message });
@@ -153,7 +153,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
+  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume and units_per_case; do not clear a derived volume. units_per_case is recalculated from the children, and is null while any child has none.",
   compensation: "Reverse with replace_format_components and the previous children.",
   input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],
