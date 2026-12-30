@@ -54,7 +54,7 @@ history window calculates nothing.
 | Staff-entered orders are not held to ceilings | `submit_order` checks offers only for buyers |
 | The pool cannot go below confirmed barrels or above the planned batch. Lowered under what is ordered, Confirm order flags **Over pool** | `private.set_batch_pool`, `lib/mgr/confirm-order-view.ts` |
 | One order per ship date, unless the buyer joins them | `shipGroups` in `lib/mgr/shop-view.ts`, applied by the portal cart |
-| A suggestion never exceeds what is left or the ceiling | `private.suggested_order` (left), `fitSuggestions` in `lib/mgr/shop-view.ts` (ceiling) |
+| A suggestion never exceeds what is left, which the packages of a batch share, or the ceiling | `private.suggested_order` (left), `fitSuggestions` in `lib/mgr/shop-view.ts` (ceiling) |
 | What a batch can be released as: every active packaged SKU of its brand, with no batch package share needed | view `release_batch_skus` |
 
 Barrels are compared at three decimals, in the database and on screen, because a

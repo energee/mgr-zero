@@ -408,4 +408,75 @@ describe("suggested order", () => {
     const suggested = await runCommand("portal_suggested_order", {}, regular) as { releaseId: string; lastOn: string }[];
     expect(suggested.find((s) => s.releaseId === next.keg)).toMatchObject({ lastOn: orderedOn });
   });
+
+  describe("when little of a batch is left (#2714)", () => {
+    type Suggestion = { releaseId: string; skuId: string; qty: number; canRoundUp: boolean };
+    /** A buyer who has ordered `cases` cases and `kegs` kegs of a style. */
+    async function regularOf(styleId: string, cases: number, kegs: number) {
+      const regular = await makeBuyer(`Usual ${crypto.randomUUID().slice(0, 6)}`);
+      const past = await beer(`Usual past ${crypto.randomUUID().slice(0, 6)}`, styleId);
+      const r = await releasePool(past, 10);
+      await submit(regular, [{ skuId: past.caseId, qty: cases, releaseId: r.case }, { skuId: past.kegId, qty: kegs, releaseId: r.keg }]);
+      return regular;
+    }
+    const newStyle = () => ins("styles", { brewery_id: breweryId, name: `Little left ${crypto.randomUUID().slice(0, 6)}` });
+    const suggestedOn = async (who: Buyer, releaseIds: string[]) =>
+      (await runCommand("portal_suggested_order", {}, who) as Suggestion[]).filter((s) => releaseIds.includes(s.releaseId));
+    const linesOf = (suggested: Suggestion[]) => suggested.map(({ skuId, qty, releaseId }) => ({ skuId, qty, releaseId }));
+
+    it("suggests a batch's packages only as far as they fit together, and an order of them is accepted", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const b = await beer("Little Left Lager", style.id);
+      const r = await releasePool(b, 1);
+      // Eight cases (0.8 bbl) and one keg (0.5 bbl) each fit in 1 bbl alone.
+      const suggested = await suggestedOn(regular, [r.keg, r.case]);
+      const barrels = suggested.reduce((n, s) => n + s.qty * (s.skuId === b.kegId ? 0.5 : 0.1), 0);
+      expect(barrels).toBeGreaterThan(0);
+      expect(barrels).toBeLessThanOrEqual(1);
+      await expect(submit(regular, linesOf(suggested))).resolves.toMatchObject({ order_id: expect.any(String) });
+    });
+
+    it("still suggests the usual of both when they fit, and on a batch with no pool", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      const roomy = await releasePool(await beer("Roomy Rye", style.id), 6);
+      const unpooled = await beer("Unpooled Pale", style.id);
+      const { releases } = await runCommand("release_sku", { batchId: unpooled.batchId, shipsFrom: "2030-01-16", lines: [{ skuId: unpooled.kegId, qty: 1 }, { skuId: unpooled.caseId, qty: 8 }] }, salesCtx) as { releases: Release[] };
+      for (const ids of [[roomy.keg, roomy.case], releases.map((r) => r.id)]) {
+        expect((await suggestedOn(regular, ids)).map((s) => s.qty).sort()).toEqual([1, 8]);
+      }
+    });
+
+    it("lets a batch's packages round up to a full layer only when the pool holds a layer of each", async () => {
+      const style = await newStyle();
+      const regular = await regularOf(style.id, 8, 1);
+      // The two formats this file's beers share: ten cases or two kegs to a layer, 1 bbl each.
+      const layers = (cases: number | null, kegs: number | null) => Promise.all([["Pool case", cases], ["Pool keg", kegs]].map(([name, pallet_fit]) =>
+        admin.from("formats").update({ pallet_fit: pallet_fit as number | null }).eq("brewery_id", breweryId).eq("name", name as string)));
+      await layers(10, 2);
+      try {
+        const roundUps = async (name: string, wholesaleBbl: number) => {
+          const r = await releasePool(await beer(name, style.id), wholesaleBbl);
+          return (await suggestedOn(regular, [r.keg, r.case])).filter((s) => s.canRoundUp).length;
+        };
+        // The usual order is 1.3 bbl, and a layer of each is 2 bbl more.
+        expect(await roundUps("Tight Tripel", 3.2)).toBe(0);
+        expect(await roundUps("Wide Wit", 3.3)).toBe(2);
+      } finally { await layers(null, null); }
+    });
+
+    it("sells the last barrels once when two buyers place their suggested orders at the same time", async () => {
+      const style = await newStyle();
+      const buyers = [await regularOf(style.id, 8, 1), await regularOf(style.id, 8, 1)];
+      const b = await beer("Last Barrel Bock", style.id);
+      const r = await releasePool(b, 1);
+      const quotes = await Promise.all(buyers.map(async (who) => await runCommand("portal_quote_order",
+        { shipToId: who.shipToId, requestedShipDate: "2030-02-01", lines: linesOf(await suggestedOn(who, [r.keg, r.case])) }, who) as { quoteId: string }));
+      const placed = await Promise.allSettled(buyers.map((who, i) => runCommand("portal_submit_quote", { quoteId: quotes[i].quoteId }, who)));
+      expect(placed.map((p) => p.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(String((placed.find((p) => p.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/left in this release/);
+      expect(Number((await rows(b.batchId)).get(r.keg)!.pool_left_bbl)).toBeGreaterThanOrEqual(0);
+    });
+  });
 });

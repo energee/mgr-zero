@@ -1,0 +1,66 @@
+-- 20261230210020_suggested_order_shares_pool.sql: each package of a batch was
+-- suggested as if it had the batch's barrels to itself, so together they could
+-- ask for more than was left and the order was refused (#2714). Packages of one
+-- batch now share what its pool holds. The rest is the body after 20261225160000.
+create or replace function private.suggested_order(p_brewery uuid, p_customer uuid)
+returns table(release_id uuid, sku_id uuid, qty numeric, last_on date, can_round_up boolean)
+language sql stable set search_path = '' as $$
+  with c as (
+    select sale_channel_id, release_delay_days from public.customers where id = p_customer and brewery_id = p_brewery
+  ), lines as (
+    -- Imported history carries its real date in shipped_at; created_at is when it was entered.
+    select ol.id, o.id as order_id, s.format_id, br.style_id, ol.qty_ordered, ol.release_id, coalesce(o.shipped_at, o.created_at) as ordered_at
+    from public.orders o
+    join public.order_lines ol on ol.order_id = o.id and ol.brewery_id = o.brewery_id
+    join public.skus s on s.id = ol.sku_id and s.brewery_id = ol.brewery_id
+    join public.brands br on br.id = s.brand_id
+    where o.brewery_id = p_brewery and o.customer_id = p_customer and o.kind = 'wholesale'
+      and o.status in ('submitted','confirmed','picked','shipped')
+      and coalesce(o.shipped_at, o.created_at) >= now() - interval '180 days'
+  ), mine as (
+    select ol.release_id, sum(ol.qty_ordered) as qty
+    from public.order_lines ol join public.orders o on o.id = ol.order_id and o.brewery_id = ol.brewery_id
+    where ol.brewery_id = p_brewery and o.customer_id = p_customer and ol.release_id is not null
+      and o.status in ('submitted','confirmed','picked','shipped')
+    group by 1
+  ), beers as (
+  select r.id, r.sku_id, r.batch_id, r.ships_from, r.remaining, r.bbl_per_unit, r.pool_left_bbl, usual.qty, usual.last_on, coalesce(mine.qty, 0) as mine, f.pallet_fit
+  from private.release_state(p_brewery) r
+  join c on r.days_open >= c.release_delay_days
+  join public.skus s on s.id = r.sku_id and s.brewery_id = p_brewery
+  join public.brands br on br.id = s.brand_id
+  join public.formats f on f.id = s.format_id
+  join public.sku_prices p on p.sku_id = r.sku_id and p.active and p.sale_channel_id = c.sale_channel_id
+  left join mine on mine.release_id = r.id
+  cross join lateral (
+    select round(sum(w.qty_ordered * w.weight) / sum(w.weight)) as qty, (max(w.ordered_at) at time zone (select timezone from public.breweries where id = p_brewery))::date as last_on
+    from (
+      select l.qty_ordered, l.ordered_at, power(0.5, row_number() over (order by l.ordered_at desc, l.id desc) - 1) as weight
+      from lines l
+      -- Lines already on this release are what is being topped up, not habit.
+      where l.format_id = s.format_id and l.release_id is distinct from r.id
+        and (l.style_id = br.style_id or not exists (
+          select 1 from lines m where m.format_id = s.format_id and m.style_id = br.style_id and m.release_id is distinct from r.id))
+      order by l.ordered_at desc, l.id desc
+      limit 6
+    ) w
+  ) usual
+  where r.open and r.batch_id is not null and usual.qty is not null
+  ), wanted as (
+    select b.*, least(b.qty - b.mine, b.remaining) as want from beers b where least(b.qty - b.mine, b.remaining) > 0
+  ), fitted as (
+    -- A batch's packages draw on the same barrels, so a later package gets what the earlier ones leave.
+    -- A batch with no pool has no barrels to share: its pool_left_bbl is null, and least() skips a null.
+    select w.*, least(w.want, floor(round((w.pool_left_bbl - coalesce(sum(w.want * w.bbl_per_unit) over (partition by w.batch_id
+      order by w.ships_from, w.id rows between unbounded preceding and 1 preceding), 0)) / w.bbl_per_unit, 3))) as fit
+    from wanted w
+  )
+  -- can_round_up: after the suggestions there is still a whole layer to spare, on the release and, for every
+  -- suggested package of its batch at once, in the pool. So the portal may round any of them up to a full layer.
+  select f.id, f.sku_id, f.fit, f.last_on,
+    f.remaining - f.fit >= coalesce(f.pallet_fit, 0)
+      and coalesce(round(f.pool_left_bbl - sum((f.fit + coalesce(f.pallet_fit, 0)) * f.bbl_per_unit) over (partition by f.batch_id), 3) >= 0, true)
+  from fitted f
+  where f.fit > 0
+  order by f.ships_from, f.id;
+$$;
