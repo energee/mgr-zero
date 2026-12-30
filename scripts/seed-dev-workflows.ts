@@ -7,11 +7,13 @@ const brewedOn = "2026-12-01";
 const packagedOn = "2026-12-02";
 
 /** The real command ledger owns replay; every step keeps its actor, input and request identity. */
-export async function seedDemoWorkflows(contexts: Record<StaffRole, Ctx>) {
+export async function seedDemoWorkflows(contexts: Record<StaffRole, Ctx>, priorSales: ReadonlyMap<string, unknown>) {
   const { admin, sales, warehouse, brewer } = contexts;
   async function command<T = Id>(step: string, name: string, input: unknown, ctx = admin): Promise<T> {
     console.log(`  ${step}`);
-    return await runCommand(name, input, ctx, { requestId: seedRequestId(step), correlationId: seedRequestId(step), origin: "ui" }) as T;
+    const requestId = seedRequestId(step);
+    if (priorSales.has(requestId)) return priorSales.get(requestId) as T;
+    return await runCommand(name, input, ctx, { requestId, correlationId: requestId, origin: "ui" }) as T;
   }
   const main = await command("warehouse", "create_location", { name: "Demo Warehouse", uses: ["warehouse", "storage"] });
   const taproom = await command("taproom", "create_location", { name: "Demo Taproom", uses: ["taproom"] });
@@ -45,7 +47,7 @@ export async function seedDemoWorkflows(contexts: Record<StaffRole, Ctx>) {
   await command("partial-po-received", "receive_purchase_order", { poId: partialPo.id, locationId: main.id, binId: dryBinId, receivedOn: packagedOn, lines: [{ poLineId: partialLine.id, qtyCounted: 20, unitCostCents: 1200, lotCode: "DEMO-CASCADE-002", cropYear: 2026 }] }, warehouse);
 
   const group = await command("price-group", "upsert_price_group", { name: "Demo Core", position: 1 });
-  const brand = await command("brand", "upsert_brand", { name: "Demo Lantern Pale Ale", style: "American Pale Ale", abv: 5.4, priceGroupId: group.id, hops: "Cascade", description: "Fictional local demonstration beer" }, sales);
+  const brand = await command("brand", "upsert_brand", { name: "Demo Lantern Pale Ale", style: "American Pale Ale", abv: 5.4, priceGroupId: group.id, hops: "Cascade", description: "Fictional local demonstration beer" });
   const format = await command("case-format", "upsert_format", { name: "16 oz case", basis: "packaged", packageType: "can", unitsPerCase: 24, bblPerUnit: 3 / 31, palletFit: 80 });
   const sku = await command("case-sku", "create_sku", { brandId: brand.id, formatId: format.id, name: "Demo Lantern Pale Ale · 16 oz case" }, sales);
   await command("case-bom", "replace_format_bom", { formatId: format.id, lines: [{ materialId: trays.id, qtyPerUnit: 1, onBreak: "consumed" }] });
@@ -54,8 +56,8 @@ export async function seedDemoWorkflows(contexts: Record<StaffRole, Ctx>) {
   const kegSku = await command("keg-sku", "create_sku", { brandId: brand.id, formatId: kegFormat.id, kegPoolId: kegPool.id }, sales);
   await command("empty-kegs", "record_keg_event", { poolId: kegPool.id, kegSize: "half_bbl", qty: 20, reason: "acquired", locationId: main.id, binId, note: "Fictional local opening shells" }, warehouse);
   const wholesale = (await unwrap(admin.db.from("sale_channels").select("id").eq("brewery_id", admin.breweryId).eq("name", "Wholesale").single()))!;
-  await command("case-price", "set_channel_price", { saleChannelId: wholesale.id, priceGroupId: group.id, formatId: format.id, unitPriceCents: 4800 }, sales);
-  await command("keg-price", "set_channel_price", { saleChannelId: wholesale.id, priceGroupId: group.id, formatId: kegFormat.id, unitPriceCents: 18000 }, sales);
+  await command("case-price", "set_channel_price", { saleChannelId: wholesale.id, priceGroupId: group.id, formatId: format.id, unitPriceCents: 4800 });
+  await command("keg-price", "set_channel_price", { saleChannelId: wholesale.id, priceGroupId: group.id, formatId: kegFormat.id, unitPriceCents: 18000 });
 
   const recipe = await command("recipe", "create_recipe", { name: "Demo Lantern Pale Ale", note: "Fictional demonstration recipe" }, brewer);
   const version = await command("recipe-version", "create_recipe_version", { recipeId: recipe.id, mashSchedule: [{ name: "Saccharification", kind: "infusion", tempF: 152, minutes: 60 }], fermentationSchedule: [{ name: "Primary", kind: "primary", tempF: 68, days: 7 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, boilMinutes: 60, ingredients: [{ materialId: malt.id, perBblQty: 50, stage: "mash" }, { materialId: hops.id, perBblQty: 0.5, stage: "boil", timingMinutes: 60 }] }, brewer);
@@ -87,9 +89,9 @@ export async function seedDemoWorkflows(contexts: Record<StaffRole, Ctx>) {
   await command("taproom-opening", "record_movement", { skuId: sku.id, locationId: taproom.id, binId: taproomBin.id, qty: 4, type: "opening_balance", note: "Fictional opening stock in demo taproom" }, warehouse);
   await command("keg-opening", "record_movement", { skuId: kegSku.id, locationId: main.id, binId, qty: 4, type: "opening_balance", note: "Fictional opening packaged kegs" }, warehouse);
 
-  const customer = await command("customer", "upsert_customer", { name: "Demo Juniper Bottle Shop", type: "retailer", state: "PA", saleChannelId: wholesale.id, paymentTerms: "net30" }, sales);
+  const customer = await command("customer", "upsert_customer", { name: "Demo Juniper Bottle Shop", type: "retailer", state: "PA", saleChannelId: wholesale.id, paymentTerms: "net30" });
   const shipTo = await command("ship-to", "upsert_ship_to", { customerId: customer.id, label: "Demo Receiving", address1: "100 Example Lane", city: "Pittsburgh", state: "PA", zip: "15201", isDefault: true }, sales);
-  const otherCustomer = await command("other-customer", "upsert_customer", { name: "Demo Alder Tavern", type: "retailer", state: "PA", saleChannelId: wholesale.id }, sales);
+  const otherCustomer = await command("other-customer", "upsert_customer", { name: "Demo Alder Tavern", type: "retailer", state: "PA", saleChannelId: wholesale.id });
   await command("other-ship-to", "upsert_ship_to", { customerId: otherCustomer.id, label: "Demo Dock", state: "PA", isDefault: true }, sales);
   async function order(step: string, state: "draft" | "confirmed" | "shipped", qty: number) {
     const result = await command<{ order_id: string }>(`${step}-create`, "create_order", { kind: "wholesale", customerId: customer.id, shipToId: shipTo.id, fromLocationId: main.id, poNumber: `DEMO-${step.toUpperCase()}`, lines: [{ skuId: sku.id, qty }] }, sales);

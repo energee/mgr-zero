@@ -20,13 +20,14 @@ import type { MovementKind } from "@/lib/commands/movement-input";
 import { MOVEMENT_KIND_LABELS, MOVEMENT_TYPES, movementFieldErrors, movementFields, movementReason, requiresChannel, requiresDestState, startingLotId } from "@/lib/movement-form";
 import { sentenceCase } from "@/lib/mgr/labels";
 import { breweryDate } from "@/lib/date-format";
-import { formatVolume } from "@/lib/volume";
+import { bblFixed } from "@/lib/volume";
+import { US_STATE_CODES } from "@/lib/mgr/enums";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { Button } from "@/components/ui/button";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { RecordMovementView, type RecordMovementViewModel } from "@/components/mgr/views/record-movement";
 import { useCommandForm } from "@/lib/commands/use-command-form";
@@ -66,10 +67,9 @@ export function MovementForm({
   const searchParams = useSearchParams();
   const search = searchParams.toString();
   const movementOpen = pathname === "/inventory" && searchParams.get("recordMovement") === "1";
-  const [stock, setStock] = useState<BinMoveStock[]>([]);
+  const [stock, setStock] = useState<{ breweryId: string; locationId: string; rows?: BinMoveStock[]; error?: string } | null>(null);
   // null until the user picks a lot (or No lot): until then the form starts on startingLotId.
   const [lotChoice, setLotChoice] = useState<string | null>(initialLot?.id ?? initial?.lotId ?? null);
-  const [stockError, setStockError] = useState<string | null>(null);
   // The bin holding the most of a SKU, or null when it has no stock anywhere.
   const stockedBin = (id: string) => {
     const held = onHand.filter(row => row.sku_id === id && Number(row.qty) > 0);
@@ -119,25 +119,36 @@ export function MovementForm({
       leave();
     },
     build: () => ({ skuId, locationId, binId, lotId: lotId || undefined, ...movementFields(type, qty, direction, destState, saleChannelId), type, note: note || undefined, countedOn }),
-    reset: () => { setStockError(null); setLotChoice(null); setStock([]); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setPickedDay(undefined); setDestState(""); setDirection("add"); },
+    reset: () => { setLotChoice(null); setStock(null); setSkuId(""); setLocationId(""); setBinId(""); setQty(""); setType(""); setSaleChannelId(defaultChannelId); setNote(""); setPickedDay(undefined); setDestState(""); setDirection("add"); },
   });
 
   useEffect(() => {
     if (!locationId || !movementOpen) return;
     let live = true;
-    command(breweryId, "get_bin_move_stock", { locationId }).then(data => { if (live) { setStock(data as BinMoveStock[]); setStockError(null); } }).catch(err => { if (live) setStockError(classifyCommandFailure(err).message); });
+    command(breweryId, "get_bin_move_stock", { locationId })
+      .then(data => { if (live) setStock({ breweryId, locationId, rows: data as BinMoveStock[] }); })
+      .catch(err => { if (live) setStock({ breweryId, locationId, error: classifyCommandFailure(err).message }); });
     return () => { live = false; };
   }, [breweryId, locationId, movementOpen]);
-  const binRows = stock.filter(item => item.kind === "sku" && item.stock_id === skuId && item.bin_id === binId);
+  const selectedStock = stock?.breweryId === breweryId && stock.locationId === locationId ? stock : null;
+  const binRows = (selectedStock?.rows ?? []).filter(item => item.kind === "sku" && item.stock_id === skuId && item.bin_id === binId);
   const availableLots = binRows.filter((item): item is BinMoveStock & { lot_id: string } => item.lot_id !== null);
   const lotId = startingLotId(lotChoice, binRows);
   const lotChoices = availableLots.map(lot => ({ id: lot.lot_id, code: lot.lot_code, label: `${lot.lot_code} · ${lot.qty} available` }));
   if (initialLot?.id === lotId && !lotChoices.some(lot => lot.id === initialLot.id)) {
     lotChoices.push({ id: initialLot.id, code: initialLot.code, label: initialLot.code });
   }
+  const selectedLot = lotChoices.find(lot => lot.id === lotId);
+  const lotLabel = lotId ? selectedLot?.code : "No lot (untracked)";
+  const onHandQty = selectedStock?.rows && skuId && binId && lotLabel
+    ? Number(binRows.find(item => (item.lot_id ?? "") === lotId)?.qty ?? 0)
+    : undefined;
   const reason = movementReason({ type, skuId, locationId, binId, saleChannelId, qty, destState, countedOn })
-    ?? (lotId && !lotChoices.some(lot => lot.id === lotId && lot.code) ? "Still needed: a readable lot. Choose an available lot or No lot (untracked)." : null);
+    ?? (!lotLabel ? "Still needed: a readable lot. Choose an available lot or No lot (untracked)." : null);
   const fields = reason ? null : movementFields(type, qty, direction, destState, saleChannelId);
+  const balancePreview = onHandQty !== undefined && fields
+    ? ` · ${onHandQty} now, ${Math.round((onHandQty + fields.qty) * 100) / 100} after`
+    : "";
   const unitVolume = skus.find(s => s.id === skuId)?.bblPerUnit;
   const selectedSku = skus.find(item => item.id === skuId);
   const selectedLocation = locations.find(item => item.id === locationId);
@@ -153,12 +164,13 @@ export function MovementForm({
     bin: selectedBin?.name ?? "", binOptions: bins.filter(item => item.location_id === locationId).map(item => item.name),
     // The channels are the brewery's own rows, read by list_sale_channels.
     channel: selectedChannel?.name ?? "", channelOptions: requiresChannel(type) ? channels.map(item => item.name) : [],
-    destState, destStateOptions: [], destStateInput: requiresDestState(type),
+    destState, destStateOptions: requiresDestState(type) ? US_STATE_CODES : [],
     qty, errors: movementFieldErrors(type, qty, destState),
-    preview: fields ? `Preview: ${fields.qty > 0 ? "+" : ""}${fields.qty} SKU units${unitVolume != null ? ` · ${formatVolume(fields.qty * unitVolume)}` : ""} · ${sentenceCase(type)}${fields.destState ? ` · ${fields.destState}` : ""}. Volume is calculated when recorded.` : undefined,
+    onHand: onHandQty !== undefined ? `${onHandQty} on hand in ${selectedBin?.name} · ${lotLabel}` : undefined,
+    preview: fields ? `Preview: ${fields.qty > 0 ? "+" : ""}${fields.qty} SKU units${unitVolume != null ? ` · ${bblFixed(fields.qty * unitVolume)}` : ""} · ${sentenceCase(type)}${fields.destState ? ` · ${fields.destState}` : ""}${balancePreview}. Volume is calculated when recorded.` : undefined,
     direction: type === "adjustment" ? direction === "add" ? "Add stock" : "Remove stock" : undefined,
     directionOptions: type === "adjustment" ? ["Add stock", "Remove stock"] : undefined,
-    lot: lotId ? lotChoices.find(lot => lot.id === lotId)?.label ?? "—" : "No lot (untracked)",
+    lot: lotId ? selectedLot?.label ?? "—" : "No lot (untracked)",
     lotId, lotOptions,
     note,
     countedOn: type === "adjustment" ? { day: pickedDay ?? today, today } : undefined,
@@ -209,7 +221,7 @@ export function MovementForm({
 
   return (
     <CommandForm open={movementOpen} onOpenChange={changeOpen} title="Record movement" trigger={<Button size="sm">Record movement</Button>}>
-        <form onSubmit={e => { if (!fields) { e.preventDefault(); return; } void form.submit(e); }} className="flex flex-col gap-4">
+        <form onKeyDown={stopEnterSubmit} onSubmit={e => { if (!fields) { e.preventDefault(); return; } void form.submit(e); }} className="flex flex-col gap-4">
           <RecordMovementView
             model={movementModel}
             controls={{
@@ -225,7 +237,7 @@ export function MovementForm({
               countedOn: setPickedDay,
               note: setNote,
             }}
-            messages={<><CommandFormMessage error={stockError} /><CommandFormMessage error={form.error} /></>}
+            messages={<><CommandFormMessage error={selectedStock?.error} /><CommandFormMessage error={form.error} /></>}
             footer={<CommandFormFooter>
             <IrreversibleSubmit label="Record movement" busy="Recording…" submitting={form.submitting} reason={reason} />
           </CommandFormFooter>}

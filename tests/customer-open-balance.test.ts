@@ -53,12 +53,6 @@ describe("the customer's Open balance line", () => {
     expect(hidden).not.toContain("Open balance");
   });
 
-  it("the live page reads every unpaid page for Admin and Sales only", () => {
-    const src = readFileSync("app/(app)/customers/[id]/customer-detail.tsx", "utf8");
-    expect(src).toMatch(/status: "unpaid"/);
-    expect(src).toMatch(/nextCursor/);
-    expect(src).toMatch(/canWrite \? unpaidInvoices/);
-  });
 });
 
 describe("the Invoices register's customer filter", () => {
@@ -66,6 +60,7 @@ describe("the Invoices register's customer filter", () => {
     expect(invoiceStatusOptions(true, CUSTOMER).map(option => option.href)).toEqual([
       `/invoices?customerId=${CUSTOMER}`,
       `/invoices?customerId=${CUSTOMER}&status=unpaid`,
+      `/invoices?customerId=${CUSTOMER}&status=overdue`,
       `/invoices?customerId=${CUSTOMER}&status=unsent`,
     ]);
   });

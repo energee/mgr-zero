@@ -8,7 +8,7 @@ import { qboInvoicePresentation, type QboStaffInvoiceLink } from "./qbo-ui";
 import { hasAnyRole } from "./roles";
 import type { ScopeOption } from "@/components/mgr/scope-pick";
 
-export type InvoiceListRecord = { quickbooks_link?: QboStaffInvoiceLink | null; id: string; invoice_no: number | null; kind: "invoice" | "credit_memo"; due_on: string | null; paid_at: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; subtotal_cents: number; total_cents: number; has_pending_qbo_push: boolean; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; local_paid_cents: number; local_credit_cents: number; was_pushed_to_qbo: boolean; customers: { name: string } | null };
+export type InvoiceListRecord = { quickbooks_link?: QboStaffInvoiceLink | null; id: string; invoice_no: number | null; kind: "invoice" | "credit_memo"; due_on: string | null; paid_at: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; subtotal_cents: number; total_cents: number; has_pending_qbo_push: boolean; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; local_paid_cents: number; local_credit_cents: number; was_pushed_to_qbo: boolean; qbo_push_never_sent?: boolean; customers: { name: string } | null };
 
 /** One register row: source facts stay separate until the shared view renders them. */
 export type InvoiceListMoney = {
@@ -16,9 +16,7 @@ export type InvoiceListMoney = {
   value: string;
 };
 
-/** list_invoices' `status`: unpaid keeps only invoices still owing money;
- *  unsent, documents that still have to go to QuickBooks. */
-export type InvoiceFilter = "unpaid" | "unsent";
+export type InvoiceFilter = "unpaid" | "overdue" | "unsent";
 
 /** /invoices with this customer and status; a filter change starts at the newest page, so no cursor. */
 export function invoicesHref(customerId: string | undefined, status: InvoiceFilter | undefined) {
@@ -34,6 +32,7 @@ export function invoiceStatusOptions(linked: boolean, customerId?: string): Scop
   return [
     { value: "all", label: "All invoices", href: linked ? invoicesHref(customerId, undefined) : undefined },
     { value: "unpaid", label: "Unpaid", href: linked ? invoicesHref(customerId, "unpaid") : undefined },
+    { value: "overdue", label: "Overdue", href: linked ? invoicesHref(customerId, "overdue") : undefined },
     { value: "unsent", label: "Not sent to QuickBooks", href: linked ? invoicesHref(customerId, "unsent") : undefined },
   ];
 }
@@ -95,8 +94,9 @@ function paymentFact(inv: InvoiceListRecord, { current, state, ledgerOwned }: In
 }
 
 /** The first match wins, so the order is the rule: the document's own state,
- *  then payments recorded in MGR (no QuickBooks detail, so every role sees
- *  them), then the QuickBooks detail only Admin and Sales may read. */
+ *  then payments recorded in MGR and a push that sent nothing (no QuickBooks
+ *  detail, so every role sees them), then the QuickBooks detail only Admin and
+ *  Sales may read. */
 function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, roles: readonly StaffRole[], connected: boolean, hasPendingPush: boolean, qboDetail: string): string | null {
   if (state === "written_off") return "Written off in MGR";
   if (inv.qbo_sync_status === "not_synced") return "Before the books opened";
@@ -104,11 +104,12 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
   if (state === "deleted") return "Deleted in QuickBooks";
   // start_qbo_push refuses an invoice with an unvoided MGR payment (#1045).
   if (inv.local_paid_cents > 0) return "Payments recorded in MGR";
+  if (inv.qbo_push_never_sent) return qboDetail;
   if (!hasAnyRole(roles, ["admin", "sales"])) return inv.qbo_sync_status === "pushed" ? "QuickBooks status available to Sales" : "Not pushed";
   if (inv.qbo_accountant_drift) return "Review accounting in QuickBooks";
   if (inv.qbo_sync_status === "push_failed") return qboDetail;
   if (hasPendingPush) return qboDetail;
-  if (inv.qbo_sync_status === "pending") return connected ? "Not pushed to QuickBooks" : "Not synced to QuickBooks";
+  if (inv.qbo_sync_status === "pending" && connected) return "Not pushed to QuickBooks";
   return null;
 }
 
@@ -117,7 +118,7 @@ function accountingFact(inv: InvoiceListRecord, state: InvoiceCurrentState, role
 export function toInvoiceListRow(inv: InvoiceListRecord, roles: readonly StaffRole[], connected: boolean, timeZone: string, now: Date = new Date()): InvoiceListRow {
   const settlement = invoiceSettlement(inv, inv.total_cents);
   const { current: state, balance: balanceCents, paymentBalanceCents } = settlement;
-  const qbo = qboInvoicePresentation({ kind: inv.kind, roles, connected, syncStatus: inv.qbo_sync_status, localPaidCents: inv.local_paid_cents, hasPendingPush: inv.has_pending_qbo_push, syncError: inv.qbo_sync_error, remoteState: inv.qbo_remote_state, balanceCents: inv.qbo_balance_cents, cashCollectedCents: inv.qbo_cash_collected_cents, totalCents: inv.total_cents, accountantDrift: inv.qbo_accountant_drift, writtenOff: Boolean(inv.written_off_at) });
+  const qbo = qboInvoicePresentation({ kind: inv.kind, roles, connected, syncStatus: inv.qbo_sync_status, localPaidCents: inv.local_paid_cents, hasPendingPush: inv.has_pending_qbo_push, pushNeverSent: inv.qbo_push_never_sent, syncError: inv.qbo_sync_error, remoteState: inv.qbo_remote_state, balanceCents: inv.qbo_balance_cents, cashCollectedCents: inv.qbo_cash_collected_cents, totalCents: inv.total_cents, accountantDrift: inv.qbo_accountant_drift, writtenOff: Boolean(inv.written_off_at) });
   const dueDay = inv.kind === "invoice" ? inv.due_on : null;
   return {
     id: inv.id,

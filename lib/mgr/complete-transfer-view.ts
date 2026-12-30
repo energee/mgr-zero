@@ -1,6 +1,7 @@
 // lib/mgr/complete-transfer-view.ts — view-model for Complete transfer.
 import { docNo } from "./doc-no";
-import { formatVolume } from "@/lib/volume";
+import { bblFixed } from "@/lib/volume";
+import { stagedQty } from "./put-back-view";
 
 export type CompleteTransferLineView = {
   key: string;
@@ -42,7 +43,7 @@ export function toCompleteTransferViewProps({ order, lines, locations, backHref 
     tape: lines.flatMap(line => {
       const qty = Number(line.qty_shipped ?? line.qty_picked ?? 0);
       if (qty <= 0) return [];
-      const volume = line.bbl_per_unit === undefined ? "" : formatVolume(qty * line.bbl_per_unit);
+      const volume = line.bbl_per_unit === undefined ? "" : bblFixed(qty * line.bbl_per_unit);
       return [
         [`−${qty} ${line.skus?.name ?? "Line"} · taproom transfer · ${name(order.from_location_id)}`, volume],
         [`+${qty} ${line.skus?.name ?? "Line"} · taproom transfer · ${name(order.to_location_id)}`, volume],
@@ -52,13 +53,14 @@ export function toCompleteTransferViewProps({ order, lines, locations, backHref 
       const picked = Number(l.qty_picked ?? 0);
       const ordered = Number(l.qty_ordered);
       const qty = Number(l.qty_shipped ?? picked);
+      const remaining = stagedQty("shipped", { ...l, qty_shipped: qty });
       return {
         key: l.id,
         name: l.skus?.name ?? "Line",
-        detail: `${qty} / ${picked}`,
+        detail: `${qty} / ${picked}${remaining > 0 ? ` · ${remaining} to put back` : ""}`,
         picked,
         qty,
-        tone: picked < ordered ? "w" : "ok",
+        tone: picked < ordered || remaining > 0 ? "w" : "ok",
       };
     }),
   };

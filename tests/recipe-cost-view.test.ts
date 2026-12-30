@@ -63,6 +63,16 @@ describe("recipeCostTable", () => {
     expect(table([line("salt", "5"), line("yeast", "1")], 0)?.summary).toBe("Ingredients cost at least $0.00/bbl · 1 ingredient has no price yet: House yeast.");
   });
 
+  it("discloses excluded water salts beside the summary and total without changing ingredient cost", () => {
+    const lines = [line("malt", "60"), line("yeast", "1")];
+    const without = recipeCostTable(lines, costs, material, 10)!;
+    const withWater = recipeCostTable(lines, costs, material, 10, true)!;
+    expect(withWater.summary).toBe(`${without.summary} Water salts not counted.`);
+    expect(withWater.totalNote).toBe("without 1 unpriced ingredient · Water salts not counted.");
+    expect(withWater.total).toBe(without.total);
+    expect(recipeCostTable([line("malt", "60")], costs, material, 10, true)?.totalNote).toBe("Water salts not counted.");
+  });
+
   it("names three ingredients at most and counts the rest", () => {
     const many = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { unitCostCents: 1, fromReceipt: false, inStock: true }]));
     const named = { name: (id: string) => id.toUpperCase(), unit: () => "lb" };

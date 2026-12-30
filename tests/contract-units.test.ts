@@ -3,7 +3,7 @@
 // the material's purchase unit, never its base unit. #1494: an end date
 // before the start date is refused in the sheet and by the command.
 import { describe, expect, it } from "vitest";
-import { contractBalanceFields, contractDateError, contractMaterialOptions, contractSubmitReason, initialContractVendor } from "../lib/mgr/contract-view";
+import { contractBalanceFields, contractDateError, contractMaterialOptions, contractPurchaseUnit, contractSubmitReason, initialContractVendor } from "../lib/mgr/contract-view";
 import { getCommandDefinition } from "@/lib/commands/registry";
 import "@/lib/commands/all";
 
@@ -39,6 +39,29 @@ describe("contract material choices", () => {
   it("does not duplicate or mark an active selection inactive", () => {
     expect(contractMaterialOptions({ material_id: "a", material_name: "Pale malt" }, active))
       .toEqual([{ id: "a", label: "Pale malt" }]);
+  });
+});
+
+describe("selected contract purchase unit", () => {
+  const active = [{ id: "hop", purchase_uom: "each", pack_name: "box" as const }, { id: "malt", purchase_uom: "lb" }];
+  const saved = { material_id: "inactive", purchase_uom: "each", pack_name: "bag" as const };
+
+  it("uses the selected active material and its sold-by word", () => {
+    expect(contractPurchaseUnit("hop", active, saved)).toBe("boxes");
+    expect(contractPurchaseUnit("malt", active, saved)).toBe("lb");
+  });
+
+  it("keeps an inactive saved material's unit, never for a different selection", () => {
+    expect(contractPurchaseUnit("inactive", active, saved)).toBe("bags");
+    expect(contractPurchaseUnit("other", active, saved)).toBeUndefined();
+    expect(contractPurchaseUnit("", active, saved)).toBeUndefined();
+    expect(contractPurchaseUnit("hop", active)).toBe("boxes");
+  });
+
+  it("names saved balance amounts by the same purchase pack word", () => {
+    expect(contractBalanceFields({ qty_received: 2, qty_on_order: 1, qty_available: 7, purchase_uom: "each", pack_name: "box" })).toEqual({
+      received: "2 boxes · read-only", onOrder: "1 boxes · read-only", available: "7 boxes",
+    });
   });
 });
 

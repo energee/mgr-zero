@@ -117,6 +117,7 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owed
   const [preview, setPreview] = useState<QboInvoiceTax | null>(null);
   const [code, setCode] = useState("");
   const router = useRouter();
+  const startOver = useCommandAction();
   const writeOff = useCommandForm("write_off_invoice", { build: () => ({ invoiceId, reason }), reset: () => setReason("") });
   const input = (action: QboRemoteCreateAction) => ({
     invoiceId, newAttemptReason: action === "corrected_push" ? "corrected" : action === "repush" ? "remote_deleted" : undefined,
@@ -142,8 +143,16 @@ export function QboInvoiceActions({ invoiceId, invoiceLabel, kind, actions, owed
     if (ok) setPendingPush(null);
     else router.refresh(); // A rejected or uncertain push changes which attempt is allowed next.
   };
+  const closeWaitingPush = async () => {
+    const ok = await startOver.run("start_over_invoice_push", { invoiceId }, undefined, {
+      target: invoiceId, onFailure: ({ message }) => toast.error(message), // The refresh can remove the dialog that shows it.
+    });
+    if (!ok) router.refresh(); // Someone else may have sent or finished the push.
+    return ok;
+  };
   return <InvoiceAccountingActionsView invoiceLabel={invoiceLabel} kind={kind} actions={actions} mappingHref={`/invoices/${invoiceId}/mapping`}
     push={{ pending: pendingPush, onPending, busy: commandAction.busy, error: commandAction.error ?? lookup.error, onConfirm: action => void push(action),
       tax: pendingPush === "retry" ? undefined : { preview, loading: lookup.busy, code, onChange: setCode } }}
+    startOver={{ busy: startOver.busy, error: startOver.error, onConfirm: closeWaitingPush }}
     writeOff={{ owedCents, open: writeOff.open, onOpenChange: writeOff.setOpen, reason, onReasonChange: setReason, busy: writeOff.submitting, error: writeOff.error, onSubmit: writeOff.submit }} />;
 }

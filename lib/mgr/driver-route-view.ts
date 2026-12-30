@@ -4,6 +4,7 @@ import type { ReturnRouteStopView } from "./return-route-view";
 type OpenStop = {
   key: string;
   title: string;
+  detail?: string;
   /** The lowest open stop; the driver may still deliver any other first. */
   next: boolean;
   /** Set on every open stop for the assigned driver and Admin. */
