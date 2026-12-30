@@ -287,6 +287,7 @@ export const FIELD_VOCABULARY: Record<string, { meaning: string; unit?: string; 
   ttb: { meaning: "The brewery's TTB registry number." },
   ttbRegistryNo: { meaning: "The brewery's TTB registry number." },
   customerPhone: { meaning: "The customer-facing phone number buyers see in the portal and in order confirmation emails." },
+  invoiceAddress: { meaning: "The address printed under the brewery's name on invoices and credit memos, with its line breaks; empty clears it." },
   readingDueHours: { meaning: "How long until a fermentation reading is overdue.", unit: "hours" },
   model: { meaning: "The AI Gateway model Ask MGR uses, as provider/model." },
   userId: { meaning: "A person's sign-in account.", entity: "user" },
