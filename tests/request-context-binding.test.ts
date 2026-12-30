@@ -90,6 +90,15 @@ describe("request context headers", () => {
     expect(await request.getStaffRoles(breweryA)).toBeNull();
   });
 
+  it("lists staff memberships by brewery name, whichever was joined first (#2696)", async () => {
+    const joinedFirst = (await makeBrewery("Zebra Brewing")).id;
+    const joinedSecond = (await makeBrewery("Alder Brewing")).id;
+    const member = await makeStaff(joinedFirst, "sales");
+    await admin.from("brewery_users").insert({ brewery_id: joinedSecond, user_id: member.id, roles: ["sales"] });
+    const memberDb = await asUser(member.email);
+    expect((await createRequestAuthContext(async () => memberDb).getStaffMemberships()).map(m => m.breweryId)).toEqual([joinedSecond, joinedFirst]);
+  });
+
   it("resolves an explicit portal context without inheriting the actor's staff roles", async () => {
     const actorDb = await db();
     const { data } = await actorDb.auth.getSession();
@@ -194,6 +203,8 @@ describe("request context headers", () => {
     const ownToday = await scopedB.rpc("get_today_items", { p_brewery: breweryB, p_now: "2099-01-01T00:00:00Z" });
     await admin.from("orders").update({ status: "draft" }).eq("id", orderId);
     expect(wrongTeam.data).toEqual([]);
+    expect((await scopedA.rpc("has_joined_staff", { p_brewery: breweryB })).data).toBe(false);
+    expect((await scopedB.rpc("has_joined_staff", { p_brewery: breweryB })).data).toBe(true);
     expect(wrongToday.data).toEqual([]);
     expect(ownTeam.data?.length).toBeGreaterThan(0);
     expect((ownToday.data as { subject_id: string }[] | null)?.some(row => row.subject_id === orderId)).toBe(true);

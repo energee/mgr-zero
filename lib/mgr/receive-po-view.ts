@@ -128,7 +128,7 @@ export function receiveMode(state: string | undefined): "draft" | "receive" | "c
 
 /** The crop year a hop lot code carries, as the Crop year field's starting text: two or three capital letters,
  *  then the year's last two digits, then a dash ("NL26-M123-RWA" is 2026). Any other code gives "", so a malt
- *  lot such as "CM-26-4288" is never read as a year. */
+ *  lot such as "CM-26-4288" is never read as a year. SQL twin: private.crop_year_from_lot_code, for a corrected lot. */
 export function cropYearFromLotCode(code: string): string {
   const yy = /^[A-Z]{2,3}(\d{2})-/.exec(code)?.[1];
   return yy ? `20${yy}` : "";
@@ -187,5 +187,5 @@ export function receiveReason(model: ReceivePoViewModel): string | null {
 export const OPEN_PO_STATUSES = ["draft", "sent", "partially_received"] as const;
 
 /** The form the closure reason and button submit, a sibling of the receive form
- *  (forms cannot nest), so Enter in the reason submits closure, not a receipt. */
+ *  (forms cannot nest), so they belong to closure, not to the receipt. */
 export const CLOSURE_FORM_ID = "purchase-order-closure";

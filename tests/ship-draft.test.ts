@@ -22,7 +22,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ b
 
 import { ShipForm, type ShippingSnapshot } from "@/app/(app)/orders/[id]/ship-form";
 import type { ShipSources } from "@/lib/commands/orders";
-import type { ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
+import { setShipmentDestination, type ShipmentAllocations } from "@/components/mgr/views/shipment-sources";
 
 const key = "mgr:ship:actor:brewery:order";
 const line = { id: "a", sku_id: "sku", qty_ordered: 6, qty_picked: 6, qty_shipped: null, skus: { name: "Hazy IPA case" } };
@@ -76,6 +76,20 @@ it("brings back the quantities, bins, lots and shipping details after a reload, 
   expect(view).toMatchObject({ carrier: "Own truck", shippedOn: "2026-12-30" });
   expect(notice(view)).toContain("Restored what you had entered");
   expect(notice(view)).toContain("Start over");
+});
+
+it("restores copied transfer destinations and individual overrides without filling a cleared choice (#2482)", () => {
+  const transfer = { ...snapshot, order: { ...order, kind: "taproom_transfer", to_location_id: "t" } } as ShippingSnapshot;
+  const stock = { ...available, destinationBins: ["cooler", "dry"].map(id => ({ id, name: id, location_id: "t" })) };
+  const copied = setShipmentDestination(split, "a", 0, "cooler");
+  const overridden = setShipmentDestination(copied, "a", 1, "dry");
+  load(transfer, stock).sources.props.onChange(overridden);
+  expect(load(transfer, stock).sources.props.allocations).toEqual(overridden);
+  expect(notice(draw(transfer, stock))).toContain("Restored what you had entered");
+
+  const cleared = setShipmentDestination(overridden, "a", 0, "");
+  draw(transfer, stock).sources.props.onChange(cleared);
+  expect(load(transfer, stock).sources.props.allocations).toEqual(cleared);
 });
 
 it.each([

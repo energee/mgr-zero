@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
 import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit } from "@/lib/mgr/return-credit-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
@@ -46,7 +47,8 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const [locationId, setLocationId] = useState("");
   const [reason, setReason] = useState<"damaged" | "wrong_item" | "unsold" | "">("");
   const [returnEmptyKegs, setReturnEmptyKegs] = useState(false);
-  const { busy, error, run } = useCommandAction();
+  const { busy, succeeded, error, run } = useCommandAction();
+  const saving = busy || succeeded !== null;
   const beerLines = lines.filter(line => line.kind === "sku");
   const returningBeer = beerLines.some(line => Number(qtys[line.id]) > 0);
   const model = toReturnCreditViewProps({
@@ -56,9 +58,9 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const checkInEmpty = returnEmptyKegs && !returningBeer;
   const returning = buildReturnLines(lines, qtys, sources, sourceQtys, binId, shipmentId);
   const blockedReason = returnCreditReason({ lines: model.lines, quantities: qtys, returning, reason, locationId, returnEmptyKegs: checkInEmpty, binMissing: (shipmentId !== null || checkInEmpty) && !binId });
-  return <form className="contents" onSubmit={event => {
+  return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();
-    if (busy || blockedReason) return;
+    if (saving || blockedReason) return;
     void run("return_shipment", { invoiceId, refusedDeliveryId, locationId: locationId || undefined, reason: returningBeer ? reason : undefined, returnEmptyKegs: checkInEmpty, binId: checkInEmpty ? binId : undefined, lines: returning },
       () => router.push(`/invoices/${invoiceId}`));
   }}>
@@ -72,6 +74,6 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
           id: source.id, label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`, shipped: -Number(source.qty),
         })),
       }))} quantities={sourceQtys} onQuantity={(id, value) => setSourceQtys(prev => ({ ...prev, [id]: value }))} />}
-      submitting={busy} blockedReason={blockedReason} messages={<CommandFormMessage error={error} />} />
+      submitting={saving} blockedReason={blockedReason} messages={<CommandFormMessage error={error} />} />
   </form>;
 }
