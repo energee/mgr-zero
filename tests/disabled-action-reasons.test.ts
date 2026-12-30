@@ -173,6 +173,8 @@ describe("Oct 25 recheck: withheld actions say why (#1122)", () => {
 
   it("Reschedule and Start run say what they wait for", () => {
     describedButton(html(createElement(PlanActions, { plannedOn: "2026-10-22" })), "Reschedule", /^Still needed: a different planned date\.$/);
+    describedButton(html(createElement(PlanActions, { plannedOn: "2026-10-22", plannedBbl: 6 })), "Save plan", /^Still needed: a different planned date or barrels\.$/);
+    describedButton(html(createElement(PlanActions, { plannedOn: "", plannedBbl: 6 })), "Save plan", /^Still needed: a planned date\.$/);
     describedButton(html(createElement(PackagingSourcePicker, { occupancies: [] })), "Start run", /^Still needed: a source tank\.$/);
   });
 

@@ -45,7 +45,7 @@ Use `needs_credit` to choose a recovery action only while refused beer remains
 outstanding. `list_refused_returns` lists that outstanding beer. Each
 `list_routes` stop also includes `outstanding_qty` and `needs_credit`; the latter
 is false when nothing remains. Route stops keep `invoice_timing` (`now` or
-`on_delivery`; `null` for a stock transfer).
+`on_delivery`) and carry `customer_id`. Both are `null` for a stock transfer.
 
 For shipment stops, `get_delivery_stop`'s `delivery` includes `needs_credit`,
 but not the outstanding quantity. It may remain true after a live invoice's

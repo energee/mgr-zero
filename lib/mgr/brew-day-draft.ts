@@ -11,7 +11,7 @@ import { materialSourceKey } from "./material-source";
 import { BREW_DAY_STAGES } from "./recipe-process-view";
 
 const ingredient = z.object({
-  key: z.string(), name: z.string(), materialId: z.string(), stage: z.enum(BREW_DAY_STAGES),
+  key: z.string(), lineId: z.string().optional(), name: z.string(), materialId: z.string(), stage: z.enum(BREW_DAY_STAGES),
   plan: z.number(), unit: z.string(), packSize: z.number(),
   source: z.object({ materialId: z.string(), locationId: z.string(), binId: z.string(), lotId: z.string().nullable(), lot: z.string().nullable(), bin: z.string() }).nullable(),
   packs: z.string(), loose: z.string(), confirmed: z.boolean().optional(), water: z.literal(true).optional(),
