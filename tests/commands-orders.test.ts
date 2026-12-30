@@ -323,7 +323,7 @@ describe("taproom pars", () => {
 
   /** Replenishment's rows. Taproom cannot read orders or transfers, so taproom_on_order adds them up for its Beer page: both must give one figure (#2525). */
   async function suggestionsSeenByBoth(locationId: string) {
-    const rows = await runCommand("replenishment_suggestions", { locationId }, adminCtx) as { skuId: string; onOrder: number; suggested: number }[];
+    const rows = await runCommand("replenishment_suggestions", { locationId }, adminCtx) as { skuId: string; sku: string; par: number; onOrder: number; suggested: number }[];
     const { taproomStock } = await runCommand("get_beer_overview", {}, taproomCtx) as { taproomStock: { skuId: string; locationId: string; onOrder: number }[] };
     for (const { skuId, onOrder } of rows) {
       expect(taproomStock.find(beer => beer.skuId === skuId && beer.locationId === locationId)?.onOrder, "on the way for Taproom").toBe(onOrder);
@@ -347,15 +347,17 @@ describe("taproom pars", () => {
     for (const { skuId } of [kept, retired]) await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 3 }, adminCtx);
     await runCommand("create_replenishment_order", { fromLocationId: whId, toLocationId: tap.id, lines: [{ skuId: retired.skuId, qty: 1 }] }, adminCtx);
     const suggestions = async () => {
-      const rows = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { sku: string; par: number; onOrder: number; suggested: number }[];
+      const rows = await suggestionsSeenByBoth(tap.id);
       return Object.fromEntries(rows.map(({ sku, par, onOrder, suggested }) => [sku, { par, onOrder, suggested }]));
     };
     const keptRow = { "Pier case": { par: 3, onOrder: 0, suggested: 3 } };
     const bothRows = { ...keptRow, "Pier stout case": { par: 3, onOrder: 1, suggested: 2 } };
     expect(await suggestions()).toEqual(bothRows);
-    // The stout still on its way does not keep its row.
+    // The stout still on its way does not keep its row. Beer still shows it coming to Taproom, without a par (#2525).
     await runCommand("update_sku", { skuId: retired.skuId, active: false }, adminCtx);
     expect(await suggestions()).toEqual(keptRow);
+    const { taproomStock } = await runCommand("get_beer_overview", {}, taproomCtx) as { taproomStock: { skuId: string; locationId: string; par: number | null; onOrder: number }[] };
+    expect(taproomStock.find(beer => beer.skuId === retired.skuId && beer.locationId === tap.id)).toMatchObject({ par: null, onOrder: 1 });
     await runCommand("update_sku", { skuId: retired.skuId, active: true }, adminCtx);
     expect(await suggestions()).toEqual(bothRows);
   });
