@@ -4,7 +4,7 @@ export type ReturnRouteStopView = {
   title: string;
   detail: string;
   href?: string;
-  invoicedAtShip?: boolean;
+  needsCredit?: boolean;
   returnHref?: string;
   outstanding?: number;
 };

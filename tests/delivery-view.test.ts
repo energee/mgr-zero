@@ -254,7 +254,7 @@ describe("Route", () => {
   it.each([["now", true], ["on_delivery", false]])("tells a finished stop invoiced %s whether the invoice already bills its refused beer (#2516)", async (invoice_timing, billed) => {
     stop.mockResolvedValue({
       delivery: {
-        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "partial", stock_transfers: null,
+        id: "s1", stop_no: 1, delivered_at: "2026-09-10T15:00:00Z", signed_by: "Sam", outcome: "partial", stock_transfers: null, needs_credit: billed,
         routes: { id: "r1", name: "Route A", delivery_date: "2026-09-10", driver_user_id: "driver", departed_at: "2026-09-10T12:00:00Z" },
         shipments: { invoice_timing, orders: { order_no: 231, note: null, customers: { name: "Ridgeline" }, ship_tos: null } },
       },
@@ -313,12 +313,16 @@ describe("Confirm delivery", () => {
     expect(htmlOf(createElement(DeliveryReadoutView, { state: { ...state, transfer: true } }))).toContain("Transfer remains in transit until received or cancelled");
   });
 
-  it.each([0, 1])("keeps refusal facts but only links a return for %i outstanding lines", async count => {
+  it.each([
+    { timing: "on_delivery", count: 0 },
+    { timing: "on_delivery", count: 1 },
+    { timing: "now", count: 1 },
+  ])("keeps refusal facts but only links stock-only check-in for outstanding lines ($timing, $count)", async ({ timing, count }) => {
     stop.mockResolvedValueOnce({ delivery: {
       id: "completed", stop_no: 2, delivered_at: "2026-10-12T12:00:00Z", signed_by: "Kim", outcome: "partial",
-      refusal_reason: "damaged", refusal_note: "Broken case", stock_transfers: null,
+      refusal_reason: "damaged", refusal_note: "Broken case", stock_transfers: null, needs_credit: false,
       routes: { id: "r1", name: "North", driver_user_id: "driver", departed_at: "2026-10-12T09:00:00Z" },
-      shipments: { invoice_timing: "on_delivery", orders: { customers: { name: "Jetty" }, ship_tos: null } },
+      shipments: { invoice_timing: timing, orders: { customers: { name: "Jetty" }, ship_tos: null } },
     }, lines: [{ id: "case", name: "Pale", qty: 0.3, refused: 0.1 }], invoice: null, signers: [] })
       .mockResolvedValueOnce(count ? [{ outstanding_qty: 0.1 }] : []);
     const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: `completed-${count}` }) }));

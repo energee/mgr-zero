@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 type Stop = {
   delivery: {
-    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null;
+    id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null; needs_credit: boolean;
     refusal_reason: (typeof REFUSAL_REASONS)[number] | null; refusal_note: string | null;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
     shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
@@ -61,7 +61,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
   let readout: DeliveryReadout | undefined;
   if (delivery.delivered_at) {
     const refused = delivery.outcome === "refused" || delivery.outcome === "partial";
-    let checkInHref = refused ? refusedReturnHref(ctx, delivery.id, delivery.shipments?.invoice_timing) : undefined;
+    let checkInHref = refused && delivery.shipments ? refusedReturnHref(ctx, delivery.id, delivery.needs_credit) : undefined;
     if (checkInHref) {
       const outstanding = await runCommand("list_refused_returns", { deliveryId: delivery.id }, ctx) as unknown[];
       if (!outstanding.length) checkInHref = undefined;
