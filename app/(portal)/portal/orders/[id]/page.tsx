@@ -1,7 +1,7 @@
 // app/(portal)/portal/orders/[id]/page.tsx — Order detail (screen record):
 // one order's buyer-facing status, ship-to, lines (ordered vs shipped) and
 // the invoice once the brewery has billed (portal_order + portal_invoices).
-// Drafts continue in the scoped cart; shipped orders reorder at current prices.
+// Drafts continue in the scoped cart; placed and shipped orders reorder at current prices.
 // Staff edits after confirmation show as plain adjusted copy. Lines group under
 // the brand heading Shop draws, with its label and reference sheet (portal_brands).
 import { PortalOrderView } from "@/components/mgr/views/portal-order";
