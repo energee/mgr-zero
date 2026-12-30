@@ -3,7 +3,8 @@
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
 // The driver's outcome is never edited (#2516): a refusal says so above its
 // button, and a finished stop says behind an ⓘ how to correct a mistake, slots
-// the Admin's CorrectRefusalForm and lists the corrections made.
+// the Admin's CorrectRefusalForm and lists the corrections made. A finished
+// customer stop links to that customer's keg balance for empties (#2529).
 "use client";
 
 import { Fragment, useState, type ReactNode } from "react";
@@ -21,7 +22,7 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" | "no_permission" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; corrections?: { key: string; when: string; text: string }[]; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null };
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; corrections?: { key: string; when: string; text: string }[]; transferStatus?: string; transferHref?: string; invoice: string | null; refused: boolean; checkInHref?: string | null; emptiesHref?: string };
 
 /** How a mistake on a finished stop is corrected. */
 const CORRECTION_HELP = "The outcome stays as the driver recorded it. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, an Admin selects Correct a refusal on this page, while that beer is not checked in, credited or on a reorder that has not shipped.";
@@ -41,6 +42,7 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
       {state.refused && !state.transfer && state.checkInHref !== null && E.btn("Check in refused beer", "p", state.checkInHref)}
       {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
       {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
+      {state.emptiesHref && E.nav("Record empties", "Kegs collected from this customer", "", undefined, state.emptiesHref)}
     </>}
   </>;
 }

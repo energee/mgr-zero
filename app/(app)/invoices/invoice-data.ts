@@ -12,7 +12,7 @@ import "@/lib/commands/all";
 export const getInvoicePageData = cache(async function getInvoicePageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const snapshot = await orNotFound(runPageQuery("get_invoice", { invoiceId: id }, ctx));
+  const snapshot = await orNotFound(runPageQuery("get_invoice", { invoiceId: id }, ctx, "this invoice"));
   return { brewery, ctx, snapshot };
 });
 

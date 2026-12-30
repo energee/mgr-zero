@@ -74,7 +74,7 @@ async function memoPage(block: string | null) {
       id: MEMO, brewery_id, kind: "credit_memo", invoice_no: 1042, customer_id: "customer", shipment_id: null, issued_on: "2026-12-01", due_on: null, paid_at: null, written_off_at: null,
       has_qbo_credit_push: false, qbo_invoice_id: null, qbo_sync_status: "pending", qbo_sync_error: null, qbo_remote_state: "live", qbo_total_cents: null, qbo_tax_cents: null,
       qbo_balance_cents: null, qbo_cash_collected_cents: 0, qbo_accountant_drift: false, shipments: null,
-      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" }, credited_sale_block: block,
+      customers: { id: "customer", name: "Al's Bar", qbo_customer_id: "12", qbo_realm_id: "realm" }, breweries: { name: "Demo", invoice_address: null }, credited_sale_block: block,
     }],
     invoice_lines: [{ id: "sale-line", brewery_id, invoice_id: SALE, invoices: { id: SALE, invoice_no: 1041, kind: "invoice" } }, memoLine],
     invoice_lines_with_returns: [memoLine],
