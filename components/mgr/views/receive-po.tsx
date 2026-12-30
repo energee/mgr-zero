@@ -38,7 +38,8 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
   if (receiving) verb = E.pin(<IrreversibleSubmit label={correcting ? "Correct receipt" : "Receive purchase order"} submitting={submitting} reason={receiveReason(model)} />);
   else if (mode === "draft") verb = E.pin(E.submit("Mark sent", { submitting }));
   const email = model.email && ("href" in model.email ? <div className="flex flex-col items-start gap-1">
-    <Button variant="ghost" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
+    {/* The vendor's whole name shows: a long one wraps (#2819). */}
+    <Button variant="ghost" className="h-auto min-h-8 max-w-full justify-start whitespace-normal text-left" asChild><a href={model.email.href} aria-describedby={model.email.after ? "po-email-after" : undefined}>{model.email.label}</a></Button>
     {model.email.after && <FieldDescription id="po-email-after">{model.email.after}</FieldDescription>}
   </div> : E.info(model.email.note));
   return <>
@@ -52,7 +53,7 @@ export function ReceivePoView({ model, controls, messages, submitting = false }:
       <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-4">
         {correcting && E.edit("Correction reason", model.correctionReason ?? "", "text", undefined, { onChange: controls.reason, required: true })}
         {receiving && model.locations && <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {E.pick("Received into", String(model.locationId ?? ""), [{ value: "", label: "Select location", disabled: true }, ...(model.locations.map(location => ({ value: location.id, label: location.name })))], { onChange: controls.location, required: true })}
             {E.pick("Bin", String(model.binId ?? ""), [{ value: "", label: "Select bin", disabled: true }, ...(model.bins?.map(bin => ({ value: bin.id, label: bin.name })) ?? [])], { onChange: controls.bin, required: true })}
           </div>

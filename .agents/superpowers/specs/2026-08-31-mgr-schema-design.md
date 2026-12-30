@@ -162,6 +162,8 @@ Never infer the timing from `carrier`, `tracking` or route membership.
 - The sync job alone writes the QuickBooks tax, total and balance. Tax is QuickBooks' to compute.
 - `qbo_idempotency_key` is MGR's stable request identity. Intuit calls it `requestid`, a query
   parameter. `qbo_pushes` holds the exact outbound body.
+- `qbo_pushes.never_sent` is true only while MGR knows it sent nothing for that push. An Admin may
+  then start it over (`start_over_invoice_push`). `begin_qbo_push_send` clears it before a send.
 - Deposits are `keg_deposit` and `keg_deposit_refund` lines naming the pool and size.
 
 **`invoice_payments` and `invoice_payment_voids`** (#1045) are ledgers for an invoice QuickBooks
