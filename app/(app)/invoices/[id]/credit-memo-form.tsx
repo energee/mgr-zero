@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
 import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit } from "@/lib/mgr/return-credit-view";
 import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
@@ -57,7 +58,7 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const checkInEmpty = returnEmptyKegs && !returningBeer;
   const returning = buildReturnLines(lines, qtys, sources, sourceQtys, binId, shipmentId);
   const blockedReason = returnCreditReason({ lines: model.lines, quantities: qtys, returning, reason, locationId, returnEmptyKegs: checkInEmpty, binMissing: (shipmentId !== null || checkInEmpty) && !binId });
-  return <form className="contents" onSubmit={event => {
+  return <form className="contents" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();
     if (saving || blockedReason) return;
     void run("return_shipment", { invoiceId, refusedDeliveryId, locationId: locationId || undefined, reason: returningBeer ? reason : undefined, returnEmptyKegs: checkInEmpty, binId: checkInEmpty ? binId : undefined, lines: returning },
