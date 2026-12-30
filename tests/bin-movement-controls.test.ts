@@ -28,7 +28,7 @@ it("Record movement marks a quantity the database refuses and a bad destination 
   expect(movementFieldErrors("loss", "10000000000", "")).toEqual({ qty: "Enter a quantity of at most 9,999,999,999.99." });
   for (const value of ["2.5", "0.01", "1.1", "9999999999.99"]) expect(movementFieldErrors("loss", value, "")).toEqual({});
   expect(movementFieldErrors("loss", "1", "P")).toEqual({});
-  for (const state of ["", "P", "12", "ZZ"]) expect(movementFieldErrors("festival_removal", "1", state)).toEqual({ destState: "Enter a US state code, such as PA." });
+  for (const state of ["", "P", "12", "ZZ"]) expect(movementFieldErrors("festival_removal", "1", state)).toEqual({ destState: "Choose a US destination state." });
   expect(movementFieldErrors("sample", "1", "pa")).toEqual({});
   expect(() => movementFields("loss", "-3", "add", "", "")).toThrow(qty);
 });

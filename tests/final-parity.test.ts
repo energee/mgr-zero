@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(`redirect:${href}`); } }));
+const requestHeaders = vi.hoisted(() => new Headers());
+vi.mock("next/headers", () => ({ headers: async () => requestHeaders }));
 import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
 import { makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedCustomer, priceSku, admin, insertFixture } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
@@ -11,9 +13,20 @@ describe("final screen parity", () => {
   it("uses actual query permissions for deep links and preserves allowed readers", async () => {
     const b = await makeBrewery();
     const brewer = await makeStaffCtx(b.id, "brewer");
-    for (const query of ["get_atp", "list_orders", "list_invoices"]) {
-      await expect(runPageQuery(query, {}, brewer)).rejects.toThrow(/redirect:\/denied\?/);
+    for (const [path, query, title, roles] of [
+      ["/inventory", "get_atp", "Finished goods", "admin,sales,warehouse"],
+      ["/orders", "list_orders", "Orders", "admin,sales,warehouse"],
+      ["/invoices", "list_invoices", "Invoices", "admin,sales,warehouse"],
+      ["/catalog?q=amber", "list_price_groups", "Catalog", "admin,sales,warehouse"],
+      ["/pick", "daily_pick_sheet", "Pick", "admin,sales,warehouse"],
+      ["/menu", "list_pos_locations", "Menu", "admin,warehouse"],
+    ]) {
+      requestHeaders.set("x-mgr-path", path);
+      await expect(runPageQuery(query, {}, brewer)).rejects.toThrow(
+        `redirect:/denied?for=${encodeURIComponent(title)}&needs=${encodeURIComponent(roles)}`,
+      );
     }
+    await expect(runPageQuery("get_order", {}, brewer, "this order")).rejects.toThrow("redirect:/denied?for=this%20order&");
     const warehouse = await makeStaffCtx(b.id, "warehouse");
     expect(await runPageQuery("list_locations", {}, warehouse)).toEqual([]);
     expect(await runPageQuery("list_brands", {}, warehouse)).toEqual([]);
@@ -22,6 +35,9 @@ describe("final screen parity", () => {
     expect(() => requirePagePermission(warehouse, "confirm_order")).toThrow(/redirect:\/denied\?for=Confirm%20order&/);
     expect(() => requirePagePermission(warehouse, "ship_order")).not.toThrow();
     const sales = await makeStaffCtx(b.id, "sales");
+    requestHeaders.set("x-mgr-path", "/cellar");
+    await expect(runPageQuery("list_occupancies", {}, sales)).rejects.toThrow("redirect:/denied?for=Cellar&needs=admin%2Cbrewer%2Cwarehouse");
+    await expect(runPageQuery("list_vessels", {}, warehouse)).rejects.toThrow("redirect:/denied?for=Cellar&needs=admin%2Cbrewer");
     expect(() => requirePagePermission(sales, "ship_order")).toThrow(/redirect:\/denied\?/);
     expect(() => requirePagePermission(sales, "confirm_restock")).toThrow(/redirect:\/denied\?/);
   });

@@ -4,6 +4,8 @@ import { getServerEnv } from "@/lib/env/server";
 import { SettingsView } from "@/components/mgr/views/settings";
 import { requireAdminContext } from "@/lib/brewery";
 import type { ChatHealth } from "@/lib/commands/chat";
+import type { TeamMember } from "@/lib/commands/invites";
+import { joinedTeamMembers } from "@/lib/mgr/team-view";
 import { qboCompanyName, type QboHealth } from "@/lib/mgr/accounting-view";
 import { navTitle } from "@/lib/mgr/nav";
 import { optionalPageQuery, runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -18,7 +20,7 @@ export default async function SettingsPage() {
   const [row, locations, team, qbo, square, chat] = await Promise.all([
     runCommand("get_brewery", {}, ctx) as Promise<BrewerySettings & { portal_fulfillment_location_id: string | null }>,
     runCommand("list_locations", {}, ctx) as Promise<{ id: string; name: string; uses: string[] }[]>,
-    runCommand("list_team_members", {}, ctx) as Promise<unknown[]>,
+    runCommand("list_team_members", {}, ctx) as Promise<TeamMember[]>,
     optionalPageQuery<QboHealth>("get_qbo_connection", {}, ctx),
     optionalPageQuery<{ state: string; merchantLabel: string | null }>("get_pos_integration_health", {}, ctx),
     optionalPageQuery<ChatHealth>("get_chat_integration_health", {}, ctx),
@@ -29,7 +31,7 @@ export default async function SettingsPage() {
       model={{
         name: row.name,
         deployment: getServerEnv().dedicated ? "dedicated" : "shared",
-        team: plural(team.length, "member"),
+        team: plural(joinedTeamMembers(team).length, "member"),
         locations: locations.map((l) => l.name).join(" · ") || "none yet",
         brewery: breweryStatus({ timezone: row.timezone, ttb: row.ttb_registry_no ?? "" }),
         fulfillment: fulfillmentStatus(warehouse?.name),

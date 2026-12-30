@@ -38,7 +38,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const today = breweryDate(brewery.timeZone);
   return <InvoicesView pagination={page.pagination} backHref="/more" status={status} statusOptions={invoiceStatusOptions(true, customerId)}
     customer={customer && { name: customer.customer.name, clearHref: invoicesHref(undefined, status) }} recordPayment={canRun(ctx, "record_invoice_payment")
-    ? row => <RecordPaymentForm invoiceId={row.id} balanceCents={row.paymentBalanceCents!} today={today} quickbooksConnected={Boolean(health?.connected)} />
+    ? row => <RecordPaymentForm invoiceId={row.id} balanceCents={row.paymentBalanceCents!} invoiceLabel={`${row.document.number} · ${row.customer}`} today={today} quickbooksConnected={Boolean(health?.connected)} />
     : null} rows={page.rows.map(invoice => ({
     ...toInvoiceListRow(invoice, brewery.roles, Boolean(health?.connected), brewery.timeZone), href: `/invoices/${invoice.id}`,
   }))} connection={health ? {
