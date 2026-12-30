@@ -14,7 +14,7 @@ import { KEG_EVENT_REASONS } from "../lib/mgr/enums";
 import { kegEventOptions, kegEventValue, kegFleet, kegHistoryLedger } from "./fixtures/kegs";
 import { kegDepositRows } from "../lib/keg-deposits";
 import { kegCounts, toKegBalanceViewProps } from "../lib/mgr/keg-balance-view";
-import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
+import { kegEventFieldErrors, kegEventReason, kegOnHand, kegPoolFieldErrors, kegPoolInput, kegShortageText, toKegFleetViewProps, withLocationBin, type KegPoolValue } from "../lib/mgr/keg-fleet-view";
 import { REASON_EFFECT, REASON_LABEL } from "../lib/mgr/keg-labels";
 import { kegHistoryScope, toKegHistoryViewProps } from "../lib/mgr/keg-history-view";
 import { formatDate } from "../lib/date-format";
@@ -25,6 +25,12 @@ const src = (file: string) => readFileSync(file, "utf8");
 
 describe("Keg fleet", () => {
   const pool: KegPoolValue = { name: "Owned", kind: "owned", vendorId: "", perFill: "", deposit: "", active: true };
+
+  it("clears a deposit without turning an unset per-fill cost into zero", () => {
+    expect(kegPoolInput(pool, "p1")).toEqual({ poolId: "p1", name: "Owned", active: true, depositCents: 0 });
+    expect(kegPoolInput(pool)).toEqual({ name: "Owned", kind: "owned", depositCents: 0 });
+    expect(kegPoolInput({ ...pool, deposit: "30.00" }, "p1").depositCents).toBe(3000);
+  });
 
   it.each(["-5", "1.234", "1e1", "nope"])("#1381 rejects invalid deposit %s", (deposit) => {
     const value = { ...pool, deposit };
