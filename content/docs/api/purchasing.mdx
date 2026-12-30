@@ -221,7 +221,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, warehouse
 
-Draft one purchase order per vendor for the chosen material gaps, quantities rounded up to whole purchase units, contract price up to the available commitment; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)
+Draft one purchase order per vendor for the chosen material gaps, rounded up to whole purchase units and expected today plus the vendor's lead time; draws the vendor's contracts in force, soonest to end first, each at its own price, and leaves the rest unpriced; labels, materials with no vendor, and those past their buy-by are skipped and named with the reason (label, no_vendor, out_of_reach)
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, brewer
 
-Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending, and names the turn to reconcile
+Preview exact base-unit lot adjustments and the stock revision required to record a material count; refuses a material planned for a brew turn whose ingredients are pending or used by a started packaging run, and names the turn to reconcile or the run to close
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { admin, makeBrewery, makeStaffCtx, seedLocation, seedMovement, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import { poNo } from "@/lib/mgr/doc-no";
+import { expectedFromLeadTime } from "@/lib/mgr/new-po-view";
 import { BUSINESS_DAY_CASES } from "./business-day-cases";
 import "@/lib/commands/all";
 
@@ -912,6 +913,85 @@ describe("planning: draft purchase orders from material gaps", () => {
     await runCommand("cancel_purchase_order", { poId: drafted.purchaseOrderIds[0], reason: "Ordered twice" }, ctx);
     const cancelled = (await runCommand("get_material_requirements", { shortOnly: true }, ctx)) as Drafted[];
     expect(cancelled.find((r) => r.material_id === pale.id)!.drafts).toEqual([]);
+  });
+
+  /** A brewery planning one batch 90 days out, with one material and its default vendor. */
+  async function plannedBatch({ perBblQty, plannedBbl, factor = 1, onHand = 0, leadTimeDays }: { perBblQty: number; plannedBbl: number; factor?: number; onHand?: number; leadTimeDays?: number }) {
+    const own = await makeStaffCtx((await makeBrewery()).id, "admin");
+    const vendor = await runCommand("upsert_vendor", { name: "Planned supplier", leadTimeDays }, own) as { id: string };
+    const material = await runCommand("upsert_material", { name: "Planned malt", category: "malt", baseUom: "lb", purchaseUom: "each", purchaseUomFactor: factor, defaultVendorId: vendor.id }, own) as { id: string };
+    const recipe = await runCommand("create_recipe", { name: "Planned ale" }, own) as { id: string };
+    const version = await runCommand("create_recipe_version", {
+      recipeId: recipe.id, mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }], brewhouseEfficiency: 0.75, yeastAttenuation: 0.78,
+      ingredients: [{ materialId: material.id, perBblQty, stage: "mash" }],
+    }, own) as { id: string };
+    const day = (offset: number) => sql(`select private.brewery_today('${own.breweryId}') + ${offset}`, true)[0];
+    const batch = await runCommand("schedule_batch", { recipeVersionId: version.id, plannedOn: day(90), plannedBbl }, own) as { id: string };
+    const location = await seedLocation(own.breweryId);
+    if (onHand) await seedMovement(own.breweryId, { materialId: material.id, locationId: location.id, binId: location.binId, qty: onHand, createdBy: own.userId });
+    const requirement = async (shortOnly = false) => (await runCommand("get_material_requirements", { shortOnly }, own) as { material_id: string }[]).find(row => row.material_id === material.id);
+    /** Each drafted line as [purchase units, unit cost in cents, contract]. */
+    const draft = async () => {
+      const { purchaseOrderIds } = await runCommand("draft_purchase_order_from_requirements", { materialIds: [material.id] }, own) as { purchaseOrderIds: string[] };
+      const orders = await admin.from("purchase_orders").select("vendor_id, expected_on, purchase_order_lines(qty_ordered, unit_cost_cents, contract_id)").in("id", purchaseOrderIds).throwOnError();
+      return orders.data!.map(order => ({
+        vendorId: order.vendor_id, expectedOn: order.expected_on,
+        lines: order.purchase_order_lines.map(line => [line.qty_ordered, line.unit_cost_cents, line.contract_id]).sort((a, z) => Number(a[1] ?? Infinity) - Number(z[1] ?? Infinity)),
+      }));
+    };
+    return { own, vendor, material, batch, day, requirement, draft };
+  }
+
+  // 2 bags of 55 lb in a 30 bbl recipe is stored as 3.666667 lb per bbl (#2700).
+  const TWO_BAGS = { perBblQty: 3.666667, plannedBbl: 30, factor: 55 };
+  it("needs exactly the whole bags a recipe uses, as brew day asks for them", async () => {
+    const stocked = await plannedBatch({ ...TWO_BAGS, onHand: 110 });
+    expect(await stocked.requirement()).toMatchObject({ required: 110, short: 0, purchase_units_short: 0 });
+    expect(await stocked.requirement(true)).toBeUndefined();
+    expect(await stocked.draft()).toEqual([]);
+
+    const empty = await plannedBatch(TWO_BAGS);
+    expect(await empty.requirement(true)).toMatchObject({ required: 110, short: 110, purchase_units_short: 2 });
+    expect((await empty.draft())[0].lines).toEqual([[2, null, null]]);
+
+    // A real shortage, however small, still takes a whole bag.
+    expect(await (await plannedBatch({ ...TWO_BAGS, onHand: 109 })).requirement(true)).toMatchObject({ short: 1, purchase_units_short: 1 });
+    expect(await (await plannedBatch({ ...TWO_BAGS, onHand: 109.9999 })).requirement(true)).toMatchObject({ short: 0.0001, purchase_units_short: 1 });
+  });
+
+  it("counts a turn with ingredients pending at the same whole bags", async () => {
+    const f = await plannedBatch(TWO_BAGS);
+    const vessel = await runCommand("upsert_vessel", { name: "Pending FV", kind: "fermenter", capacityBbl: 40 }, f.own) as { id: string };
+    await runCommand("record_brew_day", { batchId: f.batch.id, vesselId: vessel.id, brewedOn: f.day(0), initialBbl: 30, ingredientsPending: true }, f.own);
+    expect(await f.requirement()).toMatchObject({ required: 110, purchase_units_short: 2 });
+  });
+
+  it("draws the vendor's contracts soonest to end first, each at its own price, then orders the rest with neither", async () => {
+    const f = await plannedBatch({ perBblQty: 20, plannedBbl: 1 });
+    const contract = async (qtyCommitted: number, unitCostCents: number, more: { vendorId?: string; startsOn?: string; endsOn?: string } = {}) =>
+      (await runCommand("upsert_material_contract", { vendorId: f.vendor.id, materialId: f.material.id, qtyCommitted, unitCostCents, ...more }, f.own) as { id: string }).id;
+    // None of these may be drawn: under one purchase unit left, ended, not started, and another vendor's (which ends later).
+    const other = await runCommand("upsert_vendor", { name: "Other supplier" }, f.own) as { id: string };
+    await contract(0.5, 100, { vendorId: other.id, endsOn: f.day(5) });
+    await contract(0.5, 200, { endsOn: f.day(10) });
+    await contract(50, 300, { endsOn: f.day(-10) });
+    await contract(50, 400, { startsOn: f.day(10) });
+    await contract(50, 500, { vendorId: other.id });
+    const old = await contract(5, 3000, { endsOn: f.day(30) });
+    const next = await contract(8.5, 3500, { endsOn: f.day(300) });
+    expect(await f.requirement()).toMatchObject({ vendor_id: f.vendor.id, contract_id: old });
+    expect(await f.draft()).toEqual([expect.objectContaining({ vendorId: f.vendor.id, lines: [[5, 3000, old], [8, 3500, next], [7, null, null]] })]);
+
+    // With room on the next contract, nothing is left without a price.
+    await runCommand("upsert_material_contract", { id: next, vendorId: f.vendor.id, materialId: f.material.id, qtyCommitted: 1000, unitCostCents: 3500, endsOn: f.day(300) }, f.own);
+    expect((await f.draft())[0].lines).toEqual([[5, 3000, old], [15, 3500, next]]);
+  });
+
+  it("expects the order on today plus the vendor's lead time, or on no date without one", async () => {
+    const dated = await plannedBatch({ perBblQty: 1, plannedBbl: 10, leadTimeDays: 10 });
+    const [{ expectedOn }] = await dated.draft();
+    expect(expectedOn).toBe(expectedFromLeadTime(dated.day(0), 10));
+    expect((await (await plannedBatch({ perBblQty: 1, plannedBbl: 10 })).draft())[0].expectedOn).toBeNull();
   });
 });
 

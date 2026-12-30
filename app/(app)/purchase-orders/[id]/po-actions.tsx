@@ -71,7 +71,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       expectedLot: line.expected_lot_code,
       cost: costs[line.id] ?? "",
       lot: line.material?.lot_tracked ? lots[line.id] ?? "" : undefined, bestBy: bestBy[line.id],
-      // A correction keeps the lot's recorded facts, so only a new receipt asks for a crop year.
+      // Only a new receipt asks for a crop year: a correction works out the new lot's year in SQL.
       cropYear: line.material?.lot_tracked && !correcting ? cropYear(line.id) : undefined,
       warning: receiving && counts[line.id] !== "" && Number(counts[line.id]) !== line.qty_open,
     })),
