@@ -137,6 +137,7 @@ defineCommand({
       stage: z.enum(INGREDIENT_STAGES),
       timingMinutes: z.number().int().nonnegative().optional(),
     })).min(1),
+    expectedVersion: z.number().int().nonnegative().optional().describe("The recipe's current version number as last read, 0 before its first; the save is refused if a newer version was saved since; omit to save without the check"),
   }).superRefine((v, issue) => {
     // Each line's timing stays within its stage's range: the boil time, the fermentation schedule (at least 120 days),
     // or one day; fermentation and dry hop are whole days (#1478). The editor enforces the same timingLimitMinutes.
@@ -166,6 +167,7 @@ defineCommand({
       material_id: l.materialId, per_bbl_qty: l.perBblQty, stage: l.stage, timing_minutes: l.timingMinutes ?? null,
     })),
     p_request_id: execution.requestId,
+    p_expected_version: i.expectedVersion,
   })),
 });
 
@@ -501,7 +503,10 @@ const brewRecordsOf = (ctx: Ctx, batchIds: string[]) => inChunks(batchIds, chunk
 /** Each batch's knockout: the barrels of each turn's current revision, summed. */
 function knockoutsOf(records: { id: string; batch_id: string; initial_bbl: unknown; corrects_id: string | null }[]) {
   const knockouts = new Map<string, number>();
-  for (const r of currentBrewRecords(records)) knockouts.set(r.batch_id, (knockouts.get(r.batch_id) ?? 0) + num(r.initial_bbl));
+  for (const r of currentBrewRecords(records)) {
+    const total = (knockouts.get(r.batch_id) ?? 0) + num(r.initial_bbl);
+    knockouts.set(r.batch_id, Number(total.toFixed(8)));
+  }
   return knockouts;
 }
 
@@ -926,8 +931,18 @@ async function gravityReadings(ctx: Ctx, batchIds: string[], last = false) {
  *  the batch's newest one from before beer last came into it. A later reading belongs to beer that stayed behind.
  *  Readings taken in the tank the beer came from, or in no tank, win over another tank's: a split's halves differ. */
 async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], readings = false) {
-  const activeIds = batches.filter(b => b.brewed_on && !b.closed_at && !b.cancelled_at).map(b => b.id);
-  const [vessels, gravity] = await Promise.all([openVessels(ctx, activeIds, readings), readings ? gravityReadingsOf(ctx, activeIds) : undefined]);
+  const brewedIds: string[] = [], activeIds: string[] = [];
+  for (const batch of batches) {
+    if (!batch.brewed_on || batch.cancelled_at) continue;
+    brewedIds.push(batch.id);
+    if (!batch.closed_at) activeIds.push(batch.id);
+  }
+  const [vessels, gravity, records] = await Promise.all([
+    openVessels(ctx, activeIds, readings),
+    readings ? gravityReadingsOf(ctx, activeIds) : undefined,
+    brewRecordsOf(ctx, brewedIds),
+  ]);
+  const knockouts = knockoutsOf(records);
   const takenOf = gravity && Map.groupBy(gravity, r => r.batch_id);
   const reading = (g?: { id: string; gravity_plato: number | null }) => g ? { id: g.id, gravity_plato: num(g.gravity_plato) } : null;
   return batches.map(({ brand, recipe_version, ...batch }) => {
@@ -935,7 +950,8 @@ async function batchListRows<T extends BatchRow>(ctx: Ctx, batches: T[], reading
     const taken = takenOf?.get(batch.id) ?? [];
     return {
       ...batch,
-      ...(takenOf && activeIds.includes(batch.id) && { og_reading: reading(taken[0]) }),
+      ...(takenOf && batch.brewed_on && !batch.closed_at && { og_reading: reading(taken[0]) }),
+      knockout_bbl: knockouts.get(batch.id) ?? null,
       brand_name: brand?.name ?? null,
       recipe_name: recipe_version?.recipe ? recipeTitle(recipe_version.recipe) : null,
       vessel_name: open.map(v => v.vessel_name).join(", ") || null,
@@ -1002,7 +1018,7 @@ async function openVessels(ctx: Ctx, batchIds: string[], withReadings = false) {
 }
 
 defineQuery({
-  name: "list_batches", description: "Unfinished batches by planned date, newest first, with brand, recipe and current vessels; readings adds, only for brewed, unclosed batches, each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
+  name: "list_batches", description: "Unfinished batches by planned date, soonest first for plans alone (open: false), newest first otherwise. Includes brand, recipe, current vessels and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). For brewed, unclosed batches, readings adds each open occupancy's latest reading, its last two gravity readings (recent_gravity, newest first), the gravity its ABV so far is measured to (current_gravity: its own newest gravity reading, or, when it has none, the batch's newest from before beer last came into the occupancy, preferring one taken in the occupancy it came from; null otherwise), and the batch's first gravity reading (og_reading, null when it has none). Use list_batch_history for completed or cancelled batches.",
   input: z.object({
     readings: z.boolean().optional().describe("Add each active occupancy's latest fermentation reading, last two gravity readings and current gravity, and each active batch's first gravity reading"),
     open: z.boolean().optional().describe("True keeps brewed, unclosed batches; false keeps unstarted plans; omitted returns both"),
@@ -1013,14 +1029,14 @@ defineQuery({
         .eq("brewery_id", ctx.breweryId).is("closed_at", null).is("cancelled_at", null);
       if (i.open === true) q = q.not("brewed_on", "is", null);
       if (i.open === false) q = q.is("brewed_on", null);
-      return q.order("planned_on", { ascending: false }).order("id").range(start, start + PAGE_SIZE - 1);
+      return q.order("planned_on", { ascending: i.open === false }).order("id").range(start, start + PAGE_SIZE - 1);
     });
     return batchListRows(ctx, batches, i.readings);
   },
 });
 
 defineQuery({
-  name: "list_batch_history", description: "One page of completed or cancelled batches, newest created first, with brand and embedded recipe; each completed batch also carries its first and last gravity readings (og_reading and fg_reading, each null when it has no gravity reading)",
+  name: "list_batch_history", description: "One page of completed or cancelled batches, newest created first, with brand, embedded recipe and knockout_bbl (the sum of the latest revision of each brew turn, null without a brew record). Each completed batch also carries its first and last gravity readings (og_reading and fg_reading, each null when it has no gravity reading)",
   input: numberedHistorySchema({ status: z.enum(["completed", "cancelled"]).describe("Which finished batches to list") }), roles: ["admin", "brewer"],
   handler: async (ctx, i) => {
     let q = ctx.db.from("batches").select(`${BATCH_COLUMNS}, created_at`, { count: i.page === undefined ? undefined : "exact" })

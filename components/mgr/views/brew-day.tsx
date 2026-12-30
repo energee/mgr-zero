@@ -110,7 +110,10 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     {header}
     {model.cancelled ? <PlanCancelled /> : value.recorded ? <>
       {actions}
-      {E.fld("Vessel", model.vesselName ? E.link(model.vesselName, model.vesselHref) : "Not in a tank")}
+      {E.fld("Vessel", model.vesselName ? <>
+        {E.link(model.vesselName, model.vesselHref)}
+        {model.vesselBbl !== undefined && ` · ${bblExact(model.vesselBbl, 3)}`}
+      </> : "Not in a tank")}
       {model.startedFrom
         ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
         : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable after the occupancy closes")}

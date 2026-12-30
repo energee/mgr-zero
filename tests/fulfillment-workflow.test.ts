@@ -12,7 +12,7 @@ const admin = { userId: "admin", roles: ["admin"] };
 function orderResult(order: Partial<OrderWorkflowFacts> = {}) {
   return {
     order: { status: "confirmed", needs_restock: false, kind: "wholesale", pickup: false, ...order } satisfies OrderWorkflowFacts,
-    lines: [{ qty_picked: 2, qty_refused: 0 }] as { qty_picked: number | null; qty_refused: number }[], events: [] as { event: string }[], shipment: null as { deliveries: { outcome: "delivered" | "partial" | "refused" | null }[] } | null,
+    lines: [{ qty_picked: 2, qty_refused: 0 }] as { qty_picked: number | null; qty_refused: number; qty_refusal_corrected?: number }[], events: [] as { event: string }[], shipment: null as { deliveries: { outcome: "delivered" | "partial" | "refused" | null }[] } | null,
   };
 }
 
@@ -71,6 +71,10 @@ describe("fulfillment order decisions", () => {
     data.lines[0].qty_refused = 1;
     data.shipment = { deliveries: [{ outcome: "partial" }] };
     expect(fulfillmentWorkflow("get_order", data)?.actions).toContainEqual({ command: "reorder_refused_delivery", label: "Reorder refused beer" });
+    // Beer an Admin corrected to delivered is not reordered.
+    data.lines[0].qty_refusal_corrected = 1;
+    expect(fulfillmentWorkflow("get_order", data)?.actions).not.toContainEqual(expect.objectContaining({ command: "reorder_refused_delivery" }));
+    data.lines[0].qty_refusal_corrected = 0;
     data.events.push({ event: "reorder_created" });
     const decision = fulfillmentWorkflow("get_order", data)!;
     expect(decision.state).toBe("partial");
@@ -171,12 +175,12 @@ describe("stock and replenishment decisions", () => {
   });
 
   it("handles mixed refusal billing without selecting the first row", () => {
-    const lines = [{ outstanding_qty: 2, invoice_timing: "on_delivery" }, { outstanding_qty: 1, invoice_timing: "now" }];
+    const lines = [{ outstanding_qty: 2, needs_credit: false }, { outstanding_qty: 1, needs_credit: true }];
     expect(fulfillmentWorkflow("list_refused_returns", lines)?.actions).toEqual([
       { command: "check_in_refused_return", label: "Check in refused beer" },
       { command: "return_shipment", label: "Return and credit" },
     ]);
-    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, invoice_timing: "now" }])?.state).toBe("no_outstanding_returns");
+    expect(fulfillmentWorkflow("list_refused_returns", [{ outstanding_qty: 0, needs_credit: true }])?.state).toBe("no_outstanding_returns");
   });
 
   it("distinguishes missing pars from satisfied pars and asks for fulfillment locations before creating", () => {

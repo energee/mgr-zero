@@ -127,6 +127,30 @@ describe("customer CRUD", () => {
     expect(updated.payment_terms).toBe("net15");
   });
 
+  // #2743: a save sends every field, so one from an older page put back what someone else had changed.
+  it("refuses a save from an older copy of the customer, and saves from a current one", async () => {
+    type Customer = Record<"name" | "alias" | "type" | "country" | "state" | "sale_channel_id" | "license_no" | "payment_terms" | "tax_treatment" | "release_delay_days" | "release_share_pct", string | number | null>;
+    const read = async (customerId: string) => {
+      const { customer } = await runCommand("get_customer", { customerId }, ctx) as { customer: Customer };
+      const { name, alias, type, country, state, sale_channel_id, license_no, payment_terms, tax_treatment, release_delay_days, release_share_pct } = customer;
+      return { name, alias, type, country, state, sale_channel_id, license_no, payment_terms, tax_treatment, release_delay_days, release_share_pct };
+    };
+    const base = { name: "Outdated account", type: "retailer", state: "PA", saleChannelId: wholesale };
+    const { id } = await runCommand("upsert_customer", { ...base, paymentTerms: "net30", releaseSharePct: 12.5 }, ctx) as { id: string };
+    const opened = await read(id);
+    expect(opened).toMatchObject({ release_share_pct: 12.5, alias: null });
+    await runCommand("upsert_customer", { ...base, id, paymentTerms: "net15", expected: opened }, ctx);
+    const stale = { ...base, id, paymentTerms: "net30", licenseNumber: "LQ-7" };
+    await expect(runCommand("upsert_customer", { ...stale, expected: opened }, ctx))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This customer was changed after you opened it. Reload the page, then make your change again." });
+    const current = await read(id);
+    expect(current).toMatchObject({ payment_terms: "net15", license_no: null });
+    // A value someone added to an empty field counts as a change too.
+    await runCommand("upsert_customer", { ...base, id, alias: "Dock 4" }, ctx);
+    await expect(runCommand("upsert_customer", { ...stale, expected: current }, ctx)).rejects.toMatchObject({ code: "conflict" });
+    await expect(runCommand("upsert_customer", { ...stale, expected: await read(id) }, ctx)).resolves.toMatchObject({ license_no: "LQ-7" });
+  });
+
   // #491: customer terms are the vendor list; the command and the table both refuse anything else.
   it("refuses a payment term outside due_on_receipt / net15 / net30", async () => {
     const input = { name: "Odd terms", type: "retailer", state: "PA", saleChannelId: wholesale };

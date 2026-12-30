@@ -27,6 +27,11 @@ API, decides whether to oversell.
 
 ### Change or cancel an order
 
+`update_draft_order` replaces every line of a draft. Send `expectedLines`, the same map of
+order-line IDs to `qty_ordered` described below, so a draft someone else saved after you read it
+is refused with `409 conflict`. Every draft save gives the lines new IDs. Without the field the
+save is not checked.
+
 `cancel_order` (Admin or Sales) needs a `reason` containing non-whitespace text and
 releases the allocations. A blank reason is rejected with `invalid_input`. A shipped order
 cannot be cancelled. Retry an uncertain cancellation with its exact original reason,
@@ -50,7 +55,9 @@ request identity.
 
 `resolve_short_pick` adjusts one line counted below ordered. Its count must be above zero
 and below the ordered quantity; anything else is refused with `bad_request`. To drop a line,
-use `adjust_order_lines`. A blank reason returns `invalid_input`. An order that is not
+use `adjust_order_lines`. Send the `qty_ordered` you counted against as `ordered`: if it has
+changed since, the command returns `409 conflict` and changes nothing. Without it, the count
+replaces whatever is ordered now. A blank reason returns `invalid_input`. An order that is not
 confirmed or picked is refused, and so is one whose staged beer still waits for put-back.
 The line, its allocation and its frozen order-deposit quantity shrink to the count, without
 changing the per-keg deposit price. The missing quantity is cancelled, not owed.
@@ -58,7 +65,10 @@ changing the per-keg deposit price. The missing quantity is cancelled, not owed.
 ### Credits and returns
 
 A credit memo reverses part of an invoice as negative lines at the original prices plus
-return-in movements. Invoices are never edited.
+return-in movements. Invoices are never edited, with one exception:
+[`correct_refused_delivery`](/docs/api/delivery#correct_refused_delivery) adds beer to
+an on-delivery invoice nobody has sent, paid or credited. It replaces every line of that
+invoice, so the line IDs change.
 
 `get_invoice` reports two quantities per line. `qty_creditable` is what remains creditable
 after earlier credits. `qty_returnable` is what an ordinary credit may take: one from
@@ -106,6 +116,7 @@ What to do after a failed or changed push:
 | State | Next step |
 | --- | --- |
 | Uncertain | Reuse the original request. MGR checks the saved document before sending it again. A pending attempt cannot be redirected to another company. |
+| `pushNeverSent: true` on `get_invoice`, or `qbo_push_never_sent: true` on `list_invoices` | MGR sent nothing for this push. This company got the document before, so MGR looks for that copy first. The flag does not say why the push still waits: QuickBooks may not have answered, or the copy may not match. Send the original request again first. If it returns `409 conflict`, fix or delete the copy in QuickBooks and send it again. Or an Admin closes the push with [start_over_invoice_push](#start_over_invoice_push), and `push_invoice_to_qbo` with `newAttemptReason: "corrected"` takes new choices. That push refuses a credit memo while its sale is written off, voided or deleted, or has a payment recorded in MGR. After another change of company or connection, both the original request and `start_over_invoice_push` return `409 conflict`. Any other pending push may be in QuickBooks, so `start_over_invoice_push` refuses it with `409 conflict`. |
 | `qbo_sync_status: "push_failed"` in the connected company | Fix the rejection and send `newAttemptReason: "corrected"` with a new request ID. |
 | Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. If the document was sent to this company before, MGR looks for that copy first. It links a matching copy, sends the document only if the copy was deleted, and otherwise returns `409 conflict` and leaves the push pending. |
 
@@ -196,19 +207,30 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    by that ID.
 3. **Submit.** `submit_order` (Admin or Sales) with `orderId`. The order is
    `submitted` and holds no stock yet.
-4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. It creates
-   the allocations and returns `{ order_id, warnings }`. A warning means a
+4. **Confirm.** `confirm_order` (Admin or Sales) with `orderId`. When a person
+   reviewed the lines, also send `expectedLines`, the map of line IDs to
+   `qty_ordered` they saw: a line changed since then returns `409 conflict`
+   and nothing is confirmed. It creates the allocations and returns
+   `{ order_id, warnings }`. A warning means a
    SKU on this order has negative available-to-promise stock. The order
    still confirms, so check the warnings before you pick.
 5. **Pick.** `record_pick` (Admin or Warehouse) with `orderId` and `picks` as
-   `{ lineId, qty }` objects. Send a count for every line. The order becomes
-   `picked` when every line has a count. A line ID that belongs to another
-   order, or to a deleted line, returns `409 conflict`, and no count is saved.
+   `{ lineId, qty, ordered }` objects. Send a count for every line, with the
+   line's `qty_ordered` from `get_order` as `ordered`. The order becomes
+   `picked` when every line has a count. A line whose ordered quantity has
+   changed since, or a line ID that belongs to another order or to a deleted
+   line, returns `409 conflict`, and no count is saved. Without `ordered`, a
+   changed quantity is not checked.
 6. **Choose stock.** Call `get_order_ship_sources` (Admin or Warehouse)
    with `orderId`. For each SKU, choose the bins and lots you used. Omitting
    `sources` draws only from untracked stock in the location's first bin.
 7. **Ship.** Call `ship_order` (Admin or Warehouse) with `orderId` and a
    `ship` array. Include every line exactly once, even if its `qty` is zero.
+   At least one line must ship: with every `qty` at zero the order is refused,
+   so cancel it instead.
+   Send each line's `qty_ordered` from `get_order` as `ordered`: a line
+   changed since then returns `409 conflict` and nothing ships. Without it, a
+   changed quantity is not checked.
    Each entry has `lineId`, `qty` and, for selected stock, `sources` as an
    array of `{ binId, lotId, qty }`. Use `lotId: null` for untracked stock.
    Distinct bin and lot quantities must sum to the line's shipped quantity.
@@ -216,13 +238,12 @@ throughout. Generate a UUID for each write's `requestId`. Retrying
    ordered, include `shortReason` on that line. Add `carrier` and `tracking` to the order request if known.
 
 By default, `invoiceTiming: "now"` invoices the shipped quantities in the
-same transaction. Pickups require this timing. An all-zero shipment creates
-no invoice.
+same transaction. Pickups require this timing.
 
 For a route delivery, choose `"on_delivery"` to receive `invoice_id: null`
 at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery)
 invoices only the quantities the customer accepts, at the order prices.
-With this timing, a fully refused delivery creates no invoice.
+With this timing, a fully refused delivery creates no invoice unless an Admin later corrects the refusal.
 
 To cancel before shipping, call `cancel_order` (Admin or Sales) with
 `orderId` and a `reason` containing non-whitespace text. It releases the
@@ -257,7 +278,8 @@ whatever the setting is.
 After fractions are turned off, a line that already holds a fraction keeps that
 exact quantity. Saving a draft, adjusting, or picking at that same quantity
 still passes. A new fraction is refused. `reorder_refused_delivery` keeps exactly
-the quantity that was refused, fraction included.
+what is still refused, fraction included: the refused quantity less any an Admin
+corrected to delivered.
 
 Errors for the setting: a caller without the Admin role gets
 `403 permission_denied`. An `enabled` value that is not a boolean gets
@@ -321,6 +343,7 @@ Confirm a submitted order; creates allocations and returns ATP soft warnings
 | Field | Type | Required |
 | --- | --- | --- |
 | `orderId` | uuid | yes |
+| `expectedLines` | record of number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -413,7 +436,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -789,6 +812,7 @@ Resolve one line counted below ordered after any pending put-back by adjusting t
 | `qtyPicked` | number | yes |
 | `reason` | string | yes |
 | `resolution` | adjust_down | yes |
+| `ordered` | number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
@@ -893,6 +917,23 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "ship_order", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000", "ship": [ { "lineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ] } }'
 ```
 
+## start_over_invoice_push [#start_over_invoice_push]
+
+`command` · admin
+
+Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Retry the push first; this is for a retry that reports a conflict. Refused for a push QuickBooks may have received
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `invoiceId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "start_over_invoice_push", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "invoiceId": "00000000-0000-0000-0000-000000000000" } }'
+```
+
 ## submit_order [#submit_order]
 
 `command` · admin, sales
@@ -925,6 +966,7 @@ Replace a draft order's header fields and lines
 | `poNumber` | string | no |
 | `note` | string | no |
 | `pickup` | boolean | no |
+| `expectedLines` | record of number | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
