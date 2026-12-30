@@ -439,7 +439,9 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {unavailable.length > 0 && E.info(`Pending request contains packages no longer in the catalog: ${unavailable.map(line => `${line.skuId} × ${line.qty}`).join(", ")}. Retry retains the original quantities.`, "alert")}
         {feedback}
       </>} />
-    <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
+    {/* Unmount Review when handing off to Delivery. A fast requote can otherwise reopen the
+        phone sheet during its exit animation, with the new backdrop above the old sheet. */}
+    {detailsFrom !== "review" && <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
       footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
         disabled={disabled || quantityEdit !== null} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
@@ -454,6 +456,6 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {E.fld("Before tax", splitTotals.beforeTax)}
         {splitTotals.estimated ? E.fld("Estimated total", splitTotals.estimated) : E.info("Tax is pending. Your invoices will show the final tax and total.")}
       </section> : null}
-    </CommandForm>
+    </CommandForm>}
   </>;
 }
