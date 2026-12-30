@@ -517,14 +517,14 @@ isOneToOne: false
                   ]
                 },"breweries": {
                   Row: {
-                    "agents_enabled": boolean,"books_opened_on": string | null,"closed_at": string | null,"created_at": string,"customer_phone": string | null,"days_to_package": number,"fermentation_reading_due_hours": number,"fractional_order_quantities": boolean,"gravity_unit": string,"id": string,"label_break_price_per_1000_cents": number | null,"label_break_qty": number | null,"label_price_per_1000_cents": number | null,"label_vendor_id": string | null,"name": string,"pallet_rules": NonNullable<Json>,"portal_fulfillment_location_id": string | null,"release_cap_lift_days": number,"release_digest_dow": number | null,"release_max_share_pct": number,"release_open_pct": number,"release_order_by_days": number,"release_share_window_days": number | null,"release_stock_multiplier": number,"settings": NonNullable<Json>,"suggestions_enabled": boolean,"timezone": string,"ttb_registry_no": string | null
+                    "agents_enabled": boolean,"books_opened_on": string | null,"closed_at": string | null,"created_at": string,"customer_phone": string | null,"days_to_package": number,"fermentation_reading_due_hours": number,"fractional_order_quantities": boolean,"gravity_unit": string,"id": string,"invoice_address": string | null,"label_break_price_per_1000_cents": number | null,"label_break_qty": number | null,"label_price_per_1000_cents": number | null,"label_vendor_id": string | null,"name": string,"pallet_rules": NonNullable<Json>,"portal_fulfillment_location_id": string | null,"release_cap_lift_days": number,"release_digest_dow": number | null,"release_max_share_pct": number,"release_open_pct": number,"release_order_by_days": number,"release_share_window_days": number | null,"release_stock_multiplier": number,"settings": NonNullable<Json>,"suggestions_enabled": boolean,"timezone": string,"ttb_registry_no": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"fractional_order_quantities"?: boolean,"gravity_unit"?: string,"id"?: string,"label_break_price_per_1000_cents"?: number | null,"label_break_qty"?: number | null,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name": string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
+                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"fractional_order_quantities"?: boolean,"gravity_unit"?: string,"id"?: string,"invoice_address"?: string | null,"label_break_price_per_1000_cents"?: number | null,"label_break_qty"?: number | null,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name": string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
                   }
                   Update: {
-                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"fractional_order_quantities"?: boolean,"gravity_unit"?: string,"id"?: string,"label_break_price_per_1000_cents"?: number | null,"label_break_qty"?: number | null,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name"?: string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
+                    "agents_enabled"?: boolean,"books_opened_on"?: string | null,"closed_at"?: string | null,"created_at"?: string,"customer_phone"?: string | null,"days_to_package"?: number,"fermentation_reading_due_hours"?: number,"fractional_order_quantities"?: boolean,"gravity_unit"?: string,"id"?: string,"invoice_address"?: string | null,"label_break_price_per_1000_cents"?: number | null,"label_break_qty"?: number | null,"label_price_per_1000_cents"?: number | null,"label_vendor_id"?: string | null,"name"?: string,"pallet_rules"?: NonNullable<Json>,"portal_fulfillment_location_id"?: string | null,"release_cap_lift_days"?: number,"release_digest_dow"?: number | null,"release_max_share_pct"?: number,"release_open_pct"?: number,"release_order_by_days"?: number,"release_share_window_days"?: number | null,"release_stock_multiplier"?: number,"settings"?: NonNullable<Json>,"suggestions_enabled"?: boolean,"timezone"?: string,"ttb_registry_no"?: string | null
                   }
                   Relationships: [
                     {
@@ -6390,7 +6390,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_components": Json,"p_format": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_batch":
-{ Args: { "p_batch": string,"p_brewery": string,"p_planned_on": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_batch": string,"p_brewery": string,"p_planned_bbl"?: number,"p_planned_on": string,"p_request_id": string }; Returns: Json
                            },
 "reschedule_packaging_run":
 { Args: { "p_brewery": string,"p_planned_on": string,"p_request_id": string,"p_run": string }; Returns: Json
@@ -6532,7 +6532,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_enabled": boolean,"p_quiet_end": string,"p_quiet_start": string,"p_quiet_tz": string,"p_reason": string,"p_request_id": string,"p_set_quiet": boolean }; Returns: Json
                            },
 "set_order_date_and_po":
-{ Args: { "p_clear_requested": boolean,"p_order": string,"p_po": string,"p_request_id": string,"p_requested": string,"p_ship_to"?: string }; Returns: Json
+{ Args: { "p_clear_requested": boolean,"p_note"?: string,"p_order": string,"p_po": string,"p_request_id": string,"p_requested": string,"p_ship_to"?: string }; Returns: Json
                            },
 "set_order_pickup":
 { Args: { "p_order": string,"p_pickup": boolean,"p_request_id": string }; Returns: Json
@@ -6713,7 +6713,7 @@ isOneToOne: false
 { Args: { "p_bin": string,"p_brewery": string,"p_name": string,"p_request_id": string }; Returns: Json
                            },
 "update_brewery":
-{ Args: { "p_brewery": string,"p_customer_phone": string,"p_name": string,"p_reading_due_hours": number,"p_request_id": string,"p_timezone": string,"p_ttb_registry_no": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_customer_phone": string,"p_invoice_address"?: string,"p_name": string,"p_reading_due_hours": number,"p_request_id": string,"p_timezone": string,"p_ttb_registry_no": string }; Returns: Json
                            },
 "update_draft_order":
 { Args: { "p_clear_requested"?: boolean,"p_expected_brewery"?: string,"p_expected_customer"?: string,"p_expected_lines"?: Json,"p_lines": Json,"p_note": string,"p_order": string,"p_pickup"?: boolean,"p_po": string,"p_request_id": string,"p_requested": string,"p_ship_to": string }; Returns: Json

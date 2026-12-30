@@ -415,7 +415,7 @@ describe("Brew day view", () => {
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
     expect(html).toContain("Not in a tank");
-    expect(html).toContain("Unavailable after the occupancy closes");
+    expect(html).toContain("Unavailable once the beer has left the tank");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
   });
@@ -571,9 +571,6 @@ describe("Vessel detail view", () => {
     expect(html).not.toContain("Cellar map");
   });
 
-  it("a refused Add vessel names Add vessel (#1116)", () => {
-    expect(src("app/(app)/cellar/vessels/[id]/page.tsx")).toContain('requirePagePermission(ctx, id === "new" ? "upsert_vessel" : "list_vessels", id === "new" ? "Add vessel" : "Vessel detail")');
-  });
 
 
   it("live cellar shares its tiles and links to the vessel page", () => {

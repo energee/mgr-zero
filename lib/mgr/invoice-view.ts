@@ -63,6 +63,8 @@ export type InvoicePaymentView = {
 export type InvoiceViewModel = {
   backHref?: string;
   title: string;
+  /** Printed at the top; the screen leaves it out. The address is null when Settings has none. */
+  letterhead: { name: string; address: string | null };
   customer: string;
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
@@ -110,6 +112,7 @@ export type InvoiceSnapshot = {
     /** Cash QuickBooks recorded against the invoice; credits and write-downs are not cash. */
     qbo_cash_collected_cents?: number;
     written_off_at?: string | null;
+    breweries: { name: string; invoice_address: string | null };
     customers: { name: string } | null;
     /** The shipment it bills and that shipment's order; null for a credit memo. */
     shipments?: { orders: { id: string; order_no: number | null } | null } | null;
@@ -303,6 +306,7 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
   return {
     backHref,
     title: invoiceTitle(invoice),
+    letterhead: { name: invoice.breweries.name, address: invoice.breweries.invoice_address },
     customer: invoice.customers?.name ?? "—",
     state: INVOICE_STATES[state],
     facts: [

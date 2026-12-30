@@ -66,11 +66,13 @@ export type PlanningReleaseView = { key: string; title: string; detail: string; 
  *  (`href` only on the live page). */
 type PlanningEmpty = EmptyState & { links: { title: string; detail: string; href?: string }[] };
 
-/** One shortage row. setVendorHref matters only on a row with no vendor: the
+/** One shortage row. orderHref is set on a row past its buy-by date that no
+ *  draft holds, for a role that can order: New PO with the vendor, material
+ *  and short quantity filled in (#2519). setVendorHref matters only on a row with no vendor: the
  *  Materials page searched to that material (live, a role that can open it),
  *  null (live, a role that cannot: no Set vendor), or undefined (the
  *  inventory: an inert tap). */
-export type PlanningRowView = { key: string; title: string; detail: string; quantity: string; warning: boolean; setVendorHref?: string | null };
+export type PlanningRowView = { key: string; title: string; detail: string; quantity: string; warning: boolean; orderHref?: string; setVendorHref?: string | null };
 
 /** The rows that resolve to one vendor (vendor null: no contract and no
  *  default vendor). draftIds are the materials its purchase order would
@@ -108,14 +110,19 @@ const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDi
 /** The gap, which the row exists for: a short that rounds to 0 at one decimal still reads as short. */
 const shortText = (short: number) => (fmt(short) === "0" ? "<0.1" : fmt(short));
 
+/** New PO filled in with a late row, which Create purchase order leaves out. A label is ordered from the packaging schedule. */
+const lateOrderHref = (row: MaterialRequirementSnapshot) =>
+  row.out_of_reach && canDraftMaterialRequirement({ ...row, out_of_reach: false })
+    ? `/purchase-orders/new?${new URLSearchParams({ vendor: row.vendor_id!, material: row.material_id, qty: String(row.purchase_units_short) })}`
+    : undefined;
+
 const leadText = (row: MaterialRequirementSnapshot) =>
   row.lead_time_days === null ? "no lead time set" : `${row.lead_time_days} business day lead${row.buy_by ? ` · buy by ${formatDate(row.buy_by)}` : ""}`;
 
 /** One link per draft order, naming how much of each of the group's materials it holds. */
-function draftOrders(rows: MaterialRequirementSnapshot[], roles: readonly StaffRole[] | undefined): PlanningGroupView["draftOrders"] {
+function draftOrders(rows: MaterialRequirementSnapshot[], canOpenOrders: boolean): PlanningGroupView["draftOrders"] {
   const held = rows.flatMap((row) => (row.drafts ?? []).map((draft) => ({ ...draft,
     text: [draft.qty.toLocaleString("en-US", { maximumFractionDigits: 4 }), row.purchase_uom, row.material_name ?? row.material_id].filter(Boolean).join(" ") })));
-  const canOpenOrders = roles !== undefined && canOpen(roles, "/purchase-orders");
   return [...Map.groupBy(held, (draft) => draft.poId)].map(([poId, drafts]) => ({
     key: poId,
     title: drafts[0].poNumber,
@@ -126,13 +133,15 @@ function draftOrders(rows: MaterialRequirementSnapshot[], roles: readonly StaffR
 
 export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewModel {
   const { roles } = snapshot;
+  // Whoever can open Purchase orders can also create one (Admin and Warehouse).
+  const canOpenOrders = roles !== undefined && canOpen(roles, "/purchase-orders");
   const shortages = (snapshot.requirements ?? []).filter((row) => row.short > 0);
   const byVendor = Map.groupBy(shortages, (row) => row.vendor_id);
   const groups = [...byVendor].map(([vendorId, rows]) => ({
     key: vendorId ?? "no-vendor",
     vendor: vendorId ? (rows[0].vendor_name ?? vendorId) : null,
     draftIds: rows.filter(canDraftMaterialRequirement).map((row) => row.material_id),
-    draftOrders: draftOrders(rows, roles),
+    draftOrders: draftOrders(rows, canOpenOrders),
     rows: rows.map((row): PlanningRowView => {
       const overdue = Boolean(snapshot.today && row.needed_by && row.needed_by < snapshot.today);
       const title = row.material_name ?? row.material_id;
@@ -143,17 +152,18 @@ export function toPlanningViewProps(snapshot: PlanningSnapshot): PlanningViewMod
         title,
         detail: [
           overdue ? "overdue" : undefined,
-          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
-          row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
-          row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
-          // The group heading names the vendor; a row keeps only its timing.
-          vendorId ? leadText(row) : undefined,
           row.out_of_reach ? "past the buy-by date" : undefined,
           row.out_of_reach && !row.drafts?.length ? "left off the purchase order" : undefined,
+          row.needed_by ? `needed by ${formatDate(row.needed_by)}` : undefined,
+          `need ${unit(fmt(row.required))} · on hand ${unit(fmt(row.on_hand))} · on order ${unit(fmt(row.on_order))} · short ${unit(shortText(row.short))}`,
+          row.projected > 0 ? `includes ${fmt(row.projected)} projected` : undefined,
+          // The group heading names the vendor; a row keeps only its timing.
+          vendorId ? leadText(row) : undefined,
           row.label ? "order from the packaging schedule" : undefined,
         ].filter(Boolean).join(" · "),
         quantity: `${fmt(row.purchase_units_short)} ${row.purchase_uom ?? ""}`.trim(),
         warning: !vendorId || row.out_of_reach || overdue,
+        orderHref: canOpenOrders ? lateOrderHref(row) : undefined,
         // A material's default vendor is set in its Edit sheet on Materials.
         setVendorHref: vendorId || !roles ? undefined : canOpen(roles, "/materials") ? `/materials?q=${encodeURIComponent(title)}` : null,
       };
