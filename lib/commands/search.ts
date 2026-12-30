@@ -184,7 +184,7 @@ defineQuery({
   name: "search_entities",
   description: "Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped",
   input: z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX_LENGTH), kinds: z.array(z.enum(SEARCH_KINDS)).max(SEARCH_KINDS.length).optional() }),
-  roles: ["admin", "sales", "warehouse", "brewer"],
+  roles: ["admin", "sales", "warehouse", "brewer", "pricing_manager"],
   handler: async (ctx, i): Promise<SearchHit[]> => {
     const kinds = openableKinds(ctx, [...new Set(i.kinds?.length ? i.kinds : SEARCH_KINDS)]);
     const hits = (await Promise.all(kinds.map((k) => byKind(ctx, k, i.q)))).flat();

@@ -12,7 +12,7 @@ import { LatePackagingForm } from "./late-packaging-form";
 
 type Props = {
   ctx: Ctx; batchId?: string;
-  brands?: ScheduleRunData["brands"] | null; skus?: ScheduleRunData["skus"];
+  brands?: ScheduleRunData["brands"] | null;
   locations?: { id: string; name: string }[]; bins?: { id: string; location_id: string; name: string }[];
 };
 
@@ -21,7 +21,7 @@ export async function LatePackaging({ ctx, batchId, ...available }: Props) {
   const sources = await runPageQuery("list_late_packaging_sources", { batchId }, ctx) as LatePackagingSource[];
   if (!sources.length) return null;
   const [brands, skus, locations, bins] = await Promise.all([
-    available.brands ?? runPageQuery("list_brands", {}, ctx), available.skus ?? runPageQuery("list_skus", {}, ctx),
+    available.brands ?? runPageQuery("list_brands", {}, ctx), runPageQuery("list_skus", {}, ctx),
     available.locations ?? runPageQuery("list_locations", {}, ctx), available.bins ?? runPageQuery("list_bins", {}, ctx),
   ]) as [ScheduleRunData["brands"], ScheduleRunData["skus"], { id: string; name: string }[], { id: string; location_id: string; name: string }[]];
   const awaitingCounts = sources.some(source => source.kind === "pending");
