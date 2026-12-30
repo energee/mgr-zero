@@ -1098,7 +1098,7 @@ Switching QuickBooks companies clears the previous balance and cash breakdown. I
 
 While QuickBooks is connected, **Invoices** shows the last successful sync and who ran it, by full name, or by email when no name is set. The latest attempt appears only when it did not finish or was superseded. The latest recorded failure stays visible, even after a successful retry.
 
-While QuickBooks is not connected, the sync is hidden and the QuickBooks row says **Not connected** or **Reconnect required**. Admin chooses **Connect** there to open the connection page; Sales sees **Admin must connect**. A brewery that was connected before is warned that payment status may be stale until QuickBooks is reconnected and synced. If QuickBooks is not turned on in MGR, **Invoices** hides **Connect**, **Accounting** disables **Connect QuickBooks**, and both say **QuickBooks isn’t turned on in MGR yet.**
+While QuickBooks is not connected, the sync is hidden and the QuickBooks row says **Not connected** or **Reconnect required**. Admin chooses **Connect** there to open the connection page; Sales sees **Admin must connect**. A brewery that was connected before is warned that payment status may be stale until QuickBooks is reconnected and synced. If QuickBooks is unavailable for your brewery, **Invoices** hides **Connect** and **Accounting** disables **Connect QuickBooks**. Ask MGR support to turn it on.
 
 A sync re-reads every open and part-paid invoice. It also re-reads an invoice for 90 days after a sync first sees it paid in full, voided, or deleted. After those 90 days, MGR stops reading that invoice, so a later QuickBooks edit, reversed payment, or reopening of it does not reach MGR. An invoice closed by credit alone (**Settled**) is re-read on every sync.
 
@@ -1118,7 +1118,7 @@ What a sync changes:
 
 After sync confirms an invoice was voided or deleted in its original QuickBooks company, Admin may mark it **Written off** with a reason, even while QuickBooks is disconnected. Admin can also write off an unpaid invoice QuickBooks never received; [Record a payment in MGR](#record-payment) covers that and what a write-off records. Credit memos never offer write-off.
 
-Accounting shows the connection, online-payment status, and **Bank transfer (ACH)** / **Card** switches. The QuickBooks status reads **Connected**, **Not connected**, or **Reconnect required**. While QuickBooks is connected, **Online payments** says customers pay through each invoice's QuickBooks payment link: the portal's Pay button opens it, and when QuickBooks has none the customer is asked to contact you. When both switches are off, **Online payments** reads **Off**. Customers can't open payment links through the portal, even for earlier invoices. This doesn't change the options already saved on those invoices in QuickBooks. While QuickBooks is not connected, it reads **Not available** and says it needs a QuickBooks connection. If QuickBooks is not turned on in MGR, **Connect QuickBooks** is unavailable and the page says so. The payment switches sit under **Push defaults**; before QuickBooks is connected they show as one locked row. While connected, a switch saves as soon as you tap it and MGR confirms **Push defaults saved**. If the save fails, the switch returns to its saved position and the error shows under it. Saved settings remain read-only during recovery. If a refresh credential has expired or QuickBooks rejects it as revoked, MGR shows **Reconnect required** and the authorization error. Admin can reconnect or disconnect. Rarely, if MGR is interrupted while renewing its QuickBooks access, the next QuickBooks action shows **Reconnect required**, and an Admin reconnects. A temporary provider failure leaves the connection state unchanged. **Customers missing a portal login email**, under its own **Portal logins** heading, says how many customers have no portal login email and offers **Review** only when some are missing or the count is unavailable. If none are missing, it says **All customers have a portal login email** without a Review action. **Connect QuickBooks** sits on Accounting itself while QuickBooks is not connected. **Disconnect** on the connection row opens the **Disconnect QuickBooks** dialog over Accounting, including while the status reads **Reconnect required**. Disconnecting deletes MGR's stored credential first, then asks QuickBooks to revoke it. The dialog then closes, and Accounting offers **Connect QuickBooks** again. If QuickBooks did not confirm, Accounting says MGR is disconnected but QuickBooks could not confirm it removed MGR's access. Remove that access in QuickBooks, or reconnect. Closing the dialog changes nothing.
+Accounting shows the connection, online-payment status, and **Bank transfer (ACH)** / **Card** switches. The QuickBooks status reads **Connected**, **Not connected**, or **Reconnect required**. While QuickBooks is connected, **Online payments** says customers pay through each invoice's QuickBooks payment link: the portal's Pay button opens it, and when QuickBooks has none the customer is asked to contact you. When both switches are off, **Online payments** reads **Off**. Customers can't open payment links through the portal, even for earlier invoices. This doesn't change the options already saved on those invoices in QuickBooks. While QuickBooks is not connected, it reads **Not available** and says it needs a QuickBooks connection. If **Connect QuickBooks** is unavailable for your brewery, ask MGR support to turn it on. The payment switches sit under **Push defaults**; before QuickBooks is connected they show as one locked row. While connected, a switch saves as soon as you tap it and MGR confirms **Push defaults saved**. If the save fails, the switch returns to its saved position and the error shows under it. Saved settings remain read-only during recovery. If a refresh credential has expired or QuickBooks rejects it as revoked, MGR shows **Reconnect required** and the authorization error. Admin can reconnect or disconnect. Rarely, if MGR is interrupted while renewing its QuickBooks access, the next QuickBooks action shows **Reconnect required**, and an Admin reconnects. A temporary provider failure leaves the connection state unchanged. **Customers missing a portal login email**, under its own **Portal logins** heading, says how many customers have no portal login email and offers **Review** only when some are missing or the count is unavailable. If none are missing, it says **All customers have a portal login email** without a Review action. **Connect QuickBooks** sits on Accounting itself while QuickBooks is not connected. **Disconnect** on the connection row opens the **Disconnect QuickBooks** dialog over Accounting, including while the status reads **Reconnect required**. Disconnecting deletes MGR's stored credential first, then asks QuickBooks to revoke it. The dialog then closes, and Accounting offers **Connect QuickBooks** again. If QuickBooks did not confirm, Accounting says MGR is disconnected but QuickBooks could not confirm it removed MGR's access. Remove that access in QuickBooks, or reconnect. Closing the dialog changes nothing.
 
 When QuickBooks is disconnected or needs authorization again, **Sync QuickBooks** in Accounting says *Connect or reconnect QuickBooks before syncing payments.* and the locked **Push defaults** switches say *Connect or reconnect QuickBooks before saving payment options.* A running action reads **Syncing…**, **Saving…**, or **Opening QuickBooks…**.
 
@@ -2458,6 +2458,8 @@ A draft that already holds one of the vendor's short materials is listed under i
 
 ## Team [#team]
 
+**Settings** counts only people who have joined. To invite someone, select **Invite staff** beside the **Team** heading. After sending, check the message under the heading. Invitations stay under **Pending invitations** until the person joins or you cancel.
+
 **Invite staff** chooses one **Role**, including Taproom, with one sentence under it on what that role can do. The **ⓘ** beside **Email** says how new and existing accounts join, as described below. Buyer invitations stay fixed to **Buyer**. **Team member** has a **Roles** chooser: select one or more roles, then **Save roles**. Saving is available only after the selection changes and at least one role is selected. An empty selection shows **Choose at least one role.** Both saving and removal lock the controls until that request finishes. Real roster rows use initials when no photo is supplied, never an explorer fixture photo.
 
 Admin opens **Team** from **Settings**; other staff who open its address get **No access**. Each member shows their saved name and account email, or the email alone when no name is saved, with their roles beneath in this order: Admin, Sales, Warehouse, Brewer, Taproom, Pricing manager. Your own row is marked **you**. Open another member's row to change their roles, or **Remove** them and confirm, which ends their membership at this brewery and leaves their sign-in account alone. MGR keeps at least one Admin: the last admin cannot be removed or lose the Admin role, even if they keep another role. Nobody can remove themselves.
@@ -2617,7 +2619,7 @@ The one-way keg fee is set per [sale channel](#channels). For connection setup, 
 *Admin only, including the Mappings page.* Open **Settings → Accounting**. Sales sees safe connection status on invoices and can fix a customer's mapping there through **Fix mapping**. Connecting does not push existing invoices, and MGR never shows credentials.
 
 **Connect QuickBooks**
-1. Select **Connect QuickBooks** (**Reconnect QuickBooks** if this brewery connected before). If it is disabled, QuickBooks isn't turned on for your MGR yet.
+1. Select **Connect QuickBooks** (**Reconnect QuickBooks** if this brewery connected before). If QuickBooks is unavailable for your brewery, ask MGR support to turn it on.
 2. Sign in to QuickBooks and pick the company.
 3. Back on Accounting, the top row shows the company name and its status, ending in **sandbox** or **production**, with **Company ID** below. If you cancelled or QuickBooks couldn't finish, a red note says the existing connection was not replaced. Try again.
 
@@ -2683,7 +2685,7 @@ MGR never stores or shows the link. If it is unavailable or cannot be verified, 
 
 *Admin only.* Open **Settings → Point of sale**. Warehouse can open a direct link to a single sale. Its back link returns to **Menu**, which doesn't list sales.
 
-1. Select **Connect Square** (or **Reconnect Square**). If it is disabled, the page says Square isn't turned on in MGR yet. If you cancel, a red note says the existing connection was not replaced.
+1. Select **Connect Square** (or **Reconnect Square**). If Square is unavailable for your brewery, ask MGR support to turn it on. If you cancel, a red note says the existing connection was not replaced.
 2. The top row shows **Square** and the seller with its state: **Not connected**, **Connected** or **Reconnect required**.
 3. Select **Sync Square**. It fetches your locations and catalog, then sales.
 4. Open **Square locations** and map each Square location to one unclaimed MGR location (see below).
@@ -2773,7 +2775,7 @@ Square requests stop waiting after 20 seconds. A timed-out send may still have s
 
 *Admin only. Anyone else who opens this address goes to their own notification preferences.* Open **Settings → Chat**. Personal reminders and linking are in [Link your Slack account](#slack).
 
-The **MGR channel bot** at the top of Chat settings is separate from Slack notifications. To connect it, change its channel, or disconnect it, see [MGR in a Slack channel](#mgr-in-a-slack-channel) and the [MGR Slack Assistant guide](/docs/slack-assistant).
+**Slack notifications** comes first. The separate **MGR channel bot** follows it, above **My notification preferences**. If the bot is unavailable, ask MGR support to turn it on. To connect it, change its channel, or disconnect it, see [MGR in a Slack channel](#mgr-in-a-slack-channel) and the [MGR Slack Assistant guide](/docs/slack-assistant).
 
 To set up Slack notifications:
 
@@ -2829,7 +2831,7 @@ If no Square location is mapped, **Menu** says why. Only an Admin sees the setup
 
 - **Square isn’t connected** or **No Square locations yet**: select **Set up Square**.
 - **No Square location mapped**: select **Map Square locations**.
-- **Square isn’t turned on in MGR yet.** There’s no setup button, even for an Admin.
+- **Square isn’t available for your brewery yet.** Ask MGR support to turn it on. Menu has no setup button and **Connect Square** is disabled on **Point of sale**.
 
 Once locations are mapped, **Menu** opens the first mapped location by default. An item link that names a removed or unmapped Square location shows **Not found**.
 
@@ -3077,7 +3079,9 @@ To connect one, add your MGR address followed by `/api/mcp` to the agent as an M
 
 **Deny** sends you back to the agent without connecting it. If none of your breweries allow agents, or you have only a customer login, the page says so and only **Deny** is offered. If your last eligible brewery turns off agents while the page is open, **Connect** returns you to this page without approving the request. If you wait too long, the page says the request has expired, so start again from your agent.
 
-To see your connected agents, open **Me → Agents**. **Remove** asks you to confirm, then stops the agent at once. To use it again, connect it again. With none connected, the page reads **No agents connected.** If a removal fails, the page says **That agent could not be removed. Try again.** and the agent stays listed.
+To see your connected agents, open **Me → Agents**. With none connected, the page shows the full connector address and **How to connect an agent** if your brewery allows agents. Otherwise it tells you where an Admin can turn them on.
+
+**Remove** asks you to confirm, then stops the agent at once. To use it again, connect it again. If a removal fails, the page says **That agent could not be removed. Try again.** and the agent stays listed.
 
 If agent access is turned off for your MGR, **Agents** and **Changes to approve** say so. You can still decide changes already waiting. Ask MGR support to turn it on.
 
