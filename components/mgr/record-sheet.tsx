@@ -18,14 +18,15 @@ export function RecordSheet({ title, onClose, children }: { title: string; onClo
           focusOnOpen: on a phone the record's first field (a brand's Name) is not focused on open.
           onCloseAutoFocus: a row's link opened the sheet, not a Radix trigger, so Radix would focus nothing. The sheet
           has no open state; being off the page is what says it closed (Strict Mode also runs this as it opens). */}
-      <SheetContent side="right" aria-describedby={undefined}
+      <SheetContent side="right" aria-describedby={undefined} data-record-sheet=""
         onOpenAutoFocus={(event) => { rememberOpener(opener); focusOnOpen(event); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); returnToOpener(opener, (event.target as HTMLElement).isConnected); }}
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
         {/* The record draws its own visible heading; the sheet's title names the surface for a screen reader. */}
         <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle></SheetHeader>
-        {/* pt-12 keeps the record's header actions clear of the sheet's Close button. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-6">{children}</div>
+        {/* pt-12 keeps the record's header actions clear of the sheet's Close button.
+            In print app/globals.css turns the sheet into a plain block, and this takes the page column's padding (app-shell.tsx). */}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-12 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6 md:pb-6 print:overflow-visible print:p-4 md:print:px-8 md:print:py-6">{children}</div>
       </SheetContent>
     </Sheet>
   );
