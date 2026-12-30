@@ -1,4 +1,4 @@
-// Says what became of a form's entries kept in the browser tab.
+// components/mgr/draft-notice.tsx — says what became of a form's entries kept in the browser tab.
 import type { ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";
