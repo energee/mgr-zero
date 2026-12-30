@@ -35,7 +35,7 @@ export function MasqueradeBanner({ email, scope, expiresAt }: {
   }, [expiresAt]);
 
   return (
-    <div className="shrink-0 p-2">
+    <div className="shrink-0 p-2 print:hidden">
       <Alert variant="destructive" className="border-2">
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
