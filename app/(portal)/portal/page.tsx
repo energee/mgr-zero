@@ -1,4 +1,4 @@
-import { reconcilePortalOrder, type PortalSavedOrder } from "@/lib/portal-cart";
+import { reconcilePortalOrder, reorderFrom, type PortalSavedOrder } from "@/lib/portal-cart";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { redirect } from "next/navigation";
 import { getPortalContext } from "@/lib/portal";
@@ -43,8 +43,10 @@ export default async function ShopPage({ searchParams, section }: { searchParams
   const sourceId = query.draft ?? query.reorder;
   const saved = sourceId ? await getSavedOrder(sourceId) : null;
   if (saved && query.draft && saved.order.status !== "draft") redirect(`/portal/orders/${saved.order.id}`);
-  const initial = saved ? reconcilePortalOrder(saved, items, shipToOptions, !query.draft) : undefined;
+  const initial = saved && query.draft ? reconcilePortalOrder(saved, items, shipToOptions) : undefined;
+  const reorder = saved && !query.draft ? reorderFrom(saved, items, shipToOptions) : undefined;
+  // A reorder has no key of its own: the cart keeps its state, and its message, when it leaves the ?reorder= address.
   return (
-    <Cart key={`${account.membership.userId}:${customer.customerId}:${customer.breweryId}:${sourceId ?? "new"}`} items={items} brands={brands} planned={planned} section={section} share={share} suggested={suggested} palletRules={account.palletRules} autoSuggest={section === "pre-order" && query.suggested === "1"} fulfillmentSource={account.fulfillmentSource} today={account.today} shipTos={shipToOptions} initial={initial} scope={{ actorId: account.membership.userId, customerId: customer.customerId, breweryId: customer.breweryId }} />
+    <Cart key={`${account.membership.userId}:${customer.customerId}:${customer.breweryId}:${query.draft ?? "new"}`} items={items} brands={brands} planned={planned} section={section} share={share} suggested={suggested} palletRules={account.palletRules} autoSuggest={section === "pre-order" && query.suggested === "1"} fulfillmentSource={account.fulfillmentSource} today={account.today} shipTos={shipToOptions} initial={initial} reorder={reorder} scope={{ actorId: account.membership.userId, customerId: customer.customerId, breweryId: customer.breweryId }} />
   );
 }

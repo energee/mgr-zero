@@ -67,7 +67,7 @@ function PackagedOfPlanned({ row }: { row: PackagingRunRowView }) {
 
 const swatch = (className: string) => <span className={`mr-1 inline-block size-2 rounded-sm ${className}`} />;
 
-/** Finished runs under a heading per planned day. The day order is the point, so the columns do not sort. */
+/** Finished runs under a heading per packaged day. The day order is the point, so the columns do not sort. */
 function RecentTable({ rows }: { rows: PackagingRunRowView[] }) {
   const packaged = rows.some(row => row.packaged !== undefined);
   return <>
