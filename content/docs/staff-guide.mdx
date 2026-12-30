@@ -1150,7 +1150,7 @@ Switching QuickBooks companies clears the previous balance and cash breakdown. I
 - **Buyer questions**, unanswered first.
 - **Return**, last, under **Correct a shipment**.
 
-**Print an invoice or credit memo.** Select **Print** beside the number to open your browser's print window. The paper shows the number, status, customer, dates, order number, price summary and line items, in dark text on white even when MGR is in dark mode. The price summary keeps paid and owed amounts. The paper leaves off the **Payments**, **QuickBooks and accounting**, **Buyer questions** and **Correct a shipment** sections, pop-up messages, saved requests, and every button. If accounting edited the invoice in QuickBooks, the paper shows the current total and says the original lines do not change, so the lines may not add up to it. It leaves off **Frozen MGR line subtotal**. MGR does not make a PDF file; most browsers offer **Save as PDF** in the print window.
+**Print an invoice or credit memo.** Select **Print** beside the number to open your browser's print window. The paper starts with the brewery's name and, under it, the **Invoice address** that Admin sets in [Brewery details](#brewery-details). With no address saved, only the name prints. Neither shows on screen. Then come the number, status, customer, dates, order number, price summary and line items, in dark text on white even when MGR is in dark mode. The price summary keeps paid and owed amounts. The paper leaves off the **Payments**, **QuickBooks and accounting**, **Buyer questions** and **Correct a shipment** sections, pop-up messages, saved requests, and every button. If accounting edited the invoice in QuickBooks, the paper shows the current total and says the original lines do not change, so the lines may not add up to it. It leaves off **Frozen MGR line subtotal**. MGR does not make a PDF file; most browsers offer **Save as PDF** in the print window.
 
 **Imported orders.** Orders picked up before the brewery's **Books opened on** date (see [Brewery details](#brewery-details)) can be brought over from another system. Each is recorded as picked up and paid on its pickup day, at the prices given when it was imported. Its invoice is never sent to QuickBooks. It reads **not in QuickBooks (before the books opened)**, with no push or retry. It carries no stock or keg deposit, so it changes no inventory or keg balance. A one-way keg line records its channel's one-way keg fee, but the invoice has no fee line and its total does not change. It never appears on a route or as overdue, and cannot be returned or credited.
 
@@ -2685,11 +2685,12 @@ Admin opens **Settings → Brewery details** to edit these in one form:
 - **Timezone**: search the browser's supported IANA zones by readable names such as Eastern Time (America/New_York). It is locked once a report is filed.
 - **TTB registry number**: free text. A blank one shows a warning, because COLA search and label retrieval need it, but does not block saving.
 - **Customer-facing phone**: what buyers see in the portal and in order confirmation emails. It takes 7 to 15 digits, optionally starting with +; spaces, dots, dashes and parentheses are fine. Leave it empty for none.
+- **Invoice address**: the address printed under the brewery name at the top of invoices and credit memos. It can have several lines, up to 300 characters in all. Leave it empty to print only the name. Buyers do not see it in the portal.
 - **Books opened on** (optional): the day compliance reports start counting. Records dated earlier, such as history brought over from another system, stay in batches, lots and inventory history but change no report figure. A period that starts before this date cannot be generated or filed. An empty value counts everything.
 
 Before the first filed snapshot, Admin can set, change, or clear **Books opened on**. After filing, it is locked. Use the separate **Correct reporting basis** section to record the old/new value, actor, time and reason and flag affected periods for external amendment; see [Compliance](#compliance).
 
-**Save brewery** stays disabled until a field has a valid change, and **Still needed** beside it says why: an unchanged form, a missing brewery name or timezone, or a **Customer-facing phone** that is not a phone number.
+**Save brewery** stays disabled until a field has a valid change, and **Still needed** beside it says why: an unchanged form, a missing brewery name or timezone, a **Customer-facing phone** that is not a phone number, or an **Invoice address** over 300 characters.
 
 The one-way keg fee is set per [sale channel](#channels). For connection setup, sync, recovery, customer payments and website publication, see [Accounting](#accounting), [Point of sale](#pos) and [Menu](#menu).
 
@@ -3218,7 +3219,7 @@ Each change shows what it does, which agent proposed it and when, its details by
 - A changed detail shows the old value struck through, an arrow, and the new value. A detail left as it is says **unchanged**.
 - Some edits clear a filled detail the agent left out, such as a brand's style or hops. A water profile edit clears any alkalinity, water pH or note left out. Check for the saved value struck through and **None** as the new value before you approve.
 - If MGR cannot read the saved water profile, a note says it could not compare the change. The card won’t list what the edit clears. Open the profile and check it before you approve.
-- A brewery details edit keeps the TTB registry number and customer phone if the agent leaves them out. A blank clears the corresponding field.
+- A brewery details edit keeps the TTB registry number, customer phone and invoice address if the agent leaves them out. A blank clears the corresponding field.
 - If MGR cannot read a detail's current value, a note above the details names it. Check that detail before you approve.
 
 Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for these changes:
