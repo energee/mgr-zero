@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type * as ReactModule from "react";
 import type { ReactElement } from "react";
 
-const seen = vi.hoisted(() => ({ cells: [] as unknown[], at: 0, toast: vi.fn(), ran: [] as string[], input: undefined as unknown, row: {} }));
+const seen = vi.hoisted(() => ({ cells: [] as unknown[], at: 0, toast: vi.fn(), ran: [] as string[], input: undefined as unknown, row: {}, refused: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   // State kept between draws of one form.
@@ -21,8 +21,8 @@ vi.mock("@/components/mgr/similar-names", () => ({ useSimilarNames: () => ({ che
 vi.mock("@/components/mgr/views/customer", () => ({ CustomerView: () => null }));
 vi.mock("@/app/(app)/customers/customer-form", () => ({ upsertCustomerInput: (values: unknown) => values }));
 vi.mock("@/lib/commands/use-command-form", () => ({
-  // A successful run: the command's own success callback fires.
-  useCommandAction: () => ({ busy: false, error: null, run: (name: string, input: unknown, onSuccess?: (data: unknown) => void) => { seen.ran.push(name); seen.input = input; onSuccess?.(seen.row); return Promise.resolve(true); } }),
+  // A successful run fires the command's own success callback; a refused one only answers false.
+  useCommandAction: () => ({ busy: false, error: null, run: (name: string, input: unknown, onSuccess?: (data: unknown) => void) => { seen.ran.push(name); seen.input = input; if (!seen.refused) onSuccess?.(seen.row); return Promise.resolve(!seen.refused); } }),
 }));
 import { CustomerDetailForm } from "@/app/(app)/customers/customer-detail-form";
 
@@ -30,10 +30,10 @@ const opened = { name: "Ridgeline", alias: null, type: "retailer", country: "US"
 /** Draws the form with the values the page last read. */
 function draw(expected = opened) {
   seen.at = 0;
-  return CustomerDetailForm({ customerId: "c1", model: { name: "Ridgeline" }, expected } as never) as ReactElement<{ onSave: (values: object) => void; onSaveSaleChannel: (saleChannelId: string) => void }>;
+  return CustomerDetailForm({ customerId: "c1", model: { name: "Ridgeline" }, expected } as never) as ReactElement<{ onSave: (values: object) => Promise<boolean>; onSaveSaleChannel: (saleChannelId: string) => Promise<boolean> }>;
 }
 const save = (values: object, expected = opened) => draw(expected).props.onSave(values);
-beforeEach(() => { seen.cells = []; seen.ran = []; seen.row = {}; seen.toast.mockReset(); });
+beforeEach(() => { seen.cells = []; seen.ran = []; seen.row = {}; seen.refused = false; seen.toast.mockReset(); });
 
 it("toasts Customer saved once upsert_customer succeeds", () => {
   expect(seen.toast).not.toHaveBeenCalled();
@@ -65,4 +65,14 @@ it("saves a Pricing Manager channel change with no account fields, and moves onl
   // The answer is the whole row, with whatever someone else changed since; that is not on this form yet.
   save({ name: "Ridgeline" });
   expect(seen.input).toMatchObject({ expected: { ...opened, sale_channel_id: "channel-2" } });
+});
+
+it("tells the form whether each save was made, so a refused one still counts as unsaved (#2530)", async () => {
+  expect(await save({ name: "Ridgeline" })).toBe(true);
+  expect(await draw().props.onSaveSaleChannel("channel-2")).toBe(true);
+  seen.refused = true;
+  seen.toast.mockReset();
+  expect(await save({ name: "Ridgeline" })).toBe(false);
+  expect(await draw().props.onSaveSaleChannel("channel-2")).toBe(false);
+  expect(seen.toast).not.toHaveBeenCalled();
 });

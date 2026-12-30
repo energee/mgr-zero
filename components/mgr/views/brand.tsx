@@ -4,11 +4,12 @@
 // the right is what saves on its own (Sells as, compliance sheets and saved
 // COLA labels, each a thumbnail that opens). Save brand is pinned under both
 // columns so it stays in view. Sells as is one switch per packaged format (on means the
-// brand sells it: an active SKU), then the packages inside the switched-on
+// brand sells it: an active SKU) and says whether portal buyers see it, then the packages inside the switched-on
 // ones and the price group's pours, each with its prices; pours and prices
 // are edited on the price group, which the section links to. The header
-// badges carry the state a reader scrolls for: no COLA on file (a jump link to Compliance), price group or Unpriced, category, SKU
-// count. Until its first save, a new brand's right column is one note.
+// badges show COLA, price group, category, SKU count and missing package prices.
+// Missing COLA jumps to Compliance; missing prices jump to Sells as.
+// Until its first save, a new brand's right column is one note.
 // A switched-on SKU also offers Release (portal releases), and each of its
 // open releases is a row under it with Edit and Withdraw. Under Sells as, a
 // Labels row gives the beer's label stock and opens it on Materials, or says
@@ -126,7 +127,9 @@ export function BrandView({
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-2">
-        {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
+        <div className="print:[&_:is(a,button)]:hidden">
+          {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
+        </div>
         {model.badges.length ? (
           <div className="flex flex-wrap gap-1.5">
             {model.badges.map((badge) => <Fragment key={badge.key}>{E.status(badge.label, badge.tone, badge.href)}</Fragment>)}
@@ -174,22 +177,24 @@ export function BrandView({
           {model.isNew ? E.polite("Save the brand to add SKUs and compliance.") : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU.", "About Sells as"))}
+                {E.ttl("Sells as", "sells-as", E.help("Switching on a packaged format creates this brand’s SKU for it. A format alone is not a SKU. On the portal means buyers on a sale channel with a price see it there, even with none in stock. To take it off, switch off Orderable from stock in Edit SKU and withdraw any open release.", "About Sells as"))}
                 {formatAction !== undefined ? formatAction : E.btn("Manage formats", "g")}
               </div>
               {!model.sells.packages.length && E.polite("No packaged formats yet. Add one in Catalog, then switch it on here.")}
-              {model.sells.packages.map((row) => (
-                <div key={row.formatId}>{E.row(nameAndFacts(row.name, [row.prices, row.on && row.warning].filter(Boolean).join(" · ")), "", (
+              {model.sells.packages.map((row) => {
+                const missing = row.on && row.prices === "Unpriced";
+                const price = missing && linkRows ? E.link(row.prices, pricingHref) : row.prices;
+                return <div key={row.formatId}>{E.row(nameAndFacts(row.name, <>{price}{row.on && ` · ${row.portal}`}{row.on && row.warning && ` · ${row.warning}`}</>), "", (
                   <span className="flex items-center gap-2">
                     {sellsDetail(row, sellsDetails)}
                     {E.sw(row.on, `Sells as ${row.name}`, onSellsAs && ((on) => onSellsAs(row, on)), sellsDisabled)}
                   </span>
-                ), row.on && row.warning ? "w" : "")}
+                ), missing || (row.on && row.warning) ? "w" : "")}
                 {/* A release's detail ends with its order-by date, so the row's two-line clamp is lifted. */}
                 {row.releases.map((release) => <div key={release.key} className="[&_[data-slot=item-description]]:line-clamp-none">{E.row(release.title, release.detail,
                   releaseActions ? releaseActions(release.key) : <>{E.act("Edit")}{E.act("Withdraw")}</>)}</div>)}
-                </div>
-              ))}
+                </div>;
+              })}
               {sellsMessages}
               {model.sells.contents.map((line) => <div key={line.key}>{E.row(nameAndFacts(line.label, line.prices))}</div>)}
               {/* Pours are the group's servings, not SKUs: listed with what the beer sells as, tagged instead of switched. */}
@@ -226,7 +231,7 @@ export function BrandView({
           --bar is the surface the view sits on (the page, or a sheet's
           popover); the shadow paints it over the host's bottom padding, so
           no row shows under the bar. */}
-      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)]">
+      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)] print:static">
         {messages}
         {footer !== undefined ? footer : E.submit("Save brand", { submitting: busy, reason: brandAbvError(model.abv) ?? submitReason(model.name.trim() ? [] : ["a brand name"]), className: "w-full md:w-fit" })}
       </footer>

@@ -190,7 +190,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom
+Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom
 
 Takes no input.
 
@@ -419,7 +419,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, pricing_manager
 
-Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
+Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, prefix matches next, then word-start matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
 
 | Field | Type | Required |
 | --- | --- | --- |

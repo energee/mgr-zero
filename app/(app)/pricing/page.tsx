@@ -1,5 +1,5 @@
 // app/(app)/pricing/page.tsx — Price groups (screen record): the price grid,
-// one sale channel at a time (?channel=<id>, the first by default), price
+// one sale channel at a time (?channel=<id>, Wholesale when available), price
 // groups down and formats across. Reads list_sale_channels, list_price_groups,
 // list_formats, list_channel_prices (the whole grid in one read) and
 // list_price_group_barcodes; Catalog's and Brand's pricing links check the same reads
@@ -9,7 +9,7 @@
 // a pour column on a group without that pour opens PourForm
 // with the name filled in, and each group name opens GroupForm, which also
 // creates. ?from=catalog sends the back link to Catalog (pricingBack), and the
-// channel tabs keep it.
+// channel tabs keep it. ?group=<id> opens that group's editor for Edit pours.
 import { PriceGroupsView, addPourTrigger } from "@/components/mgr/views/price-groups";
 import { pricingBack, toPriceGroupsViewProps } from "@/lib/mgr/price-groups-view";
 import { toPriceGroupViewProps } from "@/lib/mgr/price-group-view";
@@ -27,8 +27,8 @@ import { BrandPriceGroupAssignment } from "@/app/(app)/catalog/brand-price-group
 
 export const metadata = { title: navTitle("/pricing") };
 
-export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string; from?: string }> } = {}) {
-  const { channel: channelId, from } = (await searchParams) ?? {};
+export default async function PricingPage({ searchParams }: { searchParams?: Promise<{ channel?: string; from?: string; group?: string }> } = {}) {
+  const { channel: channelId, from, group } = (await searchParams) ?? {};
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
   const canManagePrices = canRun(ctx, "upsert_price_group");
@@ -50,7 +50,7 @@ export default async function PricingPage({ searchParams }: { searchParams?: Pro
         <BrandPriceGroupAssignment brands={brands} groups={groups} />
         <GroupForm model={toPriceGroupViewProps(snapshot)} canManagePours={canManagePours} />
       </div> : null}
-      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} readOnly={!canManagePrices} canManagePours={canManagePours} />}
+      renderGroup={(row) => <GroupForm groupId={row.id} model={groupModel.get(row.id)!} defaultOpen={row.id === group} readOnly={!canManagePrices} canManagePours={canManagePours} />}
       // PriceGroupsView asks for a cell only where the row has a format.
       renderCell={(channel, row, col, value) => canManagePrices
         ? <PriceCellForm key={`${channel.id}:${row.id}:${row.formatIds[col]}`} saleChannelId={channel.id} priceGroupId={row.id} formatId={row.formatIds[col]!} value={value} groupName={row.name} formatName={model.formats[col]!} channelName={channel.name} />

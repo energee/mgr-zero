@@ -238,7 +238,6 @@
     "tests/portal-account-view.test.ts": 1499,
     "tests/portal-adjust-deadlock.test.ts": 1687,
     "tests/portal-brand-alias.test.ts": 1563,
-    "tests/portal-cart-retry.test.ts": 2883,
     "tests/portal-cart.test.ts": 2129,
     "tests/portal-cola-labels.test.ts": 2197,
     "tests/portal-continuity.test.ts": 206,
