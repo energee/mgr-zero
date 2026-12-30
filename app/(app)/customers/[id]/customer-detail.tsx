@@ -12,6 +12,7 @@ import { InviteForm } from "../../settings/team/invite-form";
 import { InvitationActions, InvitedBuyerActions } from "../../settings/team/invitation-actions";
 import type { TaxTreatment } from "../customer-form";
 import type { CustomerType } from "@/lib/mgr/enums";
+import { CUSTOMER_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import { ShipToForm, type ShipToEditData } from "../ship-to-form";
 import { DeleteCommandButton } from "../../delete-command-button";
 import { DeleteCustomerControl } from "@/components/mgr/views/delete-customer";
@@ -22,7 +23,7 @@ import { shipToAddress } from "@/lib/mgr/ship-to-view";
 import { invoicesHref } from "@/lib/mgr/invoices-view";
 import { unpaidInvoices } from "../../invoices/invoice-data";
 
-type Customer = { id: string; name: string; alias: string | null; type: CustomerType; country: string; state: string | null; sale_channel_id: string; license_no: string | null; payment_terms: string; tax_treatment: TaxTreatment | null; sale_channels: { name: string } };
+type Customer = { id: string; name: string; alias: string | null; type: CustomerType; country: string; state: string | null; sale_channel_id: string; license_no: string | null; payment_terms: string; tax_treatment: TaxTreatment | null; release_delay_days: number; release_share_pct: number | null; sale_channels: { name: string } };
 type ShipTo = ShipToEditData;
 type SaleChannel = { id: string; name: string };
 
@@ -39,7 +40,7 @@ export async function CustomerDetail({ id }: { id: string }) {
     canWrite ? runCommand("list_customer_invitations", { customerId: id }, ctx) : [],
     canWrite ? unpaidInvoices(ctx, id, "unpaid") : undefined,
   ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], Awaited<ReturnType<typeof unpaidInvoices>> | undefined];
-  return <CustomerDetailForm key={JSON.stringify(customer)} customerId={customer.id} canWrite={canWrite} canPrice={canPrice}
+  return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite} canPrice={canPrice}
     model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
     deleteAction={isAdmin && inUse === false ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}

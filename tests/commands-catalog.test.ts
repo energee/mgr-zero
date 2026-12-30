@@ -79,7 +79,7 @@ describe("catalog commands", () => {
     await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, foreign)).rejects.toBeTruthy();
   });
 
-  it("requires pricing authority for pour assignments but preserves Sales nonpricing edits and additive roles", async () => {
+  it("requires Sales and pricing authority for every pour edit and preserves additive roles", async () => {
     const groupId = await seedPriceGroup(adminCtx.breweryId, `Pour assignment ${crypto.randomUUID()}`, 3);
     const input = { name: "Assignment pint", basis: "poured", priceGroupId: groupId, ounces: 16 };
     await expect(runCommand("upsert_format", input, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
@@ -92,7 +92,8 @@ describe("catalog commands", () => {
     await expect(runCommand("upsert_format", input, manager)).rejects.toMatchObject({ code: "permission_denied" });
     const combined = await makeStaffCtx(adminCtx.breweryId, ["sales", "pricing_manager"]);
     const pour = await runCommand("upsert_format", input, combined) as { id: string };
-    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, combined)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
     await expect(runCommand("upsert_format", { id: pour.id, name: "Clear pour group", basis: "packaged" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("delete_format", { formatId: pour.id }, manager)).rejects.toMatchObject({ code: "permission_denied" });
   });
@@ -108,6 +109,30 @@ describe("catalog commands", () => {
       p_request_id: crypto.randomUUID(),
     });
     expect(raw.error).not.toBeNull();
+  });
+});
+
+// #2733: a save sends every field, so one from an older page put back what someone else had changed.
+describe("upsert_brand expected", () => {
+  type Brand = { id: string; name: string; alias: string | null; style_id: string | null; abv: number | null; description: string | null; category: string | null; price_group_id: string | null; hops: string | null };
+  const read = async (id: string) => (await runCommand("list_brands", {}, salesCtx) as Brand[]).find(b => b.id === id)!;
+  const saved = ({ name, alias, style_id, abv, description, category, price_group_id, hops }: Brand) => ({ name, alias, style_id, abv, description, category, price_group_id, hops });
+
+  it("refuses a save from an older copy and keeps the new price group", async () => {
+    const [core, seasonal] = [await seedPriceGroup(salesCtx.breweryId, "Outdated core", 21), await seedPriceGroup(salesCtx.breweryId, "Outdated seasonal", 22)];
+    const { id } = await runCommand("upsert_brand", { name: "Outdated Pils", priceGroupId: core }, adminCtx) as Brand;
+    const opened = await read(id);
+    await runCommand("upsert_brand", { id, name: "Outdated Pils", priceGroupId: seasonal, abv: 6.2, style: "Pils", category: "Core", expected: saved(opened) }, adminCtx);
+    const stale = { id, name: "Outdated Pils", priceGroupId: core, description: "Crisp" };
+    await expect(runCommand("upsert_brand", { ...stale, expected: saved(opened) }, adminCtx))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This brand was changed after you opened it. Reload the page, then make your change again." });
+    const kept = await read(id);
+    expect(kept).toMatchObject({ price_group_id: seasonal, abv: 6.2, description: null });
+    // The same save goes through once it starts from what is saved, and without expected as before.
+    await expect(runCommand("upsert_brand", { ...stale, expected: saved(kept) }, adminCtx)).resolves.toMatchObject({ description: "Crisp" });
+    await expect(runCommand("upsert_brand", { id, name: "Unchecked Pils" }, adminCtx)).resolves.toMatchObject({ name: "Unchecked Pils", description: null });
+    // Only the saved columns can be compared.
+    await expect(runCommand("upsert_brand", { id, name: "Unchecked Pils", expected: { brewery_id: null } }, adminCtx)).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
 

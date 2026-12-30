@@ -693,6 +693,43 @@ describe("closing the run", () => {
     expect(after.planned).not.toContainEqual({ occupancy_id: day.occupancy.id });
   });
 
+  it("keeps a tank ready to package while beer is left in it, and drops it once a run empties it", async () => {
+    const catalog = await seedCatalog(b.id, { product: "Emptied", sku: "Emptied case", format: "Emptied case", bblPerUnit: 0.1 });
+    const brite = await runCommand("upsert_vessel", { name: "BT-EMPTIED", kind: "brite", capacityBbl: 60 }, owner) as { id: string };
+    const batch = await runCommand("schedule_batch", { plannedOn: "2026-11-10", plannedBbl: 8, intendedBrandId: catalog.brandId }, ctx) as { id: string };
+    const { occupancy } = await runCommand("record_brew_day", { actuals: [], confirmEmpty: true, batchId: batch.id, vesselId: brite.id, initialBbl: 8, brewedOn: "2026-11-10" }, ctx) as { occupancy: { id: string } };
+    const packageBbl = async (bbl: number) => {
+      const run = await runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn: fixtureDate, occupancyId: occupancy.id, outputs: [{ skuId: catalog.skuId, qtyPlanned: bbl * 10 }] }, ctx) as { id: string };
+      await runCommand("update_packaging_run", { runId: run.id, startedAt: `${fixtureDate}T14:00:00Z` }, ctx);
+      await closeWithConfirmedMaterials({ runId: run.id, bblDrawn: bbl, outputs: [{ skuId: catalog.skuId, qtyActual: bbl * 10 }], lotCode: `EMPTIED-${bbl}`, packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId }, ctx);
+    };
+    type Tank = { occupancy_id: string; bbl: number };
+    const listed = async () => {
+      const tanks = await runCommand("get_packaging_tanks", {}, ctx) as { occupancies: Tank[]; ready: Tank[] };
+      const bblIn = (rows: Tank[]) => rows.find(tank => tank.occupancy_id === occupancy.id)?.bbl;
+      return { ready: bblIn(tanks.ready), occupied: bblIn(tanks.occupancies) };
+    };
+    await packageBbl(7);
+    expect(await listed()).toEqual({ ready: 1, occupied: 1 });
+    // The empty tank stays in the full list, where the closed run finds it to offer Complete batch.
+    await packageBbl(1);
+    expect(await listed()).toEqual({ ready: undefined, occupied: 0 });
+  });
+
+  it("gives a closed run in history the day it was packaged, not the day it was planned", async () => {
+    const catalog = await seedCatalog(b.id, { product: "Late close", sku: "Late close case", format: "Late close case", bblPerUnit: 0.1 });
+    const plannedOn = shiftDays(fixtureDate, -3);
+    const { occupancyId } = await brewInto("FV-LATE-CLOSE", catalog.brandId, 8, plannedOn);
+    const plan = () => runCommand("schedule_packaging_run", { brandId: catalog.brandId, plannedOn, occupancyId, outputs: [{ skuId: catalog.skuId, qtyPlanned: 10 }] }, ctx) as Promise<{ id: string }>;
+    const [closed, cancelled] = [await plan(), await plan()];
+    await runCommand("cancel_packaging_run", { runId: cancelled.id }, ctx);
+    await runCommand("update_packaging_run", { runId: closed.id, startedAt: `${plannedOn}T14:00:00Z` }, ctx);
+    await closeWithConfirmedMaterials({ runId: closed.id, bblDrawn: 1, outputs: [{ skuId: catalog.skuId, qtyActual: 10 }], lotCode: "LATE-CLOSE", packagedOn: fixtureDate, locationId: wh.id, binId: wh.binId }, ctx);
+    const { rows } = await runCommand("list_packaging_history", {}, ctx) as { rows: { id: string }[] };
+    expect(rows.find(run => run.id === closed.id)).toMatchObject({ planned_on: plannedOn, packaged_on: fixtureDate });
+    expect(rows.find(run => run.id === cancelled.id)).toMatchObject({ planned_on: plannedOn, packaged_on: null });
+  });
+
   it("keeps closed yield and consumed materials frozen after a format correction", async () => {
     const catalog = await seedCatalog(b.id, { product: "Correction", sku: "Correction case", bblPerUnit: 0.1 });
     const editor = await makeStaffCtx(b.id, "admin");
@@ -1506,5 +1543,28 @@ describe("list_packaging_runs shortages and labels", () => {
       const runs = await runCommand("list_packaging_runs", {}, reader) as { id: string; shortages: { name: string; short: number; unit: string }[] }[];
       expect(runs.find(run => run.id === labelled.run.id)?.shortages).toEqual([{ name: "Lantern lid", short: 10, unit: "each" }]);
     }
+  });
+
+  it("gives each run what earlier runs leave, so two runs never count the same lids", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id, "admin");
+    const beer = await seedCatalog(brewery.id, { product: "Shared lids", sku: "Shared lids case" });
+    const shelf = await seedLocation(brewery.id);
+    const lids = await seedMaterial(brewery.id, { name: "Shared lid", category: "packaging", uom: "each" });
+    await runCommand("replace_format_bom", { formatId: beer.formatId, lines: [{ materialId: lids, qtyPerUnit: 1 }] }, staff);
+    const plan = async (plannedOn: string) => (await runCommand("schedule_packaging_run",
+      { brandId: beer.brandId, plannedOn, outputs: [{ skuId: beer.skuId, qtyPlanned: 8 }] }, staff) as { id: string }).id;
+    const [first, second] = [await plan("2027-01-04"), await plan("2027-01-05")];
+    const short = async () => {
+      const runs = await runCommand("list_packaging_runs", {}, staff) as { id: string; shortages: { short: number }[] }[];
+      return Object.fromEntries(runs.map(run => [run.id, run.shortages.map(material => material.short)]));
+    };
+    expect(await short()).toEqual({ [first]: [8], [second]: [8] });
+    await seedMovement(brewery.id, { materialId: lids, locationId: shelf.id, binId: shelf.binId, qty: 10, createdBy: staff.userId });
+    expect(await short()).toEqual({ [first]: [], [second]: [6] });
+    await runCommand("reschedule_packaging_run", { runId: second, plannedOn: "2027-01-03" }, staff);
+    expect(await short()).toEqual({ [first]: [6], [second]: [] });
+    await runCommand("cancel_packaging_run", { runId: second }, staff);
+    expect(await short()).toEqual({ [first]: [] });
   });
 });
