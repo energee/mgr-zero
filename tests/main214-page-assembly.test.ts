@@ -59,7 +59,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
     case "get_bin_on_hand": return [{ location_id: "location", bin_id: "bin", qty: 4 }];
-    case "list_vendors": case "get_material_on_hand": case "get_atp": return [];
+    case "list_vendors": case "get_material_on_hand": case "list_material_lots": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
@@ -85,6 +85,7 @@ import InventoryPage from "@/app/(app)/inventory/page";
 import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
+import NewRoutePage from "@/app/(app)/routes/new/page";
 import RecipesPage from "@/app/(app)/recipes/page";
 import VendorsPage from "@/app/(app)/vendors/page";
 import MaterialsPage from "@/app/(app)/materials/page";
@@ -159,8 +160,8 @@ it.each([
   expect(html.includes(">Price group<")).toBe(canPrice);
   for (const href of linked) expect(html).toContain(`href="${href}"`);
   for (const href of inert) expect(html).not.toContain(`href="${href}`);
-  // The rows still draw for every role; one without its link is plain, not a dead tap.
-  for (const text of [">Hazy<", "Price groups", "Water profiles"]) expect(html).toContain(text);
+  for (const text of [">Hazy<", "Price groups"]) expect(html).toContain(text);
+  expect(html.includes("Water profiles")).toBe(role === "admin");
   if (role === "warehouse") expect(html).not.toMatch(/\sdata-tap[\s>=]/);
   // Every role that reaches Catalog may open a format.
   expect(html).toContain('href="/catalog/formats/keg"');
@@ -511,6 +512,15 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · sam@example.test");
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
+});
+it("offers only planned routes for an order still waiting for assignment", async () => {
+  const open = (add: string) => NewRoutePage({ searchParams: Promise.resolve({ add }) });
+  const html = render(await open("deferred"));
+  expect(html).toContain('href="/routes/planned?add=deferred"');
+  expect(html).toContain("North loop · Sep 11, 2026");
+  expect(html).toContain("sam@example.test");
+  expect(html).not.toMatch(/href="\/routes\/(gone|done)\?/);
+  expect(render(await open("already-routed"))).not.toContain("North loop");
 });
 it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
   const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");

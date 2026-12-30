@@ -182,6 +182,14 @@ describe("Order view loop", () => {
     expect(renderToStaticMarkup(createElement(OrderView, { model }))).not.toMatch(/Add line|aria-label="Remove /);
   });
 
+  it("shows an added line's price, stock and amount in the table and the phone list (#2875)", () => {
+    const line = { key: "n1", skuId: "new-sku", detail: "$48.00 each · 4 available across all locations", amount: "$96.00" };
+    const html = renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps(orderConfirmedWholesale), quantities: { n1: "2" }, onQuantity: () => {},
+      lineEdit: { skus: [{ id: "new-sku", label: "Pils · case" }], added: [line] } }));
+    expect(html.split(line.detail)).toHaveLength(3);
+    expect(html.split(">$96.00<")).toHaveLength(3);
+  });
+
   it("draws lineActions without a Reason, for the saved-lines ATP warnings (#1503)", () => {
     const html = renderToStaticMarkup(createElement(OrderView, { model: toOrderViewProps(orderConfirmedWholesale), lineActions: "LINES SAVED" }));
     expect(html).toContain("LINES SAVED");

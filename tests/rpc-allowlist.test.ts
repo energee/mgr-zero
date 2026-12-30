@@ -286,7 +286,7 @@ const AUTHENTICATED_RPCS = [
   "set_release_defaults(uuid,integer,integer,integer,integer,numeric,integer,integer,uuid)",
   "withdraw_release(uuid,uuid,uuid)",
   "release_rows(uuid,uuid[],uuid[],uuid[],boolean)",
-  "update_brewery(uuid,text,text,text,text,integer,uuid)",
+  "update_brewery(uuid,text,text,text,text,integer,uuid,text)",
   "list_team_members(uuid)",
   "update_staff_role(uuid,uuid,staff_role[],uuid)",
   "revoke_staff(uuid,uuid,uuid)",

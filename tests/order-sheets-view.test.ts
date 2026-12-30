@@ -219,7 +219,7 @@ describe("Pick view", () => {
 
   it("shows the order's note, and says a pickup is a pickup", () => {
     const model = toPickViewProps({ ...orderPick, order: { ...orderPick.order, pickup: true, note: " Leave by the side door " } });
-    expect(model.subtitle).toBe("Ridgeline Tap Room · ships Sep 10, 2026 · pickup");
+    expect(model.subtitle).toBe("Ridgeline Tap Room · pickup · ships Sep 10, 2026");
     expect(html(createElement(PickView, { model }))).toContain("Leave by the side door");
     // A pasted link has no spaces, so it must be allowed to break on a phone.
     expect(html(createElement(PickView, { model }))).toContain('<span class="wrap-anywhere">Leave by the side door</span>');
@@ -308,7 +308,8 @@ describe("Ship view", () => {
     expect(markup).toMatch(/required/);
     expect(markup).toContain("Cancelled, with no backorder: 1 Pils · 16 oz case.");
     expect(markup).toMatch(/Carrier/);
-    expect(markup).toMatch(/Invoice now/);
+    expect(markup).toMatch(/>Now</);
+    expect(markup).toContain('aria-label="Invoice"');
     expect(markup).toMatch(/On delivery/);
     expect(markup).toMatch(/2\.00 bbl/);
     expect(markup).toMatch(/0\.87 bbl/);
@@ -358,7 +359,8 @@ describe("Ship view", () => {
     expect(model.invoiceTiming).toBe("now");
     expect(model.tape.at(-1)).toEqual(["invoice number", "assigned on commit"]);
     const markup = html(createElement(ShipView, { model }));
-    expect(markup).toMatch(/Invoice now/);
+    expect(markup).toMatch(/>Now</);
+    expect(markup).toContain('aria-label="Invoice"');
     expect(markup).not.toMatch(/On delivery/);
     expect(markup).toContain("A pickup order is invoiced when it ships.");
     const delivered = html(createElement(ShipView, { model: toShipViewProps(orderShipOnDelivery) }));
@@ -461,7 +463,7 @@ describe("Shipment done view", () => {
   });
 
   it("the drawing still names Return shipment as the correction", () => {
-    const markup = html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps(orderShipmentDone) }));
+    const markup = html(createElement(ShipmentDoneView, { model: toShipmentDoneViewProps({ ...orderShipmentDone, canReturn: true }) }));
     expect(markup).toMatch(/INV-1042 · assigned/);
     expect(markup).toMatch(/2\.00 bbl/);
     expect(markup).toMatch(/To correct this shipment, use Return shipment\./);

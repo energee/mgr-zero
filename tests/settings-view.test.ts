@@ -21,7 +21,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => acti
 
 const brewery = {
   name: settingsDemo.name, timezone: settingsDemo.timezone, ttb_registry_no: settingsDemo.ttb,
-  customer_phone: settingsDemo.phone,
+  customer_phone: settingsDemo.phone, invoice_address: null,
   fermentation_reading_due_hours: 24, days_to_package: 14, books_opened_on: null,
   label_vendor: null, label_price_per_1000_cents: null, label_break_qty: null, label_break_price_per_1000_cents: null,
 };
@@ -86,6 +86,20 @@ describe("Settings save readiness (#1316)", () => {
     const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial: { ...initial, phone: "abc" } }));
     expect(html).toContain("Use a phone number, such as (503) 555-0142.");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Save brewery/);
+  });
+
+  it("offers a multi-line Invoice address whose ⓘ says where it prints, and withholds one over 300 characters", () => {
+    const html = renderToStaticMarkup(createElement(BrewerySettingsFormView, { initial: { ...initial, invoiceAddress: "12 Harbor Street\nPittsburgh, PA 15201" } }));
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>Invoice address<\/label><button[^>]*aria-label="About Invoice address"[\s\S]*?<textarea[^>]*id="\1"[^>]*>12 Harbor Street\nPittsburgh, PA 15201<\/textarea>/);
+    expect(breweryDetailsReason({ ...initial, invoiceAddress: "a".repeat(300) }, initial)).toBeNull();
+    expect(breweryDetailsReason({ ...initial, invoiceAddress: "a".repeat(301) }, initial)).toBe("Still needed: an invoice address of 300 characters or fewer.");
+  });
+
+  it("sends the invoice address with every save, so an emptied one is cleared", () => {
+    action.run.mockReset();
+    const live = SettingsForm({ brewery: { ...brewery, invoice_address: "12 Harbor Street" } });
+    live.props.onSave({ ...live.props.initial, invoiceAddress: "" });
+    expect(action.run).toHaveBeenCalledExactlyOnceWith("update_brewery", expect.objectContaining({ invoiceAddress: "" }), expect.any(Function));
   });
 
   // #1500 owner decision: a blank TTB registry number warns but never blocks

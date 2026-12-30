@@ -84,7 +84,7 @@ describe("toBrandSellsModel", () => {
   it("shows the group's pours with their size and prices, and links to the price groups", () => {
     const model = toBrandSellsModel({ brand: brand(), formats, prices, channels });
     expect(model.pours).toEqual([{ key: "pint", name: "Pint", size: "16 oz", prices: "DTC $7.00" }]);
-    expect(model.priceGroupHref).toBe("/pricing");
+    expect(model.priceGroupHref).toBe(`/pricing?group=${GROUP}`);
     expect(model.unpriced).toBe(false);
   });
 

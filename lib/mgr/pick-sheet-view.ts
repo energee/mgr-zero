@@ -3,7 +3,7 @@
 // does; weekday chips stay a filters slot, not this mapping. Each date totals
 // its lines per SKU, grouped by format like Pick (brand-lines.ts).
 import type { EmptyState } from "./empty-state";
-import { formatDate } from "@/lib/date-format";
+import { formatDate, isPastDay } from "@/lib/date-format";
 import { docNo, orderParty } from "./doc-no";
 import { plural } from "./plural";
 import { fromTicks, toTicks } from "./quantity-input";
@@ -29,6 +29,7 @@ export type PickSheetTotalView = { key: string; group?: string; name: string; al
 export type PickSheetGroupView = {
   key: string;
   title: string;
+  status?: "Overdue" | "Today";
   rows: PickSheetRowView[];
   totals: PickSheetTotalView[];
 };
@@ -63,7 +64,7 @@ export type PickSheetSnapshot = {
  *  words, so the header does not repeat the empty state's title. */
 export const pickSheetPrintReason = (model: PickSheetViewModel): string | null => (model.empty ? "Nothing to print yet." : null);
 
-export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: readonly string[]): PickSheetViewModel {
+export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: readonly string[], today?: string): PickSheetViewModel {
   if (orders.length === 0) {
     return { groups: [], empty: { title: "Nothing confirmed to pick" } };
   }
@@ -89,6 +90,7 @@ export function toPickSheetViewProps({ orders }: PickSheetSnapshot, roles: reado
       return {
         key: shipDate,
         title: shipDate === "Unscheduled" ? shipDate : formatDate(shipDate),
+        status: isPastDay(shipDate, today) ? "Overdue" : shipDate === today ? "Today" : undefined,
         rows,
         totals: byFormat([...totals].map(([key, t]) => ({ key, ...t }))).map((t) => ({ key: t.key, ...formatLabel(t.skus), qty: t.qty })),
       };

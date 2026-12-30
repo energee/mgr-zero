@@ -21,6 +21,7 @@ vi.mock("react", async importOriginal => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => "/customers", useSearchParams: () => new URLSearchParams("q=al&customer=c1"), useRouter: () => ({ replace: harness.replace, push: harness.push }),
 }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/components/mgr/similar-names", () => ({ useSimilarNames: () => ({ check() {}, note: null }) }));
 vi.mock("@/lib/commands/use-command-form", async importOriginal => ({
   ...await importOriginal<typeof CommandFormModule>(),
