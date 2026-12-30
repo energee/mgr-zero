@@ -1,6 +1,10 @@
 // components/mgr/views/run-closed.tsx — a closed run's planned facts and close day, committed lot, actual output and material history;
 // first, when its tank holds only a small heel, the prompt with the Complete batch slot.
 import type { ReactNode } from "react";
+import Link from "next/link";
+import type { StaffRole } from "@/lib/commands/registry";
+import { canOpen } from "@/lib/mgr/nav";
+import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
 import { PackagingMaterialHistory, PackagingMaterialCorrection } from "./packaging-materials";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
@@ -15,12 +19,21 @@ export function RunClosedView({
   model,
   action,
   complete,
+  roles = [],
 }: {
   model: RunClosedViewModel;
+  roles?: readonly StaffRole[];
   action?: ReactNode | null;
   /** Complete batch for the run's batch, drawn under model.heel. */
   complete?: ReactNode;
 }) {
+  const lotHref = model.lot ? `/compliance/lots/${model.lot.id}` : undefined;
+  let lotCode: ReactNode = "Not recorded";
+  if (model.lot) {
+    lotCode = lotHref && canOpen(roles, lotHref)
+      ? <Link className="underline whitespace-nowrap" href={lotHref} prefetch={rowLinkPrefetch(lotHref)}>{model.lot.code}</Link>
+      : <span className="whitespace-nowrap">{model.lot.code}</span>;
+  }
   return (
     <>
       {E.back(model.backTo ?? "Packaging", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.state)}</span>, undefined, model.backHref)}
@@ -31,7 +44,7 @@ export function RunClosedView({
       {model.bblDrawn !== undefined ? E.fld("Barrels drawn", model.bblDrawn === null ? "Not recorded" : bblExact(model.bblDrawn, 3)) : null}
       {model.outputs ? E.info(packagingBalance(packagedBbl(model.outputs), model.bblDrawn)) : null}
       {model.lot !== undefined ? <>
-        {E.fld("Lot", model.lot?.code ?? "Not recorded")}
+        {E.fld("Lot", lotCode)}
         {model.lot ? E.fld("Packaged on", formatDate(model.lot.packaged_on)) : null}
         {model.lot?.best_by ? E.fld("Best by", formatDate(model.lot.best_by)) : null}
       </> : null}
