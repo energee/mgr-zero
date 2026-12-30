@@ -56,6 +56,22 @@ it.each([
   ingredient({ stage }).view.onChange!({ materialId });
   expect(ingredient({ stage }).view.fields.stage).toBe(expected);
 });
+it.each([
+  ["mash", "hop", "3"], ["mash", "yeast", ""], ["fermentation", "hop", "3"],
+] as const)("returns malt to the %s list's stage after picking %s", (stage, materialId, timing) => {
+  const props = { stage };
+  ingredient(props).view.onChange!({ materialId });
+  ingredient(props).view.onChange!({ timing: "3" });
+  ingredient(props).view.onChange!({ materialId: "malt" });
+  expect(ingredient(props).view.fields).toMatchObject({ stage, timing });
+});
+it("saves malt on Mash after Save and add another on a boil hop", () => {
+  ingredient().view.onChange!({ materialId: "hop", perBblQty: "1" });
+  ingredient().view.onSaveAnother!();
+  ingredient().view.onChange!({ materialId: "malt", perBblQty: "2" });
+  ingredient().view.onSave!();
+  expect(state.save).toHaveBeenLastCalledWith({ materialId: "malt", perBblQty: "2", stage: "mash", timingMinutes: "" });
+});
 it("keeps an explicitly chosen stage, even when it is changed back to the starting stage", () => {
   ingredient().view.onChange!({ stage: "whirlpool" });
   ingredient().view.onChange!({ stage: "mash" });
