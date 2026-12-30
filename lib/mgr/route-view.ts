@@ -1,6 +1,7 @@
 // lib/mgr/route-view.ts — view-model for Route (planned builder), what its
 // Save route plan still needs, and whether the form has edits not yet saved.
 import { submitReason } from "@/lib/mgr/submit-reason";
+import { moveItem } from "@/lib/mgr/recipe-process-view";
 
 export type RouteStopView = {
   key: string;
@@ -20,6 +21,8 @@ export type RouteViewModel = {
   vehicle?: string;
   name?: string;
   stops?: RouteStopView[];
+  plannedRoutes?: { href: string; title: string; driver: string }[];
+  confirmDepartureDate?: string;
   selection: Record<string, number>;
   saved?: boolean;
   savedDriverId?: string | null;
@@ -43,10 +46,22 @@ export function routePlanEdited(form: RoutePlan, saved: RoutePlan): boolean {
     || form.name !== saved.name || stops(form) !== stops(saved);
 }
 
+/** The server returns saved stops in driving order, including plans with gaps. */
+export function numberStops(ids: string[]): Record<string, number> {
+  return Object.fromEntries(ids.map((id, index) => [id, index + 1]));
+}
+
+function orderedStops(selection: Record<string, number>) {
+  return Object.keys(selection).sort((a, b) => selection[a] - selection[b]);
+}
+
 export function toggleRouteStop(selection: Record<string, number>, id: string, on: boolean) {
-  const next = { ...selection };
-  if (on) next[id] = Math.max(0, ...Object.values(next)) + 1; else delete next[id];
-  return next;
+  const ids = orderedStops(selection);
+  return numberStops(on ? [...ids, id] : ids.filter(key => key !== id));
+}
+
+export function moveRouteStop(selection: Record<string, number>, index: number, by: -1 | 1) {
+  return numberStops(moveItem(orderedStops(selection), index, by));
 }
 
 /** A route plan needs its delivery date and at least one stop. */

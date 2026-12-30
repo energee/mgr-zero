@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 const seen = vi.hoisted(() => ({ onSuccess: undefined as undefined | ((data: unknown) => void), toast: vi.fn(), push: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: seen.toast } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: seen.push }) }));
+vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "staff" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandForm: (name: string, opts: { onSuccess?: (data: unknown) => void }) => {
     if (name === "create_replenishment_order") seen.onSuccess = opts.onSuccess;

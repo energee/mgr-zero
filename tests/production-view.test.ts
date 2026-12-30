@@ -420,7 +420,7 @@ describe("Brew day view", () => {
     for (const patch of [{ initialBbl: "0" }, { initialBbl: "Infinity" }, { vesselId: "missing" }, { brewedOn: "" }, { recorded: true }]) expect(canRecordBrewDay({ ...brewDayHazy, ...patch })).toBe(false);
     const html = htmlOf(createElement(BrewDayView, { model: { ...brewDayHazy, recorded: true, initialBbl: "", vesselId: "", vesselName: undefined, lots: [], sheet: undefined, tapeHead: [] } }));
     expect(html).toContain("Not in a tank");
-    expect(html).toContain("Unavailable after the occupancy closes");
+    expect(html).toContain("Unavailable once the beer has left the tank");
     expect(html).not.toMatch(/>Record brew day</);
     expect(html).not.toContain("14.6");
   });

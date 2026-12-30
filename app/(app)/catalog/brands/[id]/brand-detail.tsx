@@ -84,6 +84,7 @@ export async function BrandDetail({ id }: { id: string }) {
   const { ctx, brands, groups, cost, categories, sells, label, brand, own, releases, releaseBatches, releaseDefaults, today } = await getBrandPageData(id);
   return (
     <BrandPage
+      key={`${ctx.userId}:${ctx.breweryId}:${id}`}
       brand={brand}
       categories={categories.map(category => category.name)}
       styles={[...new Set(brands.map((b) => b.styles?.name).filter((s): s is string => !!s))]}

@@ -685,9 +685,8 @@ describe("Materials", () => {
     expect(html).toContain("Preview count");
     expect(html).toContain("disabled");
     expect(html).not.toContain("Record count");
-    // One unit: the field's suffix names it, so the label does not repeat it.
-    expect(html).toMatch(/<label[^>]*>Counted<\/label>/);
-    expect(html).not.toContain("Counted (kg)");
+    expect(html).toMatch(/<input[^>]*aria-label="Actual material"/);
+    expect(html).toContain("kg");
     // The material name is read-only, not a navigation link.
     expect(html).not.toMatch(/<a[^>]*>Actual material</);
     // Preview count is filled, never an outlined button.
@@ -936,14 +935,19 @@ describe("Vendors", () => {
 
   // #1586: the Vendors list and the vendor page build a contract row once.
   it("contractRowView names the vendor only when given one, and only then offers Edit", () => {
-    const c = { id: "c", contract_no: "CITRA-2026", material_name: "Citra", qty_committed: 1000, qty_received: 262.5, qty_on_order: 100, qty_available: 637.5 };
+    const c = { id: "c", contract_no: "CITRA-2026", material_name: "Citra", purchase_uom: "lb", unit_cost_cents: 1450, ends_on: "2026-12-31", qty_committed: 1000, qty_received: 262.5, qty_on_order: 100, qty_available: 637.5 };
     expect(contractRowView(c, "Fictional Hop Supply")).toEqual({
-      key: "c", title: "Fictional Hop Supply · CITRA-2026", detail: "1,000 committed · 262.5 received · 100 on order · 637.5 available", verb: "Edit", warning: false,
+      key: "c", title: "Fictional Hop Supply · Citra · CITRA-2026", detail: "1,000 lb committed · 262.5 lb received · 100 lb on order · 637.5 lb available · $14.50/lb · ends Dec 31, 2026", verb: "Edit", warning: false,
     });
-    expect(contractRowView({ ...c, contract_no: null })).toEqual({
-      key: "c", title: "Citra", detail: "1,000 committed · 262.5 received · 100 on order · 637.5 available", verb: undefined, warning: false,
+    expect(contractRowView({ ...c, contract_no: null, unit_cost_cents: null, ends_on: null })).toEqual({
+      key: "c", title: "Citra", detail: "1,000 lb committed · 262.5 lb received · 100 lb on order · 637.5 lb available", verb: undefined, warning: false,
     });
     expect(contractRowView({ ...c, contract_no: null, material_name: null, qty_available: 0 }, "Fictional Hop Supply")).toMatchObject({ title: "Fictional Hop Supply · contract", warning: true });
+  });
+
+  it("names contract balances and unit price by the purchase pack word", () => {
+    const row = contractRowView({ id: "boxes", material_name: "Citra", contract_no: "HOP-10", purchase_uom: "each", pack_name: "box", unit_cost_cents: 63800, qty_committed: 10, qty_received: 2, qty_on_order: 3, qty_available: 5 });
+    expect(row.detail).toBe("10 boxes committed · 2 boxes received · 3 boxes on order · 5 boxes available · $638.00/box");
   });
 
   it("ContractsView draws no Edit for a row without a verb", () => {
@@ -951,6 +955,12 @@ describe("Vendors", () => {
     const html = htmlOf(createElement(ContractsView, { model, header: E.group("Contracts") }));
     expect(html).toContain("Citra");
     expect(html).not.toContain("<button");
+  });
+
+  it("names the selected contract material's purchase unit", () => {
+    const html = htmlOf(createElement(ContractView, { model: { ...contractEdit, purchaseUom: "lb" } }));
+    expect(html).toContain("In lb.");
+    expect(html).not.toContain("In purchase units.");
   });
 
   it("contract editing offers Save and Delete, while creation omits Delete", () => {

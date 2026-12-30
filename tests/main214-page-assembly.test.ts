@@ -22,8 +22,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), usePath
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: "", fieldErrors: {}, run() {} }), useCommandForm: () => ({ open: false, setOpen() {}, busy: false, error: "", fieldErrors: {}, submit() {} }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission() {} }));
 const brand = { id: "brand", name: "Hazy", abv: 6.8, description: "Juicy", category: "Core", price_group_id: "group", hops: "Citra", styles: { name: "IPA" }, skus: [{ id: "sku", name: "Hazy keg", format_id: "keg", active: false, upc: "123456" }] };
-const customer = { id: "buyer", name: "Buyer", type: "retailer", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
-const shipTo = { id: "ship", label: "Dock", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
+const customer = { id: "buyer", name: "Buyer", type: "retailer", country: "US", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
+const shipTo = { id: "ship", label: "Dock", country: "US", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
 async function query(name: string, input?: { basis?: string; missingPortalEmail?: boolean }) {
   state.calls.push(name);
   switch (name) {
@@ -39,7 +39,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_releases": return [];
     case "list_release_batches": return [];
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
-    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
+    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", address1: null, is_default: false }, { ...shipTo, id: "foreign", label: "Japan office", country: "JP", state: null, address1: null, city: null, zip: null, is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
     case "list_customer_invitations": return [
       { userId: "invited", inviteId: null, email: "new@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: true },
@@ -59,7 +59,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "get_packaging_tanks": return { occupancies: [], ready: [], planned: [] };
     case "list_packaging_history": return { rows: [], nextCursor: null, total: 0 };
     case "get_bin_on_hand": return [{ location_id: "location", bin_id: "bin", qty: 4 }];
-    case "list_vendors": case "get_material_on_hand": case "get_atp": return [];
+    case "list_vendors": case "get_material_on_hand": case "list_material_lots": case "get_atp": return [];
     case "list_movements": return { rows: [], nextCursor: null, total: 0 };
     case "get_inventory_value": return { rows: [] };
     case "list_routes": return { routes: [
@@ -85,6 +85,7 @@ import InventoryPage from "@/app/(app)/inventory/page";
 import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 import PricingPage from "@/app/(app)/pricing/page";
 import RoutesPage from "@/app/(app)/routes/page";
+import NewRoutePage from "@/app/(app)/routes/new/page";
 import RecipesPage from "@/app/(app)/recipes/page";
 import VendorsPage from "@/app/(app)/vendors/page";
 import MaterialsPage from "@/app/(app)/materials/page";
@@ -159,8 +160,8 @@ it.each([
   expect(html.includes(">Price group<")).toBe(canPrice);
   for (const href of linked) expect(html).toContain(`href="${href}"`);
   for (const href of inert) expect(html).not.toContain(`href="${href}`);
-  // The rows still draw for every role; one without its link is plain, not a dead tap.
-  for (const text of [">Hazy<", "Price groups", "Water profiles"]) expect(html).toContain(text);
+  for (const text of [">Hazy<", "Price groups"]) expect(html).toContain(text);
+  expect(html.includes("Water profiles")).toBe(role === "admin");
   if (role === "warehouse") expect(html).not.toMatch(/\sdata-tap[\s>=]/);
   // Every role that reaches Catalog may open a format.
   expect(html).toContain('href="/catalog/formats/keg"');
@@ -249,13 +250,16 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(sales).toContain("new@buyer.test");
   expect(sales).toContain(">Cancel<");
   expect(sales).not.toContain("Resend");
-  for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete ship-to", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
+  for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete Back door", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
+  expect(html.match(/Street address not recorded/g)).toHaveLength(1);
+  expect(html).toContain("Japan");
+  expect(html.indexOf('aria-label="Customer activity"')).toBeLessThan(html.indexOf('aria-label="Account details"'));
   state.roles = ["warehouse"]; state.calls = [];
   const readonly = render(await CustomerDetail({ id: "buyer" }));
   expect(state.calls).not.toContain("list_customer_users");
   expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
-  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
+  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete Back door|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });
@@ -508,6 +512,15 @@ it("routes list: a planned route names its driver by roster email, or says the d
   expect(html).toContain("0 stops · sam@example.test");
   expect(html).toContain("0 stops · driver not on the team");
   expect(html).not.toMatch(/driver driver-/);
+});
+it("offers only planned routes for an order still waiting for assignment", async () => {
+  const open = (add: string) => NewRoutePage({ searchParams: Promise.resolve({ add }) });
+  const html = render(await open("deferred"));
+  expect(html).toContain('href="/routes/planned?add=deferred"');
+  expect(html).toContain("North loop · Sep 11, 2026");
+  expect(html).toContain("sam@example.test");
+  expect(html).not.toMatch(/href="\/routes\/(gone|done)\?/);
+  expect(render(await open("already-routed"))).not.toContain("North loop");
 });
 it("routes list: a waiting order says when its invoice still waits for a delivery", async () => {
   const text = render(await RoutesPage({ searchParams: Promise.resolve({}) })).replace(/<[^>]+>/g, " ");

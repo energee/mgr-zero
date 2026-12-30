@@ -127,7 +127,9 @@ export function BrandView({
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
       <header className="flex flex-col gap-2">
-        {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
+        <div className="print:[&_:is(a,button)]:hidden">
+          {E.back("Catalog", model.title, createAction, model.backHref, !model.isNew && E.help("Brands cannot be deleted or archived. To stop selling a format, switch it off under Sells as."))}
+        </div>
         {model.badges.length ? (
           <div className="flex flex-wrap gap-1.5">
             {model.badges.map((badge) => <Fragment key={badge.key}>{E.status(badge.label, badge.tone, badge.href)}</Fragment>)}
@@ -229,7 +231,7 @@ export function BrandView({
           --bar is the surface the view sits on (the page, or a sheet's
           popover); the shadow paints it over the host's bottom padding, so
           no row shows under the bar. */}
-      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)]">
+      <footer data-brand-footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-(--bar) py-3 shadow-[0_2rem_0_var(--bar)] [--bar:var(--background)] in-data-[slot=sheet-content]:[--bar:var(--popover)] print:static">
         {messages}
         {footer !== undefined ? footer : E.submit("Save brand", { submitting: busy, reason: brandAbvError(model.abv) ?? submitReason(model.name.trim() ? [] : ["a brand name"]), className: "w-full md:w-fit" })}
       </footer>
