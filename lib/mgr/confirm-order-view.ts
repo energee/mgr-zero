@@ -178,6 +178,6 @@ function shortageNote(judged: JudgedLine[], sourceName: string): string | null {
 }
 
 /** A negative count with a true minus sign, as an operator reads it. */
-function formatSigned(n: number): string {
+export function formatSigned(n: number): string {
   return n < 0 ? `−${Math.abs(n)}` : String(n);
 }

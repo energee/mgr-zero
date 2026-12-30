@@ -7,13 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AtpWarnings } from "../app/(app)/orders/[id]/atp-warnings";
 import { ConfirmOrderView } from "../components/mgr/views/confirm-order";
+import { CompleteTransferView } from "../components/mgr/views/complete-transfer";
 import { PutBackView } from "../components/mgr/views/put-back";
 import { orderPickedRestock, orderPickedRestockPutBack, orderSubmittedRidgeline, orderTransferComplete } from "./fixtures/orders";
 import { toCompleteTransferViewProps } from "../lib/mgr/complete-transfer-view";
 import { toConfirmOrderViewProps } from "../lib/mgr/confirm-order-view";
 import { stagedQty, toPutBackViewProps } from "../lib/mgr/put-back-view";
 import { toOrderViewProps } from "../lib/mgr/order-view";
-import { OUNCES_PER_BBL } from "../lib/volume";
 
 const noSecondTree = (file: string) => {
   const src = readFileSync(file, "utf8");
@@ -185,6 +185,18 @@ describe("Confirm order view loop", () => {
 });
 
 describe("Complete transfer view loop", () => {
+  it("puts the one irreversible warning after the sources and before Complete transfer (#2482)", () => {
+    const html = renderToStaticMarkup(createElement(CompleteTransferView, {
+      model: toCompleteTransferViewProps(orderTransferComplete),
+      sources: createElement("div", null, "Source choices"),
+    }));
+    const warning = "Moves the beer now. This cannot be undone.";
+    expect(html.split(warning)).toHaveLength(2);
+    expect(html.indexOf("Source choices")).toBeLessThan(html.indexOf(warning));
+    expect(html.indexOf(warning)).toBeLessThan(html.indexOf('data-variant="irreversible"'));
+    expect(html).not.toContain("No invoice:");
+  });
+
   it("maps the shared fixture through the adapter", () => {
     const model = toCompleteTransferViewProps(orderTransferComplete);
     expect(model.backTo).toBe("ORD-0088");
@@ -194,10 +206,10 @@ describe("Complete transfer view loop", () => {
     expect(model.lines[0]?.detail).toBe("4 / 4");
   });
 
-  it("formats each tape leg from the unrounded volume (#456)", () => {
-    const line = { id: "l-can", qty_ordered: 1, qty_picked: 1, bbl_per_unit: 12 / OUNCES_PER_BBL, skus: { name: "Can" } };
+  it("shows transfer barrels to two decimals without switching units", () => {
+    const line = { id: "l-keg", qty_ordered: 2, qty_picked: 2, bbl_per_unit: 0.16666667, skus: { name: "Sixtel" } };
     const model = toCompleteTransferViewProps({ ...orderTransferComplete, lines: [line] });
-    expect(model.tape.map(([, volume]) => volume)).toEqual(["12 oz", "12 oz"]);
+    expect(model.tape.map(([, volume]) => volume)).toEqual(["0.33 bbl", "0.33 bbl"]);
   });
 
 

@@ -39,6 +39,7 @@ export type PortalInvoiceViewModel = {
   status: "Credit" | "Credit balance" | "Paid" | "Unpaid" | "Settled" | "No payment due" | "Voided" | "Deleted" | "Written off" | "Review";
   breweryName: string;
   breweryPhone: string | null;
+  questionSent?: string;
   lines: PortalInvoiceLineView[];
   /** The order this invoice bills; absent for a credit memo or an invoice with no shipment. */
   order?: { title: string; href: string };
@@ -98,12 +99,13 @@ export type PortalInvoiceSnapshot = {
     skus: BrandedSku;
   }[];
   brewery: { name: string; customer_phone: string | null };
+  latestQuestionOn?: string | null;
   /** The order its shipment came from (portal_shipments); null or absent when it has none. */
   order?: { id: string; order_no: number | null } | null;
 };
 
 /** Map a portal_invoice payload onto PortalInvoiceView. */
-export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backHref }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
+export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backHref, latestQuestionOn }: PortalInvoiceSnapshot): PortalInvoiceViewModel {
   const credit = invoice.kind === "credit_memo";
   const { state, payable } = buyerInvoicePayment(invoice);
   const totalCents = invoiceCurrentTotalCents(invoice, invoice.total_cents);
@@ -125,6 +127,7 @@ export function toPortalInvoiceViewProps({ invoice, lines, brewery, order, backH
     status: STATUS[state],
     breweryName: brewery.name,
     breweryPhone: brewery.customer_phone,
+    questionSent: latestQuestionOn ? `Question sent ${formatDate(latestQuestionOn)}` : undefined,
     // Beer lines by brand, as the order page lists them; deposits, fees and other charges after them.
     lines: [...byBrand(lines.filter((l) => l.skus)), ...lines.filter((l) => !l.skus)].map((l) => ({
       key: l.id,

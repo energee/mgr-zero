@@ -22,7 +22,7 @@ vi.mock("@/components/mgr/command-form", async (original) => {
 });
 import { MovementForm } from "@/app/(app)/inventory/movement-form";
 import { command } from "@/lib/commands/client";
-import { formatVolume } from "@/lib/volume";
+import { bblFixed } from "@/lib/volume";
 import { startingLotId } from "@/lib/movement-form";
 
 const receipt = { id: "m1", created_at: "2026-10-22T12:00:00Z", sku_id: "s1", location_id: "l1", bin_id: "b1", qty: 2, bbl: 0.6, type: "production_in", dest_state: null, sale_channel_id: null, lot_id: null, ref: null, note: null };
@@ -163,7 +163,7 @@ it("a successful record toasts its receipt line and closes the form by clearing 
   expect(forms).toHaveLength(1);
   await forms[0].children.props.onSubmit({ preventDefault() {}, stopPropagation() {} });
   await vi.waitFor(() => expect(router.refresh).toHaveBeenCalled());
-  expect(toasts).toEqual([["Movement recorded", `+2 Lantern Pils · Case · Production in · ${formatVolume(0.6)} · Back warehouse / Cold`]]);
+  expect(toasts).toEqual([["Movement recorded", `+2 Lantern Pils · Case · Production in · ${bblFixed(0.6)} · Back warehouse / Cold`]]);
   expect(window.history.replaceState).toHaveBeenCalledWith(null, "", "/inventory?page=3");
 });
 

@@ -64,7 +64,7 @@ export function PickupSwitch({ on, onChange, disabled = false }: { on: boolean; 
 /** SKU request feedback is shared by the line list and its picker surface.
  *  `reason` (orderFormReadiness) withholds both saves and is printed beside them;
  *  `disabled` withholds them without one, while SKU options load or a setup hint shows. */
-export function NewOrderView({ model, controls = {}, messages, feedback, skuFeedback, skuOptionsReady = true, skuEmptyMessage, footer, submitting = false, disabled = false, reason }: { model: NewOrderViewModel; controls?: NewOrderControls; messages?: ReactNode; feedback?: ReactNode; skuFeedback?: ReactNode; skuOptionsReady?: boolean; skuEmptyMessage?: string; footer?: ReactNode; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
+export function NewOrderView({ model, controls = {}, messages, feedback, skuFeedback, skuOptionsReady = true, skuEmptyMessage, footer, submitting = false, disabled = false, reason }: { model: NewOrderViewModel; controls?: NewOrderControls; messages?: ReactNode; feedback?: ReactNode; skuFeedback?: ReactNode; skuOptionsReady?: boolean; skuEmptyMessage?: ReactNode; footer?: ReactNode; submitting?: boolean; disabled?: boolean; reason?: string | null }) {
   const errorPrefix = useId();
   const [referencesOpen, setReferencesOpen] = useState(Boolean(model.po || model.note));
   const surface = useRef<HTMLDivElement>(null);
@@ -86,7 +86,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
     };
   }, []);
   const touched = useTouchedLines(!controls.lineQty);
-  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty) }));
+  const entered = model.lines.map(line => ({ skuId: line.skuId ?? line.name, qty: String(line.qty), whole: line.whole }));
   const lineErrors = entered.map((line, index): LineErrors => {
     if (!touched.shown(index)) return {};
     const repeated = repeatedSkuError(entered, index);
@@ -113,7 +113,9 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
         ? <OrderPick label="To location" value={model.destination ?? ""} options={model.sources} onChange={controls.destination} />
         : <>
           {E.cols(
-            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={{ text: "No customers yet.", label: "Add a customer", href: model.customersHref }} />,
+            <OrderPick key="customer" label="Customer" value={model.customer} options={model.customers} onChange={controls.customer} empty={model.customersHref
+              ? { text: "No customers yet.", label: "Add a customer", href: model.customersHref }
+              : { text: "No customers yet. Ask an Admin or Pricing manager to add a customer." }} />,
             E.pick("Ship-to", model.shipTo, [{ value: "", label: model.customer ? "Select ship-to" : "Choose customer first" }, ...model.shipTos.map(option => ({ value: typeof option === "string" ? option : option.id, label: typeof option === "string" ? option : option.label }))], { onChange: controls.shipTo, disabled: !model.customer }),
           )}
         </>}
@@ -128,6 +130,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
             <OrderSkuPicker label={`Line ${index + 1} SKU`} value={line.skuId ?? line.name} options={skus} catalogHref={model.catalogHref ?? "#"} selectedLabel={line.name} feedback={skuFeedback} optionsReady={skuOptionsReady} emptyMessage={skuEmptyMessage} errorId={describedBy(unavailableId, ids.sku)} invalid={Boolean(errors.sku)} onChange={controls.lineSku && (value => controls.lineSku?.(index, value))} />,
             "",
             <OrderQuantity label={`Line ${index + 1} quantity`} value={line.qty} id={`${errorPrefix}-line-${index}-qty`} error={errors.qty} onBlur={() => touched.touch(index)} onChange={controls.lineQty && (value => controls.lineQty?.(index, value))} />,
+            "", undefined, E.polite(line.detail),
           )}
           <LineErrorMessages id={`${errorPrefix}-line-${index}`} errors={errors} />
           {line.skuError && <p id={unavailableId} role="alert" className="text-sm text-destructive">{line.skuError}</p>}
@@ -153,6 +156,7 @@ export function NewOrderView({ model, controls = {}, messages, feedback, skuFeed
       {messages}
       {/* One reason line serves both verbs: they wait on the same fields. */}
       {E.pin(<>
+        {model.itemsEstimate && E.fld("Items estimate", model.itemsEstimate)}
         {E.submit("Save draft", { id: `${errorPrefix}-save`, submitting, disabled, reason, variant: "secondary" })}
         {E.submit("Save and submit", { type: "button", onClick: controls.saveAndSubmit, submitting, disabled: disabled || Boolean(reason), "aria-describedby": reason ? `${errorPrefix}-save-reason` : undefined })}
       </>)}

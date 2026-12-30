@@ -78,6 +78,6 @@ No test covers them yet. See the plan.
 
 - **Staff:** a panel opened from the header or ⌘K. An unconfigured model explains itself and leaves forms usable. Do not bring back the keyword router.
 - **Portal:** not built. It needs history scoped to the exact customer account.
-- **Portal schedule (ai-chat plan Task 10):** built. `portal_schedule` shows buyers planned batches as brand and expected week, and nothing else: no volume, recipe, tank or lot. It lists only upcoming batches, and marks whether each brand is on the buyer's list. It is a view over upcoming batches, not a customer policy on `batches`.
+- **Portal schedule (ai-chat plan Task 10):** built. `portal_schedule` shows each upcoming brand and expected week with a batch still unreleased to the buyer. It marks whether the brand is on the buyer's list. The view exposes no volume, recipe, tank or lot and grants no customer access to `batches`.
 - **Slack:** the #mgr channel bot is a separate assistant (`docs/plans/agent-access.md`). It submits proposals that a person approves in MGR. Slack users cannot approve.
 - **Voice:** deferred.

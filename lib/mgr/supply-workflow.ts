@@ -179,10 +179,13 @@ export function kegReportState(report: Pick<KegReport, "activePools" | "bySize">
   return report.activePools ? "no_kegs_recorded" : "keg_pool_required";
 }
 
-function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "customers" | "mismatches">): WorkflowDecision {
+function kegReportWorkflow(report: Pick<KegReport, "activePools" | "bySize" | "customers" | "mismatches" | "shortages">): WorkflowDecision {
+  const shortage = report.shortages.length > 0;
   return {
     state: kegReportState(report),
+    ...(shortage && { actions: kegEventSetupWorkflow(report).actions }),
     attention: [
+      ...(shortage ? ["shell_shortage"] : []),
       ...(report.customers.some(customer => customer.over_90 > 0) ? ["overdue_kegs"] : []),
       ...(report.mismatches.length ? ["deposit_mismatch"] : []),
     ],

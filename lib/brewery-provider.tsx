@@ -4,7 +4,7 @@
 // and chat-link layouts mount the provider; lib/commands/use-command-form.ts and
 // the forms read it. It lives in lib, not app/(app), because lib must never
 // import a route directory (tests/boundary.test.ts).
-import { createContext, useContext } from "react";
+import { createContext, useContext, useMemo } from "react";
 import type { CommandContextExpectation } from "@/lib/commands/registry";
 
 // null, not a blank expectation: a blank actorId is truthy enough to reach the
@@ -21,5 +21,7 @@ export function useCommandContext() {
 export const useBrewery = () => useCommandContext().breweryId ?? "";
 
 export function BreweryProvider({ id, actorId, customerId, children }: React.PropsWithChildren<{ id: string; actorId: string; customerId?: string }>) {
-  return <BreweryContext.Provider value={{ actorId, breweryId: id, ...(customerId ? { customerId } : {}) }}>{children}</BreweryContext.Provider>;
+  // One object per identity: useCommandAction compares it, so a new one on each refresh would lock every targeted form for a moment (#2698).
+  const value = useMemo(() => ({ actorId, breweryId: id, ...(customerId ? { customerId } : {}) }), [actorId, id, customerId]);
+  return <BreweryContext.Provider value={value}>{children}</BreweryContext.Provider>;
 }

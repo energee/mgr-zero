@@ -24,6 +24,7 @@ export function ConfirmOrderView({
   onQuantity,
   readOnly = false,
   reason,
+  reasonError,
   onReason,
 }: {
   model: ConfirmOrderViewModel;
@@ -37,6 +38,7 @@ export function ConfirmOrderView({
   readOnly?: boolean;
   /** Shown, and required, once a quantity is edited: adjust_order_lines records it. */
   reason?: string;
+  reasonError?: string;
   onReason?: (value: string) => void;
   fulfillmentOptions?: string[];
   complianceNote?: string;
@@ -62,7 +64,7 @@ export function ConfirmOrderView({
       ))}
       {model.shortageNote ? E.note(<>{model.shortageNote}{model.inventoryHref ? <> <Link href={model.inventoryHref} target="_blank" rel="noopener" aria-label="Finished goods (opens in a new tab)" className="underline">Finished goods</Link></> : null}</>) : null}
       {complianceNote ? E.note(complianceNote) : null}
-      {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { onChange: onReason, required: true }) : null}
+      {onReason ? E.edit("Reason", reason ?? "", "text", undefined, { id: "line-change-reason", onChange: onReason, required: true, error: reasonError }) : null}
       {E.sp()}
       {model.summary ? <PriceSummary model={model.summary} /> : null}
       {model.emailNotice ? E.info(model.emailNotice) : null}
