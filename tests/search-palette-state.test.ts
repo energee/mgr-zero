@@ -61,7 +61,9 @@ describe("search palette state", () => {
 
 
 it("finds role-visible pages independently of record matches", () => {
-  expect(searchDestinations(["admin"], " invoice ").map(page => page.href)).toEqual(["/invoices"]);
+  // Brewery details holds the invoice address (#2893), so its description matches after the page's own title.
+  expect(searchDestinations(["admin"], " invoice ").map(page => page.href)).toEqual(["/invoices", "/settings/brewery"]);
+  expect(searchDestinations(["sales"], "invoice").map(page => page.href)).not.toContain("/settings/brewery");
   expect(searchDestinations(["sales"], "CATALOG").map(page => page.href)).toEqual(["/catalog"]);
   expect(searchDestinations(["brewer"], "catalog")).toEqual([]);
   expect(searchDestinations(["sales"], "locations")).toEqual([]);

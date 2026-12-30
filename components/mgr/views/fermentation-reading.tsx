@@ -6,7 +6,7 @@ import { gravityPlaceholder, gravityUnitShort, type GravityUnit } from "@/lib/mg
 import { E } from "@/components/mgr/e";
 import { READING_BOUNDS, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { batNo } from "@/lib/mgr/doc-no";
-import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { gravityUnitHint, readingValidation } from "@/lib/mgr/fermentation-reading-view";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { SubmitButton } from "@/components/mgr/submit-button";
 import { formatDateTime } from "@/lib/date-format";
@@ -43,12 +43,12 @@ export function MeasurementFields({ values, unit, errors, prior, sheet = false, 
 }) {
   const field = (name: Measurement) => ({ readOnly: !onChange, error: errors[name], onChange: onChange && ((value: string) => onChange(name, value)) });
   return <>
-    {/* Each prior value is its field's placeholder: a reference, never a typed value (#1508).
+    {/* Prior values stay placeholders until entered; Temperature can also step from its prior value.
         Focus Temperature when the sheet opens for input. */}
-    {E.edit(`Temperature (°F)${sheet ? "" : " · optional"}`, values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: sheet && Boolean(onChange), required: sheet, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, error: values.tempF ? errors.tempF : undefined })}
+    {E.edit(`Temperature (°F)${sheet ? "" : " · optional"}`, values.tempF, "number", undefined, { ...field("tempF"), id: "fr-temp", autoFocus: sheet && Boolean(onChange), required: sheet, ...READING_BOUNDS.tempF, placeholder: prior?.tempF && `Prior ${prior.tempF}`, startingValue: prior?.tempF ? Number(prior.tempF) : null, error: values.tempF ? errors.tempF : undefined })}
     {/* A phone's decimal keypad has no minus key, and a negative °P is valid, so °P gets the full keyboard. */}
-    {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit), help: unit === "plato" ? "Fermented beer can read below 0 °P." : undefined })}
-    {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}` })}
+    {E.edit(`Gravity (${gravityUnitShort(unit)}) · optional`, values.gravity, "text", undefined, { ...field("gravity"), id: "fr-gravity", inputMode: unit === "plato" ? undefined : "decimal", placeholder: prior?.gravity ? `Prior ${prior.gravity}` : gravityPlaceholder(unit), help: unit === "plato" ? "Fermented beer can read below 0 °P." : undefined, note: gravityUnitHint(values.gravity, unit) })}
+    {E.edit("pH · optional", values.ph, "number", undefined, { ...field("ph"), compact: true, id: "fr-ph", ...READING_BOUNDS.ph, placeholder: prior?.ph && `Prior ${prior.ph}` })}
   </>;
 }
 

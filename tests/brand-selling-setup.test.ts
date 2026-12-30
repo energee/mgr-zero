@@ -30,7 +30,7 @@ describe("Brand selling setup", () => {
     expect(html).toContain('href="/pricing"');
     expect(html).not.toContain('aria-label="Price group"');
     expect(html).not.toContain(">Use<");
-    expect(html).toMatch(/<a[^>]*href="\/pricing"[^>]*>View pours<\/a>/);
+    expect(html).toMatch(new RegExp(`<a[^>]*href="/pricing\\?group=${brandHazy.brand.price_group_id}"[^>]*>View pours</a>`));
     expect(html).not.toContain("Edit pours");
   });
 
@@ -63,7 +63,7 @@ describe("Brand selling setup", () => {
       model: toBrandViewProps({ ...brandHazy, brand: { ...brandHazy.brand, pours: [] } }),
       linkRows: true,
     }));
-    expect(html).toContain('href="/pricing"');
+    expect(html).toContain(`href="/pricing?group=${brandHazy.brand.price_group_id}"`);
   });
 
   it("does not offer unauthorized format or pricing actions", () => {
@@ -93,8 +93,8 @@ describe("Brand selling setup", () => {
   it("counts only saved packaged SKU records, not pours or eligible formats", () => {
     const brand = { ...emptyBrand, colas: [], pours: [{ id: "pour" }] };
     expect(toCatalogViewProps({ brands: [brand], priceGroups: [] }).brands[0]!.skus).toBe("0");
-    const inactive = { id: "inactive", active: false };
-    const active = { id: "active", active: true };
+    const inactive = { id: "inactive", format_id: "case", active: false };
+    const active = { id: "active", format_id: "bottle", active: true };
     expect(toCatalogViewProps({ brands: [{ ...brand, skus: [inactive] }], priceGroups: [] }).brands[0]!.skus).toBe("1");
     expect(toCatalogViewProps({ brands: [{ ...brand, skus: [inactive, active] }], priceGroups: [] }).brands[0]!.skus).toBe("2");
   });
