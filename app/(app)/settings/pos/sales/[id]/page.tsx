@@ -13,7 +13,7 @@ import { cache } from "react";
 const getSaleData = cache(async function getSaleData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_pos_sale", { saleId: id }, ctx)) as SaleDetail;
+  const data = await orNotFound(runCommand("get_pos_sale", { saleId: id }, ctx, "this Square sale")) as SaleDetail;
   return { brewery, data, title: `Square ${data.sale.factKind} ${data.sale.externalOrderId}` };
 });
 

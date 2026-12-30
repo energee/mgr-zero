@@ -300,7 +300,15 @@ describe("Portal invoice view", () => {
   });
 });
 
-describe("Question invoice view", () => {
+it("shows the last question date below the invoice action only after someone has asked", () => {
+  const render = (latestQuestionOn: string | null) => htmlOf(createElement(PortalInvoiceView, {
+    model: toPortalInvoiceViewProps({ ...portalInvoiceUnpaid, latestQuestionOn }),
+  }));
+  expect(render(null)).not.toContain("Question sent");
+  expect(render("2026-12-25")).toMatch(/Ask about this invoice[\s\S]*Question sent Dec 25, 2026/);
+});
+
+describe("Ask about this invoice", () => {
   const model = { label: "INV-1042 · $948.00", breweryName: "Demo Brewing" };
 
   it("names the invoice and offers Send to the brewery", () => {
@@ -308,7 +316,8 @@ describe("Question invoice view", () => {
       model,
     }));
     expect(html).toMatch(/INV-1042 · \$948\.00/);
-    expect(html).toMatch(/What’s wrong with this invoice\?/);
+    expect(html).toContain(">Your question<");
+    expect(html).toContain('aria-label="Your question"');
     expect(html).toMatch(/>Send to Demo Brewing</);
     expect(html).not.toMatch(/→/);
   });

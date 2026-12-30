@@ -25,7 +25,7 @@ export function TransfersView({
         : model.rows.map((row) => (
           <Fragment key={row.key}>
             {row.verb
-              ? E.row(row.title, row.detail, E.act(row.verb, row.tone, linkRows ? row.href : undefined, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
+              ? E.row(row.title, row.detail, E.act(E.verb(row.verb, row.title), row.tone, linkRows ? row.href : undefined, undefined, undefined, ROW_LINK_COVER), row.warning ? "w" : "")
               : E.nav(row.title, row.detail, row.warning ? "w" : "", undefined, linkRows ? row.href : undefined)}
           </Fragment>
         ))}

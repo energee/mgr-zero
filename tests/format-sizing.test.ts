@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCommandInput, formatNameError, formatSizing, toFormatViewProps } from "@/lib/mgr/format-view";
+import { formatCommandInput, formatNameError, formatSizing, packageVolume, toFormatViewProps } from "@/lib/mgr/format-view";
 
 const format = (patch = {}) => toFormatViewProps({ format: { id: "f", name: "", basis: "packaged", package_type: "keg", keg_size: "half_bbl", bbl_per_unit: 0.5, ...patch } });
 
@@ -27,6 +27,15 @@ describe("package sizing", () => {
     expect(formatSizing(model)).toMatchObject({ name: "24 × 16 oz cans", bbl: 384 / 3968, valid: true });
     expect(formatSizing({ ...model, unitsPerCase: "12" }).volumeLabel).toBe("1.5 gal");
     for (const count of ["", "0", "1.5", "Infinity"]) expect(formatSizing({ ...model, unitsPerCase: count }).valid).toBe(false);
+  });
+  it("does not magnify rounding on cases made from single 16 oz and 12 oz cans", () => {
+    expect(packageVolume(24 * 0.00403226, "can")).toBe("3 gal");
+    expect(packageVolume(24 * 0.00302419, "can")).toBe("2.25 gal");
+  });
+  it("keeps a 12-pack of 19.2 oz cans at 1.8 gallons after storing barrels", () => {
+    const model = format({ package_type: "can", units_per_case: 12, keg_size: null, bbl_per_unit: "0.05806452" });
+    expect(formatSizing({ ...model, volumeValue: "19.2", volumeUnitIndex: 0 }).volumeLabel).toBe("1.8 gal");
+    expect(formatSizing(model).volumeLabel).toBe("1.8 gal");
   });
   it("preserves custom volumes and existing names", () => {
     const model = format({ name: "Special keg", bbl_per_unit: 0.4 });

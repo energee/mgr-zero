@@ -32,9 +32,10 @@ export function orderNeedsRepick(order: OrderWorkflowFacts): boolean {
   return order.status === "confirmed" && Boolean(order.repick_since);
 }
 
-export function canReorderRefused(order: OrderWorkflowFacts, lines: readonly { qty_refused?: number }[], events: readonly { event: string }[]): boolean {
+/** Only beer still refused is reordered; a corrected refusal was delivered. */
+export function canReorderRefused(order: OrderWorkflowFacts, lines: readonly { qty_refused?: number; qty_refusal_corrected?: number }[], events: readonly { event: string }[]): boolean {
   return order.kind === "wholesale" && order.status === "shipped"
-    && lines.some(line => Number(line.qty_refused ?? 0) > 0)
+    && lines.some(line => Number(line.qty_refused ?? 0) > Number(line.qty_refusal_corrected ?? 0))
     && !events.some(event => event.event === "reorder_created");
 }
 
@@ -166,7 +167,7 @@ export function deliveryWorkflow(delivery: DeliveryWorkflowFacts, actor?: Workfl
   };
 }
 
-type RefusedReturn = { invoice_timing: string; outstanding_qty: number };
+type RefusedReturn = { needs_credit: boolean; outstanding_qty: number };
 
 /** Billing determines the correction, but only physically outstanding beer needs one. */
 export function refusedReturnPolicy(lines: readonly RefusedReturn[]) {
@@ -176,13 +177,13 @@ export function refusedReturnPolicy(lines: readonly RefusedReturn[]) {
   for (const line of lines) {
     if (!(Number(line.outstanding_qty) > 0)) continue;
     outstanding = true;
-    if (line.invoice_timing === "on_delivery") checkIn = true;
-    if (line.invoice_timing === "now") credit = true;
+    if (line.needs_credit) credit = true;
+    else checkIn = true;
   }
   return { outstanding, checkIn, credit };
 }
 
-/** A refusal billed at ship needs a credit; deferred billing needs physical check-in only. */
+/** Only a live, non-written-off invoice at ship still needs a credit. */
 function refusedReturnsWorkflow(lines: readonly RefusedReturn[]): WorkflowDecision {
   const policy = refusedReturnPolicy(lines);
   if (!policy.outstanding) return { state: "no_outstanding_returns" };
@@ -190,14 +191,14 @@ function refusedReturnsWorkflow(lines: readonly RefusedReturn[]): WorkflowDecisi
   if (policy.checkIn) actions.push({ command: "check_in_refused_return", label: "Check in refused beer" });
   if (policy.credit) actions.push({ command: "return_shipment", label: "Return and credit" });
   return { state: "refused_returns_pending", attention: ["physical_check_in_required"], actions,
-    recovery: "Check in only beer physically returned. Beer billed at ship uses Return and credit; on-delivery refusals need no credit." };
+    recovery: "Record only beer physically returned. Live invoices billed at ship use Return and credit (Admin or Sales); on-delivery, voided, deleted or written-off invoices use stock-only check-in (Admin or Warehouse)." };
 }
 
 export function replenishmentWorkflow(suggestions: readonly { suggested: number }[]): WorkflowDecision {
   if (suggestions.length === 0) return {
     state: "pars_not_set",
     actions: [{ command: "set_taproom_par", label: "Set taproom par" }],
-    recovery: "Set a taproom par to get replenishment suggestions.",
+    recovery: "Set a taproom par for an active SKU to get replenishment suggestions.",
   };
   if (!suggestions.some(suggestion => suggestion.suggested > 0)) return { state: "no_replenishment_needed" };
   return {
@@ -218,7 +219,7 @@ export function shortfallsWorkflow(shortfalls: readonly unknown[]): WorkflowDeci
 
 type OrderResult = {
   order: OrderWorkflowFacts;
-  lines: { qty_picked: number | null; qty_refused?: number }[];
+  lines: { qty_picked: number | null; qty_refused?: number; qty_refusal_corrected?: number }[];
   events: { event: string }[];
   shipment: { deliveries: { outcome: DeliveryOutcome | null }[] } | null;
 };

@@ -15,22 +15,51 @@ vi.mock("@/lib/commands/registry", async (original) => ({
 vi.mock("@/lib/supabase/server", () => ({ createServerClient: async () => ({ auth }), verifyCurrentPassword }));
 vi.mock("@/lib/auth/request-context", async (original) => ({
   ...await original<typeof import("@/lib/auth/request-context")>(),
+  getRequestIdentity: async () => ({ userId: "owner" }),
   createRequestAuthContext: () => ({ getIdentity: async () => ({ userId: "owner" }), getSupabaseClient: async () => ({ auth }), getStaffMemberships: async () => memberships.staff, getCustomerMemberships: async () => memberships.customer }),
 }));
+vi.mock("@/lib/commands/context", async (original) => ({
+  ...await original<typeof import("@/lib/commands/context")>(),
+  buildRouteContext: async () => ({}),
+}));
+vi.mock("@/lib/env/server", () => ({ getServerEnv: () => ({ dedicated: false }) }));
 vi.mock("next/headers", () => ({
   cookies: async () => cookieStore,
   headers: async () => new Headers({ origin: "https://attacker.invalid" }),
 }));
-vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next/navigation", () => ({
+  redirect,
+  // Next's own rethrow knows only its real redirect errors; this one knows the fake above.
+  unstable_rethrow: (error: unknown) => { if (error instanceof Error && error.message.startsWith("redirect:")) throw error; },
+}));
 
-import { emailLogin, login, savePassword, sendReset } from "@/app/(auth)/actions";
+import { acceptAccountInvitation, acceptInvite, emailLogin, login, savePassword, sendReset, switchBrewery, switchCustomer } from "@/app/(auth)/actions";
+import CreateBreweryPage from "@/app/(auth)/create-brewery/page";
 import { PASSWORD_SAVED_COOKIE } from "@/lib/auth/password";
 
 vi.stubEnv("APP_URL", "https://mgr.example");
 afterAll(() => vi.unstubAllEnvs());
 
 describe("passwordless sign-in", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.signInWithOtp.mockResolvedValue({ error: null });
+  });
+
+  it.each([0, 500, 503])("reports a send outage without losing the destination (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    form.set("next", "/settings/team?tab=invites");
+    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?error=send&next=%2Fsettings%2Fteam%3Ftab%3Dinvites"));
+  });
+
+  it.each([422, 429])("keeps account and rate-limit responses indistinguishable from success (status %s)", async status => {
+    auth.signInWithOtp.mockResolvedValueOnce({ error: { status } });
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    await expect(emailLogin(form)).rejects.toThrow(new Error("redirect:/login?sent=1"));
+  });
 
   it.each([undefined, "", "not-an-email"])("rejects invalid email %s before Auth even without browser validation (#708)", async (email) => {
     const form = new FormData();
@@ -272,6 +301,18 @@ describe("reset submission outcome (#1398)", () => {
     });
   });
 
+  // Auth limits sending only for an email that has an account, so a different answer would reveal it.
+  it.each([false, true])("answers a send limit like any other request and logs it without the email (#2864, portal=%s)", async (portal) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    auth.resetPasswordForEmail.mockResolvedValue({ error: { code: "over_email_send_rate_limit", status: 429 } });
+    const form = new FormData();
+    form.set("email", "buyer@example.com");
+    if (portal) form.set("portal", "1");
+    await expect(sendReset({}, form)).resolves.toEqual({ email: "buyer@example.com", sent: true });
+    expect(log.mock.calls).toEqual([["reset_email_rate_limited"]]);
+    log.mockRestore();
+  });
+
   it("replaces a previous success with a safe failure when Auth refuses the request", async () => {
     auth.resetPasswordForEmail.mockResolvedValue({ error: { message: "Private provider detail" } });
     const form = new FormData();
@@ -279,5 +320,70 @@ describe("reset submission outcome (#1398)", () => {
     await expect(sendReset({ sent: true }, form)).resolves.toEqual({
       email: "buyer@example.com", error: "The reset link could not be requested. Try again.",
     });
+  });
+});
+
+describe("remembered brewery and customer choice (#2696)", () => {
+  it.each([
+    ["customer", switchCustomer, "customerId", "/portal"],
+    ["brewery", switchBrewery, "breweryId", "/"],
+  ])("keeps the chosen %s as long as the sign-in lasts", async (cookie, action, field, destination) => {
+    memberships.customer = [{ customerId: "second" }];
+    const form = new FormData();
+    form.set(field, "second");
+    await expect(action(form)).rejects.toThrow(new Error(`redirect:${destination}`));
+    expect(cookieStore.set).toHaveBeenLastCalledWith(cookie, "second", { path: "/", sameSite: "lax", maxAge: 400 * 24 * 60 * 60 });
+  });
+});
+
+describe("a form that fails on the server (#2765)", () => {
+  it("marks the failure and keeps the original error for the log", async () => {
+    const cause = new Error("Auth is down");
+    auth.signInWithOtp.mockRejectedValueOnce(cause);
+    const form = new FormData();
+    form.set("email", "maria@example.com");
+    await expect(emailLogin(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+  });
+
+  it("marks a failed Accept invitation, by password or on Invitations", async () => {
+    const cause = new Error("Auth is down");
+    auth.getUser.mockRejectedValueOnce(cause);
+    const password = new FormData();
+    for (const [name, value] of Object.entries({ audience: "staff", name: "Maria", password: "new-password" })) password.set(name, value);
+    await expect(acceptInvite(password)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+
+    pendingInvitations.mockRejectedValueOnce(cause);
+    await expect(acceptAccountInvitation(new FormData())).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
+  });
+
+  it("refuses an account the buyer has just lost with a marked failure, keeping their choice", async () => {
+    cookieStore.set.mockClear();
+    memberships.customer = [{ customerId: "first" }];
+    const form = new FormData();
+    form.set("customerId", "second");
+    await expect(switchCustomer(form)).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause: { code: "permission_denied" } });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("create brewery (#2696, #2765)", () => {
+  async function submit() {
+    const page = await CreateBreweryPage();
+    const { action, requestId } = page.props.children.props;
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ requestId, actorId: crypto.randomUUID(), name: "Alder Brewing" })) form.set(name, value);
+    return action({}, form);
+  }
+
+  it("remembers the new brewery as long as the sign-in lasts", async () => {
+    pendingInvitations.mockResolvedValueOnce("new-brewery" as unknown as unknown[]);
+    await expect(submit()).rejects.toThrow(new Error("redirect:/"));
+    expect(cookieStore.set).toHaveBeenLastCalledWith("brewery", "new-brewery", expect.objectContaining({ maxAge: 400 * 24 * 60 * 60, httpOnly: true }));
+  });
+
+  it("marks an unexpected failure", async () => {
+    const cause = new Error("database is down");
+    pendingInvitations.mockRejectedValueOnce(cause);
+    await expect(submit()).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
   });
 });
