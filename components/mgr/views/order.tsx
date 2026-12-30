@@ -123,7 +123,7 @@ export function OrderView({
     </>
   );
   return (
-    <div className="flex flex-col gap-6 [overflow-wrap:anywhere]">
+    <div className="flex flex-col gap-6 [overflow-wrap:anywhere] print:[&_button[data-help]]:hidden">
       <header className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
         <div className="min-w-0 print:[&_:is(a,button)]:hidden">
           {E.back("Orders", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.currentState, model.stateTone)}</span>, undefined, model.backHref)}
@@ -265,7 +265,7 @@ export function OrderView({
       ) : null}
 
       <section aria-labelledby="order-history" className="border-t pt-5">
-        <div className="flex items-center gap-1 print:[&_button]:hidden"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
+        <div className="flex items-center gap-1"><h2 id="order-history" className={H2}>History</h2>{E.help(`Times are in brewery time, ${model.timeZone}.`, "About History")}</div>
         {model.events.length === 0 ? <div className="mt-2">{E.blank("No events yet")}</div> : (
           <ol className="mt-2 flex flex-col gap-3">
             {model.events.map((event) => (

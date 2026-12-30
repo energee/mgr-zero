@@ -714,8 +714,9 @@ describe("printed order (#2874)", () => {
     expect(html.match(/<button[^>]*print:hidden[^>]*>✕</g)).toHaveLength(orderConfirmedWholesale.lines.length * 2);
     expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*">(?:(?!<\/div>)[\s\S])*aria-label="Decrease /);
     expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*"><h2 id="order-details"[^>]*>Order details<\/h2><button[^>]*>Edit</);
-    // The ⓘ beside History.
-    expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*"><h2 id="order-history"[^>]*>History<\/h2><button/);
+    // Every ⓘ on the order, by the marker HelpTip gives it: beside History, and beside Layers when there is a pallet fit.
+    expect(html).toMatch(/^<div class="[^"]*print:\[&amp;_button\[data-help\]\]:hidden/);
+    expect(html).toMatch(/<h2 id="order-history"[^>]*>History<\/h2><button[^>]*data-help/);
   });
 
   // Paper cannot show the switch as off, so a delivery order would say Pickup. Ship-to says it when it is one.
