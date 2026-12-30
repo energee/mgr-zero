@@ -30,6 +30,7 @@ import { toBrandViewProps, UNPRICED, type BrandSnapshot } from "@/lib/mgr/brand-
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { brandAbvError } from "@/lib/mgr/brand-abv";
+import { BRAND_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import { SkuEditForm } from "../../sku-form";
 import { EditReleaseForm, ReleaseForm, WithdrawRelease } from "../../release-form";
 import { skuReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseRow } from "@/lib/mgr/release-view";
@@ -42,7 +43,7 @@ const NOT_KEPT = "This tab could not keep the brand. Save it before leaving this
 
 /** A list_brands SKU, with the facts SkuEditForm edits. */
 type BrandSku = BrandSnapshot["brand"]["skus"][number] & { name: string; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };
-export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[] };
+export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { style_id: string | null; alias: string | null; skus: BrandSku[] };
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
@@ -115,6 +116,9 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     setError(null);
     similar.check("");
   }
+  // The saved values the fields were filled from. `brand` moves on when a switch or a compliance save refreshes the
+  // page and the fields do not, so a save compared with `brand` would still put someone else's change back.
+  const [filledFrom, setFilledFrom] = useState(() => brand ? savedColumns(brand, BRAND_COLUMNS) : undefined);
   const ready = Boolean(f.name.trim()) && !brandAbvError(f.abv);
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
@@ -164,14 +168,14 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     const input = brandInput(f);
     // Only an authorized edit can clear an assignment. New drafts omit an empty group.
     const priceGroupId = canAssignPriceGroup ? input.priceGroupId ?? (brand ? null : undefined) : undefined;
-    await run("upsert_brand", { id: brand?.id, ...input, priceGroupId }, (row) => {
+    await run("upsert_brand", { id: brand?.id, ...input, priceGroupId, expected: filledFrom }, (row) => {
       toast.success("Brand saved");
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (key) {
         try { sessionStorage.removeItem(key); }
         catch { toast.error("The brand was saved, but this tab could not clear its draft."); }
         router.replace(`/catalog/brands/${(row as BrandRow).id}`);
-      }
+      } else setFilledFrom(savedColumns(row as BrandRow, BRAND_COLUMNS));
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; a new brand replaces the form.
   }
   return (
@@ -189,6 +193,8 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
           onSave={(name, previousName) => categoryAction.run("save_catalog_category", { name, previousName }, () => {
             // Only a rename follows into the form; Add never changes the brand's selection (#1495).
             if (previousName && f.category === previousName) set("category")(name);
+            // The rename also changed the saved brand.
+            setFilledFrom(from => from && from.category === previousName ? { ...from, category: name } : from);
           }, { target: previousName })}
           onDelete={name => categoryAction.run("delete_catalog_category", { name }, () => {
             if (f.category === name) set("category")("");
