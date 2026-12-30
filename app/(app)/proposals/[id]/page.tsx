@@ -14,7 +14,7 @@ import { ProposalDecision } from "./proposal-actions";
 const getProposalPageData = cache(async function getProposalPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const proposal = await orNotFound(runCommand("get_proposal_status", { proposalId: id }, ctx)) as StoredProposal;
+  const proposal = await orNotFound(runCommand("get_proposal_status", { proposalId: id }, ctx, "this proposal")) as StoredProposal;
   return { ctx, proposal, timeZone: brewery.timeZone };
 });
 

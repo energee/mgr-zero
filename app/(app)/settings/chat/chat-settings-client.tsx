@@ -34,10 +34,11 @@ export function SlackBotControls({ settings, configured, agentConfigured, defaul
       if (!settings.channel) setChannel(defaultChannel);
     });
   return <section aria-label="MGR channel bot" className="flex flex-col gap-3">
-    {E.row("MGR channel bot", connected ? `Connected · ${saved.channel}` : "Not connected")}
-    {E.info("Separate from the Slack notifications app. Once connected, admin agents can read this channel. No tokens are entered here.")}
-    {!configured && E.note("The MGR channel bot is not configured for this brewery. Connection and channel changes are unavailable; you can still turn it off or disconnect.", "alert")}
+    {E.fld("MGR channel bot", connected ? `Connected · ${saved.channel}` : "Not connected",
+      E.help("Separate from the Slack notifications app. Once connected, admin agents can read this channel. No tokens are entered here.", "About the MGR channel bot"))}
+    {!configured && !connected && E.note("The MGR channel bot isn’t available for your brewery yet. Ask MGR support to turn it on.")}
     {(configured || connected) && <>
+      {!configured && E.note("The MGR channel bot is not configured for this brewery. Connection and channel changes are unavailable; you can still turn it off or disconnect.", "alert")}
       <FieldGroup>
         {E.edit("Slack channel ID", channel, "text", undefined, {
           id: `${id}-channel`, onChange: setChannel, disabled: action.busy || !configured,

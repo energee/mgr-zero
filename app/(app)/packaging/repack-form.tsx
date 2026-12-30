@@ -18,6 +18,7 @@ import type { BinMoveStock } from "@/lib/commands/inventory";
 import { useBrewery } from "@/lib/brewery-provider";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { repackFooter, RepackView } from "@/components/mgr/views/repack";
 import { useCommandForm } from "@/lib/commands/use-command-form";
 import { repackChildQuantity, repackReason, soleRepackLot, toRepackView } from "@/lib/mgr/repack-view";
@@ -70,7 +71,7 @@ export function RepackForm({ locations, bins, parents, formatsHref, autoOpen = f
   return (
     <CommandForm open={form.open} onOpenChange={form.setOpen} title="Repack" trigger={<Button size="sm" variant="outline">Repack</Button>}
       footer={repackFooter(model, { formId, submitting: form.submitting, reason })}>
-      <form id={formId} noValidate onSubmit={event => {
+      <form id={formId} noValidate onKeyDown={stopEnterSubmit} onSubmit={event => {
         setSubmitted(true);
         if (form.submitting || reason || model.unavailable) {
           event.preventDefault();

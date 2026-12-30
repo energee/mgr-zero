@@ -68,20 +68,17 @@ export function ReplenishForm({ model, skus, workHrefs }: {
     qtys={quantities}
     onSource={setFromLocationId}
     onQuantity={(skuId, qty) => setQtys(prev => ({ ...prev, [skuId]: qty }))}
-    onSubmit={event => {
-      if (!model.canEdit) { event.preventDefault(); return; }
-      void form.submit(event);
-    }}
+    onSubmit={form.submit}
     quantityActions={model.canEdit && model.locationId ? <>
       <QuantityForm key={`par-${JSON.stringify(parValues)}`} locationId={model.locationId} locationName={model.locationName ?? ""} skus={skus} kind="par" values={parValues} />
       <QuantityForm key={`standing-${JSON.stringify(standingValues)}`} locationId={model.locationId} locationName={model.locationName ?? ""} skus={skus} kind="standing" values={standingValues} />
     </> : null}
     releaseAction={allocation => model.canEdit ? <ReleaseAllocationForm allocationId={allocation.id} sku={allocation.sku} qty={allocation.qty} /> : null}
     feedback={<CommandFormMessage error={form.error} />}
-    submitAction={model.canEdit ? E.pin(E.submit("Create replenishment order", {
+    submitAction={E.pin(E.submit("Create replenishment order", {
       submitting: form.submitting,
       reason: replenishReason(fromLocationId, lines),
       busy: "Creating…",
-    })) : null}
+    }))}
   />;
 }

@@ -47,16 +47,21 @@ export function buyerInvoicePayment(invoice: BuyerInvoice) {
 
 type BuyerOrder = { status: string };
 
+/** The one verb on an order's Order history row. */
 export function buyerOrderAction(order: BuyerOrder): "edit" | "reorder" | undefined {
   if (order.status === "draft") return "edit";
   if (order.status === "shipped") return "reorder";
   return undefined;
 }
 
+/** The order's own page also offers Reorder before it ships (#2532); its history row does not. */
+export function canReorder(order: BuyerOrder): boolean {
+  return ["submitted", "confirmed", "picked", "shipped"].includes(order.status);
+}
+
 /** Editing and reordering are different flows: neither submits an existing order again. */
 function buyerOrderWorkflow(order: BuyerOrder): WorkflowDecision {
-  const action = buyerOrderAction(order);
-  if (action === "edit") return {
+  if (order.status === "draft") return {
     state: "draft",
     actions: [
       { command: "portal_catalog", label: "Review current offers" },
@@ -65,16 +70,12 @@ function buyerOrderWorkflow(order: BuyerOrder): WorkflowDecision {
     ],
     recovery: "Continue editing the draft, then review current offers and delivery details before placing it.",
   };
-  if (action === "reorder") return {
-    state: "shipped",
+  if (canReorder(order)) return {
+    state: order.status,
     actions: [{ command: "portal_catalog", label: "Reorder from current offers" }],
-    recovery: "A reorder starts a new cart with current offers and prices; the shipped order stays unchanged.",
+    recovery: `A reorder adds the order's beer to the cart at current offers and prices, keeping the larger quantity of a package in both; this order stays unchanged.${order.status === "shipped" ? "" : " Contact the brewery if this placed order needs a change."}`,
   };
-  const state = ["submitted", "confirmed", "picked", "cancelled"].includes(order.status) ? order.status : "unknown";
-  return {
-    state,
-    ...(state !== "unknown" && state !== "cancelled" ? { recovery: "Contact the brewery if this placed order needs a change." } : {}),
-  };
+  return { state: order.status === "cancelled" ? "cancelled" : "unknown" };
 }
 
 export const INVOICE_REPLY_REQUIRED = "Reply to the buyer by phone or email before marking the question answered.";

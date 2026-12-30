@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Local fictional workflows only. Existing developer accounts and breweries are never adopted.
 import { createClient } from "@supabase/supabase-js";
+import { Client } from "pg";
 import type { Database } from "@/lib/supabase/database";
 import { unwrap, type Ctx, type StaffRole } from "@/lib/commands/registry";
 import { readServerEnv } from "@/lib/env/server-parser";
 import { assertLocalSeedUrl } from "@/scripts/seed-dev-url";
 import {
-  assertSeedUserOwnership, DEMO_SEED, existingSeedBreweries, findUserByEmail, originalBrewery, workflowBrewery,
+  assertSeedUserOwnership, DEMO_SEED, existingSeedBreweries, findUserByEmail, originalBrewery, seedRequestId, workflowBrewery,
 } from "@/scripts/seed-dev-user";
 
 const configuredSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -67,7 +68,25 @@ async function seed() {
     contexts[role] = { db, userId: data.user.id, breweryId, roles: [role] };
   }
   const { seedDemoWorkflows } = await import("@/scripts/seed-dev-workflows");
-  const result = await seedDemoWorkflows(contexts);
+  // The ledger keys requests by actor. Reuse completed Sales steps from
+  // pre-split demos instead of creating duplicate customers or resetting prices.
+  const priorSales = new Map<string, unknown>();
+  if (existing.has(breweryId)) {
+    const db = new Client({ connectionString: "postgresql://postgres:postgres@127.0.0.1:54342/postgres" });
+    await db.connect();
+    try {
+      const ids = ["brand", "case-price", "keg-price", "customer", "other-customer"].map(seedRequestId);
+      const { rows } = await db.query(
+        `select request_id, result from private.command_requests
+         where brewery_id = $1 and actor_id = $2 and request_id = any($3::uuid[]) and result is not null`,
+        [breweryId, contexts.sales.userId, ids],
+      );
+      for (const row of rows) priorSales.set(row.request_id, row.result);
+    } finally {
+      await db.end();
+    }
+  }
+  const result = await seedDemoWorkflows(contexts, priorSales);
   const customerUserId = users.get("customer")!.id;
   const buyer = await unwrap(admin.from("customer_users").select("customer_id").eq("user_id", customerUserId).maybeSingle());
   if (buyer && buyer.customer_id !== result.customerId) throw new Error("Demo customer membership does not match its workflow account");

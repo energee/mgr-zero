@@ -7,6 +7,7 @@ import { E } from "@/components/mgr/e";
 import { READING_BOUNDS, readingRecoveryActions } from "@/lib/composer/offline-policy";
 import { batNo } from "@/lib/mgr/doc-no";
 import { readingValidation } from "@/lib/mgr/fermentation-reading-view";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { SubmitButton } from "@/components/mgr/submit-button";
 import { formatDateTime } from "@/lib/date-format";
 
@@ -60,6 +61,7 @@ export function FermentationReadingView({
   prior,
   priorAt,
   overdueSince,
+  timeError,
   locked = false,
   busy = false,
   error,
@@ -75,6 +77,8 @@ export function FermentationReadingView({
   prior?: Partial<Pick<FermentationReadingValues, "tempF" | "gravity" | "ph">>;
   priorAt?: string;
   overdueSince?: string | null;
+  /** Why the tank takes no reading at this time (readingTimeError). */
+  timeError?: string;
   locked?: boolean;
   busy?: boolean;
   error?: string | null;
@@ -82,13 +86,13 @@ export function FermentationReadingView({
   onChange?: (field: keyof FermentationReadingValues, value: string) => void;
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
-  const { errors } = readingValidation(values, unit);
+  const { errors } = readingValidation(values, unit, timeError);
   const field = (name: keyof FermentationReadingValues) => ({
     readOnly: !onChange,
     onChange: onChange ? (value: string) => onChange(name, value) : undefined,
   });
   return (
-    <form id={formId} onSubmit={onSubmit} className="flex flex-col gap-4">
+    <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={onSubmit} className="flex flex-col gap-4">
       <p className="text-sm">
         <span className="font-medium">{identity.vessel}</span>
         {identity.batch && <span className="text-muted-foreground"> · {identity.batch}</span>}
@@ -96,10 +100,11 @@ export function FermentationReadingView({
       {overdueSince && E.note(`Reading overdue since ${overdueSince}`, "alert")}
       {priorAt && E.fld("Last reading", priorAt)}
       <fieldset disabled={locked || busy} className="flex flex-col gap-4">
-        {/* The time defaults to now, so it stays folded until someone changes it (#1508). */}
-        <details className="flex flex-col gap-2">
+        {/* The time defaults to now, so it stays folded until someone changes it (#1508). A refused time opens the fold;
+            nothing closes it again, so it never folds away while someone types in it. */}
+        <details ref={fold => { if (fold && errors.observedAt) fold.open = true; }} className="flex flex-col gap-2">
           <summary className="text-sm">Observed {values.observedAt ? formatDateTime(`${values.observedAt}Z`, "UTC") : "now"} · Change</summary>
-          {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true })}
+          {E.edit(`Observed at (${timeZone})`, values.observedAt, "datetime-local", undefined, { ...field("observedAt"), id: "fr-observed", step: "1", required: true, error: errors.observedAt })}
         </details>
         <MeasurementFields sheet values={values} unit={unit} errors={errors} prior={prior} onChange={onChange} />
         {E.edit("Note · optional", values.note, "text", undefined, { ...field("note"), id: "fr-note" })}
@@ -116,18 +121,19 @@ export const READING_PIN = "md:flex-wrap md:[&>p]:order-first md:[&>p]:basis-ful
 
 /** `next` adds Save and next tank, a second submit named "next" that saves and opens the next occupied tank's reading
  *  in the Cellar map's tile order (#1508); the caller passes it only when such a tank exists. */
-export function FermentationReadingActionsView({ formId, values, unit, recovery, roles, busy = false, next = false, onFix, onDiscard }: {
+export function FermentationReadingActionsView({ formId, values, unit, timeError, recovery, roles, busy = false, next = false, onFix, onDiscard }: {
   formId: string;
   values: FermentationReadingValues;
   recovery?: FermentationReadingRecovery;
   roles?: readonly StaffRole[];
   busy?: boolean;
   unit: GravityUnit;
+  timeError?: string;
   next?: boolean;
   onFix?: () => void;
   onDiscard?: () => void;
 }) {
-  const reason = readingValidation(values, unit).reason;
+  const reason = readingValidation(values, unit, timeError).reason;
   const actions = recovery && readingRecoveryActions(recovery.state, roles);
   return recovery ? <>
     {actions?.retryable && <Button form={formId} type="submit" variant="outline" disabled={busy}>{busy ? "Retrying…" : "Retry exact reading"}</Button>}

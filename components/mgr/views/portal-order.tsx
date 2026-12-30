@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { BrandHeading } from "@/components/mgr/views/brand-heading";
+import { DeleteSection } from "@/components/mgr/views/confirm-delete";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import type { PortalOrderLineView, PortalOrderViewModel } from "@/lib/mgr/portal-order-view";
 
@@ -12,6 +13,7 @@ export function PortalOrderView({
   linkRows,
   reorderHref,
   continueHref,
+  discard,
   brandHeading,
 }: {
   model: PortalOrderViewModel;
@@ -23,11 +25,14 @@ export function PortalOrderView({
   linkRows?: boolean;
   reorderHref?: string;
   continueHref?: string;
+  /** Live, on a draft: the DiscardDraftControl. */
+  discard?: ReactNode;
 }) {
   return (
     <>
       {E.back("Order history", <span className="flex flex-wrap items-center gap-2">{model.title}{E.status(model.status, model.status === "Cancelled" ? "" : "ok")}</span>, undefined, model.backHref)}
       {model.preOrder ? E.polite(model.preOrder) : null}
+      {model.changeContact && E.info(<>To change this order, contact {model.changeContact.name}.{model.changeContact.phone && E.call(model.changeContact.phone)}</>)}
       {model.shipped ? E.fld("Shipped", model.shipped) : null}
       {model.ships ? E.fld("Ships", model.ships) : null}
       {model.shipTo ? E.fld("Ship-to", model.shipTo) : null}
@@ -59,6 +64,7 @@ export function PortalOrderView({
         )
         : null}
       {footer !== undefined ? footer : (continueHref ? E.btn("Continue / edit", "p", continueHref) : model.reorder ? E.btn("Reorder", "g", reorderHref) : null)}
+      {discard ? <div className="@container"><DeleteSection title="Discard draft" rule="A discarded draft stays in Order history as Cancelled.">{discard}</DeleteSection></div> : null}
     </>
   );
 }

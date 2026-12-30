@@ -18,7 +18,16 @@ const htmlOf = (node: ReactNode) => renderToStaticMarkup(createElement("div", nu
 describe("Price groups view", () => {
   const [wholesale, taproom] = pricingGrid.channels;
 
-  it("tabs every sale channel and tables the first by default", () => {
+  it("opens Wholesale ahead of an earlier channel unless the link picks another one", () => {
+    const channels = [{ id: "direct", name: "DTC" }, wholesale!, taproom!];
+    const current = (channelId?: string) => toPriceGroupsViewProps({ ...pricingGrid, channels, channelId }).channel?.id;
+    expect(current()).toBe(wholesale!.id);
+    expect(current("direct")).toBe("direct");
+    expect(current(taproom!.id)).toBe(taproom!.id);
+    expect(toPriceGroupsViewProps({ ...pricingGrid, channels: [channels[0], taproom!] }).channel?.name).toBe("DTC");
+  });
+
+  it("tabs every sale channel and shows Wholesale's prices by default", () => {
     const model = toPriceGroupsViewProps(pricingGrid);
     expect(model.tabs).toEqual(["Wholesale", "Taproom"]);
     expect(model.tab).toBe(0);
@@ -153,6 +162,17 @@ describe("Price groups view", () => {
     expect(html).toContain("<b>Taproom/3/4/none</b>");
   });
 
+  it("keeps the group rows and links to Formats only when there are no formats", () => {
+    const grid = (formats: typeof pricingGrid.formats) => htmlOf(createElement(PriceGroupsView, {
+      model: toPriceGroupsViewProps({ ...pricingGrid, cells: [], formats }),
+      renderGroup: row => createElement("button", null, row.name),
+    }));
+    const empty = grid([]);
+    expect(empty).toContain("<button>1</button>");
+    expect(empty).toMatch(/href="\/catalog#formats"[^>]*>Add a format<\/a> to set prices\./);
+    expect(grid(pricingGrid.formats)).not.toContain("Add a format");
+  });
+
   it("draws one blank state: no groups first, then no channels", () => {
     const none = htmlOf(createElement(PriceGroupsView, { model: toPriceGroupsViewProps({ ...pricingGrid, groups: [], channels: [] }) }));
     expect(none).toMatch(/Add a price group/);
@@ -207,10 +227,8 @@ describe("Price groups view", () => {
     expect(src).not.toMatch(/E\.tbl|E\.blank|E\.tabs|LinkTabs/);
     expect(src).toMatch(/renderGroup=/);
     expect(src).toMatch(/renderCell=/);
-    expect(src).toMatch(/renderAddPour=\{\(row, pour\) => <PourForm priceGroupId=\{row\.id\} groupName=\{row\.name\} name=\{pour\} trigger=\{addPourTrigger\(pour, row\.name\)\}/);
     expect(src).toMatch(/channelHref: \(id\) => `\/pricing\?channel=\$\{id\}\$\{from === "catalog" \? "&from=catalog" : ""\}`/);
     expect(src).toMatch(/back=\{pricingBack\(from\)\}/);
-    expect(src).toMatch(/createAction=\{<GroupForm model=\{toPriceGroupViewProps\(snapshot\)\}/);
     const form = readFileSync("app/(app)/pricing/group-form.tsx", "utf8");
     expect(form).not.toMatch(/<Input\b/);
     expect(form.match(/<PriceGroupView\b/g)?.length).toBe(1);
@@ -275,6 +293,18 @@ describe("Price group view", () => {
     expect(model.previousCeilingLabel).toBe("Ceiling of the previous group (1)");
     expect(model.previousCeiling).toBe("none");
     expect(model.prices).toBe(`${money(15000)} on Wholesale · ½ bbl keg, and 4 more prices`);
+  });
+
+  it("keeps group facts, pours and barcodes visible without mutation controls in read-only mode", () => {
+    const model = {
+      ...toPriceGroupViewProps(priceGroupTwo),
+      pours: [{ id: "pint", name: "Pint", ounces: "16" }],
+    };
+    const html = htmlOf(createElement(PriceGroupView, { model, readOnly: true }));
+    for (const fact of ["Group name", "Position", "65.00", "Pint", "16 oz", "UPC · case · 24×16oz", "00810123450127"]) {
+      expect(html).toContain(fact);
+    }
+    expect(html).not.toMatch(/<input|Edit pour|Remove Pint|Save price group|Delete price group/);
   });
 
   it("lists one barcode row per packaged format, an empty one reading none (spec D4)", () => {

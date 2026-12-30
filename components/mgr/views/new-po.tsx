@@ -19,9 +19,9 @@ export type NewPoControls = {
   saveAndSend: () => void;
 };
 
-export function NewPoView({ model, controls, messages, submitting = false, reason }: {
+export function NewPoView({ model, controls, messages, submitting = false, locked = false, reason }: {
   model: NewPoViewModel; controls: NewPoControls; messages?: ReactNode;
-  submitting?: boolean; reason?: string | null;
+  submitting?: boolean; locked?: boolean; reason?: string | null;
 }) {
   const id = useId();
   const touched = useTouchedLines(false);
@@ -35,8 +35,9 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
   }))];
   return <>
     {E.back("Purchase orders", model.title ?? "New PO", undefined, "/purchase-orders")}
-    <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
-      <FieldGroup className="grid gap-4 md:grid-cols-[2fr_1fr]">
+    <fieldset disabled={submitting || locked} className="flex min-w-0 flex-col gap-6">
+      {/* Every column may be narrower than its content, so a long vendor name shortens in its field instead of widening the page (#2819). */}
+      <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {E.pick("Vendor", model.vendor, vendorOptions, {
           onChange: controls.vendor, required: true, id: `${id}-vendor`,
           empty: { text: "No vendors yet.", label: "Add a vendor", href: "/vendors" },
@@ -64,12 +65,16 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
                   empty: noMaterialsPick("/materials"),
                 })}
               </div>
-              {E.edit("Quantity", String(line.qty), "number", undefined, {
-                required: true, min: 0, step: "any", id: `${id}-qty-${index}`, "aria-label": `Line ${index + 1} quantity`,
-                onBlur: () => touched.touch(index),
-                onChange: value => controls.quantity(index, value),
-                error: errors.qty,
-              })}
+              <div className="flex min-w-0 flex-col gap-2">
+                {E.edit("Quantity", String(line.qty), "number", undefined, {
+                  required: true, min: 0, step: "any", id: `${id}-qty-${index}`, "aria-label": `Line ${index + 1} quantity`,
+                  onBlur: () => touched.touch(index),
+                  onChange: value => controls.quantity(index, value),
+                  error: errors.qty,
+                  "aria-describedby": line.contractNote ? `${id}-contract-${index}` : undefined,
+                })}
+                {line.contractNote && <FieldDescription id={`${id}-contract-${index}`}>{line.contractNote}</FieldDescription>}
+              </div>
               <div className="flex min-w-0 flex-col gap-2">
                 {E.edit("Unit cost ($)", cost, "number", undefined, {
                   onChange: value => controls.cost(index, value),
@@ -81,6 +86,7 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
               </div>
             </FieldGroup>
             {amount !== undefined && <div className="mt-2">{E.polite(`Line total ${money(amount)}`)}</div>}
+            {line.contractWarning && <div className="mt-2">{E.note(line.contractWarning)}</div>}
             {line.lot !== undefined && <div className="mt-4">
               {E.edit("Expected lot · optional", line.lot, "text", undefined, {
                 onChange: value => controls.lot(index, value),
