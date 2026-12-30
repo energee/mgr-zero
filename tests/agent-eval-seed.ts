@@ -13,8 +13,8 @@ async function row(table: string, values: Record<string, unknown>) {
 export async function seedEvalBrewery() {
   const brewery = await makeBrewery(`Eval Brewing ${crypto.randomUUID().slice(0, 8)}`);
   const breweryId = brewery.id;
-  const [adminUser, sales, warehouse, brewer, taproom] = await Promise.all(
-    (["admin", "sales", "warehouse", "brewer", "taproom"] as const).map(role => makeStaff(breweryId, role)));
+  const [adminUser, sales, warehouse, brewer, taproom, pricing_manager] = await Promise.all(
+    (["admin", "sales", "warehouse", "brewer", "taproom", "pricing_manager"] as const).map(role => makeStaff(breweryId, role)));
   const put = (table: string, values: Record<string, unknown>) => row(table, { brewery_id: breweryId, ...values });
 
   const main = await seedLocation(breweryId, { name: "Warehouse" });
@@ -53,5 +53,5 @@ export async function seedEvalBrewery() {
   const occupancy = await put("vessel_occupancies", { vessel_id: fv2.id, batch_id: batch.id, initial_bbl: 30 });
   await put("fermentation_readings", { batch_id: batch.id, occupancy_id: occupancy.id, gravity_plato: 3.2, created_by: brewer.id });
 
-  return { breweryId, users: { admin: adminUser, sales, warehouse, brewer, taproom }, occupancyId: occupancy.id, mainId: main.id };
+  return { breweryId, users: { admin: adminUser, sales, warehouse, brewer, taproom, pricing_manager }, occupancyId: occupancy.id, mainId: main.id };
 }

@@ -65,7 +65,8 @@ After you place the order, a message says **Order placed. The brewery will confi
 
 **Review.** MGR takes a current quote for the ship-to, shipping source, channel prices, and returnable-keg deposits. The summary before it says **Keg deposits & fees added at review**. When the brewery has QuickBooks tax calculation, Review also shows **Tax** and **Estimated total**. Otherwise it says **Tax pending** and marks the amount **before tax**: you can still place the order, and the invoice supplies the final tax and total. For stock beer without a requested date, the tax estimate uses today in the brewery's time zone. If the brewery changes its accounting setup before you submit, review the updated order again.
 
-- **Edit delivery** closes Review, because the quote fixes your PO number, ship-to and date. Changing a quantity returns you to Shop. Select **Review order** again after either.
+- In Review, type a quantity or use **−** and **+**. Use **0** to remove a package. Select **Apply quantity** or press **Enter** to return to Shop, then select **Review order** for a new total. You can’t place the order while a change is pending. **Cancel change** restores the quoted quantity.
+- **Edit delivery** closes Review, because the quote fixes your PO number, ship-to and date. Select **Review order** again after editing.
 - A cart with more than one ship date opens **Review 3 orders**, with each order quoted under its ship date and a combined total. **Place 3 orders** places them one after another. If one is refused, the orders before it are placed and leave your cart. The refused order and those after it stay in the cart with the reason shown.
 - Open **Loading guide · optional**, when shown, to check how the beer fits on pallets.
 - When **Review order** is refused, for example because a release has sold out, the reason is shown with your order summary.
@@ -94,6 +95,7 @@ These choices are kept with your unsaved cart in this browser. A draft opened fr
 
 **Unsaved cart:** this browser keeps a new cart's quantities, delivery details and choices to ship pre-orders together while you move around the portal, reload, or come back later. It belongs to your login and this customer account; another login or account on the same browser starts its own cart. It is cleared when you select **Save draft** or place the order, and dropped after 7 days without an edit. Nothing is sent to the brewery until you save or place the order. Drafts, reorders, and a pending order request are not part of it. If the browser blocks storage, the cart lasts only until you leave Shop; use **Save draft** to keep it.
 
+- Tabs in this browser share the same unsaved cart for this buyer, account and brewery. A change in another tab updates Shop and closes an outdated Review. If your edits conflict, the warning shows your PO number and note. Copy what you want to keep, select **Load latest cart**, then reapply those edits and review the order again.
 - If a package left the catalog since then, Shop removes it and names it. A ship-to that no longer exists returns to your default.
 - If a release you chose has closed, that package stays in the cart and orders from what is offered now. Shop says **The release you chose has closed for …. Check where each now orders from and the requested date.** A saved draft shows the same message.
 
@@ -127,7 +129,9 @@ A new cart is shared between **Order now** and **Pre-order**, and each page link
 
 **Weekly email.** If the brewery sends one, you get one email a week listing new pre-orders, limits about to lift, and beer open to everyone. It names the customer account it is for; if your login has more than one, check that the header shows that account before you order. Its **Review and submit** link starts a new cart with your usual quantities for the soonest ship date. An existing cart is left as you entered it, and a suggestion you remove stays removed; use **Use suggested quantities** to fill it again. Nothing is ordered until you review and select **Place order**.
 
-Under the open packages, beers the brewery has planned but not opened yet read **Planned for the week of Dec 14 · not open for pre-order yet**, or **not yet listed** when there is no wholesale package for your account, so ask the brewery. Planned weeks can move. They start on Monday in the brewery's time zone, and the current week stays visible through Sunday there. The page says **Nothing open for pre-order yet** when the brewery has nothing planned.
+Under the open packages, look for **Planned for the week of Dec 14 · not open for pre-order yet**. Each beer appears once per week if any batch planned for that week hasn’t opened for your account. When one batch opens, you can still see later plans for the same beer. **Not yet listed** means there’s no wholesale package for your account, so ask the brewery.
+
+Planned weeks can move. They start on Monday in the brewery's time zone, and the current week stays visible through Sunday there. The page says **Nothing open for pre-order yet** when the brewery has nothing planned.
 
 ## Order statuses [#statuses]
 
@@ -156,7 +160,7 @@ The brewery can move your requested ship date, change your PO or choose another 
 
 A change made after the brewery confirmed the order is also listed, oldest first, with its reason and each line's change, for example **Changed after confirm: Damaged, Monarch 1/6 bbl −2**. The reason is one of Short, Damaged, Customer request, Brewery error, Other or Short pick. **Short pick** means the brewery counted fewer than you ordered. An older short pick shows no quantity change. A change made before the brewery confirmed shows no reason. A short shipment shows ordered and shipped quantities, the shortage reason the brewery recorded at picking or shipping, the final invoice amount, and says the other units were cancelled. The linked invoice separately shows whether its balance is unpaid, paid, settled, or written off. Order details remain available from every history row. Drafts also offer **Continue / edit**, and shipped orders offer **Reorder**, including short shipments; these actions open the cart. Submitted orders cannot be edited or cancelled in the portal. With no orders, the page says **No orders yet**.
 
-If you refuse some or all of the beer at delivery, the order shows each affected line's shipped, refused and accepted quantities. Refused beer needs a new order. Contact the brewery to arrange redelivery. When the brewery invoices on delivery, it bills only accepted quantities. If the brewery invoiced at shipment, the original invoice stays as issued. Look for a separate credit memo once the brewery records the return and credit.
+If you refuse some or all of the beer at delivery, the order shows each affected line's shipped, refused and accepted quantities. Refused beer needs a new order. Contact the brewery to arrange redelivery. When the brewery invoices on delivery, it bills only accepted quantities. If the brewery invoiced at shipment and the invoice is still live and not written off, look for a separate credit memo once the brewery records the return and credit. If that invoice is voided, deleted or written off, the brewery checks returned beer back into stock without issuing another credit memo.
 
 ## Invoices and credits [#invoices]
 
@@ -193,7 +197,7 @@ If an invoice question loses its response, use **Retry saved request** in **Unre
 
 ## Account [#account]
 
-If you belong to several customer accounts, the portal opens the first one by name until you choose another. Open **Me**, pick one under **Customer account** and select **Switch account**. The picker only shows when your login has more than one account.
+If you belong to several customer accounts, the portal opens the first one by name until you choose another. Open **Me**, pick one under **Customer account** and select **Switch account**. This browser remembers your choice, even after you close it. The picker only shows when your login has more than one account.
 
 **Account** shows the customer name for this login. Each ship-to shows its label and its city and state, plus the country outside the US. A tag marks the default delivery address, for example **Main ship-to · default**. Your row reads **You · buyer**, **This login**, **Active**. Other people on the account are never listed. The brewery's accounting identifiers, tax classifications, licenses, payment terms and full price grid are not available to buyer logins.
 
@@ -209,7 +213,7 @@ Only the platform operator can use **Switch user** to work in MGR as you. The op
 
 **The signed-in account changed.** If it changes while an order or invoice question is pending, MGR refuses the action before writing. Return to the original account to retry an uncertain action unchanged, or check the saved order or question before starting again.
 
-**A page fails to load.** It already retried itself once. Select **Try again** once. If it still fails, give the brewery your customer name, page, approximate time, and the action you tried. When a **Reference** appears under the error, include it.
+**A page fails to load.** It already retried itself once. Select **Try again** once. The same message also appears when a form you sent fails, such as **Switch account** or **Save password**. MGR never repeats a form: **Try again** only brings it back, so check which account the header shows, or whether your change was saved, before you send it again. If it still fails, give the brewery your customer name, page, approximate time, and the action you tried. When a **Reference** appears under the error, include it.
 
 **A page says "Not found".** The portal address is mistyped or unknown, or the link is to an order or invoice that does not exist for your account. Use **Back to Order history**, or **Back to Invoices** for an invoice link, and pick the record from the list. An unknown address outside the portal offers **Back to Today**.
 
