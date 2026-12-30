@@ -1,7 +1,7 @@
 import { toParsViewProps } from "@/lib/mgr/pars-view";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
+import { requirePagePermission, runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { ReplenishForm } from "./replenish-form";
 import { navTitle } from "@/lib/mgr/nav";
@@ -17,6 +17,7 @@ export default async function ReplenishmentPage({ searchParams }: { searchParams
   const { location, sku } = await searchParams;
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
+  requirePagePermission(ctx, "get_shortfalls", "Replenishment");
   // Only a taproom is replenished, so list_locations filters the destinations
   // in Postgres. Any other location may send the stock, whatever its uses, so
   // the sources are every location; that list also names the location a

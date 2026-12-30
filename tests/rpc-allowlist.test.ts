@@ -108,6 +108,7 @@ const AUTHENTICATED_RPCS = [
   "credited_sale_block(invoices)",
   "invoice_push_facts(uuid,uuid[])",
   "start_qbo_push(uuid,uuid,text,uuid,jsonb,boolean)",
+  "start_over_invoice_push(uuid,uuid,uuid)",
   "set_qbo_vendor_mapping(uuid,uuid,text,uuid)",
   "set_qbo_purchase_account(uuid,text,uuid)",
   "start_qbo_receipt_bill(uuid,uuid,uuid,text)",

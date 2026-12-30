@@ -44,6 +44,10 @@ export default async function LocationPage({ params, searchParams }: { params: P
     // Edit location warns when portal orders ship from here. Only Admin edits a location.
     isAdmin ? runCommand("get_brewery", {}, ctx) as Promise<{ portal_fulfillment_location_id: string | null }> : undefined,
   ]);
+  // Sort once so Contents and every stock action use the same name/lot order.
+  stock?.sort((a, b) => a.name.localeCompare(b.name)
+    || (a.lot_code ?? "").localeCompare(b.lot_code ?? "")
+    || (a.keg_size ?? "").localeCompare(b.keg_size ?? ""));
   const taproom = location.uses.includes("taproom");
   const taproomBin = bins.find(b => b.for_taproom);
   return <LocationView

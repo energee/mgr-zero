@@ -56,6 +56,8 @@ export function countsOn(m: Pick<InventoryMovement, "created_at" | "occurred_on"
 export function toInventoryDetailViewProps(input: {
   sku: { id: string; name: string; active: boolean };
   onHand: { location_id: string; qty: number; locations: { name: string } | null }[];
+  bins?: { id: string; name: string }[];
+  binOnHand?: { location_id: string; bin_id: string; qty: number }[];
   atp: { qty: number; on_tap?: number }[]; movements: InventoryMovement[]; backHref?: string;
   /** breweries.timezone: movement times print in it (#442). */
   timeZone: string;
@@ -65,6 +67,13 @@ export function toInventoryDetailViewProps(input: {
   const onHand = fromTicks(input.onHand.reduce((total, row) => total + toTicks(Number(row.qty)), 0));
   const atp = input.atp[0] ? Number(input.atp[0].qty) : onHand;
   const onTap = Number(input.atp[0]?.on_tap ?? 0);
-  return { ...input, onHandTotal: onHand, available: atp, onTap, allocated: fromTicks(toTicks(onHand) - toTicks(atp) - toTicks(onTap)) };
+  const binNames = new Map(input.bins?.map(bin => [bin.id, bin.name]));
+  const locations = input.onHand.map(row => ({
+    ...row,
+    detail: (input.binOnHand ?? []).filter(bin => bin.location_id === row.location_id && Number(bin.qty) !== 0)
+      .sort((a, b) => (binNames.get(a.bin_id) ?? a.bin_id).localeCompare(binNames.get(b.bin_id) ?? b.bin_id))
+      .map(bin => `${binNames.get(bin.bin_id) ?? bin.bin_id} ${Number(bin.qty)}`).join(" · "),
+  }));
+  return { ...input, onHand: locations, onHandTotal: onHand, available: atp, onTap, allocated: fromTicks(toTicks(onHand) - toTicks(atp) - toTicks(onTap)) };
 }
 export type InventoryDetailViewModel = ReturnType<typeof toInventoryDetailViewProps>;

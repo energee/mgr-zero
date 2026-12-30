@@ -524,10 +524,11 @@ async function invoiceStaffLinks(ctx: Ctx, invoices: (QboInvoiceIdentity & { id:
     pushByEntity.get(`${invoice.id}:${invoice.qbo_invoice_id}`))]));
 }
 
-type InvoicePushFacts = { has_pending_push: boolean; was_pushed: boolean };
+type InvoicePushFacts = { has_pending_push: boolean; was_pushed: boolean; never_sent: boolean };
 
-/** Each invoice's pending and successful QuickBooks pushes, by invoice id; an
- *  invoice with neither is absent. Read through invoice_push_facts, because
+/** Each invoice's pending and successful QuickBooks pushes, by invoice id, and
+ *  whether MGR knows it never sent the pending one; an invoice with neither
+ *  push is absent. Read through invoice_push_facts, because
  *  qbo_pushes is readable by Admin and Sales only and Warehouse also reads
  *  invoices: without the facts, a pending or earlier-pushed invoice would look
  *  ledger-owned to Warehouse (invoiceLedgerOwnsBalance, #1045). */
@@ -568,13 +569,13 @@ defineQuery({
       const { subtotal_cents = 0, local_paid_cents = 0, local_credit_cents = 0 } = totalsById.get(inv.id) ?? {};
       const push = pushes.get(inv.id);
       return { ...inv, subtotal_cents, total_cents: invoiceCurrentTotalCents(inv, subtotal_cents), local_paid_cents, local_credit_cents,
-        has_pending_qbo_push: push?.has_pending_push ?? false, was_pushed_to_qbo: push?.was_pushed ?? false, quickbooks_link: staffLinks.get(inv.id) ?? null };
+        has_pending_qbo_push: push?.has_pending_push ?? false, was_pushed_to_qbo: push?.was_pushed ?? false, qbo_push_never_sent: push?.never_sent ?? false, quickbooks_link: staffLinks.get(inv.id) ?? null };
     }) };
   },
 });
 
 defineQuery({
-  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried",
+  name: "get_invoice", description: "One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it",
   roles: [...readRoles],
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -606,7 +607,7 @@ defineQuery({
       localPaidCents: payments.reduce((sum, payment) => payment.void ? sum : sum + payment.amount_cents, 0),
       localCreditCents: totals!.local_credit_cents!,
       creditedSalePaid: invoice.credited_sale_block === "paid", creditedSaleClosed: invoice.credited_sale_block === "closed",
-      hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false,
+      hasPendingPush: push?.has_pending_push ?? false, wasPushedToQbo: push?.was_pushed ?? false, pushNeverSent: push?.never_sent ?? false,
       quickbooksLink: staffLinks.get(invoice.id) ?? null,
       lastPaymentMethod: (lastPayment as { method: PaymentMethod }[])[0]?.method ?? null };
   },

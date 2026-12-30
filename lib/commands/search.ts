@@ -42,7 +42,7 @@ const DOC: [RegExp, SearchKind][] = [
 /** The registry reads each kind's href page makes; the role must pass them all
  * or the page redirects to No access. Keep in step with those pages. */
 const PAGE_READS: Record<SearchKind, readonly string[]> = {
-  sku: ["get_inventory_sku", "get_on_hand", "get_atp", "list_movements"], // /inventory/[id]
+  sku: ["get_inventory_sku", "get_on_hand", "get_atp", "list_movements", "get_bin_on_hand", "list_bins"], // /inventory/[id]
   customer: ["get_customer", "list_sale_channels"], // /customers/[id]
   material_lot: ["trace_material_lot"], // /compliance/material-lots/[id]
   lot: ["trace_lot"], // /compliance/lots/[id]

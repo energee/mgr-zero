@@ -248,13 +248,20 @@ describe("Location bins section", () => {
   it("lists what each bin holds, by stock and lot, for its folded Contents (inventory-L169)", () => {
     const model = toLocationBinsViewProps(locationBinsTaproom);
     expect(model.rows.map((r) => r.contents)).toEqual([
-      ["Lantern Pils · Case · Lot L-104 · 24 case", "Meadow Pale · ½ bbl keg · Untracked stock · 3 keg", "Lantern kegs · ⅙ bbl · 6 keg"],
-      ["Nightfall Stout · Case · Lot N-031 · 8 case"],
+      [
+        { name: "Lantern Pils · Case", lot: "Lot L-104", quantity: "24 case" },
+        { name: "Meadow Pale · ½ bbl keg", lot: "Untracked stock", quantity: "3 keg" },
+        { name: "Lantern kegs", lot: "⅙ bbl", quantity: "6 keg" },
+      ],
+      [{ name: "Nightfall Stout · Case", lot: "Lot N-031", quantity: "8 case" }],
       [],
     ]);
     const html = htmlOf(createElement(LocationBinsView, { model }));
     expect(html.match(/<summary[^>]*>Contents<\/summary>/g)).toHaveLength(2);
-    expect(html).toContain("Nightfall Stout · Case · Lot N-031 · 8 case");
+    expect(html).toContain("Nightfall Stout · Case");
+    expect(html).toContain("Lot N-031");
+    expect(html).toContain("8 case");
+    expect(html).toContain("text-right tabular-nums");
   });
 
   it("says nothing about stock when the reader cannot see it", () => {

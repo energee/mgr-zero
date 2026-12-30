@@ -1,0 +1,103 @@
+// tests/row-action-names.test.ts — a list's row buttons each say which row they
+// act on (#2727, #2725). The words on screen stay the bare verb; the row's name
+// follows it as hidden text (E.verb). RecordTable draws a desktop and a phone
+// copy of every row, so names are compared as a set.
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {}, push() {}, replace() {} }),
+}));
+vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
+import { BatchesView } from "@/components/mgr/views/batches";
+import { FinishedGoodsView } from "@/components/mgr/views/finished-goods";
+import { OrdersView } from "@/components/mgr/views/orders-list";
+import { PackagingRunsView } from "@/components/mgr/views/packaging-runs";
+import { PickSheetView } from "@/components/mgr/views/pick-sheet";
+import { QueueTable, type QueueRow } from "@/components/mgr/views/queue-table";
+import { RoutesView } from "@/components/mgr/views/routes";
+import { TapBoardView } from "@/components/mgr/views/tap-board";
+import { TransfersView } from "@/components/mgr/views/transfers";
+import { ColaReview } from "@/app/(app)/catalog/cola-review";
+import { ReleaseForm } from "@/app/(app)/catalog/release-form";
+import { RecordPaymentForm } from "@/app/(app)/invoices/[id]/payment-form";
+import { CountForm } from "@/app/(app)/materials/count-form";
+import type { FinishedGoodsRowView } from "@/lib/mgr/finished-goods-view";
+import type { OrdersListRowView } from "@/lib/mgr/orders-list-view";
+import type { PackagingRunRowView, ReadyTankRowView } from "@/lib/mgr/packaging-runs-view";
+import type { TapInterval } from "@/lib/mgr/tap-board-state";
+import { finishedGoodsMovements } from "./fixtures/inventory";
+import { batchReleaseForms } from "@/lib/mgr/release-view";
+
+/** What a screen reader reads for each link and button whose name starts with one of `verbs`. */
+function names(view: ReactElement, ...verbs: string[]) {
+  const texts = [...renderToStaticMarkup(view).matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)]
+    .map(([, , attributes, body]) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? body.replace(/<[^>]+>/g, ""));
+  return [...new Set(texts.filter(text => verbs.some(verb => text.startsWith(verb))))];
+}
+
+const noChips = { workChips: ["all"], workChipIndex: 0 };
+
+describe("row actions name their row", () => {
+  it("Today and Work", () => {
+    const rows: QueueRow[] = ["ORD-0001", "ORD-0002"].map(title => ({ key: title, title, detail: "", verb: "Confirm", tone: "info", href: `/orders/${title}/confirm` }));
+    expect(names(createElement(QueueTable, { rows, linkRows: true }), "Confirm")).toEqual(["Confirm ORD-0001", "Confirm ORD-0002"]);
+  });
+
+  it("Orders", () => {
+    const rows = ["ORD-0001", "ORD-0002"].map(orderNo => ({ key: orderNo, orderNo, customer: "Ridgeline", shipDate: null, status: "confirmed", statusLabel: "Confirmed", action: { verb: "Pick", tone: "info", href: `/orders/${orderNo}/pick` } }) as OrdersListRowView);
+    const model = { status: "all", statusOptions: [], rows } as unknown as Parameters<typeof OrdersView>[0]["model"];
+    expect(names(createElement(OrdersView, { model }), "Pick ")).toEqual(["Pick ORD-0001", "Pick ORD-0002"]);
+  });
+
+  it("Pick", () => {
+    const rows = ["Ridgeline · ORD-0001", "Ridgeline · ORD-0002"].map(title => ({ key: title, title, detail: "", action: { verb: "Pick", tone: "info", href: "/" } }));
+    const model = { groups: [{ key: "g", title: "Dec 30, 2026", rows, totals: [] }] } as unknown as Parameters<typeof PickSheetView>[0]["model"];
+    expect(names(createElement(PickSheetView, { model, linkRows: true }), "Pick ")).toEqual(["Pick Ridgeline · ORD-0001", "Pick Ridgeline · ORD-0002"]);
+  });
+
+  it("Deliveries and Transfers", () => {
+    const rows = ["First", "Second"].map(title => ({ key: title, title, detail: "", verb: "Return", tone: "attention" as const, href: `/${title}` }));
+    const routes = { title: "Deliveries", status: "open", statusOptions: [], rows, ...noChips } as unknown as Parameters<typeof RoutesView>[0]["model"];
+    const transfers = { title: "Transfers", rows, ...noChips } as unknown as Parameters<typeof TransfersView>[0]["model"];
+    expect(names(createElement(RoutesView, { model: routes }), "Return")).toEqual(["Return First", "Return Second"]);
+    expect(names(createElement(TransfersView, { model: transfers, linkRows: true }), "Return")).toEqual(["Return First", "Return Second"]);
+  });
+
+  it("Packaging: a run by its number, a ready tank by its name", () => {
+    const upcoming = ["RUN-0001", "RUN-0002"].map(runNo => ({ key: runNo, runNo, brand: "Pils", date: "Dec 30, 2026", verb: "Close", tone: "attention", href: `/packaging/${runNo}` }) as unknown as PackagingRunRowView);
+    const ready: ReadyTankRowView[] = ["BBT1", "BBT2"].map(tank => ({ key: tank, tank, brand: "Pils", batch: "B-0001", volume: "10 bbl", href: `/packaging?tank=${tank}` }));
+    const view = createElement(PackagingRunsView, { model: { upcoming, recent: [], labels: [], ...noChips }, ready, actions: null });
+    expect(names(view, "Close", "Schedule")).toEqual(["Schedule BBT1", "Schedule BBT2", "Close RUN-0001", "Close RUN-0002"]);
+  });
+
+  it("Finished goods: the package with its brand, or a package that has no brand", () => {
+    const row = (key: string, name: string, brand?: string) => ({ key, name, brand, onHand: "1", allocated: "0", atp: "1", shortfallHref: "/", movementHref: `/inventory?skuId=${key}` }) as FinishedGoodsRowView;
+    const model = { rows: [row("a", "Case", "Pils"), row("b", "Case", "Stout"), row("c", "Gift box")] };
+    expect(names(createElement(FinishedGoodsView, { model, createAction: "New", movements: finishedGoodsMovements }), "Record movement"))
+      .toEqual(["Record movement Pils · Case", "Record movement Stout · Case", "Record movement Gift box"]);
+  });
+
+  it("Batches: Reading by its vessel", () => {
+    const readings = ["FV1", "FV2"].map(vessel => ({ key: vessel, vessel, reading: "3.2 °P", href: `/cellar/${vessel}/reading` }));
+    const active = [{ key: "b", batchNo: "B-0001", brand: "Pils", recipe: "Pils", plannedBbl: "10", readings }];
+    const model = { title: "Batches", planned: [], active, ...noChips } as unknown as Parameters<typeof BatchesView>[0]["model"];
+    expect(names(createElement(BatchesView, { model }), "Reading")).toEqual(["Reading FV1", "Reading FV2"]);
+  });
+
+  it("Tap board: the tap and the beer, since a keg may have no tap number", () => {
+    const tap = (id: string, tap_number: string | null, label: string) => ({ id, tap_number, label, sku_id: null, sku_name: null, nominal_bbl: 0.5, opened_at: "2026-12-29T12:00:00Z", opened_by_label: null, opening_fill: 1 }) as unknown as TapInterval;
+    const state = { sheet: null, snapshot: { open: [tap("a", "1", "Cider"), tap("b", null, "Porter")], history: [] } };
+    const view = createElement(TapBoardView, { state, skus: [], timeZone: "UTC", navigation: { locations: [{ value: "t", label: "Taproom" }], location: "t" } });
+    expect(names(view, "Swap", "Kick")).toEqual(["Swap Tap 1 · Cider", "Kick Tap 1 · Cider", "Swap Porter", "Kick Porter"]);
+  });
+
+  it("the forms a row opens: Count, Find COLA, Release for ordering and Record payment", () => {
+    const [release] = batchReleaseForms([{ batch_id: "b", batch_no: 7, sku_id: "s", planned_bbl: 10, wholesale_bbl: null, needed_by: "2026-12-30", skus: { name: "Case", brands: { name: "Pils" } } }]);
+    expect(names(createElement(CountForm, { materials: [{ id: "m", name: "Pale Malt", uom: "lb" }], locations: [], bins: [], onHand: [] }), "Count")).toEqual(["Count Pale Malt"]);
+    expect(names(createElement(ColaReview, { brands: [{ id: "b", name: "Pils", alias: null, colas: [] }], single: true }), "Find")).toEqual(["Find COLA Pils"]);
+    expect(names(createElement(ReleaseForm, { title: `Release for ordering · ${release.title}`, forms: [release] }), "Release")).toEqual([`Release for ordering · ${release.title}`]);
+    expect(names(createElement(RecordPaymentForm, { invoiceId: "i", invoiceLabel: "INV-1042 · Al’s Bar", balanceCents: 100, today: "2026-12-29", quickbooksConnected: false }), "Record")).toEqual(["Record payment INV-1042 · Al’s Bar"]);
+  });
+});
