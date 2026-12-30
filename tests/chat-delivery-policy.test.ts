@@ -450,6 +450,7 @@ describe("work that comes back after it was finished", () => {
     expect(`${before.state}, ${before.provider_message_id ? "id" : "no id"}, ${before.resolved_at ? "resolved" : "-"}`).toBe(row);
   });
 
+  const repair = readFileSync(new URL("../supabase/migrations/20261230180411_distinguish_resolved_slack_edits.sql", import.meta.url), "utf8");
   it("posts again after a legacy Resolved edit but keeps active and pending message references", async () => {
     const picker = await linkedWarehouse();
     const [destination] = sql(`select id from notification_destinations where user_id='${picker.userId}'`);
@@ -466,13 +467,13 @@ describe("work that comes back after it was finished", () => {
     await pickAll(pending);
     await scanNow();
 
-    const repair = readFileSync(new URL("../supabase/migrations/20261230180410_repair_resolved_slack_deliveries.sql", import.meta.url), "utf8");
-    // Old completions kept both IDs. An ordinary edit also says updated, but has no resolution date.
+    // Legacy completion kept both IDs and any earlier resolution date, even on a due edit.
     expect(sql(`update notification_deliveries d set provider_conversation_id='${dm(picker)}', provider_message_id='m1'
          from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${finished}' and d.state='updated'
            and d.destination_id='${destination}'
          returning d.provider_message_id;
-         update notification_deliveries d set state='updated'
+         update notification_deliveries d set state='updated', resolved_at=o.updated_at - interval '1 hour',
+           updated_at=o.updated_at + interval '1 minute'
          from notification_occurrences o where d.occurrence_id=o.id and o.subject_id='${active}' and d.state='sent'
            and d.destination_id='${destination}';
          ${repair}`, true)).toEqual(["m1"]);
@@ -483,10 +484,41 @@ describe("work that comes back after it was finished", () => {
       order by d.provider_message_id nulls first`)).toEqual([
       `${finished}|updated||`, `${pending}|queued|${dm(picker)}|m2`, `${active}|updated|${dm(picker)}|m3`,
     ]);
+    const [deliveryId] = sql(`select id from notification_deliveries where destination_id='${destination}' and provider_message_id='m3'`);
+    await runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
     await raise(finished);
     await tick();
     await tick();
     expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved", "m3 due", "m4 due"]);
+    await pickAll(active);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 resolved", "m3 resolved", "m4 due"]);
+  });
+
+  it("distinguishes an edit before reactivation from one before resolution, preserving ties", async () => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const due = `${dm(picker)}|m1`;
+    for (const [state, seconds, marked, expected] of [
+      ["active", -1, true, "|"],
+      ["active", -1, false, due],
+      ["active", 0, true, due],
+      ["resolved", -1, true, due],
+      ["resolved", 0, true, due],
+    ] as const) {
+      expect(sql(`begin;
+        update notification_occurrences set state='${state}', updated_at=now()
+          where subject_id='${id}' and reason='pick_due';
+        update notification_deliveries set state='updated', resolved_at=case when ${marked} then now() - interval '1 hour' end,
+          updated_at=now() + interval '${seconds} seconds' where provider_conversation_id='${dm(picker)}';
+        ${repair}
+        select d.provider_conversation_id, d.provider_message_id from notification_deliveries d
+          join notification_occurrences o on o.id=d.occurrence_id
+          join notification_destinations dst on dst.id=d.destination_id
+          where o.subject_id='${id}' and o.reason='pick_due' and dst.user_id='${picker.userId}';
+        rollback;`, true)).toEqual([expected]);
+    }
   });
 
   it("does not cut a snooze short when the work comes back", async () => {
