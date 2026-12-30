@@ -13,6 +13,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRequestAuthContext, homePath } from "@/lib/auth/request-context";
 import { acceptInviteErrorPath, inviteAudience, inviteExpiredPath, inviteHome, inviteLanding, signInDestination } from "@/lib/auth/invite";
+import { forgetOpenedInvite, openedInvite } from "@/lib/auth/invite-cookie";
 import { passwordReturnHref } from "@/lib/mgr/entry-view";
 import { brewerySelectionWorkflow } from "@/lib/mgr/administration-workflow";
 import { expiredResetPath, hasRecentRecovery, PASSWORD_SAVED_COOKIE, passwordChangeErrors, signInPath } from "@/lib/auth/password";
@@ -169,15 +170,20 @@ function savedPath(portal: boolean, error: string) {
 
 /** Accept invitation on the page the email opens. Only this press spends the emailed code: opening
  *  the link must not, because Auth counts a spent code as the person's first sign-in. */
-export const openInvite = formAction(async (form: FormData) => {
+export const openInvite = formAction(async () => {
   if (await hasMasquerade()) redirect("/masquerade");
-  const audience = inviteAudience(form.get("audience"));
-  const tokenHash = String(form.get("token_hash") ?? "");
-  if (!audience || !tokenHash) redirect(inviteExpiredPath(audience));
+  const invite = await openedInvite();
+  // Already used in this browser, or opened too long ago: the page finds out which.
+  if (!invite) redirect("/accept");
+  const { audience, tokenHash } = invite;
   const db = await createServerClient();
   const { data, error } = await db.auth.verifyOtp({ token_hash: tokenHash, type: "invite" });
-  // Auth is unreachable, failing or busy: the code may still be good, so do not call it expired.
-  if (error && (!error.status || error.status >= 500 || error.status === 429)) throw error;
+  // Auth is unreachable, failing or busy: the code may still be good, so keep it for another press.
+  if (error && (!error.status || error.status >= 500 || error.status === 429)) {
+    console.error("invite_accept_unavailable", integrationFailureCause(error, "invite_accept"));
+    redirect("/accept?error=1");
+  }
+  await forgetOpenedInvite();
   // The code works once. An earlier press may have signed this browser in already.
   const user = error ? (await db.auth.getUser()).data.user : data.user;
   if (user?.user_metadata?.mgr_invite_kind === audience) redirect(`/accept?audience=${audience}`);

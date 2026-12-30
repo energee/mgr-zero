@@ -1,6 +1,7 @@
 // tests/auth-confirm.test.ts — the invitation email from link to joined, on real Auth: a mail
 // scanner's requests change nothing (#2697), only the person's press spends the code, and a
-// link opened again tells them where they stand (#2768).
+// link opened again tells them where they stand (#2768). The code accepts the invitation, so it
+// stays in an HttpOnly cookie: never in an address, a page or a form.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,6 +14,7 @@ vi.mock("next/headers", () => ({
     get: (name: string) => browser.jar.has(name) ? { name, value: browser.jar.get(name)! } : undefined,
     getAll: () => [...browser.jar].map(([name, value]) => ({ name, value })),
     set: (name: string, value: string) => { if (value) browser.jar.set(name, value); else browser.jar.delete(name); },
+    delete: ({ name }: { name: string }) => { browser.jar.delete(name); },
   }),
 }));
 vi.mock("next/navigation", () => ({
@@ -47,27 +49,25 @@ async function inviteLink(email: string) {
   return new URL(message.HTML.match(/href="([^"]+)"/)[1].replaceAll("&amp;", "&"));
 }
 
-/** Where a request for the emailed link leads, as path and query. */
-async function follow(link: URL) {
-  const response = await GET(new NextRequest(link));
-  expect(response.headers.get("set-cookie")).toBeNull();
-  const target = new URL(response.headers.get("location")!);
-  return target.pathname + target.search;
-}
+const page = async (query: { audience?: string; error?: string } = {}) => renderToStaticMarkup(await AcceptPage({ searchParams: Promise.resolve(query) }));
 
-/** Follow the link and draw the page it opens, without pressing anything. */
+/** Request the emailed link, keep the cookie it sets, and draw the page it opens. Presses nothing. */
 async function openLink(link: URL) {
-  const path = await follow(link);
-  const query = Object.fromEntries(new URL(path, link).searchParams);
-  return renderToStaticMarkup(await AcceptPage({ searchParams: Promise.resolve(query) }));
+  const response = await GET(new NextRequest(link));
+  const target = new URL(response.headers.get("location")!);
+  expect(target.pathname + target.search).toBe("/accept");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("set-cookie")).toMatch(/^mgr-invite=[^;]+; Path=\/accept; Expires=[^;]+; Max-Age=3600; HttpOnly; SameSite=lax$/);
+  for (const { name, value } of response.cookies.getAll()) browser.jar.set(name, value);
+  const html = await page();
+  expect(html).not.toContain(link.searchParams.get("token_hash"));
+  return html;
 }
 
-/** Press Accept invitation on the page the link opens; answers where that goes. */
+/** Open the link and press Accept invitation; answers where that goes. */
 async function press(link: URL) {
-  const form = new FormData();
-  form.set("audience", link.searchParams.get("audience")!);
-  form.set("token_hash", link.searchParams.get("token_hash")!);
-  return destination(openInvite(form));
+  await openLink(link);
+  return destination(openInvite());
 }
 
 const destination = (result: Promise<unknown>) => result.then(
@@ -108,7 +108,7 @@ describe("invitation email", () => {
     const home = audience === "staff" ? "/" : "/portal";
 
     it("survives a mail scanner that requests the link twice, then accepts one press (#2697)", async () => {
-      const { userId, waiting, link } = await invite(audience);
+      const { email, userId, waiting, link } = await invite(audience);
       const before = sql(`select last_sign_in_at, email_confirmed_at, confirmation_token from auth.users where id = '${userId}'`);
       for (let request = 0; request < 2; request++) {
         const html = await openLink(link);
@@ -116,13 +116,16 @@ describe("invitation email", () => {
         // The page knows nothing about the person until they press.
         expect(html).not.toContain("Your name");
       }
-      expect(browser.jar.size).toBe(0);
+      expect([...browser.jar.keys()]).toEqual(["mgr-invite"]);
       expect(sql(`select last_sign_in_at, email_confirmed_at, confirmation_token from auth.users where id = '${userId}'`)).toEqual(before);
       expect(await waiting()).toBe(true);
 
       expect(await press(link)).toBe(`/accept?audience=${audience}`);
+      expect(browser.jar.has("mgr-invite")).toBe(false);
       expect(await signedInAs()).toBe(userId);
-      expect(renderToStaticMarkup(await acceptPage(audience))).toContain("Your name");
+      const form = await page({ audience });
+      expect(form).toContain("Your name");
+      expect(form).toContain(email);
       expect(await join(audience)).toBe(home);
       expect(await waiting()).toBe(false);
     });
@@ -132,7 +135,11 @@ describe("invitation email", () => {
       await press(link);
       expect(await press(link)).toBe(`/accept?audience=${audience}`);
       expect(renderToStaticMarkup(await acceptPage(audience))).toContain("Your name");
+      // Back to the page the email opened, now that its code is used.
+      expect(await page()).toContain("Your name");
+      expect(await destination(openInvite())).toBe("/accept");
       await join(audience);
+      expect(await destination(page())).toBe(home);
       expect(await press(link)).toBe(`/accept?audience=${audience}`);
       expect(await destination(acceptPage(audience))).toBe(home);
       // Pressing Join twice is not an expired invitation either.
@@ -193,6 +200,23 @@ describe("invitation email", () => {
     expect((await admin.from("brewery_users").select("user_id").eq("user_id", other.id).eq("brewery_id", ctx.breweryId)).data).toEqual([]);
   });
 
+  it("accepts the newest of two opened links, and says whose it is", async () => {
+    const [first, second] = [await invite("staff"), await invite("customer")];
+    await openLink(first.link);
+    expect(await press(second.link)).toBe("/accept?audience=customer");
+    expect(await signedInAs()).toBe(second.userId);
+    expect(await page({ audience: "customer" })).toContain(second.email);
+    expect(await first.waiting()).toBe(true);
+    // Another link opened during Join does not take the form over.
+    await openLink(first.link);
+    expect(await page({ audience: "customer", error: "1" })).toContain("Your name");
+  });
+
+  it("opens Invite expired without a link or a session", async () => {
+    expect(await destination(page())).toBe("/invite-expired");
+    expect(await destination(openInvite())).toBe("/accept");
+  });
+
   it("clears the verified session for a wrong audience", async () => {
     const { link } = await invite("staff");
     link.searchParams.set("audience", "customer");
@@ -204,8 +228,7 @@ describe("invitation email", () => {
     const { link } = await invite("staff");
     const invented = new URL(link);
     invented.searchParams.set("token_hash", "0".repeat(link.searchParams.get("token_hash")!.length));
-    const hidden = (html: string) => html.replace(/name="token_hash" value="[^"]*"/, "");
-    expect(hidden(await openLink(invented))).toBe(hidden(await openLink(link)));
+    expect(await openLink(invented)).toBe(await openLink(link));
     expect(await press(invented)).toBe("/invite-expired?audience=staff");
   });
 

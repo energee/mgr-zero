@@ -5,7 +5,7 @@ const auth = vi.hoisted(() => ({ signInWithOtp: vi.fn(), signInWithPassword: vi.
 const redirect = vi.hoisted(() => vi.fn((path: string): never => { throw new Error(`redirect:${path}`); }));
 const verifyCurrentPassword = vi.hoisted(() => vi.fn());
 const memberships = vi.hoisted(() => ({ staff: [{}] as unknown[], customer: [] as unknown[] }));
-const cookieStore = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn(() => undefined) }));
+const cookieStore = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn((): { value: string } | undefined => undefined), delete: vi.fn() }));
 const pendingInvitations = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 vi.mock("@/lib/commands/registry", async (original) => ({
   ...await original<typeof Registry>(),
@@ -307,11 +307,9 @@ describe("reset submission outcome (#1398)", () => {
 
 describe("accepting an emailed invitation (#2697)", () => {
   beforeEach(() => vi.clearAllMocks());
-  const press = (audience: string) => {
-    const form = new FormData();
-    form.set("audience", audience);
-    form.set("token_hash", "synthetic");
-    return openInvite(form);
+  const press = async (audience: string) => {
+    cookieStore.get.mockImplementation(((name: string) => name === "mgr-invite" ? { value: `${audience}:synthetic` } : undefined) as typeof cookieStore.get);
+    try { return await openInvite(); } finally { cookieStore.get.mockImplementation(() => undefined); }
   };
 
   it("ends a wrong-audience session locally when Auth cannot revoke it", async () => {
@@ -319,13 +317,17 @@ describe("accepting an emailed invitation (#2697)", () => {
     auth.signOut.mockResolvedValueOnce({ error: { code: "unexpected_failure" } }).mockResolvedValueOnce({ error: null });
     await expect(press("customer")).rejects.toThrow(new Error("redirect:/invite-expired?audience=customer"));
     expect(auth.signOut.mock.calls).toEqual([[], [{ scope: "local" }]]);
+    expect(cookieStore.delete).toHaveBeenCalledWith({ name: "mgr-invite", path: "/accept" });
   });
 
-  it.each([0, 429, 500, 503])("does not call the invitation expired when Auth cannot answer (status %s)", async status => {
-    const cause = { status };
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: cause });
-    await expect(press("staff")).rejects.toMatchObject({ digest: expect.stringMatching(/^action-/), cause });
-    expect(redirect).not.toHaveBeenCalled();
+  it.each([0, 429, 500, 503])("keeps the invitation for another press when Auth cannot answer (status %s)", async status => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: { status } });
+    await expect(press("staff")).rejects.toThrow(new Error("redirect:/accept?error=1"));
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic");
+    log.mockRestore();
   });
 });
 

@@ -47,14 +47,15 @@ export const openInviteModel: EntryViewModel = {
   title: "You're invited to MGR", inputs: [], primary: "Accept invitation", pendingLabel: "Accepting…",
 };
 
-export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[]): EntryViewModel {
-  return { title: `Join ${breweryName}`, inputs: ["Your name", "Choose a password"], field: { label: "Role", value: roles.map(sentenceCase).join(", ") }, primary: `Join ${breweryName}` };
+/** `email` tells people who share a browser whose invitation this is. */
+export function toAcceptInviteViewProps(breweryName: string, roles: readonly string[], email: string | null): EntryViewModel {
+  return { title: `Join ${breweryName}`, note: email ? `You are joining as ${email}.` : undefined, inputs: ["Your name", "Choose a password"], field: { label: "Role", value: roles.map(sentenceCase).join(", ") }, primary: `Join ${breweryName}` };
 }
 
 export const expiredInviteModel: EntryViewModel = {
   title: "Invite expired", inputs: [], primary: "Reset password", secondary: "Back to sign in",
   note: "This invite is no longer valid.",
-  info: "Sign in or reset your password. Contact the brewery if access is still missing.",
+  info: "Try the link in your newest invitation email again. If it still fails, select Reset password to choose a password, or sign in if you have one. Contact the brewery if access is still missing.",
 };
 
 export const resetPasswordModel: EntryViewModel = {

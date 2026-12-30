@@ -105,7 +105,9 @@ template by hand:
   instead of `/accept` and never set a password.
 - The invite link only opens a page in MGR. Its code is used when the person selects
   **Accept invitation** there, so a mail scanner that opens every link cannot use it up
-  (#2697). The template and the hosted settings did not change for this.
+  (#2697). Until then the code waits in an HttpOnly cookie on `/accept`, so it is not in the
+  page's address or in the telemetry and error logs that record addresses. The template and
+  the hosted settings did not change for this.
 - Keep the hosted Site URL free of a trailing slash: the invite template appends
   `/auth/confirm` to it. Both were set on 2026-11-23.
 - Keep `{{ .ConfirmationURL }}` in `recovery.html`. The app exchanges its code with

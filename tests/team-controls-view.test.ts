@@ -100,7 +100,7 @@ it("describes each staff role in a full sentence under the role picker (#1153)",
 it("explains both invitation paths behind the Email ⓘ (#1153)", () => {
   const help = vi.spyOn(E, "help");
   const html = renderToStaticMarkup(createElement(InviteView, { buyer: false }));
-  expect(help).toHaveBeenCalledWith("Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them at their next sign-in, for seven days.", "About Email");
+  expect(help).toHaveBeenCalledWith("Someone new gets an email to set up their login. Someone who already has one gets no email: the invitation waits for them in MGR, for seven days.", "About Email");
   help.mockRestore();
   expect(html).not.toContain("Keep this page open");
 });
