@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: action.push, refre
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ ...action, busy: false, error: null }) }));
 let submit: (event: { preventDefault: () => void }) => void;
-let sheet: { type: unknown; props: { snapshot: { line: { id: string; qty_picked: number } }; onClose: () => void } } | undefined;
+let sheet: { type: unknown; props: { snapshot: { line: { id: string; qty_picked: number } }; onClose: () => void; onChanged: (message: string) => void } } | undefined;
 /** PickForm's hooks run as this harness's own, so an onShort during render re-renders it with the sheet open. */
 function PickHarness({ shortLine }: { shortLine?: string }) {
   const element = PickForm({ snapshot });
@@ -100,7 +100,7 @@ it("sends the ordered quantity each count was made against (#2707)", () => {
   expect(action.run.mock.calls[0][1]).toMatchObject({ lineId: "short", qtyPicked: 2, ordered: 5 });
 });
 
-it("reads the order again when Short is refused, and leaves the conflict on Pick in case the line is gone (#2707)", () => {
+it("reads the order again when Short is refused, and hands a conflict to Pick (#2707)", () => {
   renderToStaticMarkup(createElement(ShortHarness));
   submit({ preventDefault() {} });
   const { onFailure } = action.run.mock.calls[0][3] as { onFailure: (failure: { kind: string; code?: string; message: string }) => void };
@@ -112,6 +112,54 @@ it("reads the order again when Short is refused, and leaves the conflict on Pick
   onFailure({ kind: "definitive", code: "conflict", message: "This order was changed" });
   expect(changed).toHaveBeenCalledWith("This order was changed");
   expect(close).not.toHaveBeenCalled();
+});
+
+it("closes Short on a conflict and says why on Pick, so the old count cannot be sent again (#2707)", () => {
+  /** Opens Short, has it refused, and draws Pick once more. */
+  let step = 0;
+  function RefusedHarness() {
+    const element = PickForm({ snapshot });
+    const [form, open] = element.props.children;
+    sheet = open || undefined;
+    if (step === 0) { step = 1; form.props.children.props.onShort("short"); }
+    else if (step === 1) { step = 2; sheet!.props.onChanged("This order was changed"); }
+    return element;
+  }
+  renderToStaticMarkup(createElement(RefusedHarness));
+  expect(sheet).toBeUndefined();
+  expect(action.setError).toHaveBeenLastCalledWith("This order was changed");
+});
+
+it("keeps sending the ordered quantity Short opened with, however often it is tapped after a refresh (#2707)", () => {
+  /** Draws Short at 5 ordered, then again after a coworker's raise to 6. */
+  let ordered = 5;
+  function RaisedHarness() {
+    const element = ShortPickForm({ snapshot: { order: snapshot.order, line: { ...snapshot.lines[0], qty_ordered: ordered }, locations: [] }, onClose: close, onChanged: changed });
+    const form = element.props.children;
+    if (!form.props.children.props.reasonValue) form.props.children.props.onReason("Fictional shortage");
+    ordered = 6;
+    submit = form.props.onSubmit;
+    return element;
+  }
+  renderToStaticMarkup(createElement(RaisedHarness));
+  submit({ preventDefault() {} });
+  expect(action.run.mock.calls[0][1]).toMatchObject({ qtyPicked: 2, ordered: 5 });
+});
+
+it("draws a line added first while Pick was open at its ordered quantity, before its count is read (#2783)", () => {
+  let lines = snapshot.lines;
+  function AddedHarness() {
+    const element = PickForm({ snapshot: { ...snapshot, lines } });
+    const view = element.props.children[0].props.children.props as typeof pick;
+    pick = view;
+    if (lines === snapshot.lines) {
+      lines = [{ id: "added", sku_id: "c", qty_ordered: 7, qty_picked: null as unknown as number, skus: null }, ...snapshot.lines];
+      view.onQuantity!("other", "4");
+    }
+    return element;
+  }
+  renderToStaticMarkup(createElement(AddedHarness));
+  expect(pick.model.lines.map(line => [line.key, String(line.qty)])).toEqual([["added", "7"], ["short", "2"], ["other", "4"]]);
 });
 
 it("keeps a committed pick open without repeating the command when draft cleanup fails", () => {

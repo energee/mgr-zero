@@ -17,7 +17,7 @@ import { shortPickNeeds, toShortPickViewProps, type ShortPickSnapshot } from "@/
 
 export function ShortPickForm({ snapshot, onClose, onChanged }: {
   snapshot: ShortPickSnapshot; onClose: () => void;
-  /** Says on Pick that the order changed: the sheet goes away with its line when that line was removed. */
+  /** The order changed under this count: Pick closes the sheet, says why, and the line is counted again there. */
   onChanged: (message: string) => void;
 }) {
   const router = useRouter();
@@ -25,6 +25,8 @@ export function ShortPickForm({ snapshot, onClose, onChanged }: {
   const [saved, setSaved] = useState(false);
   const key = pickCountDraftKey(useCommandContext(), snapshot.order.id);
   const [qty, setQty] = useState(String(snapshot.line.qty_picked ?? 0));
+  // Fixed when the sheet opens: a refresh behind it must not vouch for a count made before it (#2707).
+  const [ordered] = useState(Number(snapshot.line.qty_ordered));
   const [reason, setReason] = useState("");
   const { busy, error, setError, run } = useCommandAction();
   const model = toShortPickViewProps({ ...snapshot, line: { ...snapshot.line, qty_picked: Number(qty) } });
@@ -33,7 +35,7 @@ export function ShortPickForm({ snapshot, onClose, onChanged }: {
     <form className="flex flex-col gap-2" onSubmit={event => {
       event.preventDefault();
       if (needs || busy || committed.current) return;
-      void run("resolve_short_pick", { orderId: snapshot.order.id, lineId: snapshot.line.id, qtyPicked: Number(qty), ordered: Number(snapshot.line.qty_ordered), reason, resolution: "adjust_down" },
+      void run("resolve_short_pick", { orderId: snapshot.order.id, lineId: snapshot.line.id, qtyPicked: Number(qty), ordered, reason, resolution: "adjust_down" },
         () => {
           committed.current = true; setSaved(true);
           try { reconcileShortPick(sessionStorage, key, snapshot.line.id); }
@@ -43,7 +45,7 @@ export function ShortPickForm({ snapshot, onClose, onChanged }: {
           }
           onClose();
         }, {
-          // The order may have changed while Pick was open: read it again, and the sheet shows the line as it is now.
+          // The order may have changed while Pick was open: read it again.
           onFailure: ({ kind, code, message }) => {
             if (kind !== "definitive") return;
             if (code === "conflict") onChanged(message);
