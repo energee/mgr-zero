@@ -15,7 +15,7 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 import { replenishmentQuantityReason } from "@/lib/replenishment-form";
 import { AtpWarnings, atpWarnings, type AtpWarning } from "@/app/(app)/orders/[id]/atp-warnings";
 
-type Sku = { id: string; name: string };
+type Sku = { id: string; name: string; active: boolean };
 
 
 export function QuantityForm({ locationId, locationName, skus, kind, values }: {
@@ -27,6 +27,8 @@ export function QuantityForm({ locationId, locationName, skus, kind, values }: {
 }) {
   const router = useRouter();
   const spec = QUANTITY_KINDS[kind];
+  // A switched-off SKU keeps its par, but Replenishment does not send it, so the sheet would show 0 and saving would remove the par (#2878).
+  const offered = kind === "par" ? skus.filter(sku => sku.active) : skus;
   // No SKU is preselected: the first alphabetical one invited a par on the wrong SKU.
   const [skuId, setSkuId] = useState("");
   const [qty, setQty] = useState("");
@@ -61,7 +63,7 @@ export function QuantityForm({ locationId, locationName, skus, kind, values }: {
         else close(true);
       }, { refresh: false });
     }} className="flex flex-col gap-4">
-      <ReplenishmentQuantityView kind={kind} location={locationName} skus={skus} skuId={skuId} qty={qty} catalogHref="/catalog" submitted={submitted} submitting={form.submitting}
+      <ReplenishmentQuantityView kind={kind} location={locationName} skus={offered} skuId={skuId} qty={qty} catalogHref="/catalog" submitted={submitted} submitting={form.submitting}
         onSku={next => { setSkuId(next); setQty(String(values[next] ?? 0)); }} onQuantity={setQty} />
       <CommandFormMessage error={form.error} />
       <CommandFormFooter>{E.submit(spec.title, { submitting: form.submitting, reason: replenishmentQuantityReason(skuId, qty) })}</CommandFormFooter>
