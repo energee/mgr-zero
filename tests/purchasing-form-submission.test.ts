@@ -12,7 +12,7 @@ import type { ReceivePoControls } from "@/components/mgr/views/receive-po";
 import { beginRecovery, discardRecovery, finishRecovery, type RecoveryAttempt } from "@/lib/commands/recovery";
 
 const harness = vi.hoisted(() => ({
-  states: [] as unknown[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
+  states: [] as unknown[], effects: [] as (() => void)[], cursor: 0, push: vi.fn(), run: vi.fn(), busy: false, error: null as string | null, succeeded: null as string | null,
   context: { actorId: "actor", breweryId: "brewery" },
   pending: null as Pick<RecoveryAttempt, "input" | "requestId"> | null | undefined,
 }));
@@ -20,6 +20,7 @@ vi.mock("react", async original => ({
   ...await original<typeof React>(),
   useId: () => "purchase",
   useMemo: (compute: () => unknown) => compute(),
+  useEffect: (effect: () => void) => { harness.effects.push(effect); },
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
   useState: (initial: unknown) => {
     const index = harness.cursor++;
@@ -121,17 +122,32 @@ describe("New PO opened from a late shortage on Planning (#2519)", () => {
     expect(draftForm(changed).view.props.model.lines[0].cost).toBe(typed ? "19.41" : "31.00");
   });
 
-  it("is not in the address once sent, so the reload after a retried request does not offer to order it again", async () => {
-    const address = vi.fn();
-    vi.stubGlobal("window", { history: { replaceState: address } });
+  it("leaves the address while its save is unanswered, so the reload after Retry saved request does not offer to order it again", async () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", { history: { replaceState } });
+    const open = () => {
+      harness.effects = [];
+      const { form } = draftForm(shortage);
+      harness.effects.forEach(effect => effect());
+      return form;
+    };
+    open();
+    harness.run.mockResolvedValue(false);
+    await draftForm(shortage).controls.saveAndSend();
+    open();
+    // Untouched, and after a refusal, a reload still shows the shortage.
+    expect(replaceState).not.toHaveBeenCalled();
     harness.run.mockImplementation(async (name, payload) => {
-      expect(address).toHaveBeenCalledWith(null, "", "/purchase-orders/new");
       beginRecovery(sessionStorage, harness.context, "/purchase-orders/new", name, payload);
       return false;
     });
     await draftForm(shortage).controls.saveAndSend();
-    expect(harness.run).toHaveBeenCalledTimes(1);
-    expect(renderToStaticMarkup(draftForm(shortage).view)).toContain("may be saved already");
+    open();
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/purchase-orders/new");
+    replaceState.mockClear();
+    remount();
+    expect(renderToStaticMarkup(open())).toContain("may be saved already");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/purchase-orders/new");
   });
 });
 

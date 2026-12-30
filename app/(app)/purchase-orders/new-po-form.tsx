@@ -22,7 +22,7 @@
 // Recovery retires entries once that exact request is resolved or discarded;
 // a known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
@@ -130,11 +130,16 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, start, 
   const action = useCommandAction();
   // A successful save stays off until navigation replaces the form.
   const saving = action.busy || action.succeeded !== null;
+  // Retry saved request reloads the page. With the shortage still in the address, an order just saved would be offered again.
+  const unanswered = entries.sent !== undefined && !saving;
+  useEffect(() => {
+    if (start && unanswered) window.history.replaceState(null, "", "/purchase-orders/new");
+  }, [start, unanswered]);
   const set = (index: number, patch: Partial<PoFormLine>) => change({ ...entries, lines: lines.map((line, i) => i === index ? { ...line, ...patch } : line) });
   const contractFor = (materialId: string, vendor = vendorId) => onlyActiveContract(contracts, vendor, materialId, today);
   const materialById = new Map(materials.map(material => [material.id, material]));
   const startCost = (materialId: string, vendor = vendorId) => prefillCost(contractFor(materialId, vendor)?.unit_cost_cents, materialById.get(materialId));
-  // What Start over fills in besides an empty form.
+  // The material Planning's Order link named. Over restored entries, the notice says that Start over fills it in.
   const shortage = materialById.get(untouched.lines[0].materialId);
   const lineContracts = lines.map(line => line.contractId === undefined ? contractFor(line.materialId)
     : contracts.find(contract => contract.id === line.contractId) ?? null);
@@ -170,8 +175,6 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, start, 
     const payload = input();
     const sent = JSON.stringify(payload);
     keep(entries, sent);
-    // Retry saved request reloads the page: with the shortage still in the address, it would be offered again once ordered.
-    if (start) window.history.replaceState(null, "", "/purchase-orders/new");
     let poId = "";
     const succeeded = await action.run(save, payload, data => {
       // The create/update command returns the saved purchase order.

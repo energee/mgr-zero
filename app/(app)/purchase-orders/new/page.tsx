@@ -23,6 +23,7 @@ export default async function NewPurchaseOrderPage({ searchParams }: { searchPar
     runPageQuery("list_vendors_and_contracts", {}, ctx) as Promise<{ id: string; name: string; active: boolean; lead_time_days: number | null; contracts: PoContract[] }[]>,
     runPageQuery("list_materials", {}, ctx) as Promise<PoMaterial[]>,
   ]);
-  return <NewPoForm vendors={vendors.filter(vendor => vendor.active).map(({ id, name, lead_time_days }) => ({ id, name, lead_time_days }))} contracts={vendors.flatMap(vendor => vendor.contracts)} materials={materials} today={breweryDate(brewery.timeZone)}
-    start={{ vendor: single(params.vendor), material: single(params.material), qty: single(params.qty) }} />;
+  const start = { vendor: single(params.vendor), material: single(params.material), qty: single(params.qty) };
+  // The router keeps the form when only the address changes; the key opens it afresh on another shortage.
+  return <NewPoForm key={JSON.stringify(start)} start={start} vendors={vendors.filter(vendor => vendor.active).map(({ id, name, lead_time_days }) => ({ id, name, lead_time_days }))} contracts={vendors.flatMap(vendor => vendor.contracts)} materials={materials} today={breweryDate(brewery.timeZone)} />;
 }
