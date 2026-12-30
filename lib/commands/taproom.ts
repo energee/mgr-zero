@@ -9,7 +9,7 @@
 // keg_deposit_balances. Tap board writes
 // and durable physical counts are implemented below.
 import { z } from "zod";
-import { isoDate, cents, completeRows, defineCommand, defineQuery, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
+import { isoDate, cents, completeRows, defineCommand, defineQuery, inChunks, PAGE_SIZE, unwrap, CommandError, type Ctx } from "./registry";
 import { kegDepositRows, type DepositBalanceRow, type KegBalanceRow } from "@/lib/keg-deposits";
 import { KEG_SIZES, KEG_POOL_KINDS, KEG_EVENT_REASONS } from "@/lib/mgr/enums";
 
@@ -218,9 +218,21 @@ defineQuery({
   })),
 });
 defineQuery({
-  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, prior count, movement identity and frozen depletion BBL",
+  name: "get_taproom_count", description: "Read one logical saved taproom count resolved to its effective observations, correction audit, safe bin and SKU labels, current beer identity and name, prior count, movement identity and frozen depletion BBL",
   input: z.object({ countId: z.string().uuid() }), roles: [...COUNT_ROLES],
-  handler: (ctx, i) => unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })),
+  handler: async (ctx, i) => {
+    const receipt = (await unwrap(ctx.db.rpc("get_taproom_count", { p_brewery: ctx.breweryId, p_count: i.countId })))!;
+    const skus = await inChunks([...new Set(receipt.lines.map(line => line.sku_id))], chunk =>
+      completeRows("Saved count beers", start => ctx.db.from("skus")
+        .select("id, brand_id, brands(name)", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("id", chunk)
+        .order("id").range(start, start + PAGE_SIZE - 1)));
+    const bySku = new Map(skus.map(sku => [sku.id, sku]));
+    return { ...receipt, lines: receipt.lines.map(line => {
+      const sku = bySku.get(line.sku_id);
+      // Missing catalog metadata must not remove a saved physical observation.
+      return { ...line, brand_id: sku?.brand_id ?? null, brand_name: sku?.brands?.name ?? null };
+    }) };
+  },
 });
 defineQuery({
   name: "list_taproom_counts", description: "Newest 50 logical physical-count occurrences at one owned taproom, with effective correction, observation, movement and depleted-unit totals",

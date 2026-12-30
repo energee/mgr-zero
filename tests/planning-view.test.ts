@@ -113,6 +113,25 @@ describe("Planning view", () => {
     expect(html).toMatch(/>Can Co<[\s\S]*Ends[\s\S]*>No vendor<[\s\S]*Hop bags/);
   });
 
+  it("offers Order on a row past its buy-by date, opening New PO filled in (#2519)", () => {
+    const late = { ...gap, material_id: "malt", material_name: "Pale malt", out_of_reach: true, purchase_units_short: 12 };
+    const orderHrefs = (row: Partial<typeof late> & { drafts?: { poId: string; poNumber: string; qty: number }[] }, roles: StaffRole[]) =>
+      rows(toPlanningViewProps({ requirements: [{ ...late, ...row }], roles })).map((r) => r.orderHref);
+    const href = "/purchase-orders/new?vendor=can-co&material=malt&qty=12";
+    expect(orderHrefs({}, ["warehouse"])).toEqual([href]);
+    // In reach: Create purchase order drafts it.
+    expect(orderHrefs({ out_of_reach: false }, ["warehouse"])).toEqual([undefined]);
+    // Already on a draft, a label, or a role that cannot order.
+    expect(orderHrefs({ drafts: [{ poId: "po-1", poNumber: "PO-0012", qty: 12 }] }, ["warehouse"])).toEqual([undefined]);
+    expect(orderHrefs({ label: true }, ["warehouse"])).toEqual([undefined]);
+    expect(orderHrefs({}, ["brewer"])).toEqual([undefined]);
+
+    const html = htmlOf(createElement(PlanningView, { model: toPlanningViewProps({ requirements: [late], roles: ["warehouse"] }), groupAction: null }));
+    expect(html).toContain(`href="${href.replaceAll("&", "&amp;")}"`);
+    expect(html).toContain('Order<span class="sr-only"> Pale malt</span>');
+    expect(html).toContain("12 case");
+  });
+
   it("the inventory draws one Create purchase order per vendor group that can draft (#1516)", () => {
     const html = htmlOf(createElement(PlanningView, { model: toPlanningViewProps({ requirements: [{ ...gap }, { ...gap, material_id: "hops", vendor_id: null, vendor_name: null }] }) }));
     expect(html.match(/>Create purchase order</g)).toHaveLength(1);
