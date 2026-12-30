@@ -180,7 +180,8 @@ export const acceptInvite = formAction(async (form: FormData) => {
   if (data.user?.user_metadata?.mgr_invite_kind !== audience || data.user.user_metadata.mgr_invite_accepted || !(await inviteLanding(auth, audience))) {
     redirect("/invite-expired");
   }
-  const { error } = await db.auth.updateUser({ password, data: { name, mgr_invite_accepted: true } });
+  // full_name is the key every staff label reads (private.staff_identity_label).
+  const { error } = await db.auth.updateUser({ password, data: { full_name: name, mgr_invite_accepted: true } });
   if (error) redirect(`/accept?audience=${audience}&error=1`);
   redirect(audience === "staff" ? "/" : "/portal");
 });

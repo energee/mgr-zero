@@ -308,4 +308,19 @@ describe("request authentication", () => {
     expect(html).toContain('value="Pat Brewer"');
     expect(html).not.toContain('role="note"');
   });
+
+  it("shows the team the name a person typed when they accepted (#2695)", async () => {
+    const brewery = await makeBrewery();
+    const inviter = await makeStaffCtx(brewery.id);
+    const staff = await makeStaff(brewery.id);
+    const updated = await admin.auth.admin.updateUserById(staff.id, { user_metadata: { mgr_invite_kind: "staff" } });
+    if (updated.error) throw updated.error;
+    request.db = await signInAs(staff.email, globalThis.fetch);
+    const form = new FormData();
+    form.set("audience", "staff");
+    form.set("name", "Pat Brewer");
+    form.set("password", "test-password-2");
+    await expect(acceptInvite(form)).rejects.toThrow("redirect:/");
+    expect(await runCommand("list_team_members", {}, inviter)).toContainEqual(expect.objectContaining({ userId: staff.id, name: `Pat Brewer <${staff.email}>` }));
+  });
 });
