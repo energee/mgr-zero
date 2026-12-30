@@ -39,6 +39,21 @@ describe("item 1: Reading from each tile, back to where it opened", () => {
     expect(html).toContain('href="/cellar/o2/reading?from=/cellar"');
   });
 
+  it("marks only Today's overdue tanks in both layouts without restoring gravity or temperature", () => {
+    const model = toCellarMapViewProps(vessels, two, {}, {}, reading, "UTC", new Date("2026-12-29T12:00:00Z"), [
+      { reason: "fermentation_reading_overdue", subjectId: "o1" },
+      { reason: "packaging_pending", subjectId: "o2" },
+    ]);
+    expect(model.tiles.map(tile => tile.overdue)).toEqual([true, false, undefined]);
+    for (const layout of ["Tiles", "Rows"] as const) {
+      const html = renderToStaticMarkup(createElement(CellarMapView, { model: { ...model, layout } }));
+      expect(html).toContain("Overdue");
+      expect(html).not.toContain("°P");
+      expect(html).not.toContain("°F");
+    }
+    expect(toCellarMapViewProps(vessels, two).tiles.some(tile => tile.overdue)).toBe(false);
+  });
+
   // Two loose pieces in the tile's flex line became two columns, and the tank's name broke between its letters (#2737).
   it("draws a tile's tank and beer as one run of text", () => {
     const model = toCellarMapViewProps([{ ...vessels[0], name: "FV10" }], [{ ...two[0], brand_name: "Orchard Row Saison" }], {}, {}, reading);

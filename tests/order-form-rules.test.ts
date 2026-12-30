@@ -160,6 +160,9 @@ describe("SKU picker", () => {
   it("keeps a SKU read without brand and format under its own name", () => {
     expect(toSkuOptions([{ id: "s", name: "½ bbl", brands: null, formats: null }])).toEqual([{ id: "s", label: "½ bbl" }]);
   });
+  it("keeps the unit price of a SKU read for a sale channel (#2875)", () => {
+    expect(toSkuOptions([{ id: "s", name: "Case", brands: null, formats: null, unit_price_cents: 4800 }])).toEqual([{ id: "s", label: "Case", unitPriceCents: 4800 }]);
+  });
   it("sorts the options by the name they show, not the stored SKU name", () => {
     const options = toSkuOptions([
       { id: "a", name: "Amphibian #8 · Case", brands: { name: "Tree Frog", alias: "Amphibian #8" }, formats: { name: "Case" } },
