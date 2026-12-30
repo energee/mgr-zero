@@ -1,6 +1,6 @@
 // Live Pick/Short callbacks retain unsaved counts without committing them first;
 // Short opens its sheet over Pick, so the working counts never leave the page.
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: action.push, refre
 vi.mock("@/lib/brewery-provider", () => ({ useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ ...action, busy: false, error: null }) }));
 let submit: (event: { preventDefault: () => void }) => void;
-let sheet: { type: unknown; props: { snapshot: { line: { id: string; qty_picked: number } }; onClose: () => void; onChanged: (message: string) => void } } | undefined;
+let sheet: { type: unknown; props: { snapshot: { line: { id: string; qty_picked: number } }; onClose: () => void; onSaved: () => void; onChanged: (message: string) => void } } | undefined;
 /** PickForm's hooks run as this harness's own, so an onShort during render re-renders it with the sheet open. */
 function PickHarness({ shortLine }: { shortLine?: string }) {
   const element = PickForm({ snapshot });
@@ -27,9 +27,9 @@ vi.mock("@/components/mgr/views/pick", () => ({ PickView: (props: typeof pick) =
 vi.mock("@/components/mgr/views/short-pick", () => ({ ShortPickView: (props: typeof short) => { short = props; return null; } }));
 import { PickForm } from "@/app/(app)/orders/[id]/pick-form";
 import { ShortPickForm } from "@/app/(app)/orders/[id]/short-pick-form";
-const close = vi.fn(), changed = vi.fn();
+const close = vi.fn(), saved = vi.fn(), changed = vi.fn();
 function ShortHarness() {
-  const element = ShortPickForm({ snapshot: { order: snapshot.order, line: snapshot.lines[0], locations: [] }, onClose: close, onChanged: changed });
+  const element = ShortPickForm({ snapshot: { order: snapshot.order, line: snapshot.lines[0], locations: [] }, onClose: close, onSaved: saved, onChanged: changed });
   const form = element.props.children;
   const props = form.props.children.props as typeof short;
   if (!props.reasonValue) props.onReason!("Fictional shortage");
@@ -130,11 +130,35 @@ it("closes Short on a conflict and says why on Pick, so the old count cannot be 
   expect(action.setError).toHaveBeenLastCalledWith("This order was changed");
 });
 
+it("holds Done picking after a saved Short until the order is read again, so the old ordered quantity is not sent (#2707)", () => {
+  let step = 0;
+  const held: (boolean | undefined)[] = [];
+  /** Opens Short, saves it, submits before the refresh, then draws the refreshed lines. */
+  function SavedHarness() {
+    const [lines, setLines] = useState(snapshot.lines);
+    const element = PickForm({ snapshot: { ...snapshot, lines } });
+    const [form, open] = element.props.children;
+    held.push(form.props.children.props.disabled);
+    step++;
+    if (step === 1) form.props.children.props.onShort("short");
+    else if (step === 2) (open as NonNullable<typeof sheet>).props.onSaved();
+    else if (step === 3) {
+      form.props.onSubmit({ preventDefault() {} });
+      expect(action.run).not.toHaveBeenCalled();
+      setLines([{ ...lines[0], qty_ordered: 2 }, lines[1]]);
+    } else form.props.onSubmit({ preventDefault() {} });
+    return element;
+  }
+  renderToStaticMarkup(createElement(SavedHarness));
+  expect(held.slice(0, 4)).toEqual([false, false, true, false]);
+  expect(action.run.mock.calls[0][1]).toMatchObject({ picks: [{ lineId: "short", qty: 2, ordered: 2 }, { lineId: "other", qty: 6, ordered: 8 }] });
+});
+
 it("keeps sending the ordered quantity Short opened with, however often it is tapped after a refresh (#2707)", () => {
   /** Draws Short at 5 ordered, then again after a coworker's raise to 6. */
   let ordered = 5;
   function RaisedHarness() {
-    const element = ShortPickForm({ snapshot: { order: snapshot.order, line: { ...snapshot.lines[0], qty_ordered: ordered }, locations: [] }, onClose: close, onChanged: changed });
+    const element = ShortPickForm({ snapshot: { order: snapshot.order, line: { ...snapshot.lines[0], qty_ordered: ordered }, locations: [] }, onClose: close, onSaved: saved, onChanged: changed });
     const form = element.props.children;
     if (!form.props.children.props.reasonValue) form.props.children.props.onReason("Fictional shortage");
     ordered = 6;
@@ -182,7 +206,7 @@ it("keeps a committed Short open without repeating the command when draft cleanu
   vi.spyOn(sessionStorage, "getItem").mockImplementation(() => { throw Error("blocked"); });
   const committed = action.run.mock.calls[0][2] as () => void;
   expect(committed).not.toThrow();
-  expect(close).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
   expect(action.push).not.toHaveBeenCalled();
   submit({ preventDefault() {} });
   expect(action.run).toHaveBeenCalledOnce();
@@ -199,7 +223,7 @@ it("applies consecutive quantity edits without losing the first observation", ()
 it("keeps the existing explicit shortage reason guard", () => {
   // The sheet portals its body, which a static render leaves out; read the view's props from the tree.
   function Harness() {
-    const element = ShortPickForm({ snapshot: { order: snapshot.order, line: snapshot.lines[0], locations: [] }, onClose: close, onChanged: changed });
+    const element = ShortPickForm({ snapshot: { order: snapshot.order, line: snapshot.lines[0], locations: [] }, onClose: close, onSaved: saved, onChanged: changed });
     short = element.props.children.props.children.props;
     return element;
   }

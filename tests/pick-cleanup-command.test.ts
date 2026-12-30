@@ -13,10 +13,10 @@ import { ShortPickForm } from "@/app/(app)/orders/[id]/short-pick-form";
 const order = { id: "order", order_no: 1, from_location_id: "source", customers: null };
 const line = { id: "line", sku_id: "sku", qty_ordered: 5, qty_picked: 2, skus: null };
 let submit: (event: { preventDefault(): void }) => void;
-const close = vi.fn();
+const saved = vi.fn();
 function Harness({ shortage }: { shortage: boolean }) {
   // ShortPickForm is a CommandForm around its form; PickForm is its form beside the (closed) Short sheet.
-  const element = shortage ? ShortPickForm({ snapshot: { order, line, locations: [] }, onClose: close, onChanged: () => {} }) : PickForm({ snapshot: { order, lines: [line], locations: [] } });
+  const element = shortage ? ShortPickForm({ snapshot: { order, line, locations: [] }, onClose: () => {}, onSaved: saved, onChanged: () => {} }) : PickForm({ snapshot: { order, lines: [line], locations: [] } });
   const form = shortage ? element.props.children : element.props.children[0];
   if (shortage && !form.props.children.props.reasonValue) {
     form.props.children.props.onReason("Fictional shortage");
@@ -42,7 +42,7 @@ it.each([false, true])("actual command run keeps the saved pick open and refresh
   submit({ preventDefault() {} });
   // The command succeeded, but its cleanup warning must remain on the current surface.
   await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-  expect(close).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledOnce();
   // Successful transport recovery was retired: no false "Retry saved request" remains.

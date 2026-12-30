@@ -26,6 +26,9 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
   // The line whose Short sheet is open over Pick (#1503); its count comes from the working counts.
   const [shortId, setShortId] = useState<string | null>(null);
   const shortLine = snapshot.lines.find(line => line.id === shortId);
+  // The lines a saved Short changed. Until they are read again they hold the old ordered quantity, so Done picking waits.
+  const [shortedLines, setShortedLines] = useState<typeof snapshot.lines | null>(null);
+  const rereading = shortedLines === snapshot.lines;
   const working = useRef({ key, lines: snapshot.lines, values: qtys, restored: false });
   const { busy, error, setError, run } = useCommandAction();
   useEffect(() => {
@@ -71,7 +74,7 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
   return <><form className="contents" onSubmit={event => {
     event.preventDefault();
     // model.reason withholds Done picking for a blank or out-of-range count (#433, #1484).
-    if (committed.current || busy || needsCounts.length || model.reason) return;
+    if (committed.current || busy || rereading || needsCounts.length || model.reason) return;
     void run("record_pick", { orderId: snapshot.order.id, picks: snapshot.lines.map(line => ({ lineId: line.id, qty: Number(qtys[line.id]), ordered: Number(line.qty_ordered) })) }, () => {
       committed.current = true; setSaved(true);
       try { retire(); }
@@ -94,8 +97,8 @@ export function PickForm({ snapshot }: { snapshot: PickSnapshot }) {
         catch { setDraftError("Working counts could not be kept. Stay on Pick and try again."); }
       }}
       onShort={setShortId}
-      onPrint={() => window.print()} submitting={busy} disabled={needsCounts.length > 0 || saved} messages={<><CommandFormMessage error={error ?? (needsCounts.length ? "Re-enter every line before saving." : draftError)} />{saved && error && <Link className="text-sm underline" href={pickDoneHref(snapshot.order, snapshot.lines, qtys)}>Continue to saved order</Link>}</>} />
+      onPrint={() => window.print()} submitting={busy} disabled={needsCounts.length > 0 || saved || rereading} messages={<><CommandFormMessage error={error ?? (needsCounts.length ? "Re-enter every line before saving." : draftError)} />{saved && error && <Link className="text-sm underline" href={pickDoneHref(snapshot.order, snapshot.lines, qtys)}>Continue to saved order</Link>}</>} />
   </form>
-  {shortLine && <ShortPickForm key={shortLine.id} snapshot={{ order: snapshot.order, line: { ...shortLine, qty_picked: Number(qtys[shortLine.id]) }, locations: snapshot.locations }} onClose={() => setShortId(null)} onChanged={message => { setShortId(null); setError(message); }} />}
+  {shortLine && <ShortPickForm key={shortLine.id} snapshot={{ order: snapshot.order, line: { ...shortLine, qty_picked: Number(qtys[shortLine.id]) }, locations: snapshot.locations }} onClose={() => setShortId(null)} onSaved={() => { setShortId(null); setShortedLines(snapshot.lines); }} onChanged={message => { setShortId(null); setError(message); }} />}
   </>;
 }

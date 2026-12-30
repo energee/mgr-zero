@@ -15,8 +15,10 @@ import { Button } from "@/components/ui/button";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { shortPickNeeds, toShortPickViewProps, type ShortPickSnapshot } from "@/lib/mgr/short-pick-view";
 
-export function ShortPickForm({ snapshot, onClose, onChanged }: {
+export function ShortPickForm({ snapshot, onClose, onSaved, onChanged }: {
   snapshot: ShortPickSnapshot; onClose: () => void;
+  /** The short pick is saved: Pick closes the sheet and waits for the order to be read again. */
+  onSaved: () => void;
   /** The order changed under this count: Pick closes the sheet, says why, and the line is counted again there. */
   onChanged: (message: string) => void;
 }) {
@@ -43,7 +45,7 @@ export function ShortPickForm({ snapshot, onClose, onChanged }: {
             setError("Short pick saved, but working counts could not be updated. Check the saved quantities on Pick.");
             return;
           }
-          onClose();
+          onSaved();
         }, {
           // The order may have changed while Pick was open: read it again.
           onFailure: ({ kind, code, message }) => {
