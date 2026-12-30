@@ -72,6 +72,7 @@ export type BrewDayViewModel = {
   lots?: BrewDayLotView[];
   vesselId: string;
   vesselName?: string;
+  vesselBbl?: number;
   /** Where the open occupancy's vessel opens (Vessel detail); the inventory leaves it unset. */
   vesselHref?: string;
   initialBbl: string;

@@ -255,6 +255,8 @@ describe("a split batch on its own pages", () => {
 
     const snapshot = batchesFromQuery(active);
     const shown = snapshot.active!.find(batch => batch.key === split.batchId)!;
+    expect(row.knockout_bbl).toBeNull();
+    expect(shown.barrels).toBeNull();
     expect(shown.readings!.map(reading => reading.key)).toEqual([split.occupancyId]);
     expect(snapshot.planned).toEqual([]);
   });
