@@ -325,12 +325,21 @@
 /* A bar pinned to the bottom of a page or a record sheet (Save brand, Record
    count, a buyer's order bar) covers the scroller's last rows. Tab brings a
    control just to the scroller's edge, which is under that bar, so the edge is
-   moved up past the bar. A phone needs more: its bars wrap to several lines. A
-   form sheet does the same for its own row (PINNED_ROW, components/mgr/command-form.tsx). */
-:is([data-mgr-page-scroll], [data-slot="sheet-content"] > *):has(.sticky:is(.bottom-0, .-bottom-4)) {
-  scroll-padding-bottom: 7rem;
-  @media (width < 48rem) {
-    scroll-padding-bottom: 12rem;
+   moved up past the bar. The bar's own controls take the same distance back:
+   they are always in view, and focusing one must not scroll the page. A phone
+   needs more, because its bars wrap to several lines; on a desk a bar that is
+   md:static or md:hidden is not pinned and gets neither. A form sheet has its
+   own version for its row (PINNED_ROW, components/mgr/command-form.tsx). */
+@media (width < 48rem) {
+  :is([data-mgr-page-scroll], [data-slot="sheet-content"] > *) {
+    &:has(.sticky:is(.bottom-0, .-bottom-4)) { scroll-padding-bottom: 12rem; }
+    & .sticky:is(.bottom-0, .-bottom-4) * { scroll-margin-bottom: -12rem; }
+  }
+}
+@media (width >= 48rem) {
+  :is([data-mgr-page-scroll], [data-slot="sheet-content"] > *) {
+    &:has(.sticky:is(.bottom-0, .-bottom-4):not(.md\:static, .md\:hidden)) { scroll-padding-bottom: 7rem; }
+    & .sticky:is(.bottom-0, .-bottom-4):not(.md\:static, .md\:hidden) * { scroll-margin-bottom: -7rem; }
   }
 }
 
