@@ -48,6 +48,7 @@ history window calculates nothing.
 | Rule | Owner |
 | --- | --- |
 | Units left on a release: the smaller of its own limit and what the pool still holds, in that package. A batch release's quantity may be null (only the pool limits it); a stock release needs one | `private.release_state` |
+| A stock release past its order-by date gives its beer back, so reopening it must fit the free stock, as making it larger must | `public.update_release` |
 | An order cannot take a batch past its pool, counted across all its lines | `private.assert_portal_offers` |
 | A customer's ceiling: the typed share, else the calculated one, else none | `private.release_shares` |
 | Before the lift date, a customer's barrels on a batch stay within their ceiling. It lifts per release, on that release's own ship date | `private.assert_portal_offers` |

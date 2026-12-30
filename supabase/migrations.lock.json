@@ -433,5 +433,6 @@
   "20261230024647_portal_discard_draft.sql": "12166e8c254d7fb337286c33fef8aa572376e33dc9f1208fdc197523a1e2e02b",
   "20261230210000_release_state_packaged_once.sql": "18b6c99f03b503745c603dd95d32eb691eb42b6c4303d4a663ee653d5592be54",
   "20261230210010_release_barrels_rounded.sql": "d9bab4364395ddc6250325320ba60f21e1557449a0ffd83dde7d517381bdfeef",
-  "20261230210020_suggested_order_shares_pool.sql": "eb4dc41f58900657f6d33aabd53bc98f69ea91b2bf20dfe037a9917fcf5d3ed8"
+  "20261230210020_suggested_order_shares_pool.sql": "eb4dc41f58900657f6d33aabd53bc98f69ea91b2bf20dfe037a9917fcf5d3ed8",
+  "20261230210030_reopened_release_fits_stock.sql": "bde1cd1489f82d815da969552680960366e2b7500391ac2fad6507cf4fde5741"
 }
