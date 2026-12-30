@@ -24,7 +24,7 @@
 // Recovery retires entries once that exact request is resolved or discarded;
 // a known saved draft freezes the fields while Mark sent completes or fails.
 "use client";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams, type ReadonlyURLSearchParams } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DraftNotice } from "@/components/mgr/draft-notice";
@@ -63,9 +63,10 @@ function untouchedEntries(address: ReadonlyURLSearchParams, vendors: Vendor[], m
 }
 
 /** Takes the shortage out of the address, which useSearchParams follows, so New PO no longer starts with it.
- *  Call it before the router leaves the page: the entry Back returns to is the current one. */
+ *  Call it before the router leaves the page: the entry Back returns to is the current one. A person who already
+ *  left keeps the address of the page they went to. */
 function forgetShortage(address: ReadonlyURLSearchParams) {
-  if (address.has("material")) window.history.replaceState(null, "", "/purchase-orders/new");
+  if (address.has("material") && location.pathname === "/purchase-orders/new") window.history.replaceState(null, "", "/purchase-orders/new");
 }
 
 export function NewPoForm({ vendors, contracts, materials, today, draft, labelPrices }: { vendors: Vendor[]; contracts: PoContract[]; materials: PoMaterial[]; today: string; draft?: PoFormDraft; labelPrices?: LabelPrices }) {
@@ -73,6 +74,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   const address = useSearchParams();
   const context = useCommandContext();
   const key = poDraftKey(context);
+  const form = useRef<HTMLFormElement>(null);
   const [edited, setEdited] = useState<KeptPoDraft | null>(null);
   // Read after hydration, as remembered-choice does. Once editing, the form's
   // state owns the entries; it need not read or parse storage on each keystroke.
@@ -97,23 +99,26 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   }, [saved, draft, untouched, vendors, materials, contracts, today, key, context]);
   const entries = edited ?? opening.entries;
   const { vendorId, expectedOn, lines } = entries;
+  // These entries went out and have no answer, so the order may exist. A save still running does not count.
+  const unanswered = entries.sent !== undefined;
   const [storageNotice, setNotice] = useState<string | null>(null);
-  const notice = entries.sent !== undefined ? UNANSWERED : storageNotice ?? (edited ? null : opening.notice);
+  const notice = unanswered ? UNANSWERED : storageNotice ?? (edited ? null : opening.notice);
   const canStartOver = notice === RESTORED || notice === NOT_CLEARED;
-  /** Shows `next` and stores New PO's copy in the tab. False when no copy was stored; Edit PO never stores one. */
-  function keep(next: PoDraft, sent?: string): boolean {
+  /** Shows `next` and stores New PO's copy in the tab. A save marks that copy with the request it is about to send,
+   *  so a reload before the answer finds it. False when no copy was stored; Edit PO never stores one. */
+  function keep(next: PoDraft, sending?: string): boolean {
     let stored = false;
     const kept: KeptPoDraft = {
-      ...next, sent,
+      ...next,
       lines: next.lines.map(line => ({ ...line, prefilledCost: startCost(line.materialId, next.vendorId) })),
     };
     if (!draft) {
       try {
         const blank = !next.vendorId && !next.expectedOn && next.lines.every(line => !line.materialId && !line.qty && !line.cost && !line.lot);
-        if (blank && sent === undefined) sessionStorage.removeItem(key);
-        else sessionStorage.setItem(key, JSON.stringify(kept));
+        if (blank && sending === undefined) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, JSON.stringify({ ...kept, sent: sending }));
         stored = true;
-        setNotice(notice === RESTORED ? RESTORED : null);
+        setNotice(notice === RESTORED && sending === undefined ? RESTORED : null);
       }
       catch { setNotice("This purchase order could not be kept in this tab. It is lost if you leave before saving."); }
     }
@@ -121,7 +126,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
     return stored;
   }
   function change(next: PoDraft) {
-    if (saving || unsentId || entries.sent !== undefined) return;
+    if (saving || unsentId || unanswered) return;
     keep(next);
   }
   function clearKept() {
@@ -139,12 +144,10 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   // Leaving after a save drops the pages the router keeps for Back, so Planning does not offer an ordered shortage again.
   // Refreshing sooner makes the router load the next page twice before it shows.
   useEffect(() => unsentId ? () => router.refresh() : undefined, [unsentId, router]);
-  const reason = unsentId ? "The draft is saved. Open it to mark it sent." : entries.sent !== undefined ? "Resolve the unanswered purchase-order request before starting another save." : newPoReason({ vendor: vendorId, lines });
+  const reason = unsentId ? "The draft is saved. Open it to mark it sent." : unanswered ? "Resolve the unanswered purchase-order request before starting another save." : newPoReason({ vendor: vendorId, lines });
   const action = useCommandAction();
   // A successful save stays off until navigation replaces the form.
   const saving = action.busy || action.succeeded !== null;
-  // An unanswered save may have made the order, also when New PO is opened again before the request is resolved.
-  const unanswered = entries.sent !== undefined && !saving;
   useEffect(() => { if (unanswered) forgetShortage(address); }, [address, unanswered]);
   // Discarding the unanswered save empties the form, so its error goes too.
   const { setError } = action;
@@ -186,6 +189,9 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
   const save = draft ? "update_purchase_order" : "create_purchase_order";
   async function savePo(andSend = false) {
     if (saving || reason) return;
+    const page = location.pathname;
+    // False once the person has gone elsewhere, also while that page is still loading.
+    const stillHere = () => form.current !== null && location.pathname === page;
     const payload = input();
     const sent = JSON.stringify(payload);
     const stored = keep(entries, sent);
@@ -194,26 +200,28 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       // The create/update command returns the saved purchase order.
       const saved = data as { id: string };
       poId = saved.id;
-      setEdited({ ...entries, sent: undefined });
       setNotice(null);
       setUnsentId(poId);
       try { clearKept(); }
       catch { setNotice("The purchase order is saved, but its kept copy could not be cleared. Open the saved draft rather than saving again."); }
       forgetShortage(address);
-      if (!andSend) router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders");
     }, { refresh: false });
     if (!succeeded) {
       try {
         const unresolved = readRecoveries(sessionStorage, context).some(request => request.name === save && JSON.stringify(request.input) === sent);
         if (!unresolved) keep(entries);
         // The stored copy shows the entries until the request is resolved. Without one they stay here, frozen.
-        else if (stored) setEdited(null);
-      } catch { setNotice(UNANSWERED); }
+        else setEdited(stored ? null : { ...entries, sent });
+      } catch { setEdited({ ...entries, sent }); } // Saved requests that cannot be read may include this one.
       return;
     }
-    if (andSend && await action.run("send_purchase_order", { poId, sentVia: "mailto" }, undefined, { refresh: false })) router.push(`/purchase-orders/${poId}`);
+    const markedSent = andSend && await action.run("send_purchase_order", { poId, sentVia: "mailto" }, undefined, { refresh: false });
+    // The person left during the save: they stay where they are, and that page is read again with this order.
+    if (!stillHere()) router.refresh();
+    else if (markedSent) router.push(`/purchase-orders/${poId}`);
+    else if (!andSend) router.push(draft ? `/purchase-orders/${draft.id}` : "/purchase-orders");
   }
-  return <form className="flex flex-col gap-3" onSubmit={event => {
+  return <form ref={form} className="flex flex-col gap-3" onSubmit={event => {
     event.preventDefault();
     void savePo();
   }}>
@@ -246,7 +254,7 @@ export function NewPoForm({ vendors, contracts, materials, today, draft, labelPr
       add: () => change({ ...entries, lines: [...lines, EMPTY] }),
       remove: index => change({ ...entries, lines: lines.filter((_, i) => i !== index) }),
       saveAndSend: () => savePo(true),
-    }} submitting={saving} locked={Boolean(unsentId) || entries.sent !== undefined} reason={reason} messages={<>
+    }} submitting={saving} locked={Boolean(unsentId) || unanswered} reason={reason} messages={<>
       {notice && <DraftNotice onStartOver={canStartOver ? startOver : undefined}>{notice}{notice === RESTORED && shortage && ` Start over to fill in the ${shortage.name} shortage instead.`}</DraftNotice>}
       <CommandFormMessage error={unsentId && action.error ? `The draft is saved, but it was not marked sent: ${action.error}` : action.error} />
       {unsentId && E.btn("Open the draft", "g", `/purchase-orders/${unsentId}`)}
