@@ -1268,6 +1268,27 @@ describe("QuickBooks durable outbound push", () => {
     expect(invalidFetch).not.toHaveBeenCalled();
   });
 
+  // #2718: a credit memo counts as closed from its push, so sending it again starts its 90 days again.
+  it("reads a credit memo for 90 days after each push", async () => {
+    const f = await pushFixture("credit_memo");
+    const companies = fakeCompanies("CreditMemo");
+    const targets = async () => {
+      const { data } = await f.ctx.db.rpc("begin_qbo_invoice_sync", { p_brewery: f.brewery.id, p_request_id: crypto.randomUUID() }).throwOnError();
+      return (data as { targets: { remoteId: string }[] }).targets.map(target => target.remoteId);
+    };
+    const age = (days: number) => sql(`update public.invoices set qbo_settled_at=qbo_settled_at - interval '${days} days' where id='${f.invoice.id}'`);
+    const first = await pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), companies.client);
+    age(89);
+    expect(await targets()).toEqual([first.remoteId]);
+    age(2);
+    expect(await targets()).toEqual([]);
+    await admin.from("invoices").update({ qbo_remote_state: "deleted" }).eq("id", f.invoice.id).throwOnError();
+    expect(await targets()).toEqual([]);
+    const second = await pushInvoiceToQbo(f.ctx, f.invoice.id, crypto.randomUUID(), companies.client, "remote_deleted");
+    expect(second.remoteId).not.toBe(first.remoteId);
+    expect(await targets()).toEqual([second.remoteId]);
+  });
+
   it("allows no direct authenticated push-log DML", async () => {
     const f = await pushFixture();
     const row = {

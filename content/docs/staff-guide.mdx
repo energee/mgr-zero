@@ -1098,7 +1098,7 @@ While QuickBooks is connected, **Invoices** shows the last successful sync and w
 
 While QuickBooks is not connected, the sync is hidden and the QuickBooks row says **Not connected** or **Reconnect required**. Admin chooses **Connect** there to open the connection page; Sales sees **Admin must connect**. A brewery that was connected before is warned that payment status may be stale until QuickBooks is reconnected and synced. If QuickBooks is not turned on in MGR, **Invoices** hides **Connect**, **Accounting** disables **Connect QuickBooks**, and both say **QuickBooks isn’t turned on in MGR yet.**
 
-A sync re-reads every open and part-paid invoice. It also re-reads an invoice for 90 days after a sync first sees it paid in full, voided, or deleted. After those 90 days, MGR stops reading that invoice, so a later QuickBooks edit, reversed payment, or reopening of it does not reach MGR. An invoice closed by credit alone (**Settled**) is re-read on every sync.
+A sync re-reads every open and part-paid invoice, however old it is. It re-reads an invoice for 90 days after MGR first sees it paid in full, closed by credit alone (**Settled**), voided, or deleted. It re-reads a credit memo for 90 days after its push. After those 90 days, MGR stops reading that document, so a later QuickBooks edit, deletion, reversed payment, or reopening of it does not reach MGR.
 
 A sync reads the eligible invoices, then updates them together. If one read or update fails, none of that batch is applied. When QuickBooks refuses to return one invoice or credit memo, the error names it, such as **INV-0042**, and says whether to check that document in QuickBooks or try again later. MGR marks an invoice deleted only when QuickBooks says it no longer exists. If two syncs overlap, the older read cannot replace the newer invoice state.
 
@@ -2637,7 +2637,7 @@ Before sending a document, MGR saves its customer, address, email, lines, prices
 - Reconnect a disconnected company before recovery. An exact retry cannot switch companies or change a rejected push.
 - Recreate a document only after sync confirms deletion. A corrected or recreated attempt keeps the earlier one in history. See [Invoices and credit memos](#invoices) for each action.
 
-**Sync QuickBooks** also checks pushed credit memos in the connected company. Applying a credit or leaving it with zero balance is not cash collected and does not mark it paid or voided. When sync confirms a credit was deleted in QuickBooks:
+**Sync QuickBooks** also checks pushed credit memos in the connected company. It stops 90 days after a credit's push, even if the credit is still unused. If you delete an older credit in QuickBooks, MGR does not notice, so its beer money and deposit refund still count in MGR. Applying a credit or leaving it with zero balance is not cash collected and does not mark it paid or voided. When sync confirms a credit was deleted in QuickBooks:
 
 - Its beer money stops reducing newly generated state totals and CSV exports.
 - A deleted keg-deposit refund stops reducing deposits held in Customer keg balance and Keg report. The separately recorded physical keg return stays, so kegs on deposit and kegs out can differ without a mismatch warning unless another live refund remains for that pool and size.
