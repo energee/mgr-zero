@@ -901,6 +901,7 @@ describe("route edges", () => {
     expect((await admin.from("keg_events").select("id").eq("shipment_id", sh!.id)).data).toEqual([]);
   });
 
+  // ship_order refuses an empty shipment since #2784, so this one is written as the older rows were.
   it.each(["now", "on_delivery"] as const)("confirms and replays an empty %s shipment without creating an invoice", async invoiceTiming => {
     const { order_id: orderId } = await runCommand("create_order", {
       kind: "wholesale", customerId, shipToId, fromLocationId: whId, lines: [{ skuId, qty: 4 }],
@@ -909,8 +910,9 @@ describe("route edges", () => {
     await runCommand("confirm_order", { orderId }, adminCtx);
     const { data: line } = await admin.from("order_lines").select("id").eq("order_id", orderId).single();
     await runCommand("record_pick", { orderId, picks: [{ lineId: line!.id, qty: 0 }] }, adminCtx);
-    await runCommand("ship_order", { orderId, ship: [{ lineId: line!.id, qty: 0, shortReason: "Out of stock" }], invoiceTiming }, adminCtx);
-    const { data: sh } = await admin.from("shipments").select("id").eq("order_id", orderId).single();
+    const sh = await ins("shipments", { brewery_id: b.id, order_id: orderId, invoice_timing: invoiceTiming, created_by: adminCtx.userId });
+    await admin.from("order_lines").update({ qty_shipped: 0, short_reason: "Out of stock" }).eq("id", line!.id).throwOnError();
+    await admin.from("orders").update({ status: "shipped", shipped_at: new Date().toISOString() }).eq("id", orderId).throwOnError();
     // Nothing shipped, so no invoice is owed.
     const { unassigned } = await runCommand("list_routes", {}, adminCtx) as { unassigned: { id: string; not_invoiced?: boolean }[] };
     expect(unassigned.find(document => document.id === sh!.id)).toMatchObject({ not_invoiced: false });
