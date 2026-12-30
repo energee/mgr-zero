@@ -21,6 +21,7 @@ export type CustomerOption = {
   id: string;
   name: string;
   sale_channel_id: string;
+  sale_channels: { name: string };
   shipTos: { id: string; label: string; is_default?: boolean }[];
 };
 export type LocationOption = { id: string; name: string; kind: "warehouse" | "taproom" };
@@ -212,7 +213,9 @@ export function OrderForm({
         {feedback}
         {notice && <DraftNotice onStartOver={restored ? startOver : undefined}>{notice}</DraftNotice>}
       </>} skuFeedback={skuFeedback} skuOptionsReady={skuOptionsReady}
-        skuEmptyMessage={channel === undefined || !skus.length ? undefined : "No active SKUs are priced for this customer. Check Price groups or choose another customer."} model={{
+        skuEmptyMessage={channel && skus.length && priced.data?.length === 0 ? <>
+          No SKUs have a {customer!.sale_channels.name} price yet. <Link className="underline" href={`/pricing?channel=${channel}`}>Price groups</Link>
+        </> : undefined} model={{
         kind, customer: customerId, shipTo: shipToId, source: fromLocationId, destination: toLocationId,
         customers: customers.map(customer => ({ id: customer.id, label: customer.name })),
         shipTos, shipTosHref: customer ? sheetHref("/customers", "", CUSTOMER_SHEET_PARAM, customer.id) : undefined,
