@@ -1740,8 +1740,10 @@ Select a column heading to sort. On a phone, open **Sort suggestions**, **Sort s
 
 **Set taproom par** and **Set standing allocation** sit beside **Location** once a taproom is selected. Each sheet names its **Taproom** and starts with no SKU chosen. **Set taproom par** offers only active SKUs; **Set standing allocation** offers every SKU. With no SKUs to offer, the **SKU** picker links to **Catalog**, and saving says it needs a SKU.
 
-- **Set taproom par** sets the target stock of any active SKU at this taproom, including one with no par yet. A zero par removes the target. Suggestions refresh after saving, and quantities you typed stay.
+- **Set taproom par** sets the target stock of any active SKU at this taproom, including one with no par yet. A zero par removes the target. If the package is switched off while the sheet is open, even a zero par is refused. Refresh the package list. The previous target returns when the package is switched back on. Suggestions refresh after saving, and quantities you typed stay.
 - **Set standing allocation** reserves a quantity for this taproom without creating an order. This leaves less stock to promise to other orders. An existing SKU loads its current reserved quantity, and zero releases the reservation. If saving leaves the SKU's available quantity below zero, the reservation still saves: the sheet says **Allocation saved.** and shows **Available is below zero for …** until you select **Done**. Releasing never warns.
+
+The standing allocation picker marks packages **Switched off**. Selecting one explains that you can hold remaining stock without making the package available for new sales or replenishment. Switching a package off keeps existing holds. You can still release them.
 
 Under **Standing allocations**, **Release** opens a confirmation showing the SKU and quantity. Confirming makes that stock available to other orders without moving stock or changing its par. A failure appears in the form and keeps your entries.
 
