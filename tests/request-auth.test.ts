@@ -24,6 +24,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: navigation.redirect,
+  unstable_rethrow: (error: unknown) => { throw error; },
 }));
 
 import { buildContext } from "@/lib/commands/context";

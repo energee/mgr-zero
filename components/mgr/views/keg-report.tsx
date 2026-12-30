@@ -6,6 +6,8 @@ export function KegReportView({ model }: { model: KegReportViewModel }) {
   return (
     <>
       {E.back("Keg fleet", "Keg report", undefined, model.backHref)}
+      {model.shortages.map((shortage) => <div key={shortage}>{E.note(shortage)}</div>)}
+      {model.shortages.length > 0 && E.btn("Record keg event", "p", model.recordHref)}
       {model.empty ? E.blank(model.empty, undefined, E.btn(model.empty.action, "p", model.empty.href)) : (
         <>
           {E.num(model.headline[0], model.headline[1])}

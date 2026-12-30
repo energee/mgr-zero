@@ -7,9 +7,9 @@ import { QboMappingView } from "@/components/mgr/views/qbo-mapping";
 import { QboInvoiceActions } from "@/app/(app)/settings/accounting/qbo-controls";
 import type { QboPushResult } from "@/lib/mgr/qbo-ui";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn(), run: vi.fn(), warning: vi.fn(), refresh: vi.fn() }));
+const harness = vi.hoisted(() => ({ values: [] as unknown[], setState: vi.fn(), run: vi.fn(), warning: vi.fn(), error: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: harness.refresh }) }));
-vi.mock("sonner", () => ({ toast: { warning: harness.warning } }));
+vi.mock("sonner", () => ({ toast: { warning: harness.warning, error: harness.error } }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({ run: harness.run, busy: false, error: null, setError: vi.fn() }),
   useCommandForm: () => ({ open: false, setOpen: vi.fn(), submit: vi.fn(), submitting: false, error: null }),
@@ -24,6 +24,7 @@ beforeEach(() => {
   harness.setState.mockClear();
   harness.run.mockReset();
   harness.warning.mockClear();
+  harness.error.mockClear();
   harness.refresh.mockClear();
 });
 
@@ -51,6 +52,26 @@ describe("QuickBooks control boundaries", () => {
     await vi.waitFor(() => expect(harness.setState).toHaveBeenCalledWith(null));
     expect(harness.warning).not.toHaveBeenCalled();
     expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
+  it("starts over the invoice's own waiting push", async () => {
+    harness.run.mockResolvedValue(true);
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry", "start_over"], owedCents: null });
+    await expect(controls.props.startOver.onConfirm()).resolves.toBe(true);
+    expect(harness.run).toHaveBeenCalledExactlyOnceWith("start_over_invoice_push", { invoiceId: "invoice" }, undefined, expect.objectContaining({ target: "invoice" }));
+    expect(harness.refresh).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the page when a start-over is refused, and keeps the reason on screen", async () => {
+    harness.run.mockImplementation(async (_command, _input, _onSuccess, options) => {
+      options.onFailure?.({ kind: "definitive", message: "MGR may already have sent this push to QuickBooks" });
+      return false;
+    });
+    const controls = QboInvoiceActions({ invoiceId: "invoice", invoiceLabel: "1042", kind: "invoice", actions: ["retry", "start_over"], owedCents: null });
+    await expect(controls.props.startOver.onConfirm()).resolves.toBe(false);
+    expect(harness.refresh).toHaveBeenCalledOnce();
+    // The refresh can take Start over off the page, and its dialog with it.
+    expect(harness.error).toHaveBeenCalledExactlyOnceWith("MGR may already have sent this push to QuickBooks");
   });
 
   it("tells Write off what is still owed", () => {

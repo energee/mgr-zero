@@ -24,7 +24,7 @@ export function ShortPickView({ model, footer, reason, reasonValue = "", onReaso
     {E.ttl(model.resolveTitle)}
     {/* A count of zero cannot be saved here (shortPickNeeds), so say who can clear the line. A blank count previews nothing. */}
     {counted && E.info(Number(counted) === 0
-      ? "Nothing to pick? Ask Sales or Admin to remove the line or cancel the order."
+      ? model.zeroCount
       : <>Order line {model.ordered} {E.arrow()} {counted}. The missing quantity is cancelled, not backordered, and the customer sees “adjusted”.</>)}
     {messages}
     {E.sp()}

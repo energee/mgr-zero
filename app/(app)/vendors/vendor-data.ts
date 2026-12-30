@@ -19,7 +19,7 @@ export const getVendorPageData = cache(async function getVendorPageData(id: stri
   if (!isUuid(id)) notFound();
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [vendor] = await runPageQuery("list_vendors_and_contracts", { vendorId: id }, ctx) as VendorRow[];
+  const [vendor] = await runPageQuery("list_vendors_and_contracts", { vendorId: id }, ctx, "this vendor") as VendorRow[];
   if (!vendor) notFound();
   return { brewery, ctx, vendor };
 });
