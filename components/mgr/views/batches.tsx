@@ -27,7 +27,7 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
       {readings.map(occupancy => <li key={occupancy.key} className="flex items-center justify-between gap-3">
         {/* The text wraps in its own space, so Reading always sits at the line's right end. */}
         <span className="min-w-0 flex-1 break-words"><span className="font-medium">{occupancy.vessel}</span> · {occupancy.reading}{occupancy.state && <> {E.status(occupancy.state, occupancy.state === "Finished" ? "ok" : "")}</>}</span>
-        <span className="shrink-0">{E.act("Reading", "info", occupancy.href)}</span>
+        <span className="shrink-0">{E.act(E.verb("Reading", occupancy.vessel), "info", occupancy.href)}</span>
       </li>)}
     </ul>
   ) : <span className="text-muted-foreground">Not in a tank</span>;

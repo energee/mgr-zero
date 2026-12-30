@@ -13,7 +13,7 @@ export type LocationBinsRowView = {
   title: string;
   detail: string;
   /** What the bin holds, one line per stock identity; empty when it holds nothing or stock was not read. */
-  contents: string[];
+  contents: { name: string; lot: string | null; quantity: string }[];
 };
 
 export type LocationBinsViewModel = {
@@ -81,7 +81,9 @@ export function toLocationBinsViewProps({
   return {
     rows: bins.map((b) => ({
       key: b.id, title: b.name, detail: binStockLabel(stock, b.id),
-      contents: (stock ?? []).filter((s) => s.bin_id === b.id).map((s) => `${s.name} · ${binStockIdentity(s)} · ${s.qty} ${s.unit}`),
+      contents: (stock ?? []).filter((s) => s.bin_id === b.id).map((s) => ({
+        name: s.name, lot: binStockIdentity(s), quantity: `${s.qty} ${s.unit}`,
+      })),
     })),
     empty: stock?.length === 0 ? { title: "Nothing is stored in these bins yet" } : undefined,
     inventoryHref,

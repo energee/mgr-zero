@@ -367,6 +367,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const refusedStop = (await admin.from("deliveries").select("id").eq("brewery_id", B).single()).data!.id;
   const cases: Record<string, unknown[]> = {
     check_in_refused_return: [refusedStop,W,[],R()],
+    correct_refused_delivery: [refusedStop,[],"Test correction",R()],
     list_sale_channels: [B],
     get_batch_volume_balance: [B,plannedBatch.id],
     reverse_inventory_movement: [B,reversible.id,"Wrong entry",R()],
@@ -431,7 +432,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     set_brewery_agents_enabled: [B,true,R()], set_fractional_order_quantities: [B,false,R()], set_brewery_suggestions_enabled: [B,true,R()], set_brewery_gravity_unit: [B,"sg",R()], set_brewery_quiet_hours: [B,I,"22:00","07:00",R()], set_portal_fulfillment_source: [B,W,R()], cancel_stock_transfer: [f.transfer.id,"Fixture",R()],
     set_qbo_customer_mapping: [B,f.customer.customerId,"qbo-customer",R()],
     set_qbo_deposit_mapping: [B,"qbo-deposit",R()], set_qbo_one_way_fee_mapping: [B,"qbo-fee",R()], set_qbo_push_defaults: [B,true,true,R()],
-    start_qbo_push: [B,f.invoice.id,null,R(),null,true], write_off_invoice: [B,f.invoice.id,"Fixture",R()],
+    start_qbo_push: [B,f.invoice.id,null,R(),null,true], write_off_invoice: [B,f.invoice.id,"Fixture",R()], start_over_invoice_push: [B,f.invoice.id,R()],
     record_invoice_payment: [B,f.invoice.id,100,day,"check",null,R()], void_invoice_payment: [B,sql(`select id from public.invoice_payments where brewery_id='${B}'`,true)[0],"Fixture",R()],
     set_qbo_vendor_mapping: [B,VENDOR,"qbo-vendor",R()], set_qbo_purchase_account: [B,"qbo-account",R()],
     start_qbo_receipt_bill: [B,receipt.id,R(),null],
@@ -550,7 +551,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const destination = (await admin.from("notification_destinations").select("id").eq("brewery_id", B).eq("user_id", f.taproom.id).single()).data!.id;
   const serviceCases: Record<string, unknown[]> = {
     set_qbo_beer_sales_mapping: [B,R(),f.taproom.id,"beer",R(),true],
-    freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null],
+    freeze_qbo_push_tax: [B,R(),f.taproom.id,null,false,false,null], begin_qbo_push_send: [B,R(),f.taproom.id],
     lease_order_emails: ["orders@example.test"], finish_order_email: [R(),R(),"provider-id",null], count_undelivered_order_emails: [],
     release_digest_rows: [], queue_release_digest: [B,f.customer.customerId,f.taproom.id,"2026-01-05","Pre-orders","Body"],
     record_qbo_invoice_sync_failure: [B,f.taproom.id,R()], link_order_emails: ["https://mgr.test"],

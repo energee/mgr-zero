@@ -8,6 +8,7 @@ import { expect, it, vi } from "vitest";
 
 const tables = vi.hoisted(() => ({} as Record<string, Record<string, unknown>[]>));
 const pushFacts = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const viewer = vi.hoisted(() => ({ roles: ["sales"] }));
 
 /** A read-only PostgREST stand-in: it filters on a row's own columns and returns each row whole. */
 function from(table: string) {
@@ -25,10 +26,10 @@ function from(table: string) {
   return query;
 }
 
-vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: ["sales"], timeZone: "America/New_York" }) }));
+vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", roles: viewer.roles, timeZone: "America/New_York" }) }));
 vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({
   // Every RPC here is invoice_push_facts, which answers no rows for a memo that was never sent.
-  breweryId: "brewery", userId: "user", roles: ["sales"], db: { from, rpc: async () => ({ data: pushFacts.rows, error: null }) },
+  breweryId: "brewery", userId: "user", roles: viewer.roles, db: { from, rpc: async () => ({ data: pushFacts.rows, error: null }) },
 }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFound: () => { throw new Error("not found"); } }));
 
@@ -47,6 +48,25 @@ it.each([
   { block: null, pending: true, reason: null, button: "Retry exact push" },
 ])("a credit memo with block $block and pending push $pending offers $button", async ({ block, pending, reason, button }) => {
   pushFacts.rows = pending ? [{ invoice_id: MEMO, has_pending_push: true, was_pushed: false }] : [];
+  const html = await memoPage(block);
+  expect(["Push to QuickBooks", "Retry exact push"].filter(name => html.includes(`>${name}</button>`))).toEqual(button ? [button] : []);
+  expect([PAID, CLOSED].filter(text => html.includes(text))).toEqual(reason ? [reason] : []);
+});
+
+it.each([
+  { role: "admin", buttons: ["Retry exact push", "Start over"], next: "retry first · if that reports a conflict, start over" },
+  { role: "sales", buttons: ["Retry exact push"], next: "retry first · if that reports a conflict, an Admin can start over" },
+  { role: "warehouse", buttons: [], next: "Admin or Sales can retry" },
+])("tells $role that a waiting push sent nothing, with $buttons", async ({ role, buttons, next }) => {
+  viewer.roles = [role];
+  pushFacts.rows = [{ invoice_id: MEMO, has_pending_push: true, was_pushed: true, never_sent: true }];
+  const html = await memoPage(null);
+  expect(["Push to QuickBooks", "Retry exact push", "Start over"].filter(name => html.includes(`>${name}</button>`))).toEqual(buttons);
+  expect(html).toContain(`Nothing was sent to QuickBooks · ${next}`);
+});
+
+/** The memo's page as the current viewer gets it, with credited_sale_block set to `block`. */
+async function memoPage(block: string | null) {
   const brewery_id = "brewery";
   const memoLine = { id: "memo-line", brewery_id, invoice_id: MEMO, kind: "sku", sku_id: "sku", qty: -1, unit_price_cents: 5000, amount_cents: -5000, description: "Hazy", credited_invoice_line_id: "sale-line", skus: null };
   Object.assign(tables, {
@@ -62,7 +82,5 @@ it.each([
     qbo_connections: [{ id: "connection", brewery_id, realm_id: "realm", state: "connected", qbo_beer_sales_item_id: "7" }],
   });
   const page = await InvoiceDetailPage({ params: Promise.resolve({ id: MEMO }) });
-  const html = renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "user" } as ComponentProps<typeof BreweryProvider>, page));
-  expect(["Push to QuickBooks", "Retry exact push"].filter(name => html.includes(`>${name}</button>`))).toEqual(button ? [button] : []);
-  expect([PAID, CLOSED].filter(text => html.includes(text))).toEqual(reason ? [reason] : []);
-});
+  return renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "user" } as ComponentProps<typeof BreweryProvider>, page));
+}
