@@ -10,6 +10,6 @@ import "@/lib/commands/all";
 export const getRecipePageData = cache(async function getRecipePageData(id: string, version?: number) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const snapshot = await orNotFound(runPageQuery("get_recipe", { recipeId: id, version }, ctx)) as RecipeSnapshot;
+  const snapshot = await orNotFound(runPageQuery("get_recipe", { recipeId: id, version }, ctx, "this recipe")) as RecipeSnapshot;
   return { brewery, ctx, snapshot };
 });

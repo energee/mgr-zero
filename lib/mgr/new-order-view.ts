@@ -2,7 +2,7 @@
 import { isPastDay } from "@/lib/date-format";
 
 export type OrderOption = string | { id: string; label: string };
-export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
+export type NewOrderLineView = { name: string; skuId?: string; qty: number | string; whole?: "units" | "kegs"; /** Retained selection absent from the current order's SKU options. */ skuError?: string };
 
 export type NewOrderViewModel = {
   customers: OrderOption[];
@@ -24,7 +24,7 @@ export type NewOrderViewModel = {
   kind?: "wholesale" | "taproom_transfer";
   destination?: string;
   backHref?: string;
-  /** Where customers are made, on a live page; the inventory leaves it inert. */
+  /** Where this member may create customers; absent without Admin or Pricing manager. */
   customersHref?: string;
   catalogHref?: string;
 };

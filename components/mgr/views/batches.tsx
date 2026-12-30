@@ -27,7 +27,7 @@ function Occupancies({ readings }: { readings: BatchOccupancyView[] }) {
       {readings.map(occupancy => <li key={occupancy.key} className="flex items-center justify-between gap-3">
         {/* The text wraps in its own space, so Reading always sits at the line's right end. */}
         <span className="min-w-0 flex-1 break-words"><span className="font-medium">{occupancy.vessel}</span> · {occupancy.reading}{occupancy.state && <> {E.status(occupancy.state, occupancy.state === "Finished" ? "ok" : "")}</>}</span>
-        <span className="shrink-0">{E.act("Reading", "info", occupancy.href)}</span>
+        <span className="shrink-0">{E.act(E.verb("Reading", occupancy.vessel), "info", occupancy.href)}</span>
       </li>)}
     </ul>
   ) : <span className="text-muted-foreground">Not in a tank</span>;
@@ -59,14 +59,15 @@ function orderingSort(release: BatchReleaseForm | undefined) {
  *  badged, the date last so it never breaks (as on Invoices). A group with a batch
  *  that can be released for portal ordering adds Ordering: the release form, or
  *  Released once every package of the batch is open to buyers. */
-function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: BatchesRowView[]; date?: keyof typeof DATE_HEADS; releaseAction?: ReleaseAction }) {
+function GroupTable({ title, rows, date = "plannedOn", releaseAction }: { title: string; rows: BatchesRowView[]; date?: keyof typeof DATE_HEADS; releaseAction?: ReleaseAction }) {
   const brewed = rows.some(row => row.readings || row.abv !== undefined);
   const ordering = rows.some(row => row.release);
   const vesselHead = rows.some(row => row.readings) ? "Vessel and latest reading" : rows.some(row => row.vessel) ? "Vessel" : null;
   /** A completed batch's final figure, or one figure of a batch's tanks, in tank order; a tank without it is left out. Null when there is none, so a phone card leaves its label out. */
   const figure = (row: BatchesRowView, key: "abv" | "attenuation") => (row[key] ?? row.readings?.flatMap(occupancy => occupancy[key] ?? []).join(", ")) || null;
   return <RecordTable
-    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
+    sortLabel={`${title.toLowerCase()} batches`}
+    headers={["Batch", "Brand", "Recipe", DATE_HEADS[date], brewed ? "Knockout barrels" : "Planned barrels", ...(brewed ? ["ABV", "Attenuation"] : []), ...(vesselHead ? [vesselHead] : []), ...(ordering ? ["Ordering"] : [])]}
     align={["l", "l", "l", "l", "r", ...(brewed ? ["r" as const, "r" as const] : []), ...(vesselHead ? ["l" as const] : []), ...(ordering ? ["l" as const] : [])]}
     rows={rows.map(row => ({
       key: row.key,
@@ -76,7 +77,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
         orMissing(row.brand, "No brand yet"),
         orMissing(row.recipe, "No recipe"),
         row.overdue ? <Fragment key="planned">{E.status("Overdue", "w")} {row.plannedOn}</Fragment> : row[date],
-        row.plannedBbl,
+        row.barrels,
         ...(brewed ? [figure(row, "abv"), figure(row, "attenuation")] : []),
         ...(vesselHead ? [row.readings ? <Occupancies key="vessel" readings={row.readings} /> : row.vessel] : []),
         ...(ordering ? [row.release && <Ordering key="ordering" release={row.release} releaseAction={releaseAction} />] : []),
@@ -88,7 +89,7 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
         row.brand,
         row.recipe,
         row[date] ?? null,
-        row.plannedBbl,
+        row.barrels,
         // Percents sort as numbers; a batch with no figure yet sorts last.
         ...(brewed ? [parseFloat(figure(row, "abv") ?? "") || null, parseFloat(figure(row, "attenuation") ?? "") || null] : []),
         ...(vesselHead ? [row.readings ? row.readings.map(occupancy => occupancy.vessel).join(", ") || null : row.vessel] : []),
@@ -99,9 +100,9 @@ function GroupTable({ rows, date = "plannedOn", releaseAction }: { rows: Batches
 }
 
 /** One page of a history group; a page past the last (an old or typed link) says so and links back to page 1. */
-function HistoryRows({ rows = [], pagination, date }: { rows?: BatchesRowView[]; pagination?: HistoryNavigationProps; date?: keyof typeof DATE_HEADS }) {
+function HistoryRows({ title, rows = [], pagination, date }: { title: string; rows?: BatchesRowView[]; pagination?: HistoryNavigationProps; date?: keyof typeof DATE_HEADS }) {
   const first = pagination?.pages?.[0]?.href;
-  return rows.length ? <GroupTable rows={rows} date={date} /> : E.blank("No batches on this page", undefined, first && E.btn("Go to page 1", "ghost", first));
+  return rows.length ? <GroupTable title={title} rows={rows} date={date} /> : E.blank("No batches on this page", undefined, first && E.btn("Go to page 1", "ghost", first));
 }
 
 export function BatchesView({ model, createAction, workHrefs, releaseAction, completedPagination, cancelledPagination, cancelledOpen }: {
@@ -116,18 +117,18 @@ export function BatchesView({ model, createAction, workHrefs, releaseAction, com
     {model.empty && (completedPagination?.currentPage ?? 1) === 1 && (cancelledPagination?.currentPage ?? 1) === 1 ? E.blank(model.empty) : <>
       {([["Planned", model.planned, "plannedOn"], ["Active", model.active, "brewedOn"]] as const).map(([title, rows, date]) => rows.length ? <Fragment key={title}>
         {E.ttl(title)}
-        <GroupTable rows={rows} date={date} releaseAction={releaseAction} />
+        <GroupTable title={title} rows={rows} date={date} releaseAction={releaseAction} />
       </Fragment> : null)}
     </>}
     {(!!model.completed?.length || (completedPagination?.currentPage ?? 1) > 1) && <section id="completed" aria-label="Completed batches" className="grid scroll-m-20 gap-3">
       {E.ttl("Completed")}
-      <HistoryRows rows={model.completed} pagination={completedPagination} date="completedOn" />
+      <HistoryRows title="Completed" rows={model.completed} pagination={completedPagination} date="completedOn" />
       <HistoryNavigation {...completedPagination} />
     </section>}
     {(!!model.cancelled?.length || (cancelledPagination?.currentPage ?? 1) > 1) && <details id="cancelled" open={cancelledOpen} className="scroll-m-20 rounded border p-3">
       <summary className="cursor-pointer text-sm font-medium">Cancelled ({model.cancelled?.length ?? 0})</summary>
       <div className="mt-3 grid gap-3">
-        <HistoryRows rows={model.cancelled} pagination={cancelledPagination} />
+        <HistoryRows title="Cancelled" rows={model.cancelled} pagination={cancelledPagination} />
         <HistoryNavigation {...cancelledPagination} />
       </div>
     </details>}
