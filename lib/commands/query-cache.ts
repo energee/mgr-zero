@@ -26,7 +26,7 @@ export function commandQueryOptions<T = unknown>(scope: QueryScope, name: Cached
   return queryOptions({
     // A failed suggestion shows none (docs/plans/jev-suggestions.md); asking again would only add a model call.
     ...(name === "suggest_material_category" ? { retry: false } : {}),
-    // Stock moving during the read answers 409. New order shows the count only as information, so the form stays up
+    // Stock moving during the read answers 409. The order forms show the count only as information, so they stay up
     // with the last one, and the next refresh reads it again.
     ...(name === "get_atp" ? { throwOnError: refusedWith([401, 403]) } : {}),
     queryKey: ["command", expectedContext, roles ? roles.toSorted().join(",") : null, name, input] as const,
