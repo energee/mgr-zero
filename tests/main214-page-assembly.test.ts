@@ -463,10 +463,10 @@ it("passes Catalog's URL filters to list_brands", async () => {
 it("routes list: an assigned route not yet departed is a row link; Resume and Assign stay verbs (#1026)", async () => {
   const html = render(await RoutesPage({ searchParams: Promise.resolve({}) }));
   expect(html).toMatch(/<a[^>]*href="\/routes\/planned"[^>]*>(?:(?!<\/a>)[\s\S])*North loop · Sep 11, 2026/);
-  expect(html).toMatch(/<a[^>]*href="\/routes\/gone"[^>]*>Resume<\/a>/);
-  expect(html).toMatch(/<a[^>]*href="\/routes\/nobody"[^>]*>Assign<\/a>/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/gone"[^>]*>Resume<span/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/nobody"[^>]*>Assign<span/);
   // Every stop has an outcome: Return opens the route, where the driver records the truck back (#1505).
-  expect(html).toMatch(/<a[^>]*href="\/routes\/done"[^>]*>Return<\/a>/);
+  expect(html).toMatch(/<a[^>]*href="\/routes\/done"[^>]*>Return<span/);
   // "Open" is the Status pick's value; the route row itself has no Open verb.
   expect(html).not.toMatch(/<(?:a|button)\b[^>]*>Open<\/(?:a|button)>/);
 });

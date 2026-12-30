@@ -55,7 +55,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const mappings = presentation.showMappings ? requiredMappings : undefined;
   const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
-    ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
+    ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} invoiceLabel={model.title} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;
   const accountingActions = model.localBalanceCents != null && canRun(ctx, "write_off_invoice")
     ? [...presentation.actions, "write_off" as const]

@@ -25,7 +25,7 @@ type Tile = CellarMapViewModel["tiles"][number];
 const readingLink = (tile: Tile, linkClassName?: string): ReactNode => {
   const label = tile.readToday
     ? <><span aria-hidden="true">✓ </span>Today<span className="sr-only">: read. Add another reading for {tile.name}</span></>
-    : <>Add reading<span className="sr-only"> for {tile.name}</span></>;
+    : E.verb("Add reading", `for ${tile.name}`);
   const className = cn("whitespace-nowrap text-sm", tile.readToday ? "text-muted-foreground" : "text-primary", linkClassName ?? cn(TOUCH_HIT, "pointer-coarse:after:-top-0.5 pointer-coarse:after:-bottom-6.5"));
   return tile.readingHref
     ? <Link href={tile.readingHref} prefetch={rowLinkPrefetch(tile.readingHref)} data-tap className={className}>{label}</Link>
