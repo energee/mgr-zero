@@ -209,7 +209,8 @@ describe("label settings", () => {
     const northside = await vendor(brewery.id, "Northside Labels");
     const foreign = await vendor((await makeBrewery()).id, "Harbor Print");
     // The command masks raw database text (rpcError); the direct call shows it is the composite foreign key.
-    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner)).rejects.toThrow("database error");
+    await expect(runCommand("set_brewery_operating_defaults", label(foreign, 8250), owner))
+      .rejects.toMatchObject({ code: "not_found", message: "Something this uses no longer exists. Reload the page and choose again." });
     const direct = await owner.db.rpc("set_brewery_operating_defaults", {
       p_brewery: brewery.id, p_reading_due_hours: 24, p_request_id: crypto.randomUUID(),
       p_label_vendor: foreign, p_label_price_per_1000_cents: 8250, p_set_label: true,

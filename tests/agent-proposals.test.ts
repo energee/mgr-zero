@@ -212,6 +212,11 @@ describe("agent proposals", () => {
     expect(status.body.data).toMatchObject({ status: "failed", failure: "That is not allowed right now." });
   });
 
+  it("ends a change that names a missing record as failed, and says why (#2692)", async () => {
+    const { body } = await tool(agent.token, "propose_command", { name: "create_keg_pool", input: { name: "Rental sixtels", kind: "leased", vendorId: randomUUID() } });
+    expect(await approve(body.proposalId)).toEqual({ status: "failed", failure: "Something this uses no longer exists. Reload the page and choose again." });
+  });
+
   it("lists what is waiting for the person", async () => {
     const { proposalId } = await propose("inbox");
     const waiting = await runCommand("list_agent_proposals", {}, ctx) as { id: string; created_at: string }[];
