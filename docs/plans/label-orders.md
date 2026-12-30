@@ -72,7 +72,8 @@ breaks owner decision 4. The launch steps at the end wait for Phase 4.
 - **Ordering from Planning, per vendor.** One PO would cover every open run, with no
   date and at placeholder quantities. Planning shows label rows and never drafts them.
 - **Sharing `draft_purchase_order_from_requirements`.** It reads totals per material,
-  skips late lines and sets no expected date. Sharing it would take three flags.
+  skips late lines and expects the order on today plus the vendor's lead time, not the
+  packaging date. Sharing it would take three flags.
 
 ## Rules that hold
 

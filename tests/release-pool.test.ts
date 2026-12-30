@@ -271,6 +271,58 @@ describe("weekly digest", () => {
   });
 });
 
+describe("weekly digest rows", () => {
+  // The digest reads every brewery, so each case turns the day on for this one and rolls back.
+  const digest = (daysAgo: 0 | 1, setup: string, select: string) => sql(`begin;
+    update public.breweries set release_digest_dow = extract(dow from private.brewery_today(id) - ${daysAgo}) where id = '${breweryId}';
+    ${setup}; ${select}; rollback;`, true);
+
+  it("works out each customer's offers and usual order once, for all their logins and releases", async () => {
+    const [one, two] = [await makeBuyer("Digest one"), await makeBuyer("Digest two")];
+    const partner = await makeCustomerUser(two.customerId);
+    const beers = [await beer("Digest Alt"), await beer("Digest Bock")];
+    for (const b of beers) await releasePool(b, 6);
+    const [rows, calls] = digest(0, `
+      -- The planner may remember an answer and hide repeated calls. It cannot be relied on to.
+      set local enable_memoize = off; set local track_functions = 'all';
+      create temp table digest_rows on commit drop as select * from public.release_digest_rows()`, `
+      select json_object_agg(user_id, n) from (select user_id, count(*) n from digest_rows where user_id in ('${one.userId}','${two.userId}','${partner.id}') and brand like 'Digest %' group by 1) mine;
+      select json_object_agg(f.funcname, f.calls = due.customers) from pg_stat_xact_user_functions f, (
+        select count(distinct c.id) customers from public.customers c join public.customer_users cu on cu.customer_id = c.id
+        join public.breweries b on b.id = c.brewery_id and b.release_digest_dow = extract(dow from private.brewery_today(b.id))) due
+      where f.funcname in ('customer_releases', 'suggested_order')`).map((line) => JSON.parse(line));
+    expect(rows).toEqual({ [one.userId]: 4, [two.userId]: 4, [partner.id]: 4 });
+    expect(calls).toEqual({ customer_releases: true, suggested_order: true });
+  });
+
+  it("leaves out a login with no email, and a closed brewery", async () => {
+    const reader = await makeBuyer("Digest no email");
+    await releasePool(await beer("Digest Ale"), 6);
+    const count = `select count(*) > 0 from public.release_digest_rows() where user_id = '${reader.userId}'`;
+    expect(digest(0, "select", count)).toEqual(["t"]);
+    expect(digest(0, `update auth.users set email = null where id = '${reader.userId}'`, count)).toEqual(["f"]);
+    expect(digest(0, `update public.breweries set closed_at = now() where id = '${breweryId}'`, count)).toEqual(["f"]);
+  });
+
+  // The last digest day is 7 days before this one, and 8 days ago when today makes up a missed run.
+  it.each([
+    { run: "on the day", daysAgo: 0, released: "7 days", at: "00:00", delay: 0, isNew: true },
+    { run: "on the day", daysAgo: 0, released: "8 days", at: "23:59", delay: 0, isNew: false },
+    { run: "a day late", daysAgo: 1, released: "7 days", at: "00:30", delay: 0, isNew: true },
+    { run: "a day late", daysAgo: 1, released: "9 days", at: "23:59", delay: 0, isNew: false },
+    { run: "on the day", daysAgo: 0, released: "14 days", at: "12:00", delay: 7, isNew: true },
+    { run: "on the day", daysAgo: 0, released: "15 days", at: "12:00", delay: 7, isNew: false },
+  ] as const)("sent $run, a beer released $released ago at $at to a customer who waits $delay days: new is $isNew", async ({ daysAgo, released, at, delay, isNew }) => {
+    const reader = await makeBuyer(`Digest reader ${crypto.randomUUID()}`);
+    const { keg } = await releasePool(await beer(`Digest Kolsch ${crypto.randomUUID()}`), 6);
+    expect(digest(daysAgo, `
+      update public.customers set release_delay_days = ${delay} where id = '${reader.customerId}';
+      update public.releases r set released_at = (private.brewery_today(r.brewery_id) - interval '${released}' + time '${at}') at time zone b.timezone
+        from public.breweries b where b.id = r.brewery_id and r.id = '${keg}'`,
+      `select new_this_week from public.release_digest_rows() where user_id = '${reader.userId}' and release_id = '${keg}'`)).toEqual([isNew ? "t" : "f"]);
+  });
+});
+
 describe("suggested order", () => {
   it("follows recent orders: the latest counts most, less what is already ordered, within what is left", async () => {
     const regular = await makeBuyer("Regular buyer");

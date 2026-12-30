@@ -137,3 +137,8 @@ export const buyerStatus = (status: string, requestedShipDate?: string | null, s
   const opening = status === "submitted" && ordersFromRelease ? "Pre-order: may change until the brewery confirms" : label;
   return `${opening}${buyerShipDate(status, requestedShipDate)}`;
 };
+
+/** Whether an order was cancelled while still a draft, so it was never placed: placing always records `submitted`. */
+export function cancelledAsDraft(status: string, events: { event: string }[]): boolean {
+  return status === "cancelled" && !events.some(e => e.event === "submitted");
+}

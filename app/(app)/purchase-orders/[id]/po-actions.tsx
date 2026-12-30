@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CommandFormMessage } from "@/components/mgr/command-form";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReceivePoView } from "@/components/mgr/views/receive-po";
 import { ReceiptView } from "@/components/mgr/views/receipt";
 import { CLOSURE_FORM_ID, CORRECTION_INFO, cropYearFromLotCode, isCount, poLineDetail, poLineTitle, poLineTotal, receiveMode, receiveReason, type ReceivePoViewModel } from "@/lib/mgr/receive-po-view";
@@ -69,7 +70,7 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       expectedLot: line.expected_lot_code,
       cost: costs[line.id] ?? "",
       lot: line.material?.lot_tracked ? lots[line.id] ?? "" : undefined, bestBy: bestBy[line.id],
-      // A correction keeps the lot's recorded facts, so only a new receipt asks for a crop year.
+      // Only a new receipt asks for a crop year: a correction works out the new lot's year in SQL.
       cropYear: line.material?.lot_tracked && !correcting ? cropYear(line.id) : undefined,
       warning: receiving && counts[line.id] !== "" && Number(counts[line.id]) !== line.qty_open,
     })),
@@ -81,7 +82,8 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     }),
     info: correcting ? CORRECTION_INFO : "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out. The order stays open until every line is met.",
   };
-  return <><form className="flex flex-col gap-3" onSubmit={event => {
+  // The view draws the closure form's Closure reason box inside this form, so Enter there does nothing either.
+  return <><form className="flex flex-col gap-3" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();
     if (busy) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
