@@ -372,6 +372,18 @@ describe("Driver route", () => {
 });
 
 describe("Confirm delivery", () => {
+  it("shows the original reason on a stop refused because the customer was closed", async () => {
+    viewer.roles = ["warehouse"];
+    stop.mockResolvedValueOnce({ delivery: {
+      id: "legacy", stop_no: 1, delivered_at: "2026-10-01T12:00:00Z", signed_by: null, outcome: "refused",
+      refusal_reason: "closed", refusal_note: null, stock_transfers: null, needs_credit: false,
+      routes: { id: "r1", name: "North", driver_user_id: "driver", departed_at: "2026-10-01T09:00:00Z" },
+      shipments: { invoice_timing: "on_delivery", orders: { customers: { name: "Jetty" }, ship_tos: null } },
+    }, lines: [{ id: "case", name: "Pale", qty: 1, refused: 1 }], invoice: null, signers: [], corrections: [] });
+    stop.mockResolvedValueOnce([]);
+    const html = htmlOf(await DeliveryStopPage({ params: Promise.resolve({ id: "legacy" }) }));
+    expect(html).toContain("Closed / no access");
+  });
   it("omits a success badge for an invoice-less refusal, keeping invoice and transfer readouts", () => {
     const state = { kind: "delivered" as const, receivedBy: "", outcome: "Refused", transfer: false, invoice: null, checkInHref: "/work/deliveries/refused/return" };
     const refused = htmlOf(createElement(DeliveryReadoutView, { state }));
