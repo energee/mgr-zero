@@ -68,7 +68,7 @@ function buyerOrderWorkflow(order: BuyerOrder): WorkflowDecision {
   if (action === "reorder") return {
     state: "shipped",
     actions: [{ command: "portal_catalog", label: "Reorder from current offers" }],
-    recovery: "A reorder starts a new cart with current offers and prices; the shipped order stays unchanged.",
+    recovery: "A reorder adds the old order to the cart at current offers and prices, keeping the larger quantity of a package in both; the shipped order stays unchanged.",
   };
   const state = ["submitted", "confirmed", "picked", "cancelled"].includes(order.status) ? order.status : "unknown";
   return {
