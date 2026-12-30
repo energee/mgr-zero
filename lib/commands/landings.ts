@@ -81,7 +81,7 @@ export function labeledTaproomStock(
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom. Admin, Warehouse and Taproom may pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
+  description: "Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom. Admin, Warehouse and Taproom may pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
   input: z.object({ taproomLocationId: z.string().uuid().optional().describe("Read stock at this owned taproom location instead of landing counts") }), roles: STAFF_ROLES,
   handler: async (ctx, i) => {
     const b = ctx.breweryId;
@@ -101,7 +101,7 @@ defineQuery({
           return query.order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1);
         }),
         // The Tap board needs physical stock only, not pars or incoming transfers.
-        i.taproomLocationId ? null : completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty", { count: "exact" })
+        i.taproomLocationId ? null : completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty, skus!inner()", { count: "exact" }).eq("skus.active", true)
           .eq("brewery_id", b).gt("par_qty", 0).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
         // Taproom cannot read orders or stock transfers, so the database adds up their lines.
         i.taproomLocationId ? null : completeRows("Beer on order", start => ctx.db.rpc("taproom_on_order", { p_brewery: b }, { count: "exact" })
