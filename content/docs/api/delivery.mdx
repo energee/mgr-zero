@@ -24,6 +24,23 @@ depends on `needs_credit` in `list_refused_returns`:
   (Admin or Warehouse). This includes on-delivery refusals and invoices
   written off in MGR or voided or deleted in QuickBooks.
 
+When beer was marked refused by mistake, `correct_refused_delivery` (Admin only)
+records how much of it was really delivered. It takes only refused beer that is
+not checked in, credited or on a reorder that has not shipped. It moves no stock,
+and the stop keeps the outcome the driver recorded. An invoice issued at shipment
+never changes. If it was written off, voided or deleted (`needs_credit` is false), the
+correction bills nothing. To charge for the beer, use `check_in_refused_return` and
+ship it on a new order instead. `reorder_refused_delivery` drafts that order, once per
+original order, with everything still refused.
+
+On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
+prices, or creates that invoice after a full refusal. If that invoice was sent to
+QuickBooks, paid, credited, written off or is dated in a filed period, the call returns
+`400 bad_request` with the reason and changes nothing.
+
+`get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
+and `corrections` with each correction's time, reason and lines.
+
 Use `needs_credit` to choose a recovery action only while refused beer remains
 outstanding. `list_refused_returns` lists that outstanding beer. Each
 `list_routes` stop also includes `outstanding_qty` and `needs_credit`; the latter
@@ -97,6 +114,25 @@ curl -X POST "$MGR_URL/api/command" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "confirm_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
+## correct_refused_delivery [#correct_refused_delivery]
+
+`command` · admin
+
+Record that beer marked refused on a finished customer stop was really delivered. It takes only refused beer not yet checked in, credited or on a reorder that has not shipped, moves no stock, and keeps the driver's outcome on record. An invoice issued at shipment never changes, so nothing is billed when it was written off, voided or deleted. A shipment invoiced on delivery bills it on that stop's invoice at the order's prices; one that was sent to QuickBooks, paid, credited, written off or in a filed period is refused
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `deliveryId` | uuid | yes |
+| `lines` | array of object | yes |
+| `reason` | string | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "correct_refused_delivery", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "deliveryId": "00000000-0000-0000-0000-000000000000", "lines": [ { "orderLineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ], "reason": "string" } }'
+```
+
 ## depart_route [#depart_route]
 
 `command` · admin, warehouse
@@ -118,7 +154,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart), invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
+One delivery stop: route, ship-to or destination, the order's note, its lines (shipped or picked quantities; an order line is named Brand · Format with its brand's alias apart, and says how much was refused and how much of that an Admin corrected to delivered), those corrections, invoice timing, whether it is signed, and the names that signed earlier deliveries to its ship-to, newest first
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -190,7 +226,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create one editable draft for a shipped order's refused quantities, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
+Create one editable draft for a shipped order's refused quantities, less any an Admin corrected to delivered, preserving customer, ship-to, fulfillment source, pickup, customer PO and note; capture current prices; a second reorder of the same order is refused
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -1,8 +1,9 @@
 // components/mgr/views/confirm-delivery.tsx — Confirm delivery. Live slots
 // DeliveredForm. Both outcome
 // verbs sit in the shared CommandFormFooter, Delivered last (#1226).
-// A recorded outcome is final (#2516): a refusal says so above its button, and
-// a finished stop's Outcome says behind an ⓘ how to correct a mistake.
+// The driver's outcome is never edited (#2516): a refusal says so above its
+// button, and a finished stop says behind an ⓘ how to correct a mistake, slots
+// the Admin's CorrectRefusalForm and lists the corrections made.
 "use client";
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
@@ -22,17 +23,11 @@ const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" | "no_permission" }
-  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; billedAtShip: boolean; transferStatus?: string; transferHref?: string; invoice: string | null;
+  | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; corrections?: { key: string; when: string; text: string }[]; transferStatus?: string; transferHref?: string; invoice: string | null;
       refusalReason?: keyof typeof REFUSAL_LABEL | null; refusalNote?: string | null; checkInHref?: string };
 
-/** How a mistake on a finished stop is corrected. An invoice raised at ship already bills beer marked
- *  refused, so ordering that beer again would charge the customer twice. */
-function correctionHelp(billedAtShip: boolean): string {
-  const refusedByMistake = billedAtShip
-    ? "the invoice already charges for it, so it needs no new order or credit."
-    : "Admin or Sales opens the order, selects Reorder refused beer and removes anything the customer really refused.";
-  return `A recorded outcome cannot be changed. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, ${refusedByMistake}`;
-}
+/** How a mistake on a finished stop is corrected. */
+const CORRECTION_HELP = "The outcome stays as the driver recorded it. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, an Admin selects Correct a refusal on this page, while that beer is not checked in, credited or on a reorder that has not shipped.";
 
 export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
   let transferStatus = "Transfer remains in transit until received or cancelled";
@@ -44,10 +39,11 @@ export function DeliveryReadoutView({ state }: { state: DeliveryReadout }) {
     {state.kind === "no_permission" && E.status("Only Warehouse or Admin may confirm delivery stops", "w")}
     {state.kind === "delivered" && <>
       {state.receivedBy && E.fld("Received by", state.receivedBy)}
-      {E.fld("Outcome", state.outcome, !state.transfer && E.help(correctionHelp(state.billedAtShip), "Correct a mistake"))}
+      {E.fld("Outcome", state.outcome, !state.transfer && E.help(CORRECTION_HELP, "Correct a mistake"))}
       {state.refusalReason && E.fld("Refusal reason", REFUSAL_LABEL[state.refusalReason])}
       {state.refusalNote && E.fld("Refusal note", <span className="wrap-anywhere">{state.refusalNote}</span>)}
-      {state.checkInHref && E.btn("Check in refused beer", "p", state.checkInHref)}
+      {state.corrections?.map(({ key, when, text }) => <Fragment key={key}>{E.fld(`Corrected ${when}`, <span className="wrap-anywhere">{text}</span>)}</Fragment>)}
+      {!state.transfer && state.checkInHref && E.btn("Check in refused beer", "p", state.checkInHref)}
       {state.transfer ? E.status(transferStatus, "ok") : state.invoice && E.status(state.invoice, "ok")}
       {state.transfer && E.btn("Review stock transfer", "g", state.transferHref)}
     </>}
@@ -58,10 +54,13 @@ export function ConfirmDeliveryView({
   model,
   action,
   readout,
+  correction,
 }: {
   model: ConfirmDeliveryViewModel;
   action?: ReactNode;
   readout?: DeliveryReadout;
+  /** The Admin's Correct a refusal control, under a finished stop's readout. */
+  correction?: ReactNode;
 }) {
   const missingAddress: string[] = [];
   if (model.shipTo === null) missingAddress.push("Ship-to address not recorded");
@@ -80,7 +79,7 @@ export function ConfirmDeliveryView({
       {(readout || model.transfer) && model.lines.map((row) => (
         <Fragment key={row.key}>{E.row(<BrandedName name={row.title} alias={row.alias} />, "", row.qty)}</Fragment>
       ))}
-      {readout ? <DeliveryReadoutView state={readout} /> : action ?? <DeliveryOutcomeForm lines={model.lines} heading={model.heading} transfer={model.transfer} initial={{ ...initialDeliveryDraft(), signedBy: model.receivedBy }} receivedSuggestions={model.receivedSuggestions} />}
+      {readout ? <><DeliveryReadoutView state={readout} />{correction}</> : action ?? <DeliveryOutcomeForm lines={model.lines} heading={model.heading} transfer={model.transfer} initial={{ ...initialDeliveryDraft(), signedBy: model.receivedBy }} receivedSuggestions={model.receivedSuggestions} />}
     </>
   );
 }
@@ -169,7 +168,7 @@ export function DeliveryOutcomeForm({ lines, heading, draftKey, invoicedAtShip, 
     </>}
     {E.edit("Received by", signedBy, "text", receivedSuggestions, { onChange: value => change({ signedBy: value }), required: !fullRefusal })}
     {error && E.status(error, "w")}
-    {hasRefusal && E.note("This cannot be changed after you record it.")}
+    {hasRefusal && E.note(transfer ? "This cannot be changed after you record it." : "Only an Admin can correct this after you record it.")}
     <CommandFormFooter>
       {/* An uncertain result closes the portaled sheet so the saved-request controls are reachable. */}
       <ConfirmDeleteControl key={blocked ? "locked" : "available"} title="Leave for later" triggerLabel="Not delivered · leave for a later route" busyLabel="Leaving…" tone="irreversible"
