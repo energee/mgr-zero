@@ -560,7 +560,7 @@ describe("live forms withhold their submit with the reason", () => {
       skus: [],
       workHrefs: {},
     }));
-    expect(markup).toContain("No pars set for this taproom. Set a taproom par to get suggestions.");
+    expect(markup).toContain("No active SKU has a par at this taproom. Set a taproom par to get suggestions.");
     expect(markup).not.toMatch(/Create replenishment order|Still needed/);
   });
 });

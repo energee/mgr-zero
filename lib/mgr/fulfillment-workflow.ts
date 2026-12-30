@@ -197,7 +197,7 @@ export function replenishmentWorkflow(suggestions: readonly { suggested: number 
   if (suggestions.length === 0) return {
     state: "pars_not_set",
     actions: [{ command: "set_taproom_par", label: "Set taproom par" }],
-    recovery: "Set a taproom par to get replenishment suggestions.",
+    recovery: "Set a taproom par for an active SKU to get replenishment suggestions.",
   };
   if (!suggestions.some(suggestion => suggestion.suggested > 0)) return { state: "no_replenishment_needed" };
   return {
