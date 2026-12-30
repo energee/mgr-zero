@@ -126,7 +126,7 @@ export function CountForm({ materials, sheet = false, locations, bins, onHand }:
     if (next) setPlace(countDefaultBin(onHand, locations, bins));
     setCounts({}); clearPreview();
   }} title={sheet ? "Count sheet" : "Cycle count"}
-    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">Count</Button>}
+    trigger={sheet ? <Button variant="outline" size="sm">Count sheet</Button> : <Button variant="ghost" size="sm">{E.verb("Count", materials[0].name)}</Button>}
     footer={E.pin(<CycleCountFooter formId={formId} submitting={action.busy} retry={Boolean(action.pending)} disabled={action.pending === undefined || (!action.pending && (phase !== "ready" || !reviewed))} reason={recordReason} />)}>
     <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={submit} className="flex flex-col gap-3">
       <CycleCountView footer={null} model={{
