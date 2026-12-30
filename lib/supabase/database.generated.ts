@@ -6035,7 +6035,7 @@ isOneToOne: false
                            },
 "list_pending_invitations":
 { Args: { "p_brewery": string }; Returns: {
-              "created_at": string,"email": string,"id": string,"role": Database["public"]['Enums']["staff_role"]
+              "created_at": string,"email": string,"expired": boolean,"id": string,"role": Database["public"]['Enums']["staff_role"]
             }[]
                            },
 "list_sale_channels":
@@ -6052,7 +6052,7 @@ isOneToOne: false
                            },
 "list_team_members":
 { Args: { "p_brewery": string }; Returns: {
-              "created_at": string,"email": string,"invited": boolean,"name": string,"roles": (Database["public"]['Enums']["staff_role"])[],"user_id": string
+              "created_at": string,"email": string,"invite_expired": boolean,"invited": boolean,"invited_at": string,"name": string,"roles": (Database["public"]['Enums']["staff_role"])[],"user_id": string
             }[]
                            },
 "mark_chat_installation_reauthorization":
