@@ -878,17 +878,19 @@ A wholesale order fails if an ordered SKU has no price: its brand is on no price
 
 ### Move an order through fulfillment
 
-Every confirmation goes through one review. **Confirm** on Today, Work, or the Orders list, or **Review and confirm** on the order page, opens it. It shows the customer, the fulfillment source, and the lines grouped under each brand, each with its stock at that source and the brewery-wide available quantity.
+Every confirmation goes through one review. **Confirm** on Today, Work, or the Orders list, or **Review and confirm** on the order page, opens it. The order number opens the order in a new tab, so checking details does not lose quantity edits on the review. The review shows the customer, fulfillment source, ship-to, customer PO and note when present. Lines sit under each brand, with unit prices, line amounts and stock at the source. **Available, all locations** counts stock across every location, not just the fulfillment source. **Order amount · before tax** includes keg deposits and fees and matches the order page. A taproom transfer shows no customer, PO or prices.
 
-- **Short at** the source marks a line the source cannot cover. Replenish that source before picking, or confirm knowing the full quantity cannot be picked there.
+- **Short at** the source marks a line the source cannot cover. Add stock at that source before picking, or confirm knowing the full quantity cannot be picked there. The warning opens [Finished goods](/inventory) in a new tab to check stock without losing review edits; Admin and Warehouse can record a movement there.
 - **More than available** marks a line that promises too much. The available quantity shown does not yet count this order; the line also says what would be left.
 - A line ordered from a release is flagged **Release withdrawn** when staff withdrew it, **Release closed: batch cancelled** when its batch was cancelled, **Slipped: batch ready …** when its batch is now ready after the requested date, **Over release: N ordered of M** when the release was lowered below what is confirmed and pre-ordered on it, and **Over pool: batch is N bbl over its M bbl** when the batch's pool was lowered below what is ordered across its packages. Trim the line or confirm knowing it.
 
 These are warnings only: you can still save or confirm the quantity.
 
-To change a quantity, type it in the line. The stock and availability notes follow it, a required **Reason** appears, and **Save lines** saves the new quantities; **Discard changes** puts them back. A zero, negative or blank quantity shows **Enter a quantity above zero.** and keeps **Save lines** unavailable.
+To change a quantity, type it in the line. Stock notes, line amounts and the order amount follow it, including keg charges. A required **Reason** appears, and **Save lines** saves the new quantities; **Discard changes** puts them back. A zero, negative or blank quantity shows **Enter a quantity above zero.** and keeps **Save lines** unavailable. Line amounts and the order amount are withheld until every quantity is valid.
 
-**Confirm order** confirms the order, reserves its stock and opens it; nothing is reserved before that. If confirming left any line's available quantity below zero, the review stays open and says **Order confirmed.** above **Available is below zero for …** until you select **Back to order**. **Cancel order**, below it, asks for a reason first.
+Before confirmation, a wholesale order with portal buyers says **Confirming emails 1 buyer.** or the number of buyers who will be emailed. Nothing is shown for a customer with no portal buyers or for a taproom transfer.
+
+**Confirm order** confirms the order, reserves its stock and opens it; nothing is reserved before that. If confirming left any line's available quantity below zero, the review stays open with State **Confirmed** and says **Order confirmed.** above **Available is below zero for …** until you select **Back to order**. Short lines stay marked, but the invitation to confirm and the email notice are gone. Before confirmation, **Cancel order**, below the confirm button, asks for a reason first.
 
 When two orders for the same SKU are confirmed at the same moment, the second waits for the first and counts its reservation. A confirmation also waits for a line raised or a standing allocation set on that SKU at the same moment. Stock removed or counted at that moment can still be missed by the warning. Shipping still refuses stock that is not on hand.
 
