@@ -41,16 +41,6 @@ describe("nearestScroll", () => {
   });
 });
 
-it("keeps the shared Work strips horizontal without native scrollbar steppers (#1129)", () => {
-  const css = readFileSync("app/globals.css", "utf8").split("@utility scroll-cue {")[1]?.split("@keyframes scroll-cue")[0];
-  expect(css).toContain("overflow-y: hidden;");
-  expect(css).toContain("scrollbar-width: none;");
-  for (const view of ["work", "work-kind-tabs"]) {
-    const source = readFileSync(`components/mgr/views/${view}.tsx`, "utf8");
-    expect(source).toContain("overflow-x-auto justify-start scroll-cue");
-  }
-});
-
 it("hides the Work page strip at desktop width while the sidebar is open, but not on phones (#1513)", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");

@@ -38,7 +38,7 @@ export function ClosePackagingRunView({
   return (
     <>
       {header}
-      {model.cancelled ? <PlanCancelled startedOn={model.startedOn} /> : <>
+      {model.cancelled ? <><PlanCancelled startedOn={model.startedOn} />{action}</> : <>
         {planActions}
         {action}
       </>}
@@ -58,7 +58,7 @@ function FinishedGoodsPicks({ model, disabled, onField }: {
 }) {
   return <>
     {E.pick("Finished goods location", model.locationId, model.locations.map(row => ({ value: row.id, label: row.name })), { disabled, required: true, onChange: value => onField?.("locationId", value) })}
-    {E.pick("Finished goods bin", model.binId, model.bins.filter(row => row.location_id === model.locationId).map(row => ({ value: row.id, label: row.name })), { disabled, required: true, onChange: value => onField?.("binId", value) })}
+    {E.pick("Finished goods bin", model.binId, model.bins.filter(row => row.location_id === model.locationId).map(row => ({ value: row.id, label: row.name })), { disabled: disabled || !model.locationId, placeholder: model.locationId ? "Choose…" : "Choose a location first", required: true, onChange: value => onField?.("binId", value) })}
   </>;
 }
 
