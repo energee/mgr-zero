@@ -34,7 +34,7 @@ import { AddressSheet } from "@/components/mgr/order-sheet-link";
 import { RecordSheet } from "@/components/mgr/record-sheet";
 import { BrandView } from "@/components/mgr/views/brand";
 import { SaveBar } from "@/components/mgr/views/brew-prep";
-import { CustomerLicenseField, CustomerView } from "@/components/mgr/views/customer";
+import { CustomerLicenseField, CustomerSaleChannelField, CustomerView } from "@/components/mgr/views/customer";
 import { Button } from "@/components/ui/button";
 import { toCustomerViewProps } from "@/lib/mgr/customer-view";
 import { brandHazy } from "./fixtures/catalog";
@@ -190,6 +190,22 @@ describe("what counts as unsaved", () => {
     expect(view().props["data-unsaved"]).toBeUndefined();
   });
 
+  it("a sale channel a Pricing manager changed, until it is saved; a refused save keeps it", async () => {
+    const onSaveSaleChannel = vi.fn(async () => true);
+    const view = () => draw(CustomerView, { model: toCustomerViewProps(customerRidgeline), canWrite: false, canPrice: true, onSaveSaleChannel });
+    const save = () => (find(view(), "form").props.onSubmit as (event: unknown) => unknown)({ preventDefault() {} });
+    expect(all(find(view(), SaveBar), element => element.props.label === "Save sale channel")).toHaveLength(1);
+    expect(view().props["data-unsaved"]).toBeUndefined();
+    (find(view(), CustomerSaleChannelField).props.controls as { onChange: (value: string) => void }).onChange("channel-2");
+    expect(view().props["data-unsaved"]).toBe("true");
+    onSaveSaleChannel.mockResolvedValueOnce(false);
+    await save();
+    expect(view().props["data-unsaved"]).toBe("true");
+    await save();
+    expect(onSaveSaleChannel).toHaveBeenLastCalledWith("channel-2");
+    expect(view().props["data-unsaved"]).toBeUndefined();
+  });
+
   it("a brand field, but not the category renamed on every brand at once", async () => {
     const brand = { ...brandHazy.brand, id: "b1", category: "Core" };
     const props = { brand, styles: [], categories: ["Core"], priceGroups: [], compliance: undefined, cost: undefined, pools: [], canSell: true, canManageFormats: true, canPrice: true, today: "2026-12-29" } as unknown as Parameters<typeof BrandPage>[0];
@@ -209,7 +225,12 @@ describe("what counts as unsaved", () => {
     expect(page().props["data-unsaved"]).toBeUndefined();
 
     controls().description(`${saved}!`);
-    await (page().props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
+    const save = () => (page().props.onSubmit as (event: unknown) => Promise<void>)({ preventDefault() {} });
+    // Refused, because someone else changed the brand since: what was typed is still not saved.
+    harness.run.mockResolvedValueOnce(false);
+    await save();
+    expect(page().props["data-unsaved"]).toBe("true");
+    await save();
     expect(page().props["data-unsaved"]).toBeUndefined();
   });
 });

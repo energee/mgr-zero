@@ -242,11 +242,17 @@ describe("a can lot's cost with labels", () => {
   const LIQUID = 96;
   const LABELS = 198;
 
-  async function labelledBatch() {
+  /** A started run of two Cases. `counted` labels are counted onto the shelf first: a started run refuses the count. */
+  async function labelledBatch(counted?: number) {
     const batch = await costedBatch();
     const f = await withLabelVendor(batch.brewery, batch.ctx);
     const labelled = await labelledCases(f, batch.catalog.brandId, 2, "2026-10-03");
     await runCommand("update_packaging_run", { runId: labelled.run.id, occupancyId: batch.brewed.occupancy.id }, f.owner);
+    if (counted !== undefined) {
+      const count = { locationId: batch.location.id, binId: batch.location.binId, lines: [{ materialId: labelled.labelId, qty: counted }] };
+      const { revision } = await runCommand("get_material_count_preview", count, f.owner) as { revision: string };
+      await runCommand("record_material_count", { ...count, revision }, f.owner);
+    }
     await runCommand("update_packaging_run", { runId: labelled.run.id, startedAt: "2026-10-03T12:00:00Z" }, f.owner);
     /** Closes the two Cases, confirming `used` labels from the batch's bin. */
     async function close(used: number) {
@@ -273,11 +279,7 @@ describe("a can lot's cost with labels", () => {
   });
 
   it("adds the typed label price for labels counted onto the shelf, never received", async () => {
-    const t = await labelledBatch();
-    const lines = [{ materialId: t.labelled.labelId, qty: 100 }];
-    const where = { locationId: t.batch.location.id, binId: t.batch.location.binId };
-    const preview = await runCommand("get_material_count_preview", { ...where, lines }, t.f.owner) as { revision: string };
-    await runCommand("record_material_count", { ...where, lines, revision: preview.revision }, t.f.owner);
+    const t = await labelledBatch(100);
     expect(await t.close(48)).toBeCloseTo(LIQUID + LABELS, 6);
   });
 

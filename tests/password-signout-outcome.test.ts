@@ -13,7 +13,7 @@ vi.mock("next/headers", () => ({
     get: (name: string) => savedCookies.has(name) ? { name, value: "1" } : undefined,
   }),
 }));
-vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); } }));
+vi.mock("next/navigation", () => ({ redirect: (path: string): never => { throw new Error(`redirect:${path}`); }, unstable_rethrow: (error: unknown) => { throw error; } }));
 
 import PasswordPage from "@/app/(auth)/password/page";
 import { endPasswordSessions, logout, savePassword } from "@/app/(auth)/actions";

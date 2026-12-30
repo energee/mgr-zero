@@ -25,9 +25,10 @@ const shipTo = { id: "ship", label: "Dock", address1: "1 Main", address2: null, 
 async function query(name: string, input?: { basis?: string; missingPortalEmail?: boolean }) {
   state.calls.push(name);
   switch (name) {
-    case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [] }];
+    case "list_brands": state.brandInput = input ?? {}; return [{ ...brand, colas: [], pours: [{ id: "pour", name: "Pint", ounces: 16 }] }];
+    case "get_format_composition": return { format: { id: "pour", name: "Pint", basis: "poured", ounces: 16, price_group_id: "group", price_groups: { name: "Core" } } };
     case "list_catalog_categories": return [{ name: "Core" }, { name: "Barrel & Wood" }];
-    case "list_skus": return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
+    case "list_skus": state.inputs[name] = input; return brand.skus.map(sku => ({ ...sku, brand_id: brand.id, formats: { name: "Half keg", bbl_per_unit: ".5" } }));
     case "list_formats": return [{ id: "keg", name: "Half keg", basis: "packaged", bbl_per_unit: ".5", brand_id: null }, { id: "pour", name: "Pint", basis: "poured", ounces: 16, brand_id: null, price_group_id: "group", price_groups: { name: "Core" } }].filter(f => !input?.basis || f.basis === input.basis);
     case "list_keg_pools": return [];
     case "list_price_groups": return [{ id: "group", name: "Core", position: 1, cost_ceiling_cents: null }];
@@ -71,6 +72,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
 }
 import CatalogPage from "@/app/(app)/catalog/page";
 import SkuListPage from "@/app/(app)/catalog/brands/[id]/skus/page";
+import FormatPage from "@/app/(app)/catalog/formats/[id]/page";
 import CustomersPage from "@/app/(app)/customers/page";
 import { CustomerDetail } from "@/app/(app)/customers/[id]/customer-detail";
 import LocationPage from "@/app/(app)/locations/[id]/page";
@@ -129,6 +131,14 @@ it.each([
   expect(state.calls.includes("list_repack_parents")).toBe(allowed);
 });
 
+// #2759: beer packaged into a switched-off package cannot be sold. Late packaging
+// records what already happened, so it keeps reading the full list itself.
+it("offers Schedule run only the packages the brewery sells", async () => {
+  const page = await PackagingPage({ searchParams: Promise.resolve({}) });
+  expect(state.inputs.list_skus).toEqual({ active: true });
+  expect(page.props.pending.props).not.toHaveProperty("skus");
+});
+
 // #1062: Catalog links a brand, Price groups and Water profiles only for a role
 // that page lets in (upsert_brand, the /pricing reads, list_water_profiles).
 it.each([
@@ -173,6 +183,22 @@ it("assembles the shared SKU list with the brand's packages and the edit sheet, 
   expect(html).not.toMatch(/New SKU|Add SKU/);
   expect(html).toContain('href="/catalog/brands/brand#sells-as"');
 });
+it.each([
+  { roles: ["sales"], editable: false },
+  { roles: ["sales", "warehouse"], editable: false },
+  { roles: ["sales", "pricing_manager"], editable: true },
+  { roles: ["admin"], editable: true },
+])("keeps pour editing separate from package editing on catalog links for $roles", async ({ roles, editable }) => {
+  state.roles = roles;
+  const skus = render(await SkuListPage({ params: Promise.resolve({ id: "brand" }) }));
+  const format = render(await FormatPage({ params: Promise.resolve({ id: "pour" }) }));
+  expect(skus).toContain("Edit SKU");
+  for (const html of [skus, format]) {
+    expect(html).toContain("16 oz");
+    expect(html.includes("Edit pour")).toBe(editable);
+  }
+});
+
 it.each(["warehouse", "taproom"])("keeps the saved SKU list read-only for %s", async role => {
   state.roles = [role];
   const readonly = render(await SkuListPage({ params: Promise.resolve({ id: "brand" }) }));
@@ -194,6 +220,8 @@ it.each(["warehouse", "brewer"])("shared catalog and customers suppress denied c
 it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invite and Remove access", async () => {
   const page = await CustomerDetail({ id: "buyer" });
   expect(page.type).toBe(CustomerDetailForm);
+  // Not keyed on the saved values: the refresh after a save would then remount the form and drop what was typed since.
+  expect(page.key).toBe("buyer");
   expect(page.props.model.editValues.taxTreatment).toBe("research");
   expect(page.props.detail.shipTos[0].action.props.shipTo.is_default).toBe(true);
   // Only a non-default ship-to offers Delete: the default goes once another is the default (#1487).
@@ -257,6 +285,38 @@ it("pricing shared tables draw a group's pour as a column by its name, with a ce
   expect(html).toMatch(/>Pour · Pint<\/th>/);
   expect(html.match(/placeholder="—"/g)).toHaveLength(2);
 });
+it.each([
+  { roles: ["sales"], prices: false, pours: false },
+  { roles: ["pricing_manager"], prices: true, pours: false },
+  { roles: ["sales", "pricing_manager"], prices: true, pours: true },
+  { roles: ["admin"], prices: true, pours: true },
+])("pricing gives $roles the additive price and pour controls", async ({ roles, prices, pours }) => {
+  state.roles = roles;
+  const page = await PricingPage();
+  const html = render(page);
+  if (prices) {
+    expect(html).toContain("New price group");
+    expect(html).toContain('inputMode="decimal"');
+    expect(state.calls).toContain("list_brands");
+  } else {
+    expect(html).not.toMatch(/New price group|<input/);
+    expect(state.calls).not.toContain("list_brands");
+  }
+  const channel = page.props.model.channel;
+  const row = channel.rows[0];
+  const price = render(page.props.renderCell(channel, row, 0, "12.50"));
+  if (!prices) {
+    expect(price).toContain("$12.50");
+    expect(price).not.toContain("<input");
+  }
+  const missingPour = page.props.renderAddPour(row, "Half");
+  if (pours) {
+    expect(render(missingPour)).toContain("Half pour to Core");
+  } else {
+    expect(missingPour).toBe("—");
+  }
+});
+
 it("explicit null suppresses new shared view fixture actions", async () => {
   const catalog = await CatalogPage();
   const customers = await CustomersPage();

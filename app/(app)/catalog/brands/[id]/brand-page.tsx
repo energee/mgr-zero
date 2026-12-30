@@ -28,6 +28,7 @@ import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { brandAbvError } from "@/lib/mgr/brand-abv";
+import { BRAND_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import { SkuEditForm } from "../../sku-form";
 import { EditReleaseForm, ReleaseForm, WithdrawRelease } from "../../release-form";
 import { skuReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseRow } from "@/lib/mgr/release-view";
@@ -37,13 +38,13 @@ import { TrackLabelsButton } from "./track-labels-button";
 
 /** A list_brands SKU, with the facts SkuEditForm edits. */
 type BrandSku = BrandSnapshot["brand"]["skus"][number] & { name: string; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };
-export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[] };
+export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { style_id: string | null; alias: string | null; skus: BrandSku[] };
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
-export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
+export function BrandPage({ brand, styles, categories, priceGroups, compliance, cost, sells, pools, canSell, canManageFormats, canPrice, canAssignPriceGroup, label, mayTrackLabels = false, releaseBatches = [], releaseDefaults, today }: {
   brand: BrandRow | null; styles: string[]; categories: string[]; priceGroups: BrandSnapshot["priceGroups"]; compliance: BrandSnapshot["compliance"]; cost: BrandSnapshot["cost"];
-  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean;
+  sells?: SellsReads; pools: KegPoolOption[]; canSell: boolean; canManageFormats: boolean; canPrice: boolean; canAssignPriceGroup: boolean;
   /** get_brand_label; absent draws no Labels row. */
   label?: BrandSnapshot["label"];
   /** The member may run track_brand_labels (not whether the beer can be tracked: that is label.canTrackLabels). */
@@ -72,6 +73,9 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     description: brand?.description ?? "", category: brand?.category ?? "", priceGroupId: brand?.price_group_id ?? "", hops: brand?.hops ?? "",
   });
   const [saved, setSaved] = useState(f);
+  // The saved values the fields were filled from. `brand` moves on when a switch or a compliance save refreshes the
+  // page and the fields do not, so a save compared with `brand` would still put someone else's change back.
+  const [filledFrom, setFilledFrom] = useState(() => brand ? savedColumns(brand, BRAND_COLUMNS) : undefined);
   const ready = Boolean(f.name.trim()) && !brandAbvError(f.abv);
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
@@ -111,7 +115,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   const controls = {
     name: set("name"), alias: set("alias"), style: set("style"), abv: set("abv"), category: set("category"), description: set("description"), hops: set("hops"),
-    priceGroup: (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id),
+    priceGroup: canAssignPriceGroup ? (id: string) => set("priceGroupId")(id === UNPRICED ? "" : id) : undefined,
   };
   const similar = useSimilarNames("brand", brand ?? undefined);
   async function submit(e: React.FormEvent) {
@@ -120,12 +124,14 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     if (busy || !ready) return;
     await run("upsert_brand", {
       id: brand?.id, name: f.name, alias: f.alias.trim() || undefined, style: f.style || undefined, abv: f.abv ? Number(f.abv) : undefined,
-      description: f.description || undefined, category: f.category || undefined, priceGroupId: f.priceGroupId || undefined, hops: f.hops || undefined,
+      description: f.description || undefined, category: f.category || undefined, priceGroupId: canAssignPriceGroup ? f.priceGroupId || null : undefined, hops: f.hops || undefined,
+      expected: filledFrom,
     }, (row) => {
       toast.success("Brand saved");
       setSaved(f);
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (!brand) router.push(`/catalog/brands/${(row as BrandRow).id}`);
+      else setFilledFrom(savedColumns(row as BrandRow, BRAND_COLUMNS));
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
   }
   return (
@@ -134,6 +140,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
       <BrandView
         model={model}
         controls={controls}
+        canAssignPriceGroup={canAssignPriceGroup}
         validationAttempted={validationAttempted}
         nameError={fieldErrors.name}
         nameBlur={() => similar.check(f.name)}
@@ -144,6 +151,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
             if (previousName && f.category === previousName) set("category")(name);
             // The rename is saved on every brand, this one included, so it is not an unsaved change.
             setSaved(current => current.category === previousName ? { ...current, category: name } : current);
+            setFilledFrom(from => from && from.category === previousName ? { ...from, category: name } : from);
           }, { target: previousName })}
           onDelete={name => categoryAction.run("delete_catalog_category", { name }, () => {
             if (f.category === name) set("category")("");
