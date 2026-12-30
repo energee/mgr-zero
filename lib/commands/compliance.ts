@@ -350,7 +350,7 @@ defineQuery({
 // Its own query because the activity scan is the slowest compliance read, and
 // only the Compliance list needs it; Settings and a period page do not (#1491).
 defineQuery({
-  name: "list_compliance_active_periods", description: "The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, cellar removal or invoice line); a recent period not listed has no activity",
+  name: "list_compliance_active_periods", description: "The keys of the recent month, quarter and year periods holding any row the period report reads (a finished-goods movement, brew turn, cellar removal or invoice line); a recent period not listed has no activity",
   roles: [...ROLES], input: z.object({}),
   handler: async (ctx) => {
     const { today, booksOpenedOn } = await todayAndBooksOpened(ctx);
