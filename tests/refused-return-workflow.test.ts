@@ -40,6 +40,14 @@ describe("physical refused-beer check-in", () => {
     }
   });
 
+  it("guides Sales to Admin or Warehouse for stock-only recovery without offering a credit", () => {
+    const page = renderToStaticMarkup(createElement(RefusedReturnStatusView, { checkInRequired: true, backHref: "/work/deliveries/stop" }));
+    expect(page).toContain("Ask Admin or Warehouse");
+    expect(page).toContain("No credit is needed");
+    expect(page).not.toContain("Return and credit");
+    expect(page).not.toContain("No refused beer awaiting");
+  });
+
   it("freezes a pending check-in and both transfer actions until the exact request is resolved", () => {
     const refusal = renderToStaticMarkup(createElement(RefusedReturnFormView, { model, blocked: true }));
     expect(refusal).toContain("Retry saved request");
