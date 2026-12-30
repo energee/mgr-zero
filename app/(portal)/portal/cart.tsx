@@ -16,7 +16,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, draftIsLeft, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
+import { addReorder, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, draftIsLeft, dropTabCart, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
  *  the package facts and pallet fit feed the summary's Pallet fit. */
@@ -104,7 +104,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     const asSaved = (initialFields?.lines ?? []).filter(l => working?.qty[l.skuId] === undefined);
     const qty = { ...working?.qty, ...Object.fromEntries(asSaved.map(l => [l.skuId, String(l.qty)])) };
     const offers = { ...working?.offers, ...Object.fromEntries(asSaved.map(l => [l.skuId, l.releaseId ?? ""])) };
-    const removed = either(draft?.removed, either(working?.removed, gone));
+    const removed = either(draft?.removed, working?.removed);
     if (reorder && !recovered) {
       const cart = addReorder({ qty, offers }, reorder.lines);
       const skipped = items.filter(i => cart.skipped.includes(i.skuId)).map(i => i.name);
@@ -307,13 +307,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       if (err instanceof CommandResponseError && canRetirePortalFailure(active?.command, err.status, active?.requestId === attempt?.requestId, err.code, err.message)) {
         try {
           sessionStorage.removeItem(portalAttemptKey(scope)); setAttempt(null);
-          // An attempt an earlier version stored has no cart: its lines stay on the page, and no kept cart is touched.
+          // An attempt an earlier version stored has no cart: its lines stay on the page. A refused draft still holds the
+          // rest that version set aside, so only that is dropped.
           if (active?.cart) {
             const request = active;
             const cart = left = active.cart;
             show(cart);
             await shared?.change(() => shared.refuse(request, cart), showConflict);
-          }
+          } else if (draftId) dropTabCart(storages.tab, scope, draftId);
           // Only replay-first ordering refusals invalidate the review;
           // admission refusals leave its existing quotes usable.
           if (active?.command === "portal_submit_quote" && canRetirePortalFailure(active.command, err.status, true, err.code, err.message)) {
@@ -415,6 +416,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {rest && !attempt && !conflict && (lines?.length === 0
           ? <>{E.polite("This cart was left from an earlier order and is empty now. Beer you add here stays out of your own cart.")}<Button type="button" onClick={() => reload(!draftId)}>Open your cart</Button></>
           : E.polite("This cart is left from an earlier order that was not fully sent. To open your own cart, place it or set its quantities to 0."))}
+        {gone.length > 0 && E.polite(`Left from an earlier order, but not for sale now: ${gone.join(", ")}.`)}
         {/* After a reorder this may be the only sign that beer was left out, so it is scrolled to. */}
         {dropped.removed.length || opening.reordered?.skipped.length ? <div ref={opening.reordered && intoView} className="flex scroll-mb-24 flex-col gap-3">
           {/* A cart that kept nothing has no remaining quantities to review. */}

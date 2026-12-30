@@ -171,10 +171,16 @@ export function clearWorkingCart(storage: CartStorage, scope: CartScope) {
   try { storage().removeItem(workingCartKey(scope)); return null; }
   catch { /* Nothing was stored if storage is unavailable. */ }
 }
+/** Drops the rest an earlier version left in this tab (see adoptTabCart) while the draft's own order had no answer. That
+ *  order was refused or the draft discarded, so nothing was sent: offered as unsent beer, it could be ordered twice. */
+export function dropTabCart(tab: CartStorage, scope: PortalScope, draftId: string) {
+  if (readCart(tab, workingCartKey(scope))?.includes(`"stagedFor":"${draftId}"`)) clearWorkingCart(tab, scope);
+}
 /** Clears what this browser kept for a draft that was cancelled before it was placed: its edits or unsent rest, and
  *  this tab's unanswered request, which a retry could only see refused while the cart stays locked. */
 export function forgetPortalDraft(tab: CartStorage, browser: CartStorage, scope: PortalScope, orderId: string) {
   clearWorkingCart(browser, { ...scope, draft: { id: orderId } });
+  dropTabCart(tab, scope, orderId);
   try {
     const attempt = restorePortalAttempt(tab().getItem(portalAttemptKey(scope)), scope);
     if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) tab().removeItem(portalAttemptKey(scope));

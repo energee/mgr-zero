@@ -1360,6 +1360,33 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     expect(back.shop.props.model.po).toBe("Mine");
   });
 
+  it("is named when none of it is for sale, but not as beer that left the buyer's own cart", () => {
+    keepEarlier({ fields, qty: { [laterId]: "3" } });
+    const page = reload({ ...orderNow, items: [items[0]] });
+    expect(page.shop.props.quantities).toEqual({ [stockId]: "9" });
+    const messages = renderToStaticMarkup(page.shop.props.messages);
+    expect(messages).toContain("Left from an earlier order, but not for sale now: IPA.");
+    expect(messages).not.toContain("Removed unavailable");
+  });
+
+  it.each(["ordered", "refused", "discarded"] as const)("left in the tab by an earlier version, is offered only when the draft's first order went through (%s)", async outcome => {
+    answers(new Error("response lost"), outcome === "ordered" ? ok : refusal);
+    await place();
+    await settled();
+    // What that version stored for the same moment: another shape of cart, and the rest in the tab.
+    const key = portalAttemptKey(scope);
+    session.setItem(key, JSON.stringify({ ...JSON.parse(session.getItem(key)!), cart: { fields, qty: {}, storage: "tab", ownsStorage: true } }));
+    session.setItem(workingCartKey(scope), JSON.stringify({ ...JSON.parse(local.getItem(restKey)!), leftSince: undefined, pending: undefined, stagedFor: orderId }));
+    local.removeItem(restKey);
+    reload();
+    if (outcome === "discarded") {
+      hooks.cursor = 0; hooks.values = [];
+      ForgetDiscardedDraft({ orderId, scope });
+      for (const effect of hooks.effects.splice(0)) effect();
+    } else await retry(orderNow);
+    expect(reload().shop.props.quantities).toEqual(outcome === "ordered" ? { [laterId]: "3" } : { [stockId]: "9" });
+  });
+
   it("stays after Save draft gets no answer, because saving orders nothing", async () => {
     answers(ok, refusal, new Error("response lost"), ok);
     await place();
