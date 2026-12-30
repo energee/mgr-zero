@@ -357,7 +357,7 @@ describe("the return page takes only a creditable invoice", () => {
 
 // /recipes/<id> is the one recipe page: the editor on the current copy, the read-out of an earlier one.
 describe("the recipe page picks the editor or the read-out", () => {
-  const RecipeEditor = () => null, RecipeView = () => null, KeptEntries = () => null;
+  const RecipeEditor = () => null, RecipeView = () => null, KeptEntries = () => null, RefreshOnReturn = () => null;
   type Drawn = { type: unknown; key: string | null; props: Record<string, unknown> };
   /** The page over a recipe whose saved copies are `copies`, newest first; its reads are stubbed at the command boundary. */
   async function open(searchParams: Record<string, string>, copies = [3, 2, 1]) {
@@ -371,7 +371,7 @@ describe("the recipe page picks the editor or the read-out", () => {
       },
     });
     const page = loadPage("app/(app)/recipes/[id]/page.tsx", {
-      ...bindings, ...data, RecipeEditor, RecipeView, KeptEntries, basePickOptions, recipeCopyState,
+      ...bindings, ...data, RecipeEditor, RecipeView, KeptEntries, RefreshOnReturn, basePickOptions, recipeCopyState,
       runCommand: async (name: string) => (name === "get_recipe_outcomes" ? { batches: [] } : name === "get_gravity_unit" ? { effective: "plato" } : []),
       toRecipeMaterial: (m: unknown) => m, toWaterProfileOption: (p: unknown) => p, toMaterialCosts: (rows: unknown) => rows,
       toRecipePageModel: (s: { recipe: { name: string } }) => ({ title: s.recipe.name, description: "Pale test 2", saved: "Nov 3, 2026" }),
@@ -380,13 +380,14 @@ describe("the recipe page picks the editor or the read-out", () => {
       loadedNotice: (_outcomes: unknown, version: number) => `loaded ${version}`,
     });
     const drawn = await page.default({ params: Promise.resolve({ id: MISSING }), searchParams: Promise.resolve(searchParams) }) as Drawn;
-    return drawn.type === KeptEntries ? drawn.props.children as Drawn : drawn;
+    if (drawn.type === RecipeView) return drawn;
+    return (drawn.props.children as Drawn[]).find(child => child.type === KeptEntries)!.props.children as Drawn;
   }
 
-  it("opens the current copy in the editor, keyed by that copy so a save remounts it", async () => {
+  it("opens current copies in the same recipe editor so refreshes keep open sheets", async () => {
     const drawn = await open({});
     expect(drawn.type).toBe(RecipeEditor);
-    expect(drawn.key).toBe("copy-3");
+    expect((await open({}, [4, 3, 2, 1])).key).toBe(drawn.key);
     expect(drawn.props).toMatchObject({ recipeId: MISSING, title: "Cedar pale", backHref: "/recipes", initial: { copy: 3 }, baseVersionId: "copy-3", page: { description: "Pale test 2", saved: "Nov 3, 2026" } });
     expect(drawn.props.loaded).toBeUndefined();
   });

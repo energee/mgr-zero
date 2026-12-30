@@ -33,6 +33,7 @@ vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ b
 import { RecipeEditor } from "@/app/(app)/recipes/[id]/recipe-version-form";
 import { NewRecipeFieldsView, type NewRecipeValues } from "@/components/mgr/views/new-recipe";
 import { RecipeView } from "@/components/mgr/views/recipe";
+import type { FermentationScheduleSheet, IngredientSheet, MashScheduleSheet, WaterSheet } from "@/app/(app)/recipes/[id]/schedule-sheets";
 
 type Node = ReactElement<Record<string, unknown> & { children?: unknown }>;
 /** The first drawn element of `type` under `node`. */
@@ -58,9 +59,12 @@ function render(props: Props = page) {
   const view = find(drawn, RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
   const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
   harness.effects.forEach(effect => effect());
-  const ferment = (view.slots!.sheet!("fermentation", null) as Node).props as { stages: unknown[]; onChange: (stages: unknown[]) => void };
+  const ferment = (view.slots!.sheet!("fermentation", null) as ReactElement<Parameters<typeof FermentationScheduleSheet>[0]>).props;
+  const mash = (view.slots!.sheet!("mash", null) as ReactElement<Parameters<typeof MashScheduleSheet>[0]>).props;
+  const water = (view.slots!.sheet!("water", null) as ReactElement<Parameters<typeof WaterSheet>[0]>).props;
+  const ingredient = (view.slots!.addIngredient!("mash", null) as ReactElement<Parameters<typeof IngredientSheet>[0]>).props;
   const numbers = (view.slots!.sheet!("numbers", null) as Node).props as { onChange: (key: string, value: string) => void; onOpenChange: (open: boolean) => void };
-  return { fields, ferment, numbers, model: view.model, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
+  return { fields, ferment, mash, water, ingredient, numbers, model: view.model, controls: view.controls!, notice: words(view.parentForm), inert: find(drawn, "div")!.props.inert };
 }
 /** Open the page again in the same tab: new state, then what runs once it has loaded. */
 function visit(props?: Props) {
@@ -233,6 +237,108 @@ it.each([
   await vi.waitFor(() => expect(harness.run).toHaveBeenCalledTimes(2));
   expect(harness.run.mock.calls[1][1]).toMatchObject({ recipeId: "r1", fermentationSchedule: [primary, conditioning] });
   expect(visit({ ...page, title: "Harvest ale", recipeId: "r1" }).ferment.stages).toEqual([primary, conditioning]);
+});
+
+const savedPage: Props = { ...page, recipeId: "pale", baseVersionId: "v1", initial: {
+  batchBbl: "15",
+  numbers: { preBoil: "17", boilMin: "60", whirlpoolMin: "", whirlpoolTemp: "", whirlpoolRest: "", knockoutTemp: "", efficiency: "75", attenuation: "78" },
+  notes: "", lines: [{ materialId: "malt", perBblQty: "60", stage: "mash", timingMinutes: "" }],
+  mashSchedule: [{ name: "Rest", kind: "infusion", tempF: 152, minutes: 60 }],
+  fermentationSchedule: [primary],
+  water: { mashGal: "400", spargeGal: "250", targetMashPh: "", targetProfileId: "", sourceProfileId: "",
+    additions: [{ materialId: "gypsum", qty: 120, unit: "g", stage: "mash" }, { materialId: "chloride", qty: 80, unit: "g", stage: "sparge" }],
+  },
+} };
+const refreshed = (props = savedPage): Props => ({ ...props, initial: structuredClone(props.initial) });
+const newer = (): Props => ({ ...savedPage, baseVersionId: "v2", initial: {
+  ...structuredClone(savedPage.initial!),
+  lines: [{ materialId: "replacement", perBblQty: "45", stage: "mash", timingMinutes: "" }],
+  mashSchedule: [{ name: "New rest", kind: "infusion", tempF: 154, minutes: 45 }],
+  fermentationSchedule: [{ ...primary, name: "New primary" }],
+  water: { ...savedPage.initial!.water, additions: [{ materialId: "new-salt", qty: 25, unit: "g", stage: "kettle" }] },
+} });
+
+it("keeps in-memory edits on refresh when storage cannot write, even after another save", () => {
+  visit(savedPage).controls.setNote!("Local changes");
+  tab.clear();
+  vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  render(savedPage).controls.setNote!("Unstored changes");
+  render(refreshed());
+  expect(render(refreshed()).model.notes).toBe("Unstored changes");
+  const next = newer();
+  render(next);
+  const returned = render(next);
+  expect(returned.model.notes).toBe("Unstored changes");
+  expect(returned.notice).toContain("The recipe has been saved again");
+  expect(harness.setError).toHaveBeenCalledWith(expect.stringContaining("could not be kept"));
+});
+
+it("keeps Use this again on screen when its storage write fails and ?from is dropped", () => {
+  vi.spyOn(sessionStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  visit({ ...savedPage, loaded: { draft: { ...savedPage.initial!, notes: "Earlier copy" }, notice: "Loaded copy 1" } });
+  render(refreshed());
+  const returned = render(refreshed());
+  expect(returned.model.notes).toBe("Earlier copy");
+  expect(returned.notice.trim()).toBe("Loaded copy 1");
+});
+
+it("can load an earlier copy into an already-mounted editor and keep it after ?from is dropped", () => {
+  visit(savedPage).controls.setNote!("Previous local change");
+  const loaded = { ...savedPage, loaded: { draft: { ...savedPage.initial!, notes: "Earlier copy" }, notice: "Loaded copy 1" } };
+  render(loaded);
+  expect(render(loaded).model.notes).toBe("Earlier copy");
+  render(refreshed());
+  expect(render(refreshed()).model.notes).toBe("Earlier copy");
+});
+
+it("does not claim to restore a still-mounted draft on an ordinary refresh", () => {
+  visit(savedPage).controls.setNote!("Local changes");
+  render(refreshed());
+  expect(render(refreshed()).notice).toBe("");
+  const next = newer();
+  render(next);
+  expect(render(next).notice).toContain("The recipe has been saved again");
+});
+
+it.each(["water", "mash", "ferment", "ingredient"] as const)("keeps the original lists under an open %s sheet when another save replaces them", sheet => {
+  const opened = visit(savedPage);
+  opened[sheet].onOpenChange?.(true);
+  expect(kept()).toEqual([]);
+  const next = newer();
+  render(next);
+  const returned = render(next);
+  expect(returned.water.water.additions).toEqual(savedPage.initial!.water.additions);
+  expect(returned.mash.steps).toEqual(savedPage.initial!.mashSchedule);
+  expect(returned.ferment.stages).toEqual(savedPage.initial!.fermentationSchedule);
+  expect(returned.model.ingredients?.[0].key).toBe("0-malt");
+  expect(returned.notice).toContain("The recipe has been saved again");
+  const additions = returned.water.water.additions.map((addition, index) => index === 1 ? { ...addition, qty: 99 } : addition);
+  returned.water.onChange({ ...returned.water.water, additions });
+  expect(render(next).water.water.additions).toEqual([{ ...savedPage.initial!.water.additions[0] }, { ...savedPage.initial!.water.additions[1], qty: 99 }]);
+});
+
+it("adopts a remote copy when clean and clears a previous resize basis", () => {
+  visit(savedPage).numbers.onChange("batchBbl", "30");
+  render(savedPage).numbers.onChange("batchBbl", "15");
+  expect(kept()).toEqual([]);
+  const next = newer();
+  render(next);
+  expect(render(next).controls.dirty).toBe(false);
+  render(next).numbers.onChange("batchBbl", "30");
+  expect(render(next).model.ingredients?.[0]).toMatchObject({ key: "0-replacement" });
+});
+
+it("adopts its own successful save without restoring a stale draft or leaving the save bar up", async () => {
+  visit(savedPage).controls.setNote!("Saved here");
+  harness.run.mockImplementation(async (_name: string, _input: unknown, done: (data: unknown) => void) => { done({}); return true; });
+  render(savedPage).controls.onSubmit();
+  await vi.waitFor(() => expect(kept()).toEqual([]));
+  const saved: Props = { ...savedPage, baseVersionId: "v2", initial: { ...savedPage.initial!, notes: "Saved here" } };
+  render(saved);
+  const returned = render(saved);
+  expect(returned.model.notes).toBe("Saved here");
+  expect(returned.controls.dirty).toBe(false);
+  expect(returned.notice).toBe("");
 });
 
 it("holds the sheet still and offers no Discard while the recipe is being sent", () => {
