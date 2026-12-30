@@ -34,7 +34,7 @@ describe("Reattribute loss shared form", () => {
     expect(unready).toContain(row.detail);
     expect(unready).not.toContain("cannot be undone");
     const ready = htmlOf({ target: "destruction", amount: "0.01" });
-    expect(ready).toContain("Moves 0.01 bbl from loss to Destruction. This cannot be undone.");
+    expect(ready).toMatch(/data-slot="alert"[^>]*>.*Moves 0\.01 bbl from loss to Destruction\. This cannot be undone\./);
     expect(ready).toMatch(/<button[^>]*data-variant="irreversible"[^>]*>Save reattribution/);
     expect(htmlOf({ phase: "saved", target: "destruction" })).not.toContain("cannot be undone");
   });

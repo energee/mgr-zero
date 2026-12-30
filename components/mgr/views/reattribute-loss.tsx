@@ -42,7 +42,7 @@ export function ReattributeLossView({ loss, amount = remainingAmountText(loss.re
     {phase === "unknown" && <CommandFormMessage tone="warning">No trustworthy response arrived. The amount, target, state, and request ID are frozen. Retry unchanged to recover the saved result.</CommandFormMessage>}
     <div role="status">{E.polite(phase === "saved" ? "Loss reattribution saved." : null)}</div>
     <CommandFormMessage error={error} />
-    {!reason && phase !== "saved" && <p className="text-sm">Moves {bblExact(Number(amount), 8)} from loss to {TARGETS.find(({ value }) => value === target)?.label}. This cannot be undone.</p>}
+    {!reason && phase !== "saved" && E.info(`Moves ${bblExact(Number(amount), 8)} from loss to ${TARGETS.find(({ value }) => value === target)?.label}. This cannot be undone.`)}
     <CommandFormFooter>
       <IrreversibleSubmit label={phase === "unknown" ? "Retry unchanged reattribution" : phase === "saved" ? "Saved" : "Save reattribution"}
         reason={reason} submitting={phase === "submitting"} disabled={phase === "saved"} />
