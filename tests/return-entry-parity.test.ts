@@ -94,7 +94,7 @@ it.each([
 ])("caps an explicit refusal by both outstanding and uncredited beer: $outstanding / $creditable", async ({ outstanding, creditable, maximum }) => {
   query.mockImplementation(async name => {
     if (name === "get_invoice") return { invoice, lines: [{ ...line, qty_returnable: 0, qty_creditable: creditable }, deposit] };
-    if (name === "get_delivery_stop") return { invoice: { id: invoice.id } };
+    if (name === "get_delivery_stop") return { invoice: { id: invoice.id }, delivery: { needs_credit: true } };
     if (name === "list_refused_returns") return outstanding ? [{ sku_id: "sku", outstanding_qty: outstanding }] : [];
     return [];
   });
@@ -103,6 +103,16 @@ it.each([
     { id: "line", qty: 2, qtyReturnable: maximum },
     { id: "deposit", qty: 2, qtyReturnable: 1 },
   ]);
+});
+
+it("redirects an old refusal-credit link to stock-only recovery when no credit is needed", async () => {
+  query.mockImplementation(async name => {
+    if (name === "get_invoice") return { invoice, lines: [line] };
+    if (name === "get_delivery_stop") return { invoice: { id: invoice.id }, delivery: { needs_credit: false } };
+    return [];
+  });
+  await expect(ReturnPage({ params, searchParams: Promise.resolve({ refusedDeliveryId: "stop" }) }))
+    .rejects.toThrow("/work/deliveries/stop/return");
 });
 
 it("does not apply another invoice's refusal to this invoice", async () => {

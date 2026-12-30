@@ -90,6 +90,15 @@ describe("request context headers", () => {
     expect(await request.getStaffRoles(breweryA)).toBeNull();
   });
 
+  it("lists staff memberships by brewery name, whichever was joined first (#2696)", async () => {
+    const joinedFirst = (await makeBrewery("Zebra Brewing")).id;
+    const joinedSecond = (await makeBrewery("Alder Brewing")).id;
+    const member = await makeStaff(joinedFirst, "sales");
+    await admin.from("brewery_users").insert({ brewery_id: joinedSecond, user_id: member.id, roles: ["sales"] });
+    const memberDb = await asUser(member.email);
+    expect((await createRequestAuthContext(async () => memberDb).getStaffMemberships()).map(m => m.breweryId)).toEqual([joinedSecond, joinedFirst]);
+  });
+
   it("resolves an explicit portal context without inheriting the actor's staff roles", async () => {
     const actorDb = await db();
     const { data } = await actorDb.auth.getSession();
