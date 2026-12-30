@@ -19,7 +19,7 @@ begin
       where s.brewery_id = new.brewery_id and new.id = case tg_table_name when 'brands' then s.brand_id else s.format_id end
       for no key update nowait;
   exception when lock_not_available then
-    raise exception 'Another change is using these packages. Nothing was saved. Save again.';
+    raise exception 'Another change is using these packages. Nothing was saved. Save again.' using errcode = 'MG409';
   end;
   update public.skus s set name = b.name || ' · ' || f.name
     from public.brands b, public.formats f

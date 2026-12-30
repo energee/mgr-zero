@@ -233,9 +233,9 @@ describe("renaming a brand or a format", () => {
     const order = await pgSession();
     await order.query("begin");
     await order.query("select 1 from public.skus where id = $1 for update", [id]);
-    const busy = "Another change is using these packages. Nothing was saved. Save again.";
-    await expect(save("upsert_brand", { id: brand.id, name: "Held Kite" })).rejects.toThrow(busy);
-    await expect(save("upsert_format", { id: format.id, ...can("Held tray") })).rejects.toThrow(busy);
+    const busy = { message: "Another change is using these packages. Nothing was saved. Save again.", status: 409 };
+    await expect(save("upsert_brand", { id: brand.id, name: "Held Kite" })).rejects.toMatchObject(busy);
+    await expect(save("upsert_format", { id: format.id, ...can("Held tray") })).rejects.toMatchObject(busy);
     await order.query("commit");
     await save("upsert_brand", { id: brand.id, name: "Held Kite" });
     await save("upsert_format", { id: format.id, ...can("Held tray") });
