@@ -438,11 +438,16 @@
 }
 
 /* Print the pick sheet (and any other page) without the shell chrome: the
-   header, the phone tab bar, and the desktop rail (shadcn's Sidebar renders
+   app bar, the phone tab bar, and the desktop rail (shadcn's Sidebar renders
    divs, so it is addressed by its data-slot; that hides its gap column too).
+   The app bar goes by its role, not as <header>: a page's title block is one
+   too, and it prints (#2874). #nd-subnav and [data-toc-popover] are the
+   guide's top bar and "On this page" bar; Fumadocs draws both as <header>.
    Toasts go too: one is fixed to the window, so it would print on every sheet. */
 @media print {
-  header,
+  [role="banner"],
+  #nd-subnav,
+  [data-toc-popover],
   nav,
   [data-slot="sidebar"],
   [data-sonner-toaster] {

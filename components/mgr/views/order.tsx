@@ -40,7 +40,7 @@ export const CancelOrderButton = (props: ComponentProps<typeof Button>) => (
 /** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason.
  *  Ship links to it by id when there is nothing to ship. */
 export function OrderCancelRow({ children }: { children: ReactNode }) {
-  return <div id="cancel-order" className="flex justify-end border-t pt-4">{children}</div>;
+  return <div id="cancel-order" className="flex justify-end border-t pt-4 print:hidden">{children}</div>;
 }
 
 /** Short reason and warning, in words, under a line's name. */
@@ -100,13 +100,13 @@ export function OrderView({
   reordering?: boolean;
 }) {
   const orderedField = (line: { key: string; name: string; ordered?: string }) => onQuantity
-    ? <div className="w-32 md:ml-auto pointer-coarse:w-38"><OrderQuantity label={`${line.name} ordered`} value={quantities?.[line.key] ?? line.ordered ?? ""} onChange={(value) => onQuantity(line.key, value)} error={quantityErrors?.[line.key]} /></div>
+    ? <div className="w-32 md:ml-auto pointer-coarse:w-38 print:[&_button]:hidden"><OrderQuantity label={`${line.name} ordered`} value={quantities?.[line.key] ?? line.ordered ?? ""} onChange={(value) => onQuantity(line.key, value)} error={quantityErrors?.[line.key]} /></div>
     : line.ordered;
   const added = lineEdit?.added ?? [];
   const lineCount = model.lines.length + added.length;
   // The order keeps at least one line, so a lone line has no ✕.
   const remove = (key: string, name: string) => lineEdit && lineCount > 1
-    ? <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
+    ? <Button type="button" variant="ghost" size="sm" className="print:hidden" aria-label={`Remove ${name}`} title="Remove" onClick={() => lineEdit.onRemove?.(key)}>✕</Button>
     : null;
   const addedName = (index: number) => `Added line ${index + 1}`;
   const skuPicker = (line: { key: string; skuId: string }, index: number) =>
@@ -134,7 +134,7 @@ export function OrderView({
           </p>
         </div>
         {/* Primary first, in both reading and tab order: it fills the phone row's width and leads the right-aligned desk row. */}
-        <div className="flex flex-wrap gap-2 *:w-auto! [&>*:first-child]:flex-1 md:justify-end md:pt-5 md:[&>*:first-child]:flex-none">
+        <div className="flex flex-wrap gap-2 *:w-auto! [&>*:first-child]:flex-1 md:justify-end md:pt-5 md:[&>*:first-child]:flex-none print:hidden">
           {headerVerbs}
         </div>
       </header>
@@ -150,7 +150,7 @@ export function OrderView({
 
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:gap-8">
         <section aria-labelledby="order-details" className="min-w-0">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 print:[&_button]:hidden">
             <h2 id="order-details" className={H2}>Order details</h2>
             {detailsEdit}
           </div>
@@ -230,7 +230,7 @@ export function OrderView({
             </li>
           ))}
         </ul>
-        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit" onClick={lineEdit.onAdd}>Add line</Button> : null}
+        {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit print:hidden" onClick={lineEdit.onAdd}>Add line</Button> : null}
         {onReason || lineActions ? <div className="mt-3 flex flex-col gap-2">
           {onReason && onReasonCode ? E.pick("Reason", reasonCode ?? "", [{ value: "", label: "Choose a reason" }, ...ORDER_CHANGE_REASON_OPTIONS], { onChange: onReasonCode, required: true }) : null}
           {onReason ? E.edit(onReasonCode ? "Note" : "Reason", reason ?? "", "text", undefined, { onChange: onReason, required: onReasonCode ? reasonCode === "other" : true }) : null}

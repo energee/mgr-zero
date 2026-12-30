@@ -4,7 +4,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { helpTexts } from "./help-texts";
-import { OrderView } from "../components/mgr/views/order";
+import { ComposerConversationView } from "../components/mgr/views/composer-conversation";
+import { CancelOrderButton, OrderCancelRow, OrderView } from "../components/mgr/views/order";
+import { Button } from "../components/ui/button";
 import { orderConfirmedWholesale, orderPickedRestock } from "./fixtures/orders";
 import { changedOrderDetails, orderLineCents, toOrderViewProps, type OrderSnapshot } from "../lib/mgr/order-view";
 import type { OrderCogs } from "../lib/commands/orders";
@@ -673,5 +675,42 @@ describe("changedOrderDetails", () => {
   });
   it("clears a field that was emptied", () => {
     expect(changedOrderDetails({ ...opened, date: "", po: "" })).toEqual({ requestedShipDate: null, poNumber: "" });
+  });
+});
+
+describe("printed order (#2874)", () => {
+  const hiddenInPrint = readFileSync("app/globals.css", "utf8").match(/@media print \{\s*([^{]+)\{\s*display: none;/)?.[1].split(",").map((selector) => selector.trim());
+  const html = renderToStaticMarkup(createElement(OrderView, {
+    model: { ...toOrderViewProps(orderConfirmedWholesale), confirmHref: "/confirm" }, quantities: {}, onQuantity: () => {}, lineEdit: { skus: [], added: [] },
+    detailsEdit: createElement(Button, null, "Edit"), footer: createElement(OrderCancelRow, null, createElement(CancelOrderButton)),
+  }));
+
+  it("hides the app bar by its role, so a page's own title block prints", () => {
+    expect(hiddenInPrint).toEqual(expect.arrayContaining(['[role="banner"]', "nav", '[data-slot="sidebar"]']));
+    expect(hiddenInPrint).not.toContain("header");
+    expect(readFileSync("components/mgr/app-shell.tsx", "utf8")).toContain('<header role="banner"');
+  });
+
+  it("still hides the guide's two bars, by the names Fumadocs gives them", () => {
+    const docs = (file: string) => readFileSync(`node_modules/fumadocs-ui/dist/layouts/docs/${file}`, "utf8");
+    expect(hiddenInPrint).toEqual(expect.arrayContaining(["#nd-subnav", "[data-toc-popover]"]));
+    expect(docs("slots/header.js")).toContain('id: "nd-subnav"');
+    expect(docs("page/slots/toc.js")).toContain('"data-toc-popover": ""');
+  });
+
+  it("prints the number, status, customer and kind, without the order's buttons", () => {
+    const [, title, verbs] = html.match(/<header[^>]*>([\s\S]*?)(<div class="[^"]*print:hidden[^"]*">[\s\S]*?)<\/header>/) ?? [];
+    for (const text of ["ORD-", "Confirmed", orderConfirmedWholesale.order.customers!.name, "Wholesale"]) expect(title).toContain(text);
+    expect(verbs).toContain("Review and confirm");
+    expect(html).toMatch(/<button[^>]*print:hidden[^>]*>Add line</);
+    expect(html).toMatch(/<div id="cancel-order" class="[^"]*print:hidden[^"]*">/);
+    // A line's ✕, its − and +, and Edit beside Order details.
+    expect(html.match(/<button[^>]*print:hidden[^>]*>✕</g)).toHaveLength(orderConfirmedWholesale.lines.length * 2);
+    expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*">(?:(?!<\/div>)[\s\S])*aria-label="Decrease /);
+    expect(html).toMatch(/<div class="[^"]*print:\[&amp;_button\]:hidden[^"]*"><h2 id="order-details"[^>]*>Order details<\/h2><button[^>]*>Edit</);
+  });
+
+  it("keeps the open Ask MGR panel's own header off paper, as before", () => {
+    expect(renderToStaticMarkup(createElement(ComposerConversationView, { messages: [] }))).toMatch(/<header class="[^"]*print:hidden/);
   });
 });
