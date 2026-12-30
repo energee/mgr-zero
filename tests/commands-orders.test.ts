@@ -378,6 +378,37 @@ describe("taproom pars", () => {
     await check(4, 1, 5);
   });
 
+  it("does not offer the source's beer again while a transfer is taking it away (#2792)", async () => {
+    const source = await seedLocation(b.id, { name: "Truck source" });
+    const tap = await seedLocation(b.id, { name: "Truck taproom", uses: ["taproom"] });
+    const other = await seedLocation(b.id, { name: "Truck annex", uses: ["taproom"] });
+    const { skuId } = await seedCatalog(b.id, { product: "Truck Lager" });
+    await runCommand("record_movement", { skuId, locationId: source.id, binId: source.binId, qty: 9, type: "opening_balance" }, adminCtx);
+    await runCommand("set_taproom_par", { locationId: tap.id, skuId, parQty: 10 }, adminCtx);
+    const transfer = async (to: typeof tap, qty: number) => {
+      const { transferId } = await runCommand("create_stock_transfer", { fromLocationId: source.id, toLocationId: to.id, lines: [{ skuId, qty, fromBinId: source.binId, toBinId: to.binId }] }, adminCtx) as { transferId: string };
+      const { lines } = await runCommand("get_stock_transfer", { transferId }, adminCtx) as { lines: { id: string }[] };
+      return { transferId, lineId: lines[0].id };
+    };
+    const check = async (onHand: number, onOrder: number, atSource: number) => {
+      const [row] = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { onHand: number; onOrder: number; elsewhere: { locationId: string; qty: number }[] }[];
+      expect(row).toMatchObject({ onHand, onOrder });
+      expect(row.elsewhere.find(place => place.locationId === source.id)?.qty).toBe(atSource);
+    };
+    const here = await transfer(tap, 6);
+    await check(0, 6, 3);
+    // Beer on its way to another taproom is not here, and not at the source either.
+    const there = await transfer(other, 2);
+    await check(0, 6, 1);
+    await runCommand("record_stock_transfer_pick", { transferId: here.transferId, picks: [{ lineId: here.lineId, qty: 4 }] }, adminCtx);
+    await check(0, 4, 3);
+    await runCommand("cancel_stock_transfer", { transferId: there.transferId, reason: "Duplicate" }, adminCtx);
+    await check(0, 4, 5);
+    // Receiving takes it out of the source's stock, so it comes off once, not twice.
+    await runCommand("receive_stock_transfer", { transferId: here.transferId, lines: [{ lineId: here.lineId, qty: 4 }] }, adminCtx);
+    await check(4, 0, 5);
+  });
+
   it("counts only receivable beer when the pick exceeds one request and omits another", async () => {
     const source = await seedLocation(b.id, { name: "Bulk store" });
     const tap = await seedLocation(b.id, { name: "Hill taproom", uses: ["taproom"] });
