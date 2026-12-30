@@ -438,7 +438,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     retire_pos_location_mapping: [B,"L1",R()], reorder_refused_delivery: [f.order.id,R()],
     set_personal_quiet_hours: [B,"22:00","07:00","America/New_York",R()], snooze_notification: [B,delivery,new Date(Date.now()+3600000).toISOString(),R()],
     generate_compliance_report: [B,"TTB",day,day], get_chat_integration_health: [B], list_chat_user_links: [B],
-    get_square_connected: [B], list_compliance_active_months: [B,day,day],
+    get_square_connected: [B], list_compliance_active_months: [B,day,day], list_compliance_transactions: [B,"TTB",day,day],
     update_bin: [B,emptyBin,name,R()], update_location: [B,W,name,["warehouse"],R()], set_taproom_bin: [B,W,null,R()], update_sku: [B,SKU,true,null,R(),null,false,0.5,false,null,true], release_sku: [B,null,null,null,[{sku_id:SKU,qty:1}],R(),null], update_release: [B,R(),1,null,R(),null], withdraw_release: [B,R(),R()], raise_invoice_question: [B,f.invoice.id,"Fixture question",R()],
     update_packaging_run: [B,readyRun.id,f.occupancy.id,[{sku_id:SKU,qty_planned:1}],now,R()], upsert_material: [B,MAT,"Malt","malt","lb","lb",1,false,VENDOR,0,true,null,null,R(),null,null],
     upsert_material_contract: [B,contract,VENDOR,MAT,100,100,day,null,name,R()], upsert_vendor: [B,VENDOR,"Vendor",null,null,1,"net30",true,R()], upsert_vessel: [B,emptyVessel.id,name,"fermenter",10,R()], delete_vessel: [B,emptyVessel.id,R()],
@@ -449,14 +449,18 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
       and not exists(select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')`).map(row => JSON.parse(row) as {name:string;signature:string;args:string[]});
   const readNames = ["list_agent_sessions","get_beer_overview_aggregates","trace_lot_ingredients","trace_material_lot","trace_lot_sources","trace_batch_lots","get_material_count_preview","list_my_invitations","get_order_email_status","get_batch_completion_preview","get_loss_review","get_pos_menu","get_pos_menu_item","get_taproom_draft_projection","get_taproom_variance","list_open_taps","list_tap_history","get_taproom_count_snapshot","get_taproom_print_labels","get_taproom_count","list_taproom_counts","taproom_can","staff_brewery_rows","keg_bin_on_hand_rows","taproom_on_hand_rows","pos_order_versions","get_chat_integration_health","get_chat_link_intent","list_chat_user_links","generate_compliance_report","get_today_items","is_staff_of","my_brewery_ids","my_staff_brewery_ids","my_customer_ids","portal_availability","portal_brand_rows","portal_cola_label_image","portal_brewery_rows","portal_customer_rows","portal_invoice_rows","portal_keg_deposit_rows","portal_order_event_rows","portal_order_rows","portal_shipment_rows","portal_sku_price_rows","portal_schedule_rows","staff_roles","has_staff_role","today_live_reasons","list_team_members","list_customer_users","customers_missing_portal_email","list_chat_conversations","get_chat_history"];
   readNames.push("order_packaging_shortfall_rows");
+  readNames.push("list_my_agent_breweries");
+  readNames.push("has_joined_staff");
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
-  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "invoice_push_facts");
+  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
+  // An Admin's download of the transactions behind a report (#2527).
+  readNames.push("list_compliance_transactions");
   // Team's pending invitations (#1204) return no rows to a caller without Admin.
   readNames.push("list_pending_invitations");
   // A customer's open buyer invitations return no rows to a caller without Admin or Sales.
@@ -489,11 +493,14 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const publicBefore = publicSnapshot();
   const readSignatures = ["list_agent_sessions(uuid,uuid)","get_beer_overview_aggregates(uuid)","trace_lot_ingredients(uuid,uuid)","trace_material_lot(uuid,uuid)","trace_lot_sources(uuid,uuid)","trace_batch_lots(uuid,uuid)","get_material_count_preview(uuid,uuid,uuid,jsonb)","list_my_invitations()","get_order_email_status(uuid,uuid)","get_batch_completion_preview(uuid,uuid)","get_loss_review(uuid,date,date)","get_pos_menu(uuid,text)","get_pos_menu_item(uuid,text,uuid,uuid)","get_taproom_draft_projection(uuid,uuid)","get_taproom_variance(uuid,uuid,integer)","list_open_taps(uuid,uuid)","list_tap_history(uuid,uuid)","get_taproom_count_snapshot(uuid,uuid)","get_taproom_print_labels(uuid,uuid,text)","get_taproom_count(uuid,uuid)","list_taproom_counts(uuid,uuid)","taproom_can(uuid,text)","staff_brewery_rows()","keg_bin_on_hand_rows()","taproom_on_hand_rows()","pos_order_versions()","get_chat_integration_health(uuid)","get_chat_link_intent(uuid,text)","list_chat_user_links(uuid)","generate_compliance_report(uuid,text,date,date)","get_today_items(uuid,timestamp with time zone)","is_staff_of(uuid)","my_brewery_ids()","my_staff_brewery_ids(staff_role[])","my_customer_ids()","portal_availability(uuid)","portal_brand_rows(uuid)","portal_cola_label_image(uuid,uuid)","portal_brewery_rows()","portal_customer_rows()","portal_invoice_rows()","portal_keg_deposit_rows()","portal_order_event_rows()","portal_order_rows(uuid)","portal_shipment_rows()","portal_sku_price_rows()","portal_schedule_rows()","staff_roles(uuid)","has_staff_role(uuid,staff_role[])","today_live_reasons()","list_team_members(uuid)","list_customer_users(uuid,uuid)","customers_missing_portal_email(uuid)","list_chat_conversations(uuid)","get_chat_history(uuid,uuid,integer)"];
   readSignatures.push("order_packaging_shortfall_rows()");
+  readSignatures.push("list_my_agent_breweries()");
+  readSignatures.push("has_joined_staff(uuid)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
   readSignatures.push("get_keg_report_aging(uuid)");
-  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "invoice_push_facts(uuid,uuid[])");
+  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "credited_sale_block(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
+  readSignatures.push("list_compliance_transactions(uuid,text,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");
   readSignatures.push("list_customer_invitations(uuid,uuid)");
   readSignatures.push("get_staff_chat_installation(uuid)");

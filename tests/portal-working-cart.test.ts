@@ -62,6 +62,20 @@ describe("portal working cart (#710)", () => {
     expect(values.size).toBe(0);
   });
 
+  it("keeps a draft's unsaved edits apart from the cart, until that draft is saved again (#2515)", () => {
+    const { storage } = memory();
+    const draft = { ...scope, draft: { id: "draft-1", version: "v1" } };
+    saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3" } }, items, NOW);
+    saveWorkingCart(storage, draft, { fields, qty: { "sku-ipa": "8" } }, items, NOW);
+    expect(restoreWorkingCart(storage, scope, items, shipTos, NOW)?.qty).toEqual({ "sku-ipa": "3" });
+    expect(restoreWorkingCart(storage, draft, items, shipTos, NOW)?.qty).toEqual({ "sku-ipa": "8" });
+    // Saved from another browser since: the newer draft wins over edits made on the old one.
+    expect(restoreWorkingCart(storage, { ...draft, draft: { id: "draft-1", version: "v2" } }, items, shipTos, NOW)).toBeNull();
+    // Looking at another version, as browser Back can, deletes nothing.
+    expect(restoreWorkingCart(storage, draft, items, shipTos, NOW)?.qty).toEqual({ "sku-ipa": "8" });
+    expect(restoreWorkingCart(storage, scope, items, shipTos, NOW)?.qty).toEqual({ "sku-ipa": "3" });
+  });
+
   it("clears the saved cart", () => {
     const { storage, values } = memory();
     saveWorkingCart(storage, scope, { fields, qty: { "sku-ipa": "3" } }, items, NOW);
