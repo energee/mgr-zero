@@ -48,10 +48,10 @@ describe("receiving from the transfer page", () => {
   });
 
   // Only a picked transfer can be a stop, so this is the way onto a route from the screen (#2779).
-  it("records the entered pick, then opens the route builder with the transfer ticked", async () => {
+  it.each(["submitted", "picked"])("records what was entered as the pick of a %s transfer, then opens the route builder", async status => {
     const entered = [{ lineId: "beer", qty: 8, sources: [{ lotId: "lot", qty: 8 }] }, { lineId: "kegs", qty: 0, sources: [] }];
     run.mockClear(); router.push.mockClear();
-    page("submitted").actions!.onAddToRoute!(entered);
+    page(status).actions!.onAddToRoute!(entered);
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith("/routes/new?add=t"));
     expect(run.mock.calls).toEqual([["record_stock_transfer_pick", { transferId: "t", picks: [{ lineId: "beer", qty: 8 }, { lineId: "kegs", qty: 0 }] }]]);
   });
@@ -65,9 +65,9 @@ describe("receiving from the transfer page", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it.each(["picked", "in_transit"])("opens the route builder for a %s transfer without picking it again", async status => {
+  it("opens the route builder for an in-transit transfer, whose pick can no longer change", async () => {
     run.mockClear(); router.push.mockClear();
-    page(status).actions!.onAddToRoute!([]);
+    page("in_transit").actions!.onAddToRoute!([]);
     await vi.waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith("/routes/new?add=t"));
     expect(run).not.toHaveBeenCalled();
   });
@@ -80,8 +80,8 @@ describe("receiving from the transfer page", () => {
     const twoLots = [{ id: "beer", qty: 10, step: 0.01, sources: ["a", "b"].map(lotId => ({ lotId, name: "Hazy", lotCode: lotId, qty: 9 })) }];
     const button = (props: Partial<Parameters<typeof TransferActionsView>[0]>) => renderToStaticMarkup(createElement(TransferActionsView, { lines: twoLots, onAddToRoute: () => {}, ...props })).match(/<button[^>]*>Add to route/)?.[0];
     expect(button({})).toContain('disabled=""');
-    expect(button({ picked: true })).not.toContain('disabled=""');
-    expect(button({ picked: true, blocked: true })).toContain('disabled=""');
+    expect(button({ pickFixed: true })).not.toContain('disabled=""');
+    expect(button({ pickFixed: true, blocked: true })).toContain('disabled=""');
     expect(button({ onAddToRoute: undefined })).toBeUndefined();
   });
 });

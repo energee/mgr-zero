@@ -30,25 +30,26 @@ export function TransferActions({ model, transferId, status, onRoute, lines, sto
     };
   });
 
-  const picked = status !== "submitted";
+  // The pick may be recorded again until the transfer leaves on a route.
+  const pickFixed = status === "in_transit";
 
-  /** Records what was entered as the pick, unless there is one. False when the pick was refused. */
+  /** Records what was entered as the pick. False when it was refused. */
   async function pick(entered: TransferReceiveLine[]) {
-    return picked || run("record_stock_transfer_pick", { transferId, picks: entered.map(({ lineId, qty }) => ({ lineId, qty })) });
+    return run("record_stock_transfer_pick", { transferId, picks: entered.map(({ lineId, qty }) => ({ lineId, qty })) });
   }
   async function receive(received: TransferReceiveLine[]) {
-    if (await pick(received)) await run("receive_stock_transfer", { transferId, lines: received });
+    if (status !== "submitted" || await pick(received)) await run("receive_stock_transfer", { transferId, lines: received });
   }
   // Only a picked transfer can be a route stop.
   async function addToRoute(entered: TransferReceiveLine[]) {
-    if (await pick(entered)) router.push(`/routes/new?add=${transferId}`);
+    if (pickFixed || await pick(entered)) router.push(`/routes/new?add=${transferId}`);
   }
 
   return <TransferDetailView model={{ ...model, sources: sourceLines }} actions={{
     busy,
     blocked: Boolean(pending),
     error,
-    picked,
+    pickFixed,
     onReceive: received => void receive(received),
     onAddToRoute: onRoute ? undefined : entered => void addToRoute(entered),
     onCancel: reason => run("cancel_stock_transfer", { transferId, reason }),

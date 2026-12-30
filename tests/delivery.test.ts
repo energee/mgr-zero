@@ -265,6 +265,16 @@ describe("save_route and list_routes", () => {
     expect(stop.invoice).toBeNull();
   });
 
+  it("lists the later pick on the stop when a picked transfer is picked again before its route", async () => {
+    const stockTransferId = await transfer(3);
+    const { data: line } = await admin.from("stock_transfer_lines").select("id").eq("transfer_id", stockTransferId).single();
+    await runCommand("record_stock_transfer_pick", { transferId: stockTransferId, picks: [{ lineId: line!.id, qty: 2 }] }, adminCtx);
+    const { routeId } = await runCommand("save_route", { deliveryDate: "2026-09-13", stops: [{ stockTransferId, stopNo: 1 }] }, adminCtx) as { routeId: string };
+    const { data: d } = await admin.from("deliveries").select("id").eq("route_id", routeId).single();
+    const stop = await runCommand("get_delivery_stop", { deliveryId: d!.id }, adminCtx) as { lines: { qty: number }[] };
+    expect(stop.lines.map(l => l.qty)).toEqual([2]);
+  });
+
   it("tells a driver the size of empty kegs, since one pool holds several", async () => {
     const pool = await ins("keg_pools", { brewery_id: b.id, name: "Float", kind: "owned" });
     const sizes = ["half_bbl", "sixth_bbl"];

@@ -212,7 +212,7 @@ A stock transfer moves stock between two locations, with no price or invoice. It
 
 | Step | What moves it |
 | --- | --- |
-| To picked | Warehouse records the pick. Receiving a new transfer records its pick first. |
+| To picked | Warehouse records the pick. Receiving a new transfer, or adding it to a route, records its pick first. |
 | To in transit | The transfer rides a route and the route departs. Without a route, this state is skipped. |
 | To received | Warehouse receives it. Both sides of the move post together. |
 | To cancelled | Warehouse cancels with a reason. No stock moves. |
