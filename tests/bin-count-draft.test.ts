@@ -94,6 +94,26 @@ it("leaves a row blank when its stock moved since", () => {
   expect(counted()).toEqual([["pils", 8]]);
 });
 
+it("opens empty on today, and says so, when the stock of every beer counted moved since", () => {
+  enter();
+  vi.setSystemTime(new Date("2026-12-31T01:00:00Z"));
+  const moved = stock.map(row => ({ ...row, qty: row.qty - 1 }));
+  const view = load("cold", moved);
+  expect(view.notice).toContain("every beer you had counted has changed");
+  expect(input()).toMatchObject({ countedOn: "2026-12-31", lines: [] });
+  expect(tab.size).toBe(0);
+});
+
+it("still says a count may be saved when its own save moved every row, and starts on today", async () => {
+  enter();
+  h.submit.mockImplementation(async () => { beginRecovery(sessionStorage, context, "/locations/1", "record_bin_count", input(), { target: h.opts.target }); });
+  await draw().submit();
+  vi.setSystemTime(new Date("2026-12-31T01:00:00Z"));
+  const view = load("cold", [{ ...stock[0], qty: 8 }]);
+  expect(view.notice).toContain("may be saved already");
+  expect(input()).toMatchObject({ countedOn: "2026-12-31", lines: [] });
+});
+
 it("says nothing when the sheet was only closed and opened again", () => {
   enter();
   draw().open(false);

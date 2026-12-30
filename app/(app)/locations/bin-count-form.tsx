@@ -21,6 +21,7 @@ import { binCountSaved, toBinCount } from "@/lib/mgr/bin-count-view";
 const RESTORED = "Restored the count you had not saved. Any beer whose stock has changed since is blank.";
 const UNANSWERED = "This count was sent, but no answer came back, so it may be saved already. Settle it in Unresolved requests before you count again.";
 const SETTLED = "The count you sent from this sheet has been settled since, so it was cleared here. If you discarded it, count again.";
+const STOCK_CHANGED = "The stock of every beer you had counted has changed since, so the count was cleared. Count again.";
 const NOT_RESTORED = "The count you had not saved could not be restored. Count again.";
 const NOT_KEPT = "This count could not be kept in this tab. It is lost if you leave the page before saving.";
 const BLANK: BinCountEntries = { counts: {} };
@@ -72,7 +73,10 @@ export function BinCountForm({ bin, stock, timeZone }: { bin: { id: string; name
       const kept = readBinCountDraft(sessionStorage.getItem(key));
       if (!kept) return;
       if (kept.sent && !unanswered()) { clear(); return setNotice(SETTLED); }
-      setEntries({ counts: kept.counts, pickedDay: kept.pickedDay }); setNotice(kept.sent ? UNANSWERED : RESTORED);
+      // With no count left to show, the old day must not date a new one.
+      const anyLeft = toBinCount(stock, bin.id, kept.counts, today).lines.some(line => line.typed !== "");
+      if (!anyLeft && !kept.sent) { clear(); return setNotice(STOCK_CHANGED); }
+      setEntries(anyLeft ? { counts: kept.counts, pickedDay: kept.pickedDay } : BLANK); setNotice(kept.sent ? UNANSWERED : RESTORED);
     } catch { setNotice(NOT_RESTORED); }
   }
   /** A refused count was not saved, so its sent mark comes off again. */
