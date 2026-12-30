@@ -12,6 +12,7 @@ import { buildContext } from "@/lib/commands/context";
 import { canRun } from "@/lib/commands/registry";
 import { formatDateTime } from "@/lib/date-format";
 import { fromTicks, toTicks } from "@/lib/mgr/quantity-input";
+import { recordEmptiesHref } from "@/lib/mgr/record-empties-link";
 import { refusedReturnHref } from "@/lib/mgr/refused-return-link";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
@@ -36,7 +37,7 @@ type Stop = {
   delivery: {
     id: string; stop_no: number; delivered_at: string | null; signed_by: string | null; outcome: DeliveryOutcome | null; needs_credit: boolean;
     routes: { id: string; name: string | null; delivery_date: string; driver_user_id: string | null; departed_at: string | null } | null;
-    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
+    shipments: { invoice_timing: "now" | "on_delivery"; orders: { order_no: number | null; note: string | null; customers: { id: string; name: string } | null; ship_tos: ShipToSnapshot | null } } | null;
     stock_transfers: { id: string; transfer_no: number | null; status: string; to_location: { name: string } | null } | null;
   };
   /** name is "Brand · Format" for an order line, alias its brand's alias (get_delivery_stop); corrected is how much
@@ -80,6 +81,7 @@ export default async function DeliveryStopPage({ params }: { params: Promise<{ i
         text: `${andList(c.lines.map((l) => `${l.qty} × ${names.get(l.order_line_id) ?? "Beer"}`))} was delivered: ${c.reason}`,
       })),
       checkInHref: refusedReturnHref(ctx, delivery.id, delivery.shipments ? delivery.needs_credit : null) ?? null,
+      emptiesHref: recordEmptiesHref(ctx, order?.customers?.id, `/work/deliveries/${delivery.id}`),
     };
   } else if (blockedBy === "route_not_departed") {
     readout = { kind: "not_departed" };

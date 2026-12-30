@@ -1398,6 +1398,8 @@ If you did not attempt an open stop, select **Not delivered · leave for a later
 
 A completed transfer stop says its stock remains in transit until received or cancelled. Beer still waiting to come back shows *awaiting check-in* on the route, even after the route has returned. You see **Check in** only if your roles allow you to record that return.
 
+**Empty kegs.** On a finished customer stop, or on its row on the route, Warehouse and Admin select **Record empties**. It opens that customer's [keg balance](#customer-keg-balance), where **Record return** takes back the kegs. Do it at the stop or back at the dock, even after the route has returned. The back link returns to the stop or the route. A transfer stop has no **Record empties**, because it has no customer. Do not record a refused keg here: taking back the refused beer returns its keg too. If an Admin corrects the refusal, the keg stays on the customer's balance until you record it as an empty.
+
 **Return route** is available once no open stops remain. Until then the page shows how many are still open, and the reason appears beside the button. The return time is when the driver records it, not when the last stop closed. Recording it moves the route from **Open** to **Returned**.
 
 ### Correct a confirmed delivery [#correct-a-confirmed-delivery]
@@ -1603,9 +1605,9 @@ Retired, shipped, and lost at a bin cannot exceed what the bin holds of that poo
 
 Each pool row shows the kegs each bin holds per size, so 36 in the taproom and 40 in storage read as two rows. Kegs out at customers are listed under **Customer keg balance**. The page hides bin balances of zero and customers with nothing out. If holdings change while loading, reload rather than relying on partial totals.
 
-### Customer keg balance
+### Customer keg balance [#customer-keg-balance]
 
-Admin and Warehouse open **Customer keg balance** from Keg fleet or from the customer's **Customer activity** section.
+Admin and Warehouse open **Customer keg balance** from Keg fleet, from the customer's **Customer activity** section, or with **Record empties** on a finished delivery stop or its row on the route.
 
 **Customer keg balance** lists, for one customer, the kegs out per pool and size and the deposit held for them: deposits invoiced less deposits refunded on credit memos (zero when no deposit was ever invoiced). An invoice or credit memo that is **Written off**, or voided or deleted in QuickBooks, no longer counts, and neither does a refund of a deposit whose invoice no longer counts. Kegs out is shipped minus returned minus lost.
 
