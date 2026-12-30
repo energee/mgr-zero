@@ -310,6 +310,68 @@ describe("shared working cart", () => {
   });
 });
 
+describe("checking an older cart before using an order link", () => {
+  const reorder = { ...props, initial: undefined, reorder: { orderNo: "ORD-0005", shipToId: shipTo, lines: [{ skuId: stockId, qty: 2 }], removed: [] } };
+  const older = { ...scope, draft: { id: "tab-123" } };
+  const key = workingCartKey(older);
+  beforeEach(() => {
+    local.setItem(key, JSON.stringify({
+      savedAt: Date.now(), leftSince: 123, fields,
+      lines: [{ skuId: stockId, qty: "0", name: "Pils" }, { skuId: laterId, qty: "3", name: "IPA", offer: releaseId }],
+    }));
+  });
+
+  it("shows only the beer that will be restored, then applies the weekly link after dismissal", async () => {
+    const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
+    const page = render(digest);
+    const list = find(page.tree, p => Array.isArray(p.children) && p.children.some(child => child?.type === "li"))!;
+    const preview = renderToStaticMarkup(list);
+    expect(preview).toContain("3 × IPA");
+    expect(preview).not.toContain("Pils");
+    const dismiss = find(page.tree, p => p.title === "Dismiss older cart")!;
+    await (dismiss.props.onDelete as () => Promise<boolean>)();
+    expect(render(digest).shop.props.quantities).toEqual({ [laterId]: "4" });
+    expect(working()?.offers).toEqual({ [laterId]: releaseId });
+  });
+
+  it.each(["restore", "storage", "conflict"])("adds Reorder only after resolving the older copy via %s", async path => {
+    const events = new EventTarget();
+    vi.stubGlobal("window", events);
+    const before = local.getItem(key);
+    const page = render(reorder);
+    const restore = find(page.tree, p => p.children === "Restore older cart")!;
+    expect(local.getItem(key)).toBe(before);
+    expect(transport.replace).not.toHaveBeenCalled();
+    if (path !== "restore") saveWorkingCart(() => local, older, { fields, qty: { [laterId]: "5" }, leftSince: 123 }, items);
+    if (path === "storage") events.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    else await (restore.props.onClick as () => Promise<void>)();
+    if (path === "conflict") {
+      const stale = render(reorder);
+      expect(find(stale.tree, p => p.children === "Your cart changed in another tab. Your choice was not saved.")).toBeDefined();
+      const load = find(stale.tree, p => p.children === "Load latest cart")!;
+      (load.props.onClick as () => void)();
+    }
+    expect(render(reorder).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: path === "restore" ? "3" : "5" });
+    expect(transport.replace).toHaveBeenCalledExactlyOnceWith("/portal", { scroll: false });
+    expect(transport.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps an older cart unchecked and Reorder pending when storage fills up", async () => {
+    const before = local.getItem(key);
+    const page = render(reorder);
+    const dismiss = find(page.tree, p => p.title === "Dismiss older cart")!;
+    vi.spyOn(local, "setItem").mockImplementationOnce(() => { throw new Error("full"); });
+    expect(await (dismiss.props.onDelete as () => Promise<boolean>)()).toBe(false);
+    const failed = render(reorder);
+    expect(find(failed.tree, p => p.error === "Could not save your choice. Free up browser storage and try again.")).toBeDefined();
+    expect(local.getItem(key)).toBe(before);
+    expect(transport.replace).not.toHaveBeenCalled();
+    expect(await (dismiss.props.onDelete as () => Promise<boolean>)()).toBe(true);
+    expect(render(reorder).shop.props.quantities).toEqual({ [stockId]: "2" });
+    expect(transport.replace).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("weekly suggested cart navigation", () => {
   const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
   function remount(input: ComponentProps<typeof Cart> = digest) {

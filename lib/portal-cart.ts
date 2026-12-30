@@ -239,7 +239,8 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
     key, draft: scope.draft, working, current, change, save,
     // Production kept no draft id with the tab's beer. Even a single-date draft could leave an unrelated
     // remainder there. This also catches copies already moved to browser storage before this check shipped.
-    reviewTab: scope.draft?.id.startsWith("tab-") && !saved?.tabReviewed && !saved?.pending ? saved : null,
+    reviewTab: scope.draft?.id.startsWith("tab-") && saved && !saved.tabReviewed && !saved.pending
+      ? { ...saved, lines: saved.lines.filter(line => holdsBeer(line.qty)) } : null,
     /** The cart is what an already placed draft has left to order. */
     get left() { return leftSince !== undefined; },
     /** A split draft's order that another tab sent and that has no answer yet: this tab may only repeat it. A tab that sent

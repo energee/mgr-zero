@@ -53,22 +53,22 @@ const intoView = (node: HTMLDivElement | null) => { node?.scrollIntoView({ block
 
 export function Cart(props: CartProps) {
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
-  // Loading another tab's cart remounts this one. A digest link or a reorder fills the first mount only, or it would be added again.
-  const [{ revision, draftDone }, setMount] = useState({ revision: 0, draftDone: false });
+  // A digest or Reorder fills the first editable cart only. Checking an older copy hasn't used the link yet.
+  const [{ revision, draftDone, applyLink }, setMount] = useState({ revision: 0, draftDone: false, applyLink: true });
   /** Shows the kept cart as it is now. While the page shows its draft (`draftDone` is false), only the server knows whether
    *  that was saved or placed since, so the page loads anew. Beer left of it opens here: the server would show the order. */
-  const reload = (draftDone: boolean) => {
+  const reload = (draftDone: boolean, checkingOlderCart = false) => {
     if (props.initial && !draftDone && !draftIsLeft(storages.browser, props.scope, props.initial.draftId)) location.reload();
-    else setMount(mount => ({ revision: mount.revision + 1, draftDone }));
+    else setMount(mount => ({ revision: mount.revision + 1, draftDone, applyLink: mount.applyLink && checkingOlderCart }));
   };
-  return hydrated ? <ReadyCart key={revision} {...props} autoSuggest={revision === 0 && props.autoSuggest} reorder={revision === 0 ? props.reorder : undefined} draftDone={draftDone} reload={reload} /> : E.info("Loading order recovery…");
+  return hydrated ? <ReadyCart key={revision} {...props} autoSuggest={applyLink && props.autoSuggest} reorder={applyLink ? props.reorder : undefined} draftDone={draftDone} reload={reload} /> : E.info("Loading order recovery…");
 }
 /** The names in either list, each once. */
 const either = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
 /** One order of a split cart, quoted for Review. */
 type QuotedOrder = { shipsFrom: string; requestedShipDate: string | null; lines: { skuId: string; qty: number; releaseId?: string }[]; quote: PortalQuote };
 
-function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false, draftDone, reload }: CartProps & { draftDone: boolean; reload: (draftDone: boolean) => void }) {
+function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource, today, brands, planned, section, share, suggested = [], palletRules, autoSuggest = false, draftDone, reload }: CartProps & { draftDone: boolean; reload: (draftDone: boolean, checkingOlderCart?: boolean) => void }) {
   const router = useRouter();
   const [recovery] = useState(() => {
     try { return { attempt: restorePortalAttempt(sessionStorage.getItem(portalAttemptKey(scope)), scope), error: null }; }
@@ -166,7 +166,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     const refresh = () => {
       if (shared.current()) return;
       if (shared.unsaved) showConflict();
-      else reload(!draftId);
+      else reload(!draftId, Boolean(shared.reviewTab));
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === shared.key) refresh();
@@ -190,10 +190,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       }, showConflict);
       setBusy(false);
       if (saved === false) setError("Could not save your choice. Free up browser storage and try again.");
-      if (saved) {
-        if (reorder) location.reload();
-        else reload(true);
-      }
+      if (saved) reload(true, true);
       return Boolean(saved);
     };
     return <section className="flex flex-col items-start gap-3">
@@ -201,7 +198,10 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       <p>These packages may already be in an order or saved draft. Check <Link className="underline" href="/portal/orders">Order history</Link> before restoring them.</p>
       {previous.fields.poNumber && E.fld("PO number", previous.fields.poNumber)}
       <ul>{previous.lines.map(line => <li key={line.skuId}>{line.qty} × {line.name}</li>)}</ul>
-      {conflict ? <Button type="button" onClick={() => reload(true)}>Load latest cart</Button> : <>
+      {conflict ? <>
+        {E.info("Your cart changed in another tab. Your choice was not saved.", "alert")}
+        <Button type="button" onClick={() => reload(true, true)}>Load latest cart</Button>
+      </> : <>
         <Button type="button" disabled={busy} onClick={() => decide(true)}>Restore older cart</Button>
         <ConfirmDeleteControl title="Dismiss older cart" name="Remove these packages from this browser?" warning="Your own cart, saved drafts and orders will not change." busy={busy} busyLabel="Dismissing…" error={error} onDelete={() => decide(false)} />
       </>}
