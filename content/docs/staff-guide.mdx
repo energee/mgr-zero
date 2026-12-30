@@ -3016,7 +3016,7 @@ As Admin, open **Settings** and select **Import** under **People and places**, o
 
 1. Under **What are you importing?**, choose the kind.
 2. Upload a CSV with a header row and 1–5,000 data rows. The page lists each field's label beside its CSV column key and marks it required, optional, or required for a US address. A reference column is marked **name or ID**.
-3. Match columns. A header named exactly like a listed key, with the same capitals, is matched on its own. If every required column matches, Upload offers **Review N rows** directly; select **Columns differ?** to match columns yourself. **Review N rows** stays unavailable until every required field has a column, including **State** when any row uses a US address. An optional field left at **No column** stays empty.
+3. Match columns. A header can use the field label or the CSV key. Capitals and spaces at either end do not matter. If two headers match, the exact key wins. If neither is the exact key, the field stays at **No column** until you choose. If every required column matches, Upload offers **Review N rows** directly; select **Columns differ?** to match columns yourself. **Review N rows** stays unavailable until every required field has a column, including **State** when any row uses a US address. An optional field left at **No column** stays empty.
 4. Review the rows, fix blocked ones, and import.
 
 **Download template** saves a CSV, such as `ship-tos-template.csv` or `products-and-skus-template.csv`, with the column keys and one example row. A required cell is deliberately blank, so the example cannot import as downloaded. Replace that row with your own records.
@@ -3042,8 +3042,9 @@ These are the exact CSV column keys (optional fields follow the semicolon). The 
 
 **What each cell accepts**
 
-- Customer `type` is distributor, retailer, brewery, or other. `paymentTerms` is `due_on_receipt`, `net15`, or `net30`; an empty cell means net30. Capitals and extra spaces in these two cells do not matter. **Match columns** lists each choice by its label, such as **Net 30 (net30)**, and **Edit row** offers the same labels as **New customer**.
+- Customer `type` is distributor, retailer, brewery, or other. For **Payment terms**, use **Due on receipt**, **Net 15** or **Net 30**, or the codes `due_on_receipt`, `net15` or `net30`. Blank means **Net 30**. Both fields ignore capitals and spaces at either end.
 - `state` is two uppercase letters. `country` is a two-letter country code such as JP; leave it blank for a US row. A row outside the US has no state; as a ship-to, it needs only its customer and label.
+- Format UPC and ZIP columns as **Text** in Excel before saving the CSV. A UPC needs 8, 12, 13 or 14 digits. A US ZIP needs five digits or ZIP+4, such as `15201-1234`. Either can be blank. If Excel removed digits, check the original and use **Edit row** to put them back.
 - Prices are nonnegative whole cents. A channel price updates the existing price cell.
 - Opening quantity is a positive count of SKU units with at most two decimal places, and the bin must belong to the location.
 - `abv` is a percent from 0 to 99.99, typed without the % sign, such as `6.5`. Leave it blank when it is not known.
@@ -3063,20 +3064,24 @@ Reference cells accept an existing record's name or UUID in the same ID column, 
 
 An ID in the file reads as its record's name. An ID that is not found, or a price that is not a whole number of cents, reads as typed. A blank customer or brand name reads **(no name)**; any other blank cell is left out of **Record**.
 
-Expand **Edit row** to correct that row's fields, or go **Back to matching columns**. The import kind is fixed after upload; go **Back to upload** to choose another. For customers, a later row with the same name as an earlier ready row is blocked as a duplicate. Names match exactly, including capitals, after whitespace at either end is removed; changing the type or alias does not make the name distinct. Fixing a row recalculates which rows are ready.
+Blocked rows appear first above the table. Each **Edit row** shows the problem. Open it to correct the fields. For a missing reference, search for the right record and select it. To change a row that passed review, open **Edit a ready row**. Fixing a row recalculates which rows are ready. Use **Back to matching columns** to change a column or **Back to upload** to choose a different import kind.
+
+A customer name already in MGR or on an earlier ready row blocks the row. Names match exactly, including capitals, after spaces at either end are removed. Changing the type or alias does not make the name distinct.
 
 **Import N rows** (or **Post opening balances**) sends only the ready rows, and stays disabled if every row is invalid. Fix blocked rows first or import them later. Each sent row commits independently. A row the server refuses comes back blocked with its error, and a failed product/SKU row leaves none of its new dependent records behind.
 
-**Results** read **N imported · N blocked**. Each row shows its review number, so skipped rows leave gaps, then the same **Record** as in Review, and **Imported** or **Blocked** with its error. An imported customer's **Record** opens that customer, a ship-to's opens its customer, and a product/SKU's opens its brand at **Sells as**. Channel prices and opening balances have no record page. The batch's request ID sits under **Batch request**.
+**Results** lists each row by its review number and **Record**. **Imported** means the row was saved. **Left out** means it never passed review. **Blocked** means MGR refused it during import. Both kinds of unsaved rows show the problem. For example, **2 imported · 3 left out** means only two rows were sent and both were saved.
+
+An imported customer's **Record** opens that customer, a ship-to's opens its customer, and a product/SKU's opens its brand at **Sells as**. Channel prices and opening balances have no record page. The batch's request ID sits under **Batch request**.
 
 **If the connection fails**, some rows may have committed. Keep the page open until results are recovered.
 
 - **Retry same batch**, shown until results come back, returns the original committed and blocked outcomes without posting opening stock twice, even if lookup data changed. MGR never retries by itself.
-- Reloading this browser tab restores the unresolved batch and its original row numbers, but leaves **Record** blank, because the file is no longer staged. Closing the tab clears its recovery data.
+- Reloading this browser tab restores only the rows sent and their original row numbers. **Record** is blank and left-out rows are gone because the file is no longer staged. Closing the tab clears its recovery data.
 - If the batch cannot be recovered, check which records were saved, then select **Discard saved request** and **Confirm discard**. MGR drops the saved batch without sending it and returns to **Review**, or to **Upload** after a reload.
 - Never upload committed opening balances as a new batch; that would add the stock again.
 
-After results show, **Correct blocked rows in a new batch** carries only the blocked rows back to an editable **Review** step. Do this before **Import another file**, which clears the finished batch and leaves its blocked rows behind. It also reloads the reference lists, so the next file can use records the last batch created, such as ship-tos after customers or opening balances after SKUs. An unresolved batch must be retried or discarded first.
+After results show, **Correct blocked rows in a new batch** brings the left-out and blocked rows back to **Review** with your edits. Imported rows stay out. Do this before **Import another file**, which clears the finished batch. Both actions refresh the reference lists so you can use records the last batch created, such as ship-tos after customers or opening balances after SKUs. An unresolved batch must be retried or discarded first.
 
 ## Connect an AI agent [#agents]
 
