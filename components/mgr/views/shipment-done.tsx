@@ -16,12 +16,14 @@ export function ShipmentDoneView({
   return (
     <>
       {E.back(model.backTo, model.title, undefined, model.backHref)}
+      {model.restockNote && E.note(model.restockNote)}
       {E.fld("Invoice", model.invoiceHref ? <Link href={model.invoiceHref} className="underline underline-offset-2">{model.invoice}</Link> : model.invoice)}
       {E.tape(tape ?? model.tape)}
       {model.warnings.map((warning) => <div key={warning}>{E.note(warning)}</div>)}
       {E.info(model.info)}
       {E.pin(<>
-        {model.routeHref && E.btn("Add to route", "p", model.routeHref)}
+        {model.restockHref && E.btn("Put back", "p", model.restockHref)}
+        {model.routeHref && E.btn("Add to route", model.restockHref ? "g" : "p", model.routeHref)}
         {E.btn("Open order", "g", model.backHref)}
       </>)}
       {model.returnHref && <div className="flex justify-end">{E.act("Return shipment", "primary", model.returnHref)}</div>}
