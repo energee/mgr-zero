@@ -70,7 +70,7 @@ export function QueueTable({ rows, linkRows }: { rows: QueueRow[]; linkRows?: bo
             {details && <TableCell className="w-full max-w-0 truncate text-muted-foreground max-md:hidden" title={row.detail}>{row.detail}</TableCell>}
             <TableCell className="relative z-10 text-right max-[20rem]:col-start-2 max-[20rem]:pt-0! max-[20rem]:pl-2 max-[20rem]:text-left max-md:align-top">
               {row.verb
-                ? E.act(row.verb, row.tone ?? "primary", linkRows ? row.href : undefined, undefined, undefined, "max-md:h-auto max-md:min-h-7 max-md:max-w-28 max-md:whitespace-normal")
+                ? E.act(E.verb(row.verb, row.title), row.tone ?? "primary", linkRows ? row.href : undefined, undefined, undefined, "max-md:h-auto max-md:min-h-7 max-md:max-w-28 max-md:whitespace-normal")
                 : row.trailing && <span className="text-muted-foreground">{row.trailing}</span>}
             </TableCell>
           </TableRow>

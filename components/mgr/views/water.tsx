@@ -12,7 +12,7 @@ import { sentenceCase } from "@/lib/mgr/labels";
 import { TabBar } from "@/components/mgr/qty";
 import { useRememberedChoice } from "@/lib/mgr/remembered-choice";
 import { ionReadout, suggestAdditions, WATER_VOLUME_UNITS, waterAdditionDetail, waterGallons, waterLiters, type SaltMaterial, type WaterAdditionFields, type WaterDraft, type WaterProfileIons } from "@/lib/mgr/recipe-process-view";
-import { noMaterialsPick } from "@/lib/mgr/materials-view";
+import { materialPickOptions, noMaterialsPick } from "@/lib/mgr/materials-view";
 import { listRow, type ListRowProps } from "./mash-schedule";
 
 export type NamedOption = { id: string; name: string };
@@ -87,9 +87,9 @@ export function WaterView({ title = "Water", water, profiles, materials, header,
 }
 
 
-export function WaterAdditionView({ fields, materials, materialsHref, onChange, footer }: { fields: WaterAdditionFields; materials: NamedOption[]; materialsHref?: string; onChange?: (patch: Partial<WaterAdditionFields>) => void; footer?: ReactNode }) {
+export function WaterAdditionView({ fields, materials, materialsHref, onChange, footer }: { fields: WaterAdditionFields; materials: SaltMaterial[]; materialsHref?: string; onChange?: (patch: Partial<WaterAdditionFields>) => void; footer?: ReactNode }) {
   return <>
-    {E.pick("Material", fields.materialId, [{ value: "", label: "Salt or acid" }, ...(materials.map((m) => ({ value: m.id, label: m.name })))], { onChange: onChange ? (nextValue: string) => onChange?.({ materialId: nextValue }) : undefined, required: true, empty: { ...noMaterialsPick(materialsHref), target: materialsHref ? "_blank" : undefined } })}
+    {E.searchPick("Material", fields.materialId, materialPickOptions(materials, "water"), { placeholder: "Salt or acid", onChange: onChange ? (nextValue: string) => onChange({ materialId: nextValue }) : undefined, empty: { ...noMaterialsPick(materialsHref), target: materialsHref ? "_blank" : undefined } })}
     {E.inline(
       E.edit("Amount", fields.qty, "number", undefined, { onChange: onChange ? (nextValue: string) => onChange?.({ qty: nextValue }) : undefined, required: true, min: "0", step: "any" }),
       E.pick("Unit", fields.unit, (WATER_ADDITION_UNITS.map(u => ({ value: u, label: u }))), { onChange: onChange ? (nextValue: string) => onChange?.({ unit: nextValue }) : undefined }),

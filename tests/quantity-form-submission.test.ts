@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
 import type * as ReactModule from "react";
 
-const harness = vi.hoisted(() => ({ values: [] as unknown[], sent: [] as unknown[] }));
+const harness = vi.hoisted(() => ({ values: [] as unknown[], sent: [] as unknown[], succeeded: null as string | null, submitting: false }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof ReactModule>(),
   useId: () => "quantity-form",
@@ -12,7 +12,7 @@ vi.mock("react", async importOriginal => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery" }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({
-  busy: false, error: null, run: (_command: string, input: unknown) => { harness.sent.push(input); },
+  busy: false, succeeded: harness.succeeded, error: null, run: (_command: string, input: unknown) => { harness.sent.push(input); },
 }), useCommandForm: (_name: string, opts: { build: () => unknown }) => ({
   open: true, setOpen: vi.fn(), submitting: false, error: null,
   submit: () => { harness.sent.push(opts.build()); },
@@ -24,11 +24,11 @@ import { RepackForm } from "@/app/(app)/packaging/repack-form";
 import { BinForm } from "@/app/(app)/locations/bin-form";
 import { CreditMemoForm } from "@/app/(app)/invoices/[id]/credit-memo-form";
 
-beforeEach(() => { harness.values = []; harness.sent = []; });
+beforeEach(() => { harness.values = []; harness.sent = []; harness.succeeded = null; harness.submitting = false; });
 
 function submitQuantity(kind: "par" | "standing", qty: string): void {
   harness.values = ["sku", qty, []];
-  const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils" }], kind, values: {} });
+  const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils", active: true }], kind, values: {} });
   surface.props.children.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
 }
 
@@ -47,10 +47,21 @@ function submitReturn(shipped: Record<string, number>, typed: Record<string, str
     locations: [{ id: "warehouse", name: "Warehouse" }], bins: [{ id: "bin", name: "Cold", location_id: "warehouse" }],
     sources: Object.entries(shipped).map(([id, qty]) => ({ id, sku_id: "stout", qty: -qty, package_type: "keg", lot_id: id, location_id: "warehouse", lots: { code: id }, bins: { name: "Cold" } })),
   });
+  harness.submitting = surface.props.children.props.submitting;
   surface.props.onSubmit({ preventDefault: vi.fn() } as unknown as FormEvent);
   return surface.props.children.props.blockedReason;
 }
 
+it("holds a successful credit memo while navigation is pending and permits a refused retry (#2673)", () => {
+  harness.succeeded = "return_shipment";
+  submitReturn({ a: 5 }, {});
+  expect(harness.submitting).toBe(true);
+  expect(harness.sent).toEqual([]);
+  harness.succeeded = null;
+  submitReturn({ a: 5 }, {});
+  expect(harness.submitting).toBe(false);
+  expect(harness.sent).toHaveLength(1);
+});
 it("previews and submits the same deposit with the full keg before any deposit edit", () => {
   harness.values = [{}, "bin", { beer: "1" }, "warehouse", "unsold", false];
   const form = CreditMemoForm({
@@ -115,10 +126,18 @@ describe("quantity form submit boundaries", () => {
   });
 
   it.each(["par", "standing"] as const)("an untouched %s sheet picks no SKU for the user, so it sends nothing (inventory-L168)", kind => {
-    const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils" }, { id: "other", name: "Meadow Pale" }], kind, values: { sku: 4 } });
+    const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils", active: true }, { id: "other", name: "Meadow Pale", active: true }], kind, values: { sku: 4 } });
     surface.props.children.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
     expect(harness.sent).toEqual([]);
     expect(surface.props.children.props.children[0].props.location).toBe("Lantern taproom");
+  });
+
+  it("does not offer a switched-off SKU for a par, so nobody overwrites the par it keeps (#2878)", () => {
+    const skus = [{ id: "sku", name: "Lantern Pils", active: true }, { id: "retired", name: "Meadow Pale", active: false }];
+    const offered = (kind: "par" | "standing") => QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus, kind, values: {} })
+      .props.children.props.children[0].props.skus.map((sku: { id: string }) => sku.id);
+    expect(offered("par")).toEqual(["sku"]);
+    expect(offered("standing")).toEqual(["sku", "retired"]);
   });
 
   it("sends valid fractional par and reserved quantities without rounding them", () => {

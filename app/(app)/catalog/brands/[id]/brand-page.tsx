@@ -24,9 +24,11 @@ import { CatalogCategoriesControl } from "@/components/mgr/views/catalog-categor
 import { useCommandAction, useFields } from "@/lib/commands/use-command-form";
 import { sellsAsCommand, type SellsAsRow } from "@/lib/mgr/brand-sells-view";
 import { toBrandViewProps, UNPRICED, type BrandSnapshot } from "@/lib/mgr/brand-view";
+import { unsavedMark } from "@/lib/mgr/order-sheet";
 import { reconcileBooleanChange } from "@/lib/mgr/pos-view";
 import type { KegPoolOption } from "@/lib/mgr/sku-view";
 import { brandAbvError } from "@/lib/mgr/brand-abv";
+import { BRAND_COLUMNS, savedColumns } from "@/lib/mgr/saved-columns";
 import { SkuEditForm } from "../../sku-form";
 import { EditReleaseForm, ReleaseForm, WithdrawRelease } from "../../release-form";
 import { skuReleaseForms, type ReleaseBatchRow, type ReleaseDefaults, type ReleaseRow } from "@/lib/mgr/release-view";
@@ -36,7 +38,7 @@ import { TrackLabelsButton } from "./track-labels-button";
 
 /** A list_brands SKU, with the facts SkuEditForm edits. */
 type BrandSku = BrandSnapshot["brand"]["skus"][number] & { name: string; keg_pool_id: string | null; batch_share: number | string | null; portal_from_stock: boolean };
-export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { skus: BrandSku[] };
+export type BrandRow = Omit<BrandSnapshot["brand"], "skus"> & { style_id: string | null; alias: string | null; skus: BrandSku[] };
 /** The Sells as reads; a format's package_type tells SkuEditForm whether it takes a keg pool. */
 export type SellsReads = Omit<NonNullable<BrandSnapshot["sells"]>, "formats"> & { formats: (NonNullable<BrandSnapshot["sells"]>["formats"][number] & { package_type: string | null })[] };
 
@@ -70,6 +72,10 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     name: brand?.name ?? "", alias: brand?.alias ?? "", style: brand?.styles?.name ?? "", abv: brand?.abv == null ? "" : String(brand.abv),
     description: brand?.description ?? "", category: brand?.category ?? "", priceGroupId: brand?.price_group_id ?? "", hops: brand?.hops ?? "",
   });
+  const [saved, setSaved] = useState(f);
+  // The saved values the fields were filled from. `brand` moves on when a switch or a compliance save refreshes the
+  // page and the fields do not, so a save compared with `brand` would still put someone else's change back.
+  const [filledFrom, setFilledFrom] = useState(() => brand ? savedColumns(brand, BRAND_COLUMNS) : undefined);
   const ready = Boolean(f.name.trim()) && !brandAbvError(f.abv);
   // The view speaks in ids (UNPRICED for none); the command omits empty strings.
   const viewModel = toBrandViewProps({
@@ -119,14 +125,18 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
     await run("upsert_brand", {
       id: brand?.id, name: f.name, alias: f.alias.trim() || undefined, style: f.style || undefined, abv: f.abv ? Number(f.abv) : undefined,
       description: f.description || undefined, category: f.category || undefined, priceGroupId: canAssignPriceGroup ? f.priceGroupId || null : undefined, hops: f.hops || undefined,
+      expected: filledFrom,
     }, (row) => {
       toast.success("Brand saved");
+      setSaved(f);
       // upsert_brand returns the brands row: a new brand moves to its own page.
       if (!brand) router.push(`/catalog/brands/${(row as BrandRow).id}`);
+      else setFilledFrom(savedColumns(row as BrandRow, BRAND_COLUMNS));
     }, { refresh: Boolean(brand), target: brand?.id }); // An edit re-reads in place; the push already loads a new brand's page.
   }
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    // data-unsaved: the brand sheet asks before it closes over a change (order-sheet-link.tsx).
+    <form noValidate onSubmit={submit} data-unsaved={unsavedMark(f, saved, busy)} className="flex flex-col gap-4">
       <BrandView
         model={model}
         controls={controls}
@@ -139,6 +149,9 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
           onSave={(name, previousName) => categoryAction.run("save_catalog_category", { name, previousName }, () => {
             // Only a rename follows into the form; Add never changes the brand's selection (#1495).
             if (previousName && f.category === previousName) set("category")(name);
+            // The rename is saved on every brand, this one included, so it is not an unsaved change.
+            setSaved(current => current.category === previousName ? { ...current, category: name } : current);
+            setFilledFrom(from => from && from.category === previousName ? { ...from, category: name } : from);
           }, { target: previousName })}
           onDelete={name => categoryAction.run("delete_catalog_category", { name }, () => {
             if (f.category === name) set("category")("");

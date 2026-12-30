@@ -43,7 +43,10 @@ it("draws one page heading and separates taproom records, standing allocations, 
   expect(out.indexOf('id="standing-allocations"')).toBeLessThan(out.indexOf("Shortfalls across all locations"));
   expect(out).toContain('id="shortfalls"');
   expect(out.match(/<table\b/g)).toHaveLength(3);
-  expect(out.match(/<details\b/g)).toHaveLength(2);
+  expect(out.match(/<summary\b[^>]*>Reservations<\/summary>/g)).toHaveLength(2);
+  for (const list of ["suggestions", "standing allocations", "shortfalls"]) {
+    expect(out).toContain(`Sort ${list}:`);
+  }
   expect(out).not.toMatch(/<details\b[^>]*\bopen/);
   expect(out).toContain("−3 kegs · −1.5 bbl");
   expect(out).toContain("2 kegs");

@@ -15,8 +15,8 @@ These reasons appear on Today and Work and are never sent as chat notifications:
 | `brew_due` | Admin, Brewer | A batch from its planned day until it is brewed, closed or cancelled. `subjectType` is `batch`, `subjectId` is the batch ID and `href` opens it. `dueAt` is the start of the planned day. Work lists it under `batches`. |
 | `packaging_overdue` | Admin, Brewer | A packaging run still open from its planned day until it is closed or cancelled. A run whose tank is awaiting reconciliation is not listed here. `subjectType` is `packaging_run`, `href` opens the run and `dueAt` is the start of the planned day. Work lists it under `runs`. |
 | `shipped_not_invoiced` | Admin, Sales, Warehouse | Beer shipped with invoice timing `on_delivery` that has no invoice and is on no route. `dueAt` is null. `href` adds the shipment to a new route, or opens the order for a caller who cannot plan routes. |
-| `refused_credit` | Admin, Sales | A refusal on an invoice-at-ship shipment, always due, even after the route returns, until those units are physically returned and credited. `href` opens the invoice return and carries `refusedDeliveryId`. Work lists it under Orders. |
-| `refused_return` | Admin, Warehouse | A refusal on an on-delivery shipment that still needs check-in. |
+| `refused_credit` | Admin, Sales | Outstanding refused beer whose `needs_credit` is true: a live, non-written-off invoice issued at shipment, paid or unpaid. Always due, even after the route returns. `href` opens the invoice return and carries `refusedDeliveryId`. Work lists it under Orders. |
+| `refused_return` | Admin, Warehouse | Outstanding refused beer whose `needs_credit` is false: an on-delivery shipment or an invoice voided, deleted or written off. `href` opens stock-only check-in. Clears when all refused units are returned, including any already returned with a partial refusal credit. |
 
 A confirmed order with no requested ship date emits `pick_due` with `dueAt: null`
 and detail `pick due · no ship date`. Null dates are always due and sort after
@@ -186,7 +186,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, taproom, pricing_manager
 
-Counts behind the Beer landing: finished-goods shortages, taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers
+Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom
 
 Takes no input.
 
@@ -414,7 +414,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer, pricing_manager
 
-Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, and recipe brand names and aliases are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, existing prefix matches next, then word-start matches marked wordMatch; alphabetical within each group. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
+Search SKUs, orders, invoices, lots, material lots, customers, purchase orders, batches, packaging runs, transfers, routes, recipes, vessels, vendors, ship-tos, materials, keg pools, bins, state licenses and water profiles. Match name prefixes, then the beginning of another word in names and permitted aliases; customer aliases, SKU brand aliases, recipe and batch brand names and aliases, and recipe names on batches without a brand are included. Document numbers (ORD-, INV-, PO-, B-, RUN-, TRF-) match exactly; customer PO numbers on orders, lot codes and license numbers match prefixes; a bare number matches every numbered kind. Return at most 25 unique records: exact document numbers first, prefix matches next, then word-start matches marked wordMatch; alphabetical within each group except batches, newest first. Kinds without a detail page link to their list page; RLS decides the rows, kinds only narrow, and kinds whose page the caller's role cannot open are skipped
 
 | Field | Type | Required |
 | --- | --- | --- |

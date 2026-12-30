@@ -2,18 +2,26 @@
 // it was picked from, so the list stays where it was: a sheet from the right
 // edge, the full width of a phone and a wide column on the desk. It overlays
 // the page rather than docking beside it. Presentational: the live order sheet
-// (components/mgr/order-sheet-link.tsx) closes it through the address.
+// (components/mgr/order-sheet-link.tsx) closes it through the address, after
+// asking about unsaved changes.
 "use client";
 
-import { focusOnOpen } from "@/components/mgr/command-form";
+import { useRef } from "react";
+import { focusOnOpen, rememberOpener, returnToOpener } from "@/components/mgr/command-form";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 export function RecordSheet({ title, onClose, children }: { title: string; onClose?: () => void; children: React.ReactNode }) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <Sheet open onOpenChange={(open) => { if (!open) onClose?.(); }}>
       {/* aria-describedby: the record itself is the description, so the sheet names none.
-          focusOnOpen: on a phone the record's first field (a brand's Name) is not focused on open. */}
-      <SheetContent side="right" aria-describedby={undefined} onOpenAutoFocus={focusOnOpen} className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
+          focusOnOpen: on a phone the record's first field (a brand's Name) is not focused on open.
+          onCloseAutoFocus: a row's link opened the sheet, not a Radix trigger, so Radix would focus nothing. The sheet
+          has no open state; being off the page is what says it closed (Strict Mode also runs this as it opens). */}
+      <SheetContent side="right" aria-describedby={undefined}
+        onOpenAutoFocus={(event) => { rememberOpener(opener); focusOnOpen(event); }}
+        onCloseAutoFocus={(event) => { event.preventDefault(); returnToOpener(opener, (event.target as HTMLElement).isConnected); }}
+        className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-3xl">
         {/* The record draws its own visible heading; the sheet's title names the surface for a screen reader. */}
         <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle></SheetHeader>
         {/* pt-12 keeps the record's header actions clear of the sheet's Close button. */}

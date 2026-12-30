@@ -1,4 +1,5 @@
 import { BREW_DAY_STAGES, isBrewDayStage, type FermentationStage, type IngredientStage } from "./recipe-process-view";
+import { recipeTitle } from "./labels";
 import { materialSourceKey, restoreSources } from "./material-source";
 import { batchQty } from "./pack-qty";
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
@@ -72,6 +73,7 @@ export type BrewDayViewModel = {
   lots?: BrewDayLotView[];
   vesselId: string;
   vesselName?: string;
+  vesselBbl?: number;
   /** Where the open occupancy's vessel opens (Vessel detail); the inventory leaves it unset. */
   vesselHref?: string;
   initialBbl: string;
@@ -285,13 +287,22 @@ export function batchBrandOptions<T extends { id: string }>(
   return brands.filter(brand => brand.id === packagingBrandIds[0]);
 }
 
-/** The batch page's Recipe pick, mirroring set_batch_recipe: only on a batch that started from a transfer (`startedFrom`,
- *  which get_brew_day sets only for a batch with no brew record) and is neither completed nor cancelled; else null.
- *  It offers each recipe with a saved version, by title; a pick sets that recipe's latest version (versionId). */
+/** A plan's recipe as "Hazy IPA v4": its title (recipeTitle) and version; undefined for a plan with no recipe. */
+export function planRecipe(plan: BrewPlan = {}): string | undefined {
+  const version = plan.version?.version;
+  const title = plan.recipe || plan.recipeBrand ? recipeTitle({ name: plan.recipe ?? null, brand: plan.recipeBrand ?? null }) : undefined;
+  return title && version ? `${title} v${version}` : title;
+}
+
+/** The batch page's Recipe pick, mirroring set_batch_recipe: on a planned batch, and on one that started from a transfer
+ *  (`startedFrom`, which get_brew_day sets only for a batch with no brew record); null on a brewed, completed or
+ *  cancelled one. It offers each recipe with a saved version, by title; a pick sets that recipe's latest version
+ *  (versionId). A recipe that starts from a base is never brewed, so a planned batch is not offered it. */
 export function batchRecipeOptions(
-  batch: { cancelled_at: string | null; closed_at: string | null }, startedFrom: unknown,
-  recipes: { id: string; title: string; latest_version_id: string | null }[],
+  batch: { brewed_on: string | null; cancelled_at: string | null; closed_at: string | null }, startedFrom: unknown,
+  recipes: { id: string; title: string; latest_version_id: string | null; base_recipe_id: string | null }[],
 ): { value: string; label: string; versionId: string }[] | null {
-  if (!startedFrom || batch.closed_at || batch.cancelled_at) return null;
-  return recipes.flatMap(recipe => recipe.latest_version_id ? [{ value: recipe.id, label: recipe.title, versionId: recipe.latest_version_id }] : []);
+  const planned = !batch.brewed_on;
+  if ((!planned && !startedFrom) || batch.closed_at || batch.cancelled_at) return null;
+  return recipes.flatMap(recipe => recipe.latest_version_id && !(planned && recipe.base_recipe_id) ? [{ value: recipe.id, label: recipe.title, versionId: recipe.latest_version_id }] : []);
 }

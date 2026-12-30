@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { RouteError, claimAutoRetry } from "@/components/mgr/route-error";
 import { onRequestError } from "@/instrumentation";
+import { formAction } from "@/lib/auth/action-failure";
 
 const render = (error: unknown) => renderToStaticMarkup(createElement(RouteError, { error, retry: () => {} }));
 
@@ -47,8 +48,17 @@ describe("route error reference (#1299)", () => {
   });
 
   it("retries a server error once, then not again for 30 s, so a lasting failure cannot loop", () => {
-    expect(claimAutoRetry(1_000_000)).toBe(true);
-    expect(claimAutoRetry(1_010_000)).toBe(false);
-    expect(claimAutoRetry(1_030_001)).toBe(true);
+    expect(claimAutoRetry("4012345678", 1_000_000)).toBe(true);
+    expect(claimAutoRetry("4012345678", 1_010_000)).toBe(false);
+    expect(claimAutoRetry("4012345678", 1_030_001)).toBe(true);
+  });
+
+  it("never retries a failed form, which would redraw the page over the error (#2765)", async () => {
+    const failed = await formAction(async () => { throw new Error("secret"); })().catch((error: unknown) => error);
+    expect(render(failed)).toContain("Reference: action-");
+    expect(claimAutoRetry((failed as { digest: string }).digest, 2_000_000)).toBe(false);
+    expect(claimAutoRetry(undefined, 2_000_000)).toBe(false);
+    // The failed form did not use up the page's own retry.
+    expect(claimAutoRetry("4012345678", 2_000_000)).toBe(true);
   });
 });

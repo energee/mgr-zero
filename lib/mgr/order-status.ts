@@ -57,7 +57,7 @@ export const ORDER_MOVES = {
   record_pick: ["confirmed", "picked"],
   ship_order: ["picked"],
   set_order_pickup: UNSHIPPED,
-  // A draft's date, PO and ship-to change through update_draft_order.
+  // A draft's date, PO, ship-to and note change through update_draft_order.
   set_order_date_and_po: ["submitted", "confirmed", "picked"],
   cancel_order: UNSHIPPED,
 } satisfies Record<string, readonly OrderStatus[]>;
@@ -137,3 +137,8 @@ export const buyerStatus = (status: string, requestedShipDate?: string | null, s
   const opening = status === "submitted" && ordersFromRelease ? "Pre-order: may change until the brewery confirms" : label;
   return `${opening}${buyerShipDate(status, requestedShipDate)}`;
 };
+
+/** Whether an order was cancelled while still a draft, so it was never placed: placing always records `submitted`. */
+export function cancelledAsDraft(status: string, events: { event: string }[]): boolean {
+  return status === "cancelled" && !events.some(e => e.event === "submitted");
+}
