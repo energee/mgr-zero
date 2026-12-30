@@ -26,6 +26,7 @@ export const invoiceFailedAls: InvoiceSnapshot = {
     paid_at: null,
     qbo_invoice_id: null,
     has_qbo_credit_push: false,
+    breweries: { name: "Demo Brewing", invoice_address: "12 Harbor Street\nPittsburgh, PA 15201" },
     customers: { name: ALS.name },
   },
   lines: [

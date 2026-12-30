@@ -121,9 +121,16 @@ export function CustomerView({
   return (
     // data-unsaved: the customer sheet asks before it closes over a change (order-sheet-link.tsx).
     <div data-unsaved={unsavedMark(values, saved, busy)} className="@container flex min-w-0 flex-col gap-6">
-      <header className="min-w-0 [overflow-wrap:anywhere]">
+      <header className="min-w-0 [overflow-wrap:anywhere] print:[&_:is(a,button)]:hidden">
         {E.back("Customers", model.name, undefined, model.backHref)}
       </header>
+      {(!detail || detail.ordersHref || detail.newOrderHref || model.openBalance || detail.kegHref) && <section aria-label="Customer activity" className="flex flex-col gap-3">
+        {E.group("Customer activity")}
+        {(!detail || detail.ordersHref) && E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
+        {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
+        {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
+        {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
+      </section>}
       {/* scroll-mb: a control reached with Tab stops above the save bar, not under it. */}
       <div className="grid items-start gap-6 **:scroll-mb-20 @min-[48rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -179,13 +186,6 @@ export function CustomerView({
               {E.edit("Release share (%)", values.releaseSharePct ?? "", "number", undefined, { ...controls("releaseSharePct"), help: RELEASE_SHARE_HELP, min: 0.01, max: 100, step: 0.01, onBlur: () => touched.touch(2), error: touched.shown(2) ? shareError : undefined })}
             </div>
           </section>
-          {(!detail || detail.ordersHref || detail.newOrderHref || model.openBalance || detail.kegHref) && <section aria-label="Customer activity" className="flex flex-col gap-3">
-            {E.group("Customer activity")}
-            {(!detail || detail.ordersHref) && E.nav("Orders", detail ? "Orders for this customer" : model.orders, "", undefined, detail?.ordersHref)}
-            {!detail || detail.newOrderHref ? E.nav("New order", "Start an order for this customer", "", undefined, detail?.newOrderHref) : null}
-            {model.openBalance && E.nav("Open balance", model.openBalance, "", undefined, detail?.invoicesHref)}
-            {!detail || detail.kegHref ? E.nav("Customer keg balance", detail ? "Kegs out and deposits held" : model.kegBalance, "", undefined, detail?.kegHref) : null}
-          </section>}
         </div>
       </div>
       {/* contents: the bar sticks within the whole record, not within a form as tall as itself. */}

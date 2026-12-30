@@ -11,11 +11,13 @@ vi.mock("@/lib/brewery-provider", () => ({
 }));
 import { useCommandAction, useCommandForm, type CommandAction } from "@/lib/commands/use-command-form";
 import { CommandRecovery } from "@/components/mgr/command-recovery";
+import { brandDraftKey } from "@/lib/mgr/brand-draft";
 import { beginRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
 import { useExactCommand } from "@/components/mgr/views/pos-controls";
 import { readFileSync } from "node:fs";
 import { command, COMMAND_DATA_CHANGED } from "@/lib/commands/client";
 import { submitEvent } from "./helpers";
+import { deliveryDraftKey } from "@/lib/mgr/confirm-delivery-view";
 let retrySaved: (id: string) => Promise<void>;
 let discardSaved: (id: string) => void;
 vi.mock("@/components/mgr/views/command-recovery", () => ({
@@ -260,6 +262,35 @@ it("does not replay a request while the original response is still pending", asy
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
 });
+it.each(["confirm_delivery", "leave_delivery_for_later"])("drops only the recovered stop's draft after %s succeeds", async name => {
+  const key = (id: string) => deliveryDraftKey(renderedContext, id);
+  sessionStorage.setItem(key("dock"), "saved");
+  sessionStorage.setItem(key("annex"), "unsent");
+  const { attempt } = beginRecovery(sessionStorage, renderedContext, "/routes", name, { deliveryId: "dock" }, { target: "dock" });
+  vi.stubGlobal("location", { pathname: "/routes", reload: vi.fn() });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, data: {} }) }));
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(attempt.requestId);
+  expect(sessionStorage.getItem(key("dock"))).toBe("saved");
+  await retrySaved(attempt.requestId);
+  expect(sessionStorage.getItem(key("dock"))).toBeNull();
+  expect(sessionStorage.getItem(key("annex"))).toBe("unsent");
+});
+
+it.each(["Moonrise", "Newer beer"])("clears only the matching new-brand draft after a successful retry, with %s in this tab", async name => {
+  const key = brandDraftKey(renderedContext);
+  const draft = JSON.stringify({ name, alias: "", style: "", abv: "5.00", description: "", category: "", priceGroupId: "", hops: "" });
+  sessionStorage.setItem(key, draft);
+  const saved = beginRecovery(sessionStorage, renderedContext, "/catalog/brands/new", "upsert_brand", { name: "Moonrise", abv: 5 }).attempt;
+  const reload = vi.fn();
+  vi.stubGlobal("location", { pathname: "/catalog", reload });
+  vi.stubGlobal("fetch", vi.fn(async () => ({ status: 200, json: async () => ({ ok: true, data: { id: "saved-brand" } }) })));
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(saved.requestId);
+  expect(reload).toHaveBeenCalledOnce();
+  expect(sessionStorage.getItem(key)).toBe(name === "Moonrise" ? null : draft);
+});
+
 it("reloads after global recovery so mounted forms cannot resubmit stale fields", async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };

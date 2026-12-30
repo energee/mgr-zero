@@ -307,7 +307,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse, brewer
 
-The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
+The current brewery's basics: name, timezone, TTB registry number, customer-facing phone, the address printed on invoices, reading-overdue hours, days to package, gravity unit, portal fulfillment warehouse, the books-opened date, whether orders take fractional quantities, the release defaults, the pallet rules, and the label settings: the label vendor (id and name, even when inactive), its price per 1,000 labels and the optional quantity break, in whole cents
 
 Takes no input.
 
@@ -1247,7 +1247,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin
 
-Edit the brewery's name and timezone from Settings (admin). Omit the TTB registry number or customer-facing phone to keep it, or send a blank to clear it. Buyers see this phone in the portal and order confirmation emails. Omit the hours until a fermentation reading is overdue to keep the current value.
+Edit the brewery's name and timezone from Settings (admin). Omit the TTB registry number, customer-facing phone or invoice address to keep it, or send a blank to clear it. Buyers see this phone in the portal and order confirmation emails. The invoice address prints under the brewery's name on invoices and credit memos. Omit the hours until a fermentation reading is overdue to keep the current value.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -1255,6 +1255,7 @@ Edit the brewery's name and timezone from Settings (admin). Omit the TTB registr
 | `timezone` | string | yes |
 | `ttbRegistryNo` | string | no |
 | `customerPhone` | string | no |
+| `invoiceAddress` | string | no |
 | `readingDueHours` | integer | no |
 
 ```bash
