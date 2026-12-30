@@ -327,6 +327,23 @@ describe("taproom pars", () => {
     expect(await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx)).toEqual([]);
   });
 
+  it("says what the other locations hold of each par beer, and what is still available (#2792)", async () => {
+    const tap = await seedLocation(b.id, { name: "Tap sources", uses: ["taproom"] });
+    const main = await seedLocation(b.id, { name: "Source warehouse" });
+    const shed = await seedLocation(b.id, { name: "Source shed", uses: ["storage"] });
+    const { skuId: beer } = await seedCatalog(b.id, { product: "Sourced beer" });
+    const { skuId: none } = await seedCatalog(b.id, { product: "Unbrewed beer" });
+    for (const [at, qty] of [[main, 9], [shed, 2], [tap, 1]] as const) await ins("inventory_movements", {
+      brewery_id: b.id, sku_id: beer, location_id: at.id, bin_id: at.binId, qty, type: "opening_balance", created_by: adminCtx.userId });
+    for (const sku of [beer, none]) await runCommand("set_taproom_par", { locationId: tap.id, skuId: sku, parQty: 4 }, adminCtx);
+    await runCommand("create_replenishment_order", { fromLocationId: main.id, toLocationId: tap.id, lines: [{ skuId: beer, qty: 5 }] }, adminCtx);
+    const rows = await runCommand("replenishment_suggestions", { locationId: tap.id }, adminCtx) as { skuId: string; onHand: number; available: number; elsewhere: { locationId: string; qty: number }[] }[];
+    const row = rows.find(r => r.skuId === beer)!;
+    expect(row).toMatchObject({ onHand: 1, available: 7 });
+    expect(row.elsewhere.toSorted((x, y) => y.qty - x.qty)).toEqual([{ locationId: main.id, qty: 9 }, { locationId: shed.id, qty: 2 }]);
+    expect(rows.find(r => r.skuId === none)).toMatchObject({ onHand: 0, available: 0, elsewhere: [] });
+  });
+
   it("does not suggest what open orders already bring to this taproom", async () => {
     const tap = await seedLocation(b.id, { name: "Tap restock", uses: ["taproom"] });
     const other = await seedLocation(b.id, { name: "Other tap", uses: ["taproom"] });

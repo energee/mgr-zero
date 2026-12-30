@@ -51,16 +51,17 @@ export function replenishmentLines(suggestions: readonly { skuId: string }[], qt
 export function replenishmentShortage(
   lines: ReturnType<typeof replenishmentLines>,
   suggestions: readonly { skuId: string; sku: string }[],
-  stock: ReplenishmentStock | undefined,
+  stock: ReplenishmentStock[] | undefined,
   source: { id: string; name: string } | undefined,
 ): { atSource: boolean; note: string } | null {
   if (!stock || !source) return null;
   const short: string[] = [], oversold: string[] = [];
   for (const { skuId, qty } of lines) {
     const name = suggestions.find(s => s.skuId === skuId)?.sku ?? skuId;
-    // No row means the source has none.
-    const there = stock.onHand.find(row => row.location_id === source.id && row.sku_id === skuId)?.qty ?? 0;
-    const over = lineShortage(qty, there, stock.available.find(row => row.sku_id === skuId)?.qty);
+    const held = stock.find(row => row.skuId === skuId);
+    // No entry means the source has none.
+    const there = held?.elsewhere.find(row => row.locationId === source.id)?.qty ?? 0;
+    const over = lineShortage(qty, there, held?.available);
     if (over.short) short.push(`${name} (${there} there)`);
     else if (over.oversold) oversold.push(name);
   }

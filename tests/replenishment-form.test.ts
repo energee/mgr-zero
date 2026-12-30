@@ -48,10 +48,11 @@ it("builds only positive lines, so an all-zero order has none to submit (#447)",
   expect(replenishmentLines(suggestions, { a: "0", b: "0", c: "0" })).toEqual([]);
 });
 
-const stock = {
-  onHand: [{ location_id: "main", sku_id: "saison", qty: 9 }, { location_id: "main", sku_id: "pils", qty: 5 }, { location_id: "shed", sku_id: "pils", qty: 50 }],
-  available: [{ sku_id: "saison", qty: 9 }, { sku_id: "pils", qty: 3 }, { sku_id: "ipa", qty: 40 }],
-};
+const stock = [
+  { skuId: "saison", available: 9, elsewhere: [{ locationId: "main", qty: 9 }] },
+  { skuId: "pils", available: 3, elsewhere: [{ locationId: "main", qty: 5 }, { locationId: "shed", qty: 50 }] },
+  { skuId: "ipa", available: 40, elsewhere: [] },
+];
 const names = [{ skuId: "saison", sku: "Saison · Keg" }, { skuId: "pils", sku: "Pils · Keg" }, { skuId: "ipa", sku: "IPA · Case" }];
 const short = (lines: { skuId: string; qty: number }[]) => replenishmentShortage(lines, names, stock, { id: "main", name: "Main" });
 

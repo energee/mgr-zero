@@ -20,7 +20,7 @@ it("does not call an order ready to pick when its sender is short (#2792)", () =
     seen.toast.mockClear();
     const page = renderToStaticMarkup(createElement(ReplenishForm, {
       model: { locationId: "t", locationName: "Taproom", locations: [], sources: [{ id: "w", name: "Warehouse" }], suggestions: [{ skuId: "s", sku: "Pils · Case", par: 6, onHand: 0, onOrder: 0, suggested: 6 }], allocations: [], shortfalls: [], canEdit: false,
-        stock: { onHand: [{ location_id: "w", sku_id: "s", qty: atSource }], available: [{ sku_id: "s", qty: 6 }] } },
+        stock: [{ skuId: "s", available: 6, elsewhere: [{ locationId: "w", qty: atSource }] }] },
       skus: [],
       workHrefs: {},
     }));

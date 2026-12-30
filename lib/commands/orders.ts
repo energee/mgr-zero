@@ -609,7 +609,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities",
+  name: "replenishment_suggestions", description: "Per-taproom par gap: par − on-hand − on order (submitted, confirmed and picked transfer orders to that taproom), suggested transfer qty, rounded up to whole units for kegs and where the brewery does not allow fractional quantities; elsewhere is what each other location holds, and available is what is still unpromised across the brewery, below zero when short",
   roles: [...readRoles],
   input: z.object({ locationId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -630,15 +630,23 @@ defineQuery({
       const qty = Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered);
       onOrderTicks.set(line.sku_id, (onOrderTicks.get(line.sku_id) ?? 0) + toTicks(qty));
     }
-    const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
-      .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
-    const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));
+    const skuIds = pars.map(p => p.sku_id);
+    const [stock, unpromised] = await Promise.all([
+      inChunks(skuIds, batch => completeRows("Stock by location", start => ctx.db.from("on_hand")
+        .select("sku_id, location_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).in("sku_id", batch)
+        .order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1))),
+      inChunks(skuIds, async batch => (await unwrap(ctx.db.from("atp").select("sku_id, qty").eq("brewery_id", ctx.breweryId).in("sku_id", batch))) ?? []),
+    ]);
+    const stockOf = Map.groupBy(stock, row => row.sku_id), availableOf = new Map(unpromised.map(row => [row.sku_id, row.qty]));
     return pars.map(p => {
-      const onHand = bySku.get(p.sku_id) ?? 0;
+      const held = stockOf.get(p.sku_id) ?? [];
+      const onHand = held.find(row => row.location_id === i.locationId)?.qty ?? 0;
+      const elsewhere = held.filter(row => row.location_id !== i.locationId).map(row => ({ locationId: row.location_id, qty: row.qty }));
       const onOrder = onOrderTicks.get(p.sku_id) ?? 0;
       const gap = Math.max(0, fromTicks(toTicks(p.par_qty) - toTicks(onHand) - onOrder));
       const fractional = brewery!.fractional_order_quantities && p.skus.formats.package_type !== "keg";
-      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap) };
+      return { skuId: p.sku_id, sku: p.skus.name, par: p.par_qty, onHand, onOrder: fromTicks(onOrder), suggested: fractional ? gap : Math.ceil(gap),
+        available: availableOf.get(p.sku_id) ?? 0, elsewhere };
     });
   },
 });
