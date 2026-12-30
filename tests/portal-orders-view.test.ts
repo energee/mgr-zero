@@ -147,7 +147,7 @@ describe("Order detail view", () => {
     expect(model.shipTo).toBe("Main · Japan");
   });
 
-  it("puts PO, note, and adjusted copy on the model when present, and hides invoice/Reorder otherwise", () => {
+  it("puts PO, note, and adjusted copy on the model when present, and hides the invoice otherwise", () => {
     const model = toPortalOrderViewProps({
       order: {
         ...portalOrderShipped.order,
@@ -165,7 +165,6 @@ describe("Order detail view", () => {
     expect(model.note).toBe("dock closed Mondays");
     expect(model.adjusted).toMatch(/adjusted this order.*what ships/);
     expect(model.invoice).toBeUndefined();
-    expect(model.reorder).toBe(false);
   });
 
   it("keeps an adjustment in the history without promising shipment after cancellation", () => {

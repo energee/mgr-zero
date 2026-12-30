@@ -37,6 +37,7 @@ import { dollarsInput, optionalMoneyError, per1000, per1000Hint, PRICE_DECIMALS,
 import { getCommandDefinition } from "../lib/commands/registry";
 import "../lib/commands/all";
 import { CLOSURE_FORM_ID, cropYearFromLotCode, receiveReason } from "../lib/mgr/receive-po-view";
+import { CROP_YEAR_CASES } from "./crop-year-cases";
 import { lotOptionLabel } from "../lib/mgr/cellar-addition-view";
 import { beginRecovery, discardRecovery } from "../lib/commands/recovery";
 
@@ -1207,17 +1208,8 @@ describe("past PO Expected date (#1489)", () => {
 });
 
 describe("a lot's crop year", () => {
-  it("is read off a hop lot code that carries a two-digit year after its prefix", () => {
-    expect(cropYearFromLotCode("NL26-M123-RWA")).toBe("2026");
-    expect(cropYearFromLotCode("NL25-15HK-NSN")).toBe("2025");
-    expect(cropYearFromLotCode("EH26-115T-ESXy")).toBe("2026");
-    expect(cropYearFromLotCode("MTE26-259-0520")).toBe("2026");
-  });
-  it("is left blank for a code without one, so nothing is guessed", () => {
-    expect(cropYearFromLotCode("AUGA-1402")).toBe("");
-    expect(cropYearFromLotCode("CM-26-4288")).toBe("");
-    expect(cropYearFromLotCode("L-0790")).toBe("");
-    expect(cropYearFromLotCode("")).toBe("");
+  it("is read off a hop lot code that carries a two-digit year after its prefix, and left blank for any other", () => {
+    for (const { code, year } of CROP_YEAR_CASES) expect(cropYearFromLotCode(code), code).toBe(year);
   });
   it("is named beside the lot code in the lot picker when known", () => {
     expect(lotOptionLabel({ lot_code: "AUGA-1402", crop_year: 2025, qty: 44 }, "lb")).toBe("AUGA-1402 · 2025 crop · 44 lb");

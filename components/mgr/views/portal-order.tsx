@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { BrandHeading } from "@/components/mgr/views/brand-heading";
+import { DeleteSection } from "@/components/mgr/views/confirm-delete";
 import { startsGroup } from "@/lib/mgr/brand-lines";
 import type { PortalOrderLineView, PortalOrderViewModel } from "@/lib/mgr/portal-order-view";
 
@@ -12,6 +13,7 @@ export function PortalOrderView({
   linkRows,
   reorderHref,
   continueHref,
+  discard,
   brandHeading,
 }: {
   model: PortalOrderViewModel;
@@ -23,6 +25,8 @@ export function PortalOrderView({
   linkRows?: boolean;
   reorderHref?: string;
   continueHref?: string;
+  /** Live, on a draft: the DiscardDraftControl. */
+  discard?: ReactNode;
 }) {
   return (
     <>
@@ -60,6 +64,7 @@ export function PortalOrderView({
         )
         : null}
       {footer !== undefined ? footer : (continueHref ? E.btn("Continue / edit", "p", continueHref) : model.reorder ? E.btn("Reorder", "g", reorderHref) : null)}
+      {discard ? <div className="@container"><DeleteSection title="Discard draft" rule="A discarded draft stays in Order history as Cancelled.">{discard}</DeleteSection></div> : null}
     </>
   );
 }
