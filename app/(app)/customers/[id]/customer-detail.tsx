@@ -20,25 +20,12 @@ import { DeleteShipToControl } from "@/components/mgr/views/delete-ship-to";
 import { RevokePortalUserControl } from "@/components/mgr/views/revoke-portal-user";
 import type { CustomerInvitation, PortalUser } from "@/lib/commands/invites";
 import { shipToAddress } from "@/lib/mgr/ship-to-view";
-import { invoicesHref, unpaidBalance, type InvoiceListRecord } from "@/lib/mgr/invoices-view";
-import type { HistoryPage, HistoryRow } from "@/lib/mgr/history-page";
-import type { Ctx } from "@/lib/commands/registry";
+import { invoicesHref } from "@/lib/mgr/invoices-view";
+import { unpaidInvoices } from "../../invoices/invoice-data";
 
 type Customer = { id: string; name: string; alias: string | null; type: CustomerType; country: string; state: string | null; sale_channel_id: string; license_no: string | null; payment_terms: string; tax_treatment: TaxTreatment | null; release_delay_days: number; release_share_pct: number | null; sale_channels: { name: string } };
 type ShipTo = ShipToEditData;
 type SaleChannel = { id: string; name: string };
-
-/** Every unpaid invoice of the customer, page by page, so the open balance never sums a truncated list. */
-async function unpaidInvoices(customerId: string, ctx: Ctx) {
-  const rows: InvoiceListRecord[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await runCommand("list_invoices", { customerId, status: "unpaid", limit: 200, cursor }, ctx) as HistoryPage<InvoiceListRecord & HistoryRow>;
-    rows.push(...page.rows);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return rows;
-}
 
 export async function CustomerDetail({ id }: { id: string }) {
   const { brewery, ctx, snapshot } = await getCustomerPageData(id);
@@ -51,10 +38,10 @@ export async function CustomerDetail({ id }: { id: string }) {
     runCommand("list_sale_channels", {}, ctx),
     canWrite ? runCommand("list_customer_users", { customerId: id }, ctx) : [],
     canWrite ? runCommand("list_customer_invitations", { customerId: id }, ctx) : [],
-    canWrite ? unpaidInvoices(id, ctx) : null,
-  ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], InvoiceListRecord[] | null];
+    canWrite ? unpaidInvoices(ctx, id, "unpaid") : undefined,
+  ])) as [SaleChannel[], PortalUser[], CustomerInvitation[], Awaited<ReturnType<typeof unpaidInvoices>> | undefined];
   return <CustomerDetailForm key={customer.id} customerId={customer.id} expected={savedColumns(customer, CUSTOMER_COLUMNS)} canWrite={canWrite} canPrice={canPrice}
-    model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid ? unpaidBalance(unpaid) : undefined, backHref: "/customers" })}
+    model={toCustomerViewProps({ customer, shipTos, channels, portalUsers, invitations, timeZone: brewery.timeZone, openBalance: unpaid, backHref: "/customers" })}
     // delete_customer refuses a customer in use, so only an unused one offers Delete.
     deleteAction={isAdmin && inUse === false ? <DeleteCommandButton control={DeleteCustomerControl} command="delete_customer" input={{ customerId: customer.id }} name={customer.name} redirect="/customers" /> : null}
     detail={{
