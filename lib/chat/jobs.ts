@@ -252,7 +252,7 @@ export async function runChatDeliveryBatch({ limit = 50, now = new Date(), db = 
       }
     };
     const complete = async (ref: ProviderMessageRef, kind: "sent" | "updated") => {
-      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId }));
+      await unwrap(db.rpc("complete_chat_delivery", { p_delivery: lease.id, p_lease: lease.lease_expires_at, p_conversation_id: ref.conversationId, p_message_id: ref.messageId, p_resolved: resolved }));
       counts[kind]++;
     };
     const ctx = (await unwrap(db.rpc("get_chat_delivery_context", { p_delivery: lease.id, p_now: now.toISOString() }))) as DeliveryContext | null;

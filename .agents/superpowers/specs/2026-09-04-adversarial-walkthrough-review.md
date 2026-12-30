@@ -27,8 +27,8 @@ This did not approve the capability questions below.
 
 ## Baseline findings still open
 
-The review listed 20 findings (B01–B20). All have shipped except part of B08 (all-zero shipment, O05) and part of B10 (price-only credit, O08).
-Both are in the walkthrough's [Still open](../../../docs/audits/2026-09-11-adversarial-walkthrough.md#still-open) table.
+The review listed 20 findings (B01–B20). All have shipped except part of B10 (price-only credit, O08).
+It is in the walkthrough's [Still open](../../../docs/audits/2026-09-11-adversarial-walkthrough.md#still-open) table.
 
 ## Capability questions still open
 
