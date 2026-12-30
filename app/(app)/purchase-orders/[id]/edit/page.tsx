@@ -40,9 +40,9 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   const { id } = await params;
   const { brewery, ctx, po, title } = await getEditPoData(id);
   if (po.status !== "draft") redirect(`/purchase-orders/${po.id}`);
-  const [vendors, materials, brewerySettings] = await Promise.all([
+  const [vendors, allMaterials, brewerySettings] = await Promise.all([
     runPageQuery("list_vendors_and_contracts", {}, ctx) as Promise<Vendor[]>,
-    runPageQuery("list_materials", {}, ctx) as Promise<PoMaterial[]>,
+    runPageQuery("list_materials", { includeInactive: true }, ctx) as Promise<(PoMaterial & { active: boolean })[]>,
     runPageQuery("get_brewery", {}, ctx) as Promise<LabelPrices>,
   ]);
   // Only the three label prices reach the client form, not the whole brewery row.
@@ -50,6 +50,10 @@ export default async function EditPurchaseOrderPage({ params }: { params: Promis
   const labelPrices = { label_price_per_1000_cents, label_break_qty, label_break_price_per_1000_cents };
   // The draft's own vendor stays choosable even if it was since made inactive.
   const choosable = vendors.filter(vendor => vendor.active || vendor.id === po.vendor_id);
+  // So do its own materials, marked inactive as the contract form marks them (contractMaterialOptions).
+  const onDraft = new Set(po.lines.map(line => line.material_id));
+  const materials = allMaterials.filter(material => material.active || onDraft.has(material.id))
+    .map(material => material.active ? material : { ...material, name: `${material.name} · inactive` });
   return <NewPoForm vendors={choosable.map(({ id, name, lead_time_days }) => ({ id, name, lead_time_days }))}
     contracts={vendors.flatMap(vendor => vendor.contracts)} materials={materials} today={breweryDate(brewery.timeZone)} labelPrices={labelPrices}
     draft={{
