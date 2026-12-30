@@ -426,7 +426,6 @@
   "20261229204935_run_requirements_share_stock.sql": "e6d998e0f9af3936f2c6cefe5493391aa3d23355673d7b518e2f89947f60bd15",
   "20261229204936_composed_can_count.sql": "789ed85c755ba2e3cec7cde2e56f4ab9410ce3f0a3a3e9ddb914ff838af7afe4",
   "20261229204950_brewery_details_keep_contact.sql": "38a153987767e341b5332ac1a8fc40a41aec4d09d2ab957c688317198606c021",
-  "20261229222000_taproom_on_order.sql": "e640880aafddbd5b555e6ca477ac91601825ab32eaf9a6cc9d8cfc8776802001",
   "20261230024643_poured_format_authorization.sql": "b5fb6635ee3e17febd788c8fcd71625c11531cc27c983d36962befd7084836f9",
   "20261230024644_release_digest_once_per_customer.sql": "8cef097a798bdd9794a485f466dd191f83648d56ea183accb2c1d4d00ab667c1",
   "20261230024645_buyer_email_portal_wording.sql": "57759398164bf4d095fe5c5e1e025f0705391627703c7c046e910008024b30b0",
@@ -437,5 +436,6 @@
   "20261230024650_refuse_outdated_draft_save.sql": "d54a10cb1f87d2016828ad84cd13caf2a2875550236d3cd04163cc84f4420f73",
   "20261230024651_refuse_outdated_recipe_save.sql": "2d2b957e1fdef9c4f441fdcb735131b7fb51d087da1e54509f5ebb2e763e44d1",
   "20261230024652_refuse_outdated_route_save.sql": "9b90eee2b6175e5f127747920ff52c04550e74d976644931bcb5117bb16ffaf5",
-  "20261230024730_receipt_bill_purchase_unit_rounding.sql": "9aefdc8453f839c1494a4ac162b8f28361c02eeabcb7d6ec7cc67bae8268a972"
+  "20261230024730_receipt_bill_purchase_unit_rounding.sql": "9aefdc8453f839c1494a4ac162b8f28361c02eeabcb7d6ec7cc67bae8268a972",
+  "20261230024740_taproom_on_order.sql": "e640880aafddbd5b555e6ca477ac91601825ab32eaf9a6cc9d8cfc8776802001"
 }
