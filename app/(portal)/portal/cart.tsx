@@ -297,6 +297,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         toast.success(cartDoneMessage(attempt?.purpose ?? purpose, placed), { duration: 8000 });
         if (shared) reload();
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
+        // Drops every page kept for Back, which would otherwise show the draft as it was and let it be ordered again.
+        router.refresh();
       }
     } catch (err) {
       // Only a definitive first refusal can unlock edits; a later refusal

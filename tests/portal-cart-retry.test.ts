@@ -325,6 +325,31 @@ describe("what the page says while a request is on its way (#2823)", () => {
   });
 });
 
+describe("Back after a draft is saved or placed (#2786)", () => {
+  const oneDate = { ...props, initial: { ...props.initial!, fields: { ...fields, lines: [fields.lines[0]] } } };
+  const succeeds = () => transport.send.mockImplementation(async (_brewery: string, name: string, payload: Parameters<typeof quote>[0]) =>
+    name === "portal_quote_order" ? quote(payload) : { order_id: orderId });
+
+  it.each(["draft", "submit"] as const)("drops the pages kept for Back once the %s has gone through, after leaving the cart", async purpose => {
+    succeeds();
+    if (purpose === "submit") await place(oneDate);
+    else render(oneDate).shop.props.controls!.saveDraft!();
+    await vi.waitFor(() => expect(transport.refresh).toHaveBeenCalledOnce());
+    // Refreshing first would reload the cart's own address, not the page it goes to.
+    expect(transport.push.mock.invocationCallOrder[0]).toBeLessThan(transport.refresh.mock.invocationCallOrder[0]);
+  });
+
+  it("does not refresh a cart that stays open with the rest of a split order", async () => {
+    submitWithLostResponse();
+    await place();
+    await settled();
+    succeeds();
+    await retry();
+    expect(render().shop.props.quantities).toEqual({ [laterId]: "3" });
+    expect(transport.refresh).not.toHaveBeenCalled();
+  });
+});
+
 describe("weekly suggested cart navigation", () => {
   const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
   function remount(input: ComponentProps<typeof Cart> = digest) {
