@@ -9,11 +9,13 @@ import { toInvoiceViewProps } from "@/lib/mgr/invoice-view";
 import { toInvoiceListRow } from "@/lib/mgr/invoices-view";
 import { toPortalInvoiceViewProps } from "@/lib/mgr/portal-invoice-view";
 import { toPortalInvoicesViewProps } from "@/lib/mgr/portal-invoices-view";
+import { toPortalOrderViewProps } from "@/lib/mgr/portal-order-view";
 import { toPortalOrdersViewProps } from "@/lib/mgr/portal-orders-view";
 import { toPortalAccountViewProps } from "@/lib/mgr/portal-account-view";
 import { releaseDetail, type ReleaseRow } from "@/lib/mgr/release-view";
 import { creditMemoAls, invoiceFailedAls, invoiceLocalCreditBalance, invoiceLocalPartlyPaid } from "./fixtures/invoice";
 import { portalInvoiceUnpaid } from "./fixtures/portal-invoices";
+import { portalOrderShipped } from "./fixtures/portal-orders";
 
 function staffSnapshot() {
   return {
@@ -234,13 +236,18 @@ describe("buyer finance and ordering decisions", () => {
     expect(buyerInvoicePayment(invoice).payable).toBe(false);
   });
 
-  it("distinguishes editing a draft from reordering a shipment without resubmitting placed orders", () => {
-    const orders = ["draft", "submitted", "shipped"].map((status, index) => ({ id: String(index), order_no: index, status, requested_ship_date: null, order_lines: [] }));
+  it("offers Reorder on an unshipped order's own page and not on its Order history row (#2532)", () => {
+    const orders = ["draft", "submitted", "confirmed", "picked", "shipped", "cancelled"].map((status, index) => ({ id: String(index), order_no: index, status, requested_ship_date: null, order_lines: [] }));
     const model = toPortalOrdersViewProps({ breweryName: "Demo Brewing", orders });
-    expect(model.rows.map(row => row.verb)).toEqual(["Continue / edit", undefined, "Reorder"]);
+    expect(model.rows.map(row => row.verb)).toEqual(["Continue / edit", undefined, undefined, undefined, "Reorder", undefined]);
+    expect(orders.map(order => toPortalOrderViewProps({ ...portalOrderShipped, order: { ...portalOrderShipped.order, status: order.status } }).reorder)).toEqual([false, true, true, true, true, false]);
     expect(commerceWorkflow("portal_order", { order: orders[0] })?.actions).toContainEqual({ command: "portal_quote_order", label: "Review order", blockedBy: "current_offers_and_delivery_required" });
-    expect(commerceWorkflow("portal_order", { order: orders[1] })?.actions).toBeUndefined();
-    expect(commerceWorkflow("portal_order", { order: orders[2] })?.actions).toEqual([{ command: "portal_catalog", label: "Reorder from current offers" }]);
+    for (const order of orders.slice(1, 5)) {
+      expect(commerceWorkflow("portal_order", { order })).toMatchObject({ state: order.status, actions: [{ command: "portal_catalog", label: "Reorder from current offers" }], recovery: expect.stringContaining("this order stays unchanged") });
+    }
+    expect(commerceWorkflow("portal_order", { order: orders[1] })?.recovery).toContain("Contact the brewery if this placed order needs a change.");
+    expect(commerceWorkflow("portal_order", { order: orders[4] })?.recovery).not.toContain("Contact the brewery");
+    expect(commerceWorkflow("portal_order", { order: orders[5] })).toEqual({ state: "cancelled" });
   });
 
   it("explains missing ordering setup on the buyer account without guessing a cart", () => {

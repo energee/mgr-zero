@@ -12,7 +12,7 @@ import { fromPacks } from "@/lib/mgr/pack-qty";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { countDefaultBin } from "@/lib/mgr/cycle-count-view";
 import { discardRecovery } from "@/lib/commands/recovery";
-import { dollarsInput, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
+import { dollarsInput, optionalMoneyError, priceText, PRICE_DECIMALS, toCents } from "@/lib/mgr/money";
 import type { PackName } from "@/lib/mgr/enums";
 import type { LabelBrand } from "@/lib/mgr/labels";
 
@@ -59,7 +59,9 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
   const [binId, setBinId] = useState(start.binId);
   const [receivedOn, setReceivedOn] = useState(today);
   const [via, setVia] = useState("mailto");
-  const { busy, error, run } = useCommandAction();
+  const { busy, succeeded, error, run } = useCommandAction();
+  // Mark sent stays on this page; only a posted receipt waits for navigation.
+  const saving = busy || succeeded === "receive_purchase_order" || succeeded === "correct_purchase_receipt";
   const counted = open.filter(line => isCount(counts[line.id] ?? ""));
   const view: ReceivePoViewModel = {
     ...model, locationId, binId, locations, bins: binsHere, receivedOn, sentVia: via, correctionReason: reason, closureReason,
@@ -78,15 +80,19 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
     tape: counted.map(line => {
       const count = Number(counts[line.id]), difference = count - line.qty_open;
       const quantity = line.material?.purchase_uom_factor != null ? fromPacks(count, 0, Number(line.material.purchase_uom_factor)) : count;
+      const cost = costs[line.id] ?? "";
+      const cents = optionalMoneyError(cost, PRICE_DECIMALS) ? undefined : toCents(cost, PRICE_DECIMALS) ?? line.unit_cost_cents;
       return [`+${quantity} ${line.material?.base_uom ?? line.material?.purchase_uom ?? "purchase units"} ${line.material?.name ?? `Line ${line.id}`} · preview`,
-        [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined, difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
+        [line.material?.lot_tracked ? `lot ${lots[line.id]?.trim() || "required"}` : undefined,
+          cents == null ? undefined : `${priceText(cents)}/${line.material?.purchase_uom ?? "purchase unit"}`,
+          difference === 0 ? "as expected" : `${difference > 0 ? "over" : "short"} ${Math.abs(difference)}`].filter(Boolean).join(" · ")];
     }),
     info: correcting ? CORRECTION_INFO : "Every line starts at the amount due. Change it to what you counted, or clear it to leave the line out. The order stays open until every line is met.",
   };
   // The view draws the closure form's Closure reason box inside this form, so Enter there does nothing either.
   return <><form className="flex flex-col gap-3" onKeyDown={stopEnterSubmit} onSubmit={event => {
     event.preventDefault();
-    if (busy) return;
+    if (saving) return;
     if (mode === "draft") { void run("send_purchase_order", { poId, sentVia: via }); return; }
     if (!receiving || receiveReason(view)) return;
     const countedLines = counted.map(line => ({
@@ -118,11 +124,11 @@ export function ReceiveForm({ poId, lines, locations, bins, onHand, today, model
       location: value => { setLocationId(value); setBinId(bins.find(bin => bin.location_id === value)?.id ?? ""); },
       bin: setBinId, receivedOn: setReceivedOn, sentVia: setVia, reason: setReason,
       closureReason: setClosureReason,
-    }} submitting={busy} messages={<CommandFormMessage error={error} />} />
+    }} submitting={saving} messages={<CommandFormMessage error={error} />} />
   </form>
   {model.closure && <form id={CLOSURE_FORM_ID} onSubmit={event => {
     event.preventDefault();
-    if (busy || !model.closure || !closureReason.trim()) return;
+    if (saving || !model.closure || !closureReason.trim()) return;
     void run(model.closure === "cancel" ? "cancel_purchase_order" : "close_purchase_order_short", { poId, reason: closureReason });
   }} />}
   </>;

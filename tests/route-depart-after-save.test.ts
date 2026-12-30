@@ -19,7 +19,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: null, run: h.run }) }));
 import { RouteForm } from "@/app/(app)/routes/route-form";
 
-type Drawn = { model: { edited?: boolean }; controls: { vehicle: (value: string) => void; name: (value: string) => void }; onSave: () => void };
+type Drawn = { model: { edited?: boolean }; controls: { driverId: (value: string) => void; vehicle: (value: string) => void; name: (value: string) => void }; onSave: () => void };
 const route = { id: "route-9", name: "North loop", delivery_date: "2026-10-27", driver_user_id: "u1", vehicle: "Van 1", note: null, stops: [{ shipment_id: "sh-1", stock_transfer_id: null, stop_no: 1, delivered_at: null }] };
 /** Draw the form again on the stored state and return what it hands the view. */
 function draw(): Drawn {
@@ -45,4 +45,14 @@ it("keeps holding Depart route for a change made while the save was in flight", 
   draw().controls.name("South loop");
   saved();
   expect(draw().model.edited).toBe(true);
+});
+
+// #2774: the save names the plan it started from, so it is refused when someone else changed the route.
+it("sends the plan the form opened on, then the plan it last saved", () => {
+  draw().controls.driverId("");
+  draw().onSave();
+  expect(h.run.mock.calls[0][1].expected).toEqual({ deliveryDate: "2026-10-27", driverUserId: "u1", stops: { "sh-1": 1 } });
+  saved();
+  draw().onSave();
+  expect(h.run.mock.calls[1][1].expected).toEqual({ deliveryDate: "2026-10-27", driverUserId: null, stops: { "sh-1": 1 } });
 });
