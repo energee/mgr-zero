@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 const getMaterialLotTracePageData = cache(async function getMaterialLotTracePageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const trace = await orNotFound(runPageQuery("trace_material_lot", { materialLotId: id }, ctx)) as MaterialLotTraceSnapshot;
+  const trace = await orNotFound(runPageQuery("trace_material_lot", { materialLotId: id }, ctx, "this material lot")) as MaterialLotTraceSnapshot;
   return { brewery, trace };
 });
 

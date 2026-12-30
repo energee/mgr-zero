@@ -53,7 +53,7 @@ type Bin = { id: string; location_id: string; name: string };
 const getPackagingRunPageData = cache(async function getPackagingRunPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx)) as {
+  const data = await orNotFound(runCommand("get_packaging_run", { runId: id }, ctx, "this packaging run")) as {
     run: Run; outputs: Output[]; lot: RunClosedViewModel["lot"]; counts_correctable: boolean; materials_correctable: boolean; finished_bin: { location_id: string; bin_id: string } | null;
   };
   return { brewery, ctx, data };
