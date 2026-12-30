@@ -150,8 +150,8 @@ describe("a tab that still has the discarded draft open", () => {
 describe("discarding a draft while it is being placed", () => {
   afterEach(closePgSessions);
 
-  // Same race as portal-adjust-deadlock.test.ts: placing locks the brewery, then the
-  // source location, then the order. Holding the location pauses it with the brewery locked.
+  // Same race as portal-adjust-deadlock.test.ts: placing locks the draft, then the
+  // brewery, then the source location. Holding the location pauses it with the draft locked.
   it("waits for the order to be placed instead of deadlocking, and is then refused", async () => {
     const orderId = await saveDraft(a);
     const { quoteId } = await runCommand("portal_quote_order", { shipToId: a.shipToId, lines: [{ skuId: a.skuId, qty: 2 }] }, a.buyer) as { quoteId: string };
