@@ -1268,6 +1268,45 @@ describe("QuickBooks durable outbound push", () => {
     expect(invalidFetch).not.toHaveBeenCalled();
   });
 
+  // #2806: a free line used to refuse the whole credit, deposit refund included.
+  it("sends a credit memo's free beer beside its deposit refund, and a credit of only free beer, to the cent", async () => {
+    const credit = await pushFixture("credit_memo", "admin");
+    await admin.from("qbo_connections").update({ qbo_deposit_item_id: "deposit-item" }).eq("id", credit.connectionId).throwOnError();
+    const pool = await admin.from("keg_pools").insert({ brewery_id: credit.brewery.id, name: "Refund pool", kind: "owned" }).select("id").single().throwOnError();
+    const line = { brewery_id: credit.brewery.id, invoice_id: credit.invoice.id };
+    await admin.from("invoice_lines").update({ qty: -1.5 }).eq("invoice_id", credit.invoice.id).throwOnError();
+    await admin.from("invoice_lines").insert([
+      { ...line, kind: "sku", sku_id: credit.catalog.skuId, qty: -3, unit_price_cents: 0, description: "Free keg" },
+      { ...line, kind: "keg_deposit_refund", keg_pool_id: pool.data.id, keg_size: "half_bbl", qty: -3, unit_price_cents: 3000, description: "Deposit" },
+    ], { defaultToNull: false }).throwOnError();
+    const companies = fakeCompanies("CreditMemo");
+    const push = (invoiceId: string) => pushInvoiceToQbo(credit.ctx, invoiceId, crypto.randomUUID(), companies.client);
+    await expect(push(credit.invoice.id)).resolves.toMatchObject({ status: "pushed" });
+    const free = await admin.from("invoices").insert({
+      brewery_id: credit.brewery.id, customer_id: credit.customer.customerId, kind: "credit_memo", issued_on: "2026-09-09",
+    }).select("id").single().throwOnError();
+    await admin.from("invoice_lines").insert({ ...line, invoice_id: free.data.id, kind: "sku", sku_id: credit.catalog.skuId, qty: -1, unit_price_cents: 0, description: "Free keg" }).throwOnError();
+    await expect(push(free.data.id)).resolves.toMatchObject({ status: "pushed" });
+
+    expect(companies.calls).toEqual([`POST ${credit.realm}`, `POST ${credit.realm}`]);
+    const sent = companies.documents[credit.realm].map(document => Object.fromEntries((document.Line as { Description: string; Amount: number }[])
+      .map(({ Description, Amount }) => [Description, Math.round(Amount * 100)])));
+    expect(sent).toEqual([{ "Frozen IPA case": 500, "Free keg": 0, Deposit: 9000 }, { "Free keg": 0 }]);
+    // MGR keeps the same lines as negative cents.
+    expect(sql(`select description,-amount_cents from public.invoice_lines where invoice_id='${credit.invoice.id}' order by 1`))
+      .toEqual(["Deposit|9000", "Free keg|0", "Frozen IPA case|500"]);
+  });
+
+  it("still refuses a credit line that would add money", async () => {
+    const credit = await pushFixture("credit_memo");
+    await admin.from("invoice_lines").insert({ brewery_id: credit.brewery.id, invoice_id: credit.invoice.id, kind: "sku",
+      sku_id: credit.catalog.skuId, qty: 1, unit_price_cents: 0, description: "Not a credit" }).throwOnError();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    await expect(pushInvoiceToQbo(credit.ctx, credit.invoice.id, crypto.randomUUID(), new QboOAuthClient(config, fetch)))
+      .rejects.toThrow("QuickBooks does not support this invoice line shape");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   // #2718: a credit memo counts as closed from its push, so sending it again starts its 90 days again.
   it("reads a credit memo for 90 days after each push", async () => {
     const f = await pushFixture("credit_memo");
