@@ -410,8 +410,8 @@ one table go by id (#2798).
 Lock a record that others only refer to with `for no key update`, not
 `for update`. Both stop an edit, a delete and a second buyer. Only `for update`
 also stops every insert that names the record, and that wait causes deadlocks.
-`portal_discard_draft` takes a key-share lock on the brewery before the order;
-that is safe only while no order command locks the brewery `for update`.
+An update of several rows locks them in no fixed sequence, so lock them by id
+first.
 
 A function that cannot lock beers and packages in that order first takes the
 brewery `for share`, which waits for a portal order being placed. Matching

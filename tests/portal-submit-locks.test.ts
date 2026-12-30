@@ -197,6 +197,35 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     });
   });
 
+  it("while staff save a recipe that two of the ordered, unbrewed batches use: both finish", async () => {
+    // The order locks batches by id: a recipe batch, then the one it pauses at, then the other
+    // recipe batch, which is stored first and so is the first one the recipe save reaches.
+    const [low, between, high] = [uuid(), uuid(), uuid()].sort();
+    const recipe = (await runCommand("create_recipe", { name: "Pale" }, s.staff) as { id: string }).id;
+    const other = (await runCommand("create_recipe", { name: "Dark" }, s.staff) as { id: string }).id;
+    sql(`insert into public.recipe_versions(brewery_id,recipe_id,version,created_by) values
+        ('${s.breweryId}','${recipe}',1,'${s.staff.userId}'),('${s.breweryId}','${other}',1,'${s.staff.userId}')`);
+    const lines: Line[] = [];
+    for (const [i, batch] of [high, between, low].entries()) {
+      sql(`insert into public.batches(id,brewery_id,intended_brand_id,recipe_version_id,planned_on,planned_bbl,created_by)
+          select '${batch}','${s.breweryId}',k.brand_id,v.id,'2030-01-01',10,'${s.staff.userId}' from public.skus k, public.recipe_versions v
+          where k.id='${s.kegs[i]}' and v.recipe_id='${batch === between ? other : recipe}';
+        insert into public.releases(brewery_id,batch_id,sku_id,qty,ships_from,released_by)
+          values('${s.breweryId}','${batch}','${s.kegs[i]}',5,'2030-01-15','${s.staff.userId}')`);
+      lines.push({ sku_id: s.kegs[i], qty: 1, release_id: sql(`select id from public.releases where batch_id='${batch}'`)[0] });
+    }
+    const material = (await admin.from("materials").insert({ brewery_id: s.breweryId, name: "Pale malt", category: "malt", base_uom: "lb", purchase_uom: "lb", purchase_uom_factor: 1 }).select("id").single().throwOnError()).data!.id;
+    const result = await race({ text: "select 1 from public.batches where id=$1 for update", values: [between] },
+      await reviewed(lines, { requested: "2030-02-01" }), {
+        text: "select public.create_recipe_version($1,$2,$3,'[]','{}',75,75,60,null,null,$4,$5)",
+        values: [s.breweryId, recipe, JSON.stringify([{ name: "Mash", kind: "infusion", tempF: 152, minutes: 60 }]),
+          JSON.stringify([{ material_id: material, per_bbl_qty: 50, stage: "mash" }]), uuid()],
+      });
+    expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+    expect(sql(`select b.id from public.batches b join public.recipe_versions v on v.id=b.recipe_version_id where v.recipe_id='${recipe}' and v.version=2 order by b.id`))
+      .toEqual([low, high]);
+  });
+
   describe("from a saved draft", () => {
     let orderId: string;
     beforeEach(async () => { orderId = await createOrder([{ skuId: s.kegs[0], qty: 2 }]); });
@@ -229,7 +258,6 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
       expect((await admin.from("order_lines").select("qty_ordered").eq("order_id", orderId)).data).toEqual([{ qty_ordered: 2 }]);
     });
 
-    // The discard takes the light brewery lock before the order (#2628), the reverse of placing.
     it("while a coworker discards it: the discard reads that it is submitted", async () => {
       const coworker = await makeCustomerUser(s.customer.customerId);
       const result = await race(atCustomer(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }),
