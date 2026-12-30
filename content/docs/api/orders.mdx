@@ -65,7 +65,10 @@ changing the per-keg deposit price. The missing quantity is cancelled, not owed.
 ### Credits and returns
 
 A credit memo reverses part of an invoice as negative lines at the original prices plus
-return-in movements. Invoices are never edited.
+return-in movements. Invoices are never edited, with one exception:
+[`correct_refused_delivery`](/docs/api/delivery#correct_refused_delivery) adds beer to
+an on-delivery invoice nobody has sent, paid or credited. It replaces every line of that
+invoice, so the line IDs change.
 
 `get_invoice` reports two quantities per line. `qty_creditable` is what remains creditable
 after earlier credits. `qty_returnable` is what an ordinary credit may take: one from
@@ -113,6 +116,7 @@ What to do after a failed or changed push:
 | State | Next step |
 | --- | --- |
 | Uncertain | Reuse the original request. MGR checks the saved document before sending it again. A pending attempt cannot be redirected to another company. |
+| `pushNeverSent: true` on `get_invoice`, or `qbo_push_never_sent: true` on `list_invoices` | MGR sent nothing for this push. This company got the document before, so MGR looks for that copy first. The flag does not say why the push still waits: QuickBooks may not have answered, or the copy may not match. Send the original request again first. If it returns `409 conflict`, fix or delete the copy in QuickBooks and send it again. Or an Admin closes the push with [start_over_invoice_push](#start_over_invoice_push), and `push_invoice_to_qbo` with `newAttemptReason: "corrected"` takes new choices. That push refuses a credit memo while its sale is written off, voided or deleted, or has a payment recorded in MGR. After another change of company or connection, both the original request and `start_over_invoice_push` return `409 conflict`. Any other pending push may be in QuickBooks, so `start_over_invoice_push` refuses it with `409 conflict`. |
 | `qbo_sync_status: "push_failed"` in the connected company | Fix the rejection and send `newAttemptReason: "corrected"` with a new request ID. |
 | Status reset to `pending` by a company change | Bind the customer with [set_qbo_customer_mapping](/docs/api/team#set_qbo_customer_mapping) (Admin or Sales). An Admin then maps the new company's items for the lines the document has: [beer](/docs/api/team#set_qbo_beer_sales_mapping), [keg deposits or refunds](/docs/api/team#set_qbo_deposit_mapping) and [one-way fees](/docs/api/team#set_qbo_one_way_fee_mapping). Omit `newAttemptReason` from both the tax preview and the push, and use a fresh request ID. If the document was sent to this company before, MGR looks for that copy first. It links a matching copy, sends the document only if the copy was deleted, and otherwise returns `409 conflict` and leaves the push pending. |
 
@@ -239,7 +243,7 @@ same transaction. Pickups require this timing.
 For a route delivery, choose `"on_delivery"` to receive `invoice_id: null`
 at shipment. At the stop, [confirm_delivery](/docs/api/delivery#confirm_delivery)
 invoices only the quantities the customer accepts, at the order prices.
-With this timing, a fully refused delivery creates no invoice.
+With this timing, a fully refused delivery creates no invoice unless an Admin later corrects the refusal.
 
 To cancel before shipping, call `cancel_order` (Admin or Sales) with
 `orderId` and a `reason` containing non-whitespace text. It releases the
@@ -274,7 +278,8 @@ whatever the setting is.
 After fractions are turned off, a line that already holds a fraction keeps that
 exact quantity. Saving a draft, adjusting, or picking at that same quantity
 still passes. A new fraction is refused. `reorder_refused_delivery` keeps exactly
-the quantity that was refused, fraction included.
+what is still refused, fraction included: the refused quantity less any an Admin
+corrected to delivered.
 
 Errors for the setting: a caller without the Admin role gets
 `403 permission_denied`. An `enabled` value that is not a boolean gets
@@ -431,7 +436,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried
+One invoice with its lines (each SKU with its brand and format), the order it bills, recorded payments and the customer's last unvoided payment method. Each line includes qty_creditable after prior credits and qty_returnable for ordinary returns, excluding outstanding refusals billed at shipment. On a credit memo, creditedSalePaid is true when the sale it credits has an unvoided payment recorded in MGR, and creditedSaleClosed when that sale was written off, voided or deleted; either blocks a new QuickBooks push of the memo. Both are false while hasPendingPush is true, because that push can still be retried. pushNeverSent is true when MGR knows it sent QuickBooks nothing for that pending push, so start_over_invoice_push can close it
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -910,6 +915,23 @@ curl -X POST "$MGR_URL/api/command" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $MGR_TOKEN" \
   -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "ship_order", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "orderId": "00000000-0000-0000-0000-000000000000", "ship": [ { "lineId": "00000000-0000-0000-0000-000000000000", "qty": 1 } ] } }'
+```
+
+## start_over_invoice_push [#start_over_invoice_push]
+
+`command` · admin
+
+Close a waiting QuickBooks push that MGR knows it never sent, so the customer, items, sales tax and payment options can be chosen again. Retry the push first; this is for a retry that reports a conflict. Refused for a push QuickBooks may have received
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `invoiceId` | uuid | yes |
+
+```bash
+curl -X POST "$MGR_URL/api/command" \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $MGR_TOKEN" \
+  -d '{ "breweryId": "00000000-0000-0000-0000-000000000000", "name": "start_over_invoice_push", "requestId": "11111111-1111-1111-1111-111111111111", "input": { "invoiceId": "00000000-0000-0000-0000-000000000000" } }'
 ```
 
 ## submit_order [#submit_order]
