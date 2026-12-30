@@ -37,7 +37,7 @@ export const shiftDays = (iso: string, days: number) => new Date(Date.parse(`${i
 export const SHARE_FLOOR_PCT = 5;
 /** Barrels as text: at most two decimals, none when whole. */
 export const bbl = (value: number) => String(Math.round(value * 100) / 100);
-/** Barrels at three decimals, for comparing: a sixtel is stored as 0.16666667 bbl, so six come to a hair more than one. The database compares the same way (20261230210010). */
+/** Barrels at three decimals, for comparing: a sixtel is stored as 0.16666667 bbl, so six come to a hair more than one. The database compares the same way (20261230024746). */
 export const roundBbl = (value: number) => Math.round(value * 1000) / 1000;
 /** How many whole packages of `bblPerUnit` barrels fit in `barrels`. */
 const packagesIn = (barrels: number, bblPerUnit: number) => Math.floor(roundBbl(barrels / bblPerUnit));

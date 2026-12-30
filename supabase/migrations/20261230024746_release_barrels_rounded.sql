@@ -1,4 +1,4 @@
--- 20261230210010_release_barrels_rounded.sql: a sixtel is stored as 0.16666667 of
+-- 20261230024746_release_barrels_rounded.sql: a sixtel is stored as 0.16666667 of
 -- a barrel, so 60 of them come to 10.0000002 bbl and a 10 bbl pool sold only 59
 -- (#2701). Every check now compares barrels at three decimals, as batch volumes
 -- are stored, and packages that fit are counted from the rounded division:
