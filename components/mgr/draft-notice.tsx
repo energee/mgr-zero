@@ -1,4 +1,4 @@
-// components/mgr/draft-notice.tsx — says what became of a form's entries kept in the browser tab (the lib/mgr/*-draft.ts files).
+// components/mgr/draft-notice.tsx — says what became of a form's entries kept in the browser tab.
 import { useEffect, useRef, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { Button } from "@/components/ui/button";

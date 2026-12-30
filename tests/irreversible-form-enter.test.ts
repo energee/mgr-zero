@@ -22,7 +22,7 @@ vi.mock("@/components/mgr/kept-entries", () => ({ useKeptChecked: () => true }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/inventory", useSearchParams: () => new URLSearchParams("recordMovement=1") }));
 vi.mock("@/lib/commands/client", async original => ({ ...await original<object>(), command: async () => ({ revision: "previewed", lines: [] }) }));
 vi.mock("@/lib/commands/use-command-form", () => ({
-  useCommandAction: () => ({ busy: false, blocked: false, pending: null, error: null, setError: vi.fn(), run: async (name: string) => { harness.sent.push(name); } }),
+  useCommandAction: () => ({ busy: false, blocked: false, pending: null, succeeded: null, error: null, setError: vi.fn(), run: async (name: string) => { harness.sent.push(name); } }),
   useCommandForm: (name: string, options: { build: () => unknown }) => ({ open: true, setOpen: vi.fn(), submitting: false, error: null, submit: () => { options.build(); harness.sent.push(name); } }),
 }));
 
