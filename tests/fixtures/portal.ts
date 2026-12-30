@@ -59,7 +59,6 @@ export const ridgelineShop: ShopSnapshot = {
   suggested: [{ releaseId: "00000000-0000-4000-8000-0000000000e2", skuId: SKU_FEST, qty: 4, lastOn: "2026-09-02" }],
   // Planned batches: Festbier is open for pre-order above; Pils is planned but not released; Saison is not on this buyer's list.
   planned: [
-    { brand_name: "Festbier", planned_week: "2026-09-28", listed: true },
     { brand_name: "Pils", planned_week: "2026-09-21", listed: true },
     { brand_name: "Saison", planned_week: "2026-10-05", listed: false },
   ],
