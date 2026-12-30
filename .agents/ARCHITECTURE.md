@@ -409,7 +409,8 @@ one table go by id (#2798).
 
 Lock a record that others only refer to with `for no key update`, not
 `for update`. Both stop an edit, a delete and a second buyer. Only `for update`
-also stops every insert that names the record, and that wait causes deadlocks.
+also stops every insert that names the record, and every delete that checks
+whether the record is in use. That wait causes deadlocks.
 An update of several rows locks them in no fixed sequence, so lock them by id
 first.
 

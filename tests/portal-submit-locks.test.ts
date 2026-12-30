@@ -258,6 +258,23 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
       expect((await admin.from("order_lines").select("qty_ordered").eq("order_id", orderId)).data).toEqual([{ qty_ordered: 2 }]);
     });
 
+    // A delete checks which orders name the record, so it must be able to read the draft.
+    it("while staff delete its customer: the order is placed, and staff read that the customer is in use", async () => {
+      const result = await raceBehind({ text: "select 1 from public.ship_tos where id=$1 for update", values: [s.customer.shipToId] },
+        { text: "select public.delete_customer($1,$2,$3)", values: [s.breweryId, s.customer.customerId, uuid()] },
+        await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }));
+      expect(result).toEqual({ placed: "saved", rival: expect.stringMatching(/^Customer is in use\./) });
+    });
+
+    it("while staff delete its ship-to: the order is placed, and staff read that the ship-to is on an order", async () => {
+      const dock = (await admin.from("ship_tos").insert({ brewery_id: s.breweryId, customer_id: s.customer.customerId, label: "Dock", address1: "2 Main St",
+        city: "Town", state: "PA", zip: "19100" }).select("id").single().throwOnError()).data!.id;
+      sql(`update public.orders set ship_to_id='${dock}' where id='${orderId}'`);
+      const result = await race(atCustomer(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId, account: { ...s.customer, shipToId: dock } }),
+        { text: "select public.delete_ship_to($1,$2,$3)", values: [s.breweryId, dock, uuid()] });
+      expect(result).toEqual({ placed: "saved", rival: expect.stringMatching(/^This ship-to is on an order/), rivalWaited: false });
+    });
+
     it("while a coworker discards it: the discard reads that it is submitted", async () => {
       const coworker = await makeCustomerUser(s.customer.customerId);
       const result = await race(atCustomer(), await reviewed([{ sku_id: s.kegs[0], qty: 2 }], { orderId }),
