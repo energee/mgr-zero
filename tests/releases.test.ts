@@ -74,6 +74,28 @@ describe("release commands", () => {
     await expect(runCommand("release_sku", { lines: [{ skuId: atp.skuId, qty: 4 }] }, salesCtx)).resolves.toBeTruthy();
   });
 
+  it("closes a batch release while an uncancelled run draws on the batch, and works the batches out once (#2800)", async () => {
+    const sku = await seedCatalog(breweryId, { product: "Packaged Porter", sku: "Packaged Porter case" });
+    await stock(sku.skuId, 5);
+    await runCommand("release_sku", { lines: [{ skuId: sku.skuId, qty: 5 }] }, salesCtx);
+    const [inTank, historical] = [await planBatch(sku.brandId), await planBatch(sku.brandId)];
+    for (const batch of [inTank, historical]) await runCommand("release_sku", { batchId: batch, shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 5 }] }, salesCtx);
+    const vessel = await ins("vessels", { brewery_id: breweryId, name: `FV ${sku.skuId.slice(-6)}`, kind: "fermenter", capacity_bbl: 20 });
+    const occupancy = await ins("vessel_occupancies", { brewery_id: breweryId, vessel_id: vessel.id, batch_id: inTank, initial_bbl: 10 });
+    const run = (over: object) => ins("packaging_runs", { brewery_id: breweryId, brand_id: sku.brandId, planned_on: "2030-01-10", created_by: adminCtx.userId, ...over });
+    const packaged = () => Object.fromEntries(sql(`select coalesce(batch_id::text, 'stock') || ' ' || packaged || ' ' || open from private.release_state('${breweryId}') where sku_id = '${sku.skuId}'`)
+      .map((row) => { const [batch, ...state] = row.split(" "); return [batch, state.join(" ")]; }));
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "false true", [historical]: "false true" });
+    const scheduled = await run({ occupancy_id: occupancy.id });
+    await run({ batch_id: historical });
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "true false", [historical]: "true false" });
+    await admin.from("packaging_runs").update({ cancelled_at: new Date().toISOString() }).eq("id", scheduled.id).throwOnError();
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "false true", [historical]: "true false" });
+    // Asking per release read every run again for each one. Zero calls, however many releases there are.
+    expect(sql(`begin; set local track_functions = 'all'; create temp table state on commit drop as select * from private.release_state('${breweryId}');
+      select coalesce(sum(calls), 0) from pg_stat_xact_user_functions where funcname = 'batch_packaged'; rollback;`, true)).toEqual(["0"]);
+  });
+
   it("refuses lowering a release below its confirmed quantity, and withdraw keeps the row", async () => {
     const sold = await seedCatalog(breweryId, { product: "Confirmed Stout", sku: "Confirmed Stout case" });
     await stock(sold.skuId, 50);
