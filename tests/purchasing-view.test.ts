@@ -390,6 +390,20 @@ describe("Purchase orders", () => {
     expect(src("app/(app)/purchase-orders/[id]/page.tsx")).toContain("email: draftEmail(po)");
   });
 
+  it("a long vendor name shortens inside its field and wraps on the Email button, so a phone never slides sideways (#2819)", () => {
+    const form = htmlOf(createElement(NewPoView, { controls: draftControls(), model: newPoDraft }));
+    expect(form).toMatch(/<div data-slot="field-group" class="[^"]*\bgrid-cols-1 [^"]*md:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/);
+    // Received into and Bin sit in the same kind of grid, and a location's name can be as long.
+    const receive = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: receivePoSent }));
+    expect(receive).toMatch(/<div class="grid grid-cols-1 [^"]*sm:grid-cols-2">(?:(?!<div class="grid).)*Received into/);
+    const email = { label: "Email Northern Hop and Grain Cooperative of the Upper Valley", href: "mailto:orders@hops.example" };
+    const draft = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...draftPoCanSource, email } }));
+    const button = draft.match(/<a [^>]*href="mailto:orders@hops\.example"[^>]*>/)?.[0];
+    expect(button).toMatch(/class="[^"]*\bmax-w-full\b/);
+    expect(button).toContain("whitespace-normal");
+    expect(button).not.toContain("whitespace-nowrap");
+  });
+
   it("a sent order keeps its Email link by the status, above the receipt it is waiting for", () => {
     const sent = htmlOf(createElement(ReceivePoView, { controls: receiptControls(), model: { ...receivePoSent, status: "Marked sent", email: { label: "Email Can Co", href: "mailto:orders@can.example?subject=PO" } } }));
     expect(sent.match(/>Email Can Co<\/a>/g)).toHaveLength(1);

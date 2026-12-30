@@ -36,7 +36,8 @@ export function NewPoView({ model, controls, messages, submitting = false, reaso
   return <>
     {E.back("Purchase orders", model.title ?? "New PO", undefined, "/purchase-orders")}
     <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
-      <FieldGroup className="grid gap-4 md:grid-cols-[2fr_1fr]">
+      {/* Every column may be narrower than its content, so a long vendor name shortens in its field instead of widening the page (#2819). */}
+      <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {E.pick("Vendor", model.vendor, vendorOptions, {
           onChange: controls.vendor, required: true, id: `${id}-vendor`,
           empty: { text: "No vendors yet.", label: "Add a vendor", href: "/vendors" },
