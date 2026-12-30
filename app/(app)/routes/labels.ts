@@ -6,7 +6,7 @@ import type { DeliveryRow, StopDoc } from "@/lib/commands/delivery";
 import { formatDate } from "@/lib/date-format";
 import { staffRolesLabel } from "@/lib/mgr/labels";
 
-export type Stop = DeliveryRow & { label: string };
+export type Stop = DeliveryRow & { label: string; detail?: string };
 export type Route = {
   id: string; name: string | null; delivery_date: string; driver_user_id: string | null; driver_email: string | null; vehicle: string | null; note: string | null;
   departed_at: string | null; returned_at: string | null; stops: Stop[];
@@ -22,6 +22,17 @@ export const routeTitle = (route: Pick<Route, "name" | "delivery_date">) => `${r
 export function driverLabel(route: Pick<Route, "driver_user_id" | "driver_email">): string {
   if (!route.driver_user_id) return "driver not assigned";
   return route.driver_email ?? "driver not on the team";
+}
+
+/** Only a document still off every route can be appended to a planned run. */
+export function routeAddition(list: RouteList, id?: string) {
+  return id && list.unassigned.some(doc => doc.id === id) ? id : undefined;
+}
+
+export function plannedRouteChoices(routes: Route[], add: string) {
+  return routes.filter(route => !route.departed_at).map(route => ({
+    title: routeTitle(route), driver: driverLabel(route), href: `/routes/${route.id}?add=${add}`,
+  }));
 }
 
 /** The Driver picker: each eligible member as "email · roles", as Team lists them. A saved
