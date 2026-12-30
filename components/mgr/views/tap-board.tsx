@@ -6,7 +6,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { E, type PickEmpty } from "@/components/mgr/e";
 import { noTaproomLocations, TaproomHeader } from "@/components/mgr/views/taproom-empty";
-import { IrreversibleSubmit } from "@/components/mgr/irreversible-submit";
+import { IrreversibleSubmit, stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { formatDateTime, formatDayHeader } from "@/lib/date-format";
 import { bblExact } from "@/lib/volume";
 import { Button } from "@/components/ui/button";
@@ -119,7 +119,7 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
     <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} moveStockHref={navigation.moveStockHref} locations={navigation.locations} location={navigation.location} />
     <div className="flex items-center justify-between gap-2">{E.ttl("On tap")}<Button type="button" size="sm" disabled={navigation.locations.length === 0 || state.refreshing} onClick={() => open("tap", null)}>Tap keg</Button></div>
     <CommandForm open={Boolean(sheet)} onOpenChange={next => { if (!next && !locked) { if (onClose) onClose(); else setInternalState(current => ({ ...current, sheet: null })); } }} title={sheet?.kind === "kick" ? "Kick keg" : sheet?.kind === "swap" ? "Swap keg" : "Tap keg"}>
-      {sheet && <form onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
+      {sheet && <form onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); onSubmit?.(event); }} className="flex flex-col gap-3"><TapKegView key={sheet.interval?.id ?? "new-tap"} sheet={sheet} skus={skus} skusHref={navigation.skusHref} taproomBin={navigation.taproomBin} timeZone={timeZone} onEdit={edit} onReload={onReload} closedFact={closed ? `${tapLabel(closed)} was closed ${formatDateTime(closed.closed_at, timeZone)} by ${actor(closed.closed_by_label)}. Review the board before acting.` : null} /></form>}
     </CommandForm>
     <CommandFormMessage tone="warning">{pollError}</CommandFormMessage>
     <div role="status">{state.refreshing && E.polite("Updating the board…")}</div>

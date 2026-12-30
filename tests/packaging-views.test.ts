@@ -105,6 +105,20 @@ describe("packaging views", () => {
     ]);
   });
 
+  it("groups a run closed late under the day it was packaged; one with no packaged day stays under its planned day", () => {
+    const base = { started_at: null, cancelled_at: null, brand_name: "Pils", vessel_name: "FV1", qty_planned: 10, planned_on: "2026-09-01", closed_at: "2026-09-09T01:30:00Z" };
+    const model = toPackagingRunsViewProps([
+      { ...base, id: "late", run_no: 5, packaged_on: "2026-09-04", outputs: [{ unit: "case", qty: 8, bbl: 0.8 }] },
+      { ...base, id: "zero", run_no: 6, packaged_on: null, outputs: [{ unit: "case", qty: 0, bbl: 0 }] },
+      { ...base, id: "cancelled", run_no: 7, packaged_on: null, closed_at: null, cancelled_at: "2026-09-05T01:30:00Z" },
+      { ...base, id: "same", run_no: 8, planned_on: "2026-09-04", packaged_on: "2026-09-04", outputs: [{ unit: "keg", qty: 2, bbl: 1 }] },
+    ], "America/Los_Angeles");
+    expect(model.recent.map(row => [row.key, row.heading])).toEqual([
+      ["late", "Sep 4, 2026 · 2 runs · 1.8 bbl packaged"], ["same", undefined],
+      ["zero", "Sep 1, 2026 · 1 run"], ["cancelled", undefined],
+    ]);
+  });
+
   it("states a closed run's output by package unit and its share of barrels in kegs", () => {
     const run = { id: "r", run_no: 1, planned_on: "2026-09-05", started_at: null, closed_at: "2026-09-06", cancelled_at: null, brand_name: "Pils", vessel_name: null, qty_planned: 20 };
     const recent = (outputs: NonNullable<Parameters<typeof toPackagingRunsViewProps>[0][number]["outputs"]>) => toPackagingRunsViewProps([{ ...run, outputs }], "UTC").recent[0];
