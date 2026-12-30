@@ -310,10 +310,11 @@ describe("depart, confirm, and return a route", () => {
     const shop = await seedCustomer(b.id, { name: "Hollow Oak" });
     type Balance = { rows: { pool_id: string }[]; kegs_out: number };
     const balance = (ctx: typeof driver) => runCommand("get_customer_keg_balance", { customerId: shop.customerId }, ctx) as Promise<Balance>;
-    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route.
+    // The page opens for the driver before this customer holds any keg, and never for Sales, who can read the route
+    // and this balance (#2750) but not the fleet that the page needs.
     await runCommand("get_customer", { customerId: shop.customerId }, driver);
     expect(await balance(driver)).toEqual({ rows: [], kegs_out: 0, deposit_cents: 0 });
-    await expect(balance(sales)).rejects.toThrow(/permission/i);
+    await expect(runCommand("get_keg_fleet", {}, sales)).rejects.toThrow(/permission/i);
 
     const { routeId } = await runCommand("save_route", {
       deliveryDate: "2026-09-15", driverUserId: driver.userId, stops: [{ shipmentId: await shipment(2, "on_delivery", undefined, shop), stopNo: 1 }],
