@@ -82,7 +82,7 @@ it("still refreshes when an earlier saved request for the target, and only that 
 it.each([
   ["route", () => createElement(RouteForm, { route: null, candidates: [{ id: "sh-1", label: "ORD-0001 · Ridgeline", detail: "1 keg", kind: "shipment" as const }], drivers: [], today: "2026-10-27" })],
   ["transfer", () => createElement(TransferActions, { model: toTransferDetailViewProps({ ...transferDetailSubmitted, roles: ["warehouse"] }), transferId: "transfer", status: "submitted", lines: [], stock: [] })],
-  ["refused return", () => createElement(RefusedReturnForm, { deliveryId: "stop", model: { title: "Check in", locationId: "warehouse", locations: [], bins: [], lines: [] } })],
+  ["refused return", () => createElement(RefusedReturnForm, { deliveryId: "stop", routeId: "route", model: { title: "Check in", locationId: "warehouse", locations: [], bins: [], lines: [] } })],
 ])("does not announce an earlier %s request before storage has been read", (_name, form) => {
   expect(renderToStaticMarkup(form())).not.toContain("Retry saved request");
 });
