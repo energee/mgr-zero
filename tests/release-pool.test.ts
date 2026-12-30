@@ -121,13 +121,13 @@ describe("packages whose barrels are rounded", () => {
   }
 
   it("offers and sells every sixtel the pool holds, and not one more", async () => {
-    const b = await sixtelBeer("Sixtel Pils");
+    const b = await sixtelBeer("Sixtel Porter");
     const r = await releasePool(b, 10);
     expect((await rows(b.batchId)).get(r.keg)).toMatchObject({ remaining: 20 });
     expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 60 });
     await expect(submit(buyer, [{ skuId: b.caseId, qty: 61, releaseId: r.case }])).rejects.toThrow(/Only 60 of/);
     // Across packages too: 57 sixtels and a half barrel are 10 bbl.
-    await expect(submit(buyer, [{ skuId: b.caseId, qty: 58, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }])).rejects.toThrow(/Only 10 bbl of Sixtel Pils/);
+    await expect(submit(buyer, [{ skuId: b.caseId, qty: 58, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }])).rejects.toThrow(/Only 10 bbl of Sixtel Porter/);
     const order = await submit(buyer, [{ skuId: b.caseId, qty: 57, releaseId: r.case }, { skuId: b.kegId, qty: 1, releaseId: r.keg }]);
     expect((await rows(b.batchId)).get(r.case)).toMatchObject({ remaining: 0 });
     await runCommand("confirm_order", { orderId: order.order_id }, salesCtx);
