@@ -322,6 +322,18 @@
   --page-bleed: 0px;
 }
 
+/* A bar pinned to the bottom of a page or a record sheet (Save brand, Record
+   count, a buyer's order bar) covers the scroller's last rows. Tab brings a
+   control just to the scroller's edge, which is under that bar, so the edge is
+   moved up past the bar. A phone needs more: its bars wrap to several lines. A
+   form sheet does the same for its own row (PINNED_ROW, components/mgr/command-form.tsx). */
+:is([data-mgr-page-scroll], [data-slot="sheet-content"] > *):has(.sticky:is(.bottom-0, .-bottom-4)) {
+  scroll-padding-bottom: 7rem;
+  @media (width < 48rem) {
+    scroll-padding-bottom: 12rem;
+  }
+}
+
 /* Pointer size, not viewport, chooses target height (plan §5): every control
    is ≥48px under a coarse pointer, and the primary action is ≥56px. Applied
    to the shadcn data-slot hooks so components/ui stays untouched. A button is
