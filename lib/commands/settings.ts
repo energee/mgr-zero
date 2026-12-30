@@ -91,8 +91,8 @@ definePreTenantQuery({
   description: "The breweries this person works at, each with whether outside agents are allowed there",
   input: z.object({}),
   handler: async (ctx) => {
-    const rows = await completeRows("Brewery list", start => ctx.db.from("breweries")
-      .select("id, name, timezone, agents_enabled", { count: "exact" }).order("name").order("id").range(start, start + PAGE_SIZE - 1));
+    const rows = await completeRows("Brewery list", start => ctx.db.rpc("list_my_agent_breweries", {}, { count: "exact" })
+      .order("name").order("id").range(start, start + PAGE_SIZE - 1));
     return rows.map(row => ({ id: row.id, name: row.name, timezone: row.timezone, agentsEnabled: row.agents_enabled }));
   },
 });
@@ -132,7 +132,7 @@ defineQuery({
 
 defineCommand({
   name: "update_brewery",
-  description: "Edit the brewery's basics from Settings (admin): name, timezone, TTB registry number, the customer-facing phone buyers see in the portal and in order confirmation emails, the address printed under the name on invoices and credit memos (omit to keep the current one; empty clears it), and how many hours until a fermentation reading is overdue (omit to keep the current value)",
+  description: "Edit the brewery's name and timezone from Settings (admin). Omit the TTB registry number, customer-facing phone or invoice address to keep it, or send a blank to clear it. Buyers see this phone in the portal and order confirmation emails. The invoice address prints under the brewery's name on invoices and credit memos. Omit the hours until a fermentation reading is overdue to keep the current value.",
   compensation: "Reverse with update_brewery and the previous values; after the first filing the timezone cannot change.",
   roles: ["admin"],
   input: z.object({
@@ -142,9 +142,11 @@ defineCommand({
     readingDueHours: readingDueHours.optional(),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_brewery", {
-    p_brewery: ctx.breweryId, p_name: i.name, p_timezone: i.timezone, p_ttb_registry_no: i.ttbRegistryNo || null,
-    p_customer_phone: i.customerPhone || null, p_reading_due_hours: (i.readingDueHours ?? null) as number, // null keeps the saved hours
-    p_request_id: execution.requestId, p_invoice_address: i.invoiceAddress, // left out keeps the saved address; "" clears it
+    p_brewery: ctx.breweryId, p_name: i.name, p_timezone: i.timezone,
+    // Null keeps the saved value. An empty string explicitly clears it.
+    p_ttb_registry_no: i.ttbRegistryNo ?? null, p_customer_phone: i.customerPhone ?? null,
+    p_reading_due_hours: (i.readingDueHours ?? null) as number,
+    p_request_id: execution.requestId, p_invoice_address: i.invoiceAddress,
   })),
 });
 

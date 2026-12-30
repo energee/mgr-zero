@@ -160,6 +160,16 @@ describe("keg and taproom decisions", () => {
     expect(kegEventSetupWorkflow({ activePools: 0, locations: 0 }).recovery).toBe("Recording a keg event needs a keg pool in service and a location.");
   });
 
+  it("flags missing shells on the report and still requires event details and an active pool", () => {
+    const report = { activePools: 1, bySize: [{}], customers: [{ over_90: 1 }], mismatches: [{}], shortages: [{ short: 2 }] };
+    expect(supplyWorkflow("get_keg_report", report)).toMatchObject({
+      state: "keg_report", attention: ["shell_shortage", "overdue_kegs", "deposit_mismatch"],
+      actions: [{ command: "record_keg_event", blockedBy: "event_details_required" }],
+    });
+    expect(action(supplyWorkflow("get_keg_report", { ...report, activePools: 0 }), "record_keg_event")?.blockedBy).toBe("active_pool_required");
+    expect(action(supplyWorkflow("get_keg_report", { ...report, shortages: [] }), "record_keg_event")).toBeUndefined();
+  });
+
   it("never offers a shell return just because a deposit-only balance is mismatched", () => {
     const decision = supplyWorkflow("get_customer_keg_balance", { rows: [{ mismatch: true, kegs_out: 0 }] });
     expect(decision).toMatchObject({ state: "deposit_mismatch", attention: ["deposit_mismatch"] });
@@ -192,7 +202,7 @@ describe("keg and taproom decisions", () => {
     expect(action(board, "kick_keg")?.blockedBy).toBe("select_open_tap");
     expect(board?.recovery).toContain("removes one keg from stock");
     expect(action(supplyWorkflow("list_open_taps", []), "kick_keg")).toBeUndefined();
-    expect(supplyWorkflow("get_keg_report", { activePools: 1, bySize: [], customers: [], mismatches: [] })?.state).toBe("no_kegs_recorded");
+    expect(supplyWorkflow("get_keg_report", { activePools: 1, bySize: [], customers: [], mismatches: [], shortages: [] })?.state).toBe("no_kegs_recorded");
   });
 
   it("uses saved correction eligibility rather than assuming the newest visible receipt is correctable", () => {

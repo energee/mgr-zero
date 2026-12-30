@@ -113,6 +113,18 @@ describe("brewery settings (Program 10 task 4)", () => {
     await expect(runCommand("update_brewery", { ...input, invoiceAddress: "14 Harbor Street" }, owner, execution)).rejects.toThrow(/different payload/);
   });
 
+  it("update_brewery keeps an omitted registry number and phone but clears blanks", async () => {
+    const owner = await makeStaffCtx((await makeBrewery()).id);
+    const details = { name: "River Brewing", timezone: "America/New_York" };
+    await runCommand("update_brewery", { ...details, ttbRegistryNo: "BR-PA-20001", customerPhone: "(503) 555-0142" }, owner);
+    expect(await runCommand("update_brewery", { ...details, readingDueHours: 48 }, owner))
+      .toMatchObject({ ttb_registry_no: "BR-PA-20001", customer_phone: "(503) 555-0142", fermentation_reading_due_hours: 48 });
+    expect(await runCommand("update_brewery", { ...details, customerPhone: "" }, owner))
+      .toMatchObject({ ttb_registry_no: "BR-PA-20001", customer_phone: null });
+    expect(await runCommand("update_brewery", { ...details, ttbRegistryNo: "  " }, owner))
+      .toMatchObject({ ttb_registry_no: null, customer_phone: null, fermentation_reading_due_hours: 48 });
+  });
+
   it("stores one brewery-wide AI model and exposes it to staff", async () => {
     expect(await runCommand("get_brewery_ai_model", {}, brewerCtx)).toEqual({ model: "minimax/minimax-m3.1-flash" });
     await expect(runCommand("set_brewery_ai_model", { model: "openai/gpt-5.4" }, brewerCtx)).rejects.toThrow(/permission denied/);

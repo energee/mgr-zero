@@ -42,7 +42,7 @@ Deferred after that: vendor replies landing on the order (an MX record and a thr
 - The typed `vendors.lead_time_days` counts business days (`docs/plans/label-orders.md`). Planning dates a buy-by from it.
 - The observed average counts calendar days from `ordered_on` to `received_on`. It is shown beside the typed number and never replaces it.
 
-**Which vendor a shortage goes to:** the vendor of an active contract with commitment still available, else `materials.default_vendor_id`, else none, and the row cannot be drafted. So a material Planning should draft needs a default vendor. "The vendor with the shortest lead time" is not an option: nothing records every vendor that sells a material.
+**Which vendor a shortage goes to:** the vendor of the active contract that ends soonest with at least one purchase unit still available, else `materials.default_vendor_id`, else none, and the row cannot be drafted. So a material Planning should draft needs a default vendor. "The vendor with the shortest lead time" is not an option: nothing records every vendor that sells a material.
 
 **`vendor_lead_times` is a view. Never store the average**, because a correcting receipt must change it.
 
@@ -57,7 +57,7 @@ Deferred after that: vendor replies landing on the order (an MX record and a thr
 
 - **A contract never gates ordering.** Going past it is legal.
 - One order may mix contracted and spot lines for the same material.
-- A Planning draft uses the contract and its price only for what the commitment still covers. The rest is a second line with no contract. Pricing 200 lb at the contract rate when 38 lb remain is wrong money.
+- A Planning draft uses that vendor's active contracts, soonest to end first, each at its own price and only for the whole purchase units it still covers. The rest is a line with no contract. Pricing 200 lb at the contract rate when 38 lb remain is wrong money.
 - `contract_balances` gives four numbers: 400 committed · 262 received · 100 on order · 38 available. The buyer decides on *available*. Accounting reconciles on *received*.
 - An unreceived release lowers *available*, because commitment already spent cannot be released twice. It never raises on hand, because stock that has not arrived cannot be brewed with.
 
