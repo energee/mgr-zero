@@ -1584,17 +1584,21 @@ describe("the unsent rest of a split draft (#2871, #2872, #2873)", () => {
     expect(pageLoad).toHaveBeenCalledOnce();
   });
 
-  it("does not open a draft again when its order was refused in one tab and then went through in another", async () => {
+  it.each(["3", "4"])("opens what is left when the draft's order was refused in one tab and then went through in another (later beer: %s)", async later => {
     answers(new Error("response lost"), refusal, ok);
     await place();
     await settled();
     const first = thisTab();
     newTab();
     await retry(orderNow);
+    // What the other tab made of the draft since is kept, without the beer now ordered.
+    if (later !== "3") { render(orderNow).shop.props.controls!.quantity!(laterId, later); render(orderNow); }
     turnTo(first);
     await retry();
     press(props, "Load latest cart");
-    expect(render().shop.props.quantities).toEqual({ [stockId]: "9" });
+    expect(render().shop.props).toMatchObject({ quantities: { [laterId]: later }, locked: false });
+    expect(render().shop.props.quantities).not.toHaveProperty(stockId);
+    expect(newTab().shop.props.quantities).toEqual({ [laterId]: later });
     expect(pageLoad).not.toHaveBeenCalled();
   });
 
