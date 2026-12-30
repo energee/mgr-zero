@@ -32,9 +32,10 @@ export function orderNeedsRepick(order: OrderWorkflowFacts): boolean {
   return order.status === "confirmed" && Boolean(order.repick_since);
 }
 
-export function canReorderRefused(order: OrderWorkflowFacts, lines: readonly { qty_refused?: number }[], events: readonly { event: string }[]): boolean {
+/** Only beer still refused is reordered; a corrected refusal was delivered. */
+export function canReorderRefused(order: OrderWorkflowFacts, lines: readonly { qty_refused?: number; qty_refusal_corrected?: number }[], events: readonly { event: string }[]): boolean {
   return order.kind === "wholesale" && order.status === "shipped"
-    && lines.some(line => Number(line.qty_refused ?? 0) > 0)
+    && lines.some(line => Number(line.qty_refused ?? 0) > Number(line.qty_refusal_corrected ?? 0))
     && !events.some(event => event.event === "reorder_created");
 }
 
@@ -218,7 +219,7 @@ export function shortfallsWorkflow(shortfalls: readonly unknown[]): WorkflowDeci
 
 type OrderResult = {
   order: OrderWorkflowFacts;
-  lines: { qty_picked: number | null; qty_refused?: number }[];
+  lines: { qty_picked: number | null; qty_refused?: number; qty_refusal_corrected?: number }[];
   events: { event: string }[];
   shipment: { deliveries: { outcome: DeliveryOutcome | null }[] } | null;
 };

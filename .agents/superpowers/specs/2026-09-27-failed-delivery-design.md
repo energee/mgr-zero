@@ -12,7 +12,7 @@ the full quantity.
 - A closed stop is `delivered`, `partial` or `refused`. The outcome is derived from the
   refused quantities. `delivered_at` means "closed at".
 - An order line holds ordered, shipped and refused quantities. Accepted is shipped minus
-  refused and is not stored.
+  refused, plus anything corrected below, and is not stored.
 - `confirm_delivery` takes the refused lines, so the driver has one action.
 - `signedBy` is required when anything was accepted. It is optional for a full refusal.
 - A partial or refused stop needs a reason: customer refused, damaged in transit, wrong
@@ -32,8 +32,8 @@ the full quantity.
 
 ## Check-in restores stock
 
-- Outstanding is refused units minus units already returned against the order's
-  `sale_removal` rows. Both return paths write those links, so one figure covers both.
+- Outstanding is refused units minus corrected units and minus units already returned
+  against the order's `sale_removal` rows. Both return paths write those links, so one figure covers both.
 - **On delivery:** `check_in_refused_return` (Admin, Warehouse, no second approval) posts
   `return_in` against the original removal. This keeps the SKU and lot. Damaged units also
   post a `loss`. It refuses more than is outstanding.
@@ -42,6 +42,22 @@ the full quantity.
 - A return counts in the month it is checked in. State totals net it against the original
   destination through `source_movement_id`.
 - Shipping a keg posts `shipped`. Checking in a refused keg posts `returned` (#815).
+
+## Correcting a mistaken refusal
+
+- `correct_refused_delivery` (Admin) records how much of a refusal was really delivered, in
+  `order_lines.qty_refusal_corrected`. The recorded outcome and `qty_refused` never change,
+  and each correction is a `refusal_corrected` order event. Accepted is shipped minus
+  refused plus corrected.
+- It takes only beer still outstanding and not on a reorder that can still change. A
+  shipped reorder sent and billed other beer, so it does not block the correction. It moves
+  no stock, because a refusal moved none.
+- **Invoice now:** the invoice already bills the beer and does not change. A closed one
+  (written off, voided or deleted) stays closed and the correction bills nothing, which
+  is what Delivered would have left. The form says so, because it cannot be undone.
+- **On delivery:** `private.bill_delivery`, which `confirm_delivery` also uses, creates the
+  invoice or rewrites its lines. An invoice that was pushed, paid, credited, written off or
+  is dated in a filed period is never changed: the correction is refused.
 
 ## Other stops
 

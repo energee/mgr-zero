@@ -367,6 +367,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   const refusedStop = (await admin.from("deliveries").select("id").eq("brewery_id", B).single()).data!.id;
   const cases: Record<string, unknown[]> = {
     check_in_refused_return: [refusedStop,W,[],R()],
+    correct_refused_delivery: [refusedStop,[],"Test correction",R()],
     list_sale_channels: [B],
     get_batch_volume_balance: [B,plannedBatch.id],
     reverse_inventory_movement: [B,reversible.id,"Wrong entry",R()],
@@ -455,6 +456,8 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
+  // How much beer is on its way to the caller's taprooms, for Taproom only (#2525).
+  readNames.push("taproom_on_order");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
   readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_balance_unknown", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
@@ -498,6 +501,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("has_joined_staff(uuid)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
+  readSignatures.push("taproom_on_order(uuid)");
   readSignatures.push("get_keg_report_aging(uuid)");
   readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_balance_unknown(invoices)", "invoice_has_mgr_payment(invoices)", "credited_sale_block(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");

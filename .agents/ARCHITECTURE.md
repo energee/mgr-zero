@@ -258,6 +258,9 @@ a gap to close, not a convention to trust.
      memberships use `taproom_on_hand_rows`, which exposes taproom quantities without
      raw history. A mixed-role member uses the staff branch, once.
      `keg_bin_on_hand_rows` resolves memberships once per query (#756).
+   - **Taproom reads no orders or stock transfers.** `taproom_on_order` gives it one
+     quantity per SKU and taproom, the same figure as **On order** in Replenishment
+     (#2525).
 
    *Enforced by:* RLS policies in migrations, proven by `tests/rls-tenancy.test.ts`,
    `tests/rls-portal-columns.test.ts`, `tests/rls-portal-order-columns.test.ts`,

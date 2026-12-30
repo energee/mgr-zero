@@ -11,7 +11,9 @@
 // QuickBooks mapping, exact retry, starting over a push that sent nothing,
 // corrected re-push and local write-off use the same registered commands as
 // the API. Write off also shows for an outstanding local balance (#1228) when
-// the viewer may run write_off_invoice. An unknown id renders not-found.
+// the viewer may run write_off_invoice.
+// Print is the pick sheet's PrintButton: the browser's own print of this page.
+// An unknown id renders not-found.
 import { InvoiceReturnButton, InvoiceView } from "@/components/mgr/views/invoice";
 import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
@@ -23,6 +25,7 @@ import { qboInvoicePresentation, type QboStaffInvoiceLink } from "@/lib/mgr/qbo-
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
 import { breweryDate } from "@/lib/date-format";
 import { RecordPaymentForm, VoidPaymentForm } from "./payment-form";
+import { PrintButton } from "@/app/(app)/pick/print-button";
 import { QboInvoiceActions } from "@/app/(app)/settings/accounting/qbo-controls";
 import type { PaymentMethod } from "@/lib/mgr/enums";
 import type { QboHealth } from "@/lib/mgr/accounting-view";
@@ -55,7 +58,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const mappings = presentation.showMappings ? requiredMappings : undefined;
   const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, relatedDocuments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
-    ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
+    ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} invoiceLabel={model.title} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;
   const accountingActions = model.localBalanceCents != null && canRun(ctx, "write_off_invoice")
     ? [...presentation.actions, "write_off" as const]
@@ -63,6 +66,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   return (
     <InvoiceView
       model={model}
+      printAction={<PrintButton reason={null} />}
       recordPayment={recordPayment}
       paymentAction={canRun(ctx, "void_invoice_payment") ? (p) => <VoidPaymentForm paymentId={p.id} amount={p.amount} /> : null}
       staffLink={quickbooksLink}
