@@ -15,8 +15,11 @@ import { startsGroup } from "@/lib/mgr/brand-lines";
 import { BrandedName } from "./branded-name";
 import type { PickViewModel } from "@/lib/mgr/pick-view";
 
-export function PickView({ model, footer, quantities, onQuantity, onShort, onPrint, messages, submitting = false, disabled = false }: {
-  model: PickViewModel; footer?: ReactNode; quantities?: Record<string, string>;
+export function PickView({ model, notice, footer, quantities, onQuantity, onShort, onPrint, messages, submitting = false, disabled = false }: {
+  model: PickViewModel;
+  /** Says that counts kept from an earlier visit are back; left off the printed sheet. */
+  notice?: ReactNode;
+  footer?: ReactNode; quantities?: Record<string, string>;
   onQuantity?: (key: string, value: string) => void; onShort?: (key: string) => void;
   onPrint?: () => void; messages?: ReactNode; submitting?: boolean;
   /** A validation/restore gate disables saving without claiming an in-flight command. */
@@ -27,6 +30,7 @@ export function PickView({ model, footer, quantities, onQuantity, onShort, onPri
   return <>
     {E.back(model.backTo, model.title, undefined, model.backHref)}
     {E.polite(model.subtitle)}
+    {notice && <div className="contents print:hidden">{notice}</div>}
     {model.note && E.fld("Note", <span className="wrap-anywhere">{model.note}</span>)}
     {model.lines.map((line, i) => <Fragment key={line.key}>
       {startsGroup(model.lines, i) && E.ttl(line.group)}

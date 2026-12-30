@@ -2,7 +2,7 @@
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";
 import { formatDate } from "@/lib/date-format";
-import { recipeTitle, sentenceCase } from "@/lib/mgr/labels";
+import { sentenceCase } from "@/lib/mgr/labels";
 import { bblExact, formatVolume } from "@/lib/volume";
 import { runNo } from "@/lib/mgr/doc-no";
 import { packagedBbl } from "@/lib/mgr/packaging-runs-view";
@@ -11,7 +11,8 @@ import { RecordTable } from "./record-table";
 import { Button } from "@/components/ui/button";
 import { CommandFormMessage } from "@/components/mgr/command-form";
 import { DatePicker } from "@/components/mgr/date-picker";
-import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
+import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
+import { actualQty, brewCorrectionModel, brewDayLines, brewTurnModel, currentBrewRecords, showsTurnKnockout, brewSourceKey, canRecordBrewDay, INGREDIENTS_PENDING, knockoutBblError, knockoutNeeds, planRecipe, processErrors, turnLine, vesselOptions, type BatchLossHistory, type BrewActualDraft, type BrewDayViewModel, type BrewPlan } from "@/lib/mgr/brew-day-view";
 
 import { brewTargets, cellarPlanRows, sourceChoices } from "@/lib/mgr/brew-prep-view";
 import { perBblDisplay, type IngredientStage } from "@/lib/mgr/recipe-process-view";
@@ -109,7 +110,10 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
     {header}
     {model.cancelled ? <PlanCancelled /> : value.recorded ? <>
       {actions}
-      {E.fld("Vessel", model.vesselName ? E.link(model.vesselName, model.vesselHref) : "Not in a tank")}
+      {E.fld("Vessel", model.vesselName ? <>
+        {E.link(model.vesselName, model.vesselHref)}
+        {model.vesselBbl !== undefined && ` · ${bblExact(model.vesselBbl, 3)}`}
+      </> : "Not in a tank")}
       {model.startedFrom
         ? E.fld("Started from", <>{model.startedFrom.href ? E.link(model.startedFrom.label, model.startedFrom.href) : model.startedFrom.label} · {bblExact(model.startedFrom.bbl, 3)} by transfer</>)
         : E.fld("Knockout", model.initialBbl ? model.initialBbl + " bbl" : "Unavailable after the occupancy closes")}
@@ -146,7 +150,7 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
         {currentRecords.map(record => <Fragment key={record.id}>{E.act(record.ingredients_pending ? `Reconcile ingredients · Turn ${record.turn}` : `Correct turn ${record.turn}`, undefined, undefined, () => change(brewCorrectionModel(model, record)), busy)}</Fragment>)}
         {!model.completion && model.vesselId ? E.act("Add brew turn", undefined, undefined, () => change(brewTurnModel(model)), busy) : null}
       </>, "md:flex-wrap")}
-    </> : <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
+    </> : <form className="flex flex-col gap-4" onKeyDown={stopEnterSubmit} onSubmit={event => { event.preventDefault(); if (!busy && ready) onRecord?.(); }}>
       {reconciling && <>
         {E.ttl("Reconcile ingredients", undefined, E.help("Saving adds a new revision and keeps the recorded process. Packages already closed stay uncosted. If nothing was used, remove every line and confirm it.", "About reconciling ingredients"))}
         {E.note("These are the recipe's planned amounts, not what was used. Change them to match the brew sheet.")}
@@ -183,13 +187,6 @@ export function BrewDayView({ model, busy = false, error, onChange, onRecord, ac
 
 /** The stages the sheet prints a brewTargets row for; the mash reads as its own steps above them. */
 const SHEET_TARGETS = ["boil", "whirlpool", "knockout"] as const;
-
-/** A plan's recipe as "Hazy IPA v4": its title (recipeTitle) and version; undefined for a plan with no recipe. */
-function planRecipe(plan: BrewPlan = {}) {
-  const version = plan.version?.version;
-  const title = plan.recipe || plan.recipeBrand ? recipeTitle({ name: plan.recipe ?? null, brand: plan.recipeBrand ?? null }) : undefined;
-  return title && version ? `${title} v${version}` : title;
-}
 
 /** A plan as a folded read-out: brew-day lines and targets, then what happens after knockout. `bbl` is this turn's own
  *  barrels, its knockout once recorded, so cellar totals never read planned barrels. */

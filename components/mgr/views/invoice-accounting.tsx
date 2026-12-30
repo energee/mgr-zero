@@ -5,6 +5,7 @@ import { useState, type FormEventHandler } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandForm, CommandFormFooter, CommandFormMessage } from "@/components/mgr/command-form";
 import { E } from "@/components/mgr/e";
+import { ConfirmDeleteControl } from "@/components/mgr/views/confirm-delete";
 import { money } from "@/lib/mgr/money";
 import { qboPushConfirmation, type QboInvoiceAction, type QboInvoiceTax, type QboRemoteCreateAction } from "@/lib/mgr/qbo-ui";
 import { rowLinkPrefetch } from "@/lib/mgr/row-link-prefetch";
@@ -46,9 +47,10 @@ export function WriteOffInvoiceView({ invoiceLabel, owedCents, reason: controlle
 }
 
 /** Invoice accounting actions and responsive confirmations. */
-export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", actions, mappingHref = "#", push, writeOff }: {
+export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", actions, mappingHref = "#", push, startOver, writeOff }: {
   invoiceLabel: string; kind?: "invoice" | "credit_memo"; actions: QboInvoiceAction[]; mappingHref?: string;
   push?: { pending: QboRemoteCreateAction | null; onPending: (action: QboRemoteCreateAction | null) => void; busy: boolean; error: string | null; onConfirm: (action: QboRemoteCreateAction) => void; tax?: TaxField };
+  startOver?: { busy: boolean; error: string | null; onConfirm: () => Promise<boolean> };
   writeOff?: { owedCents: number | null; open: boolean; onOpenChange: (open: boolean) => void; reason: string; onReasonChange: (reason: string) => void; busy: boolean; error: string | null; onSubmit: FormEventHandler<HTMLFormElement> };
 }) {
   const [pending, setPending] = useState<QboRemoteCreateAction | null>(null);
@@ -60,6 +62,9 @@ export function InvoiceAccountingActionsView({ invoiceLabel, kind = "invoice", a
     {actions.includes("fix_mapping") && <Button asChild><Link href={mappingHref} prefetch={rowLinkPrefetch(mappingHref)}>Fix mapping</Link></Button>}
     {actions.includes("push") && <Button type="button" onClick={() => onPending("push")}>Push to QuickBooks</Button>}
     {actions.includes("retry") && <Button type="button" onClick={() => onPending("retry")}>Retry exact push</Button>}
+    {actions.includes("start_over") && <ConfirmDeleteControl title="Start over" busyLabel="Starting over…" name={`Close the waiting push of ${invoiceLabel}? Nothing from it was sent to QuickBooks.`}
+      warning={`Then check the customer, items and payment options, and select Push corrected ${document} to choose sales tax again. ${kind === "credit_memo" ? "Check its sale first: a credit memo cannot be sent again while its sale is written off, voided or deleted, or has a payment recorded in MGR. " : ""}This cannot be undone.`}
+      busy={startOver?.busy} error={startOver?.error} onDelete={startOver?.onConfirm} />}
     {actions.includes("corrected_push") && <Button type="button" onClick={() => onPending("corrected_push")}>{`Push corrected ${document}`}</Button>}
     {actions.includes("repush") && <Button type="button" onClick={() => onPending("repush")}>{`Re-push deleted ${document}`}</Button>}
     {pendingPush && <CommandForm open onOpenChange={next => { if (!next) onPending(null); }} title={qboPushConfirmation(pendingPush, invoiceLabel).title}>

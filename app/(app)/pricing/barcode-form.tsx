@@ -27,7 +27,7 @@ export function BarcodeForm({ priceGroupId, groupName, formatId, format, upc }: 
   });
   return E.row(`UPC · ${format}`, upc || "none",
     <CommandForm open={form.open} onOpenChange={form.setOpen} title={`${groupName} · ${format}`}
-      trigger={upc ? editTrigger(`UPC · ${format}`) : <Button variant="outline" size="sm">Add<span className="sr-only"> UPC · {format}</span></Button>}>
+      trigger={upc ? editTrigger(`UPC · ${format}`) : <Button variant="outline" size="sm">{E.verb("Add", `UPC · ${format}`)}</Button>}>
       <form onSubmit={(event) => { if (reason) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-4">
         {E.edit("UPC (blank clears it)", value, "text", undefined, { id: `upc-${priceGroupId}-${formatId}`, onChange: setValue, onBlur: () => setLeft(true), error: left ? error : undefined })}
         <CommandFormMessage error={form.error} />

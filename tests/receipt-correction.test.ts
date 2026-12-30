@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { admin, closePgSessions, makeBrewery, makeStaffCtx, pgSession, seedLocation, sql, staffSession } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
+import { CROP_YEAR_CASES } from "./crop-year-cases";
 import "@/lib/commands/all";
 
 afterEach(closePgSessions);
 const receiptResult = z.object({ receipt_id: z.string().uuid() });
 
-async function received(qty = 10) {
+async function received(qty = 10, lotCode = "ORIGINAL", cropYear?: number) {
   const brewery = await makeBrewery();
   const ctx = await makeStaffCtx(brewery.id, "warehouse");
   const location = await seedLocation(brewery.id);
@@ -23,7 +24,7 @@ async function received(qty = 10) {
   const lineId = detail.lines[0].id;
   const receipt = await runCommand("receive_purchase_order", {
     poId: po.id, locationId: location.id, binId: location.binId, receivedOn: "2026-09-20",
-    lines: [{ poLineId: lineId, qtyCounted: qty, lotCode: "ORIGINAL", bestBy: "2027-01-01" }],
+    lines: [{ poLineId: lineId, qtyCounted: qty, lotCode, bestBy: "2027-01-01", cropYear }],
   }, ctx) as { receipt_id: string };
   return { brewery, ctx, location, material, po, lineId, receiptId: receipt.receipt_id };
 }
@@ -119,6 +120,36 @@ describe("immutable receipt correction", () => {
     expect(denied.error?.message).toMatch(/receiving bin in this brewery/i);
     expect((await admin.from("receipts").select("id").eq("po_id", f.po.id)).data).toHaveLength(2);
     expect(sql(`select sum(qty) from public.material_movements where material_id='${f.material.id}'`)).toEqual(["49.0000"]);
+  });
+
+  /** Corrects the receipt's lot code and returns [the original lot's crop year, the corrected lot's]. */
+  async function correctCode(f: Awaited<ReturnType<typeof received>>, lotCode: string) {
+    await runCommand("correct_purchase_receipt", { receiptId: f.receiptId, reason: "Mistyped lot code",
+      lines: [{ poLineId: f.lineId, qtyCounted: 4, lotCode, bestBy: "2027-01-01" }] }, f.ctx);
+    return sql(`select coalesce(crop_year::text, 'none') from public.material_lots where material_id='${f.material.id}' order by lot_code='${lotCode}'`);
+  }
+
+  it.each([
+    { name: "a typo elsewhere keeps the recorded year, even one the code does not carry", from: "NL26-M132-RWA", recorded: 2024, to: "NL26-M123-RWA", corrected: "2024" },
+    { name: "a typo in the year takes the corrected code's year", from: "NL25-M123-RWA", recorded: 2025, to: "NL26-M123-RWA", corrected: "2026" },
+    { name: "an original code without a year keeps the recorded year", from: "AUGA-1402", recorded: 2025, to: "NL26-M123-RWA", corrected: "2025" },
+    { name: "a corrected code without a year keeps the recorded year", from: "NL25-M123-RWA", recorded: 2025, to: "AUGA-1402", corrected: "2025" },
+    { name: "a lot with no recorded year stays without one", from: "AUGA-1204", recorded: undefined, to: "AUGA-1402", corrected: "none" },
+  ])("crop year of a corrected lot code: $name", async ({ from, recorded, to, corrected }) => {
+    expect(await correctCode(await received(4, from, recorded), to)).toEqual([String(recorded ?? "none"), corrected]);
+  });
+
+  it.each([2024, undefined])("correcting to a lot that already exists leaves its crop year (%s) alone", async existing => {
+    const f = await received(4, "NL25-M123-RWA", 2025);
+    await runCommand("receive_purchase_order", { poId: f.po.id, locationId: f.location.id, binId: f.location.binId,
+      lines: [{ poLineId: f.lineId, qtyCounted: 1, lotCode: "NL26-M123-RWA", bestBy: "2027-01-01", cropYear: existing }] }, f.ctx);
+    expect(await correctCode(f, "NL26-M123-RWA")).toEqual(["2025", String(existing ?? "none")]);
+  });
+
+  it("SQL reads a crop year off a lot code by the receiving form's rule", () => {
+    for (const { code, year } of CROP_YEAR_CASES) {
+      expect(sql(`select coalesce(private.crop_year_from_lot_code('${code}')::text, 'none')`), code).toEqual([year || "none"]);
+    }
   });
 
   it("retains another receipt's contribution and permits a zero-count replacement", async () => {
