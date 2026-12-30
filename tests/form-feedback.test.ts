@@ -42,7 +42,7 @@ import { defaultRefusedEntries, refusedReturnReason } from "@/components/mgr/vie
 import { vendorReason } from "@/lib/mgr/vendor-view";
 
 // The live forms render without a router or a command round trip.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/commands/use-command-form", () => ({
   useCommandAction: () => ({ busy: false, succeeded: null, error: null, fieldErrors: {}, run: () => {} }),
   useCommandForm: () => ({ open: true, setOpen: () => {}, submit: () => {}, submitting: false, error: null, fieldErrors: {} }),

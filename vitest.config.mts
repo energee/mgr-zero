@@ -21,6 +21,7 @@ const pureTests = [
   "tests/seed-dev-url.test.ts",
   "tests/seed-dev-user.test.ts",
   "tests/purchasing-form-submission.test.ts",
+  "tests/new-po-save-outcomes.test.ts",
   "tests/agent-workflow.test.ts",
   "tests/dreaming-agreement.test.ts",
   "tests/dreaming-receipts.test.ts",
