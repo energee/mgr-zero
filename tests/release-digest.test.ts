@@ -61,14 +61,20 @@ describe("release digest", () => {
     const keg = { package: "Keg", release_id: "r1", sku_id: "s1", bbl_per_unit: 0.5, limit_left_bbl: 2, limit_lifts_on: "2026-12-02" };
     const cases = { ...keg, package: "Case", release_id: "r2", sku_id: "s2", bbl_per_unit: 0.1, suggested_qty: 20, ships_from: "2026-12-23" };
     const usual = (rows: DigestRow[]) => buildReleaseDigests(rows, "https://mgr.test")[0].text.match(/(?<=Your usual: ).*/g) ?? [];
-    /** What Pre-order suggests from the same releases, worded as the email words it. */
+    /** What Pre-order fills in from the same releases when each ship date's suggestion is accepted in turn, worded as the email words it. */
     const page = (rows: DigestRow[]) => {
       const catalog = rows.map((r): ShopCatalogItem => ({ skuId: r.sku_id, name: r.package, product: r.brand, unitPriceCents: 100, badge: null, qty: 0,
         releases: [{ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: null, badge: "in", fromBatch: true, batchId: r.batch_id, bblPerUnit: r.bbl_per_unit, limitLeftBbl: r.limit_left_bbl }] }));
       // portal_suggested_order lists by ship date, then release id.
       const suggested = rows.toSorted((a, b) => a.ships_from.localeCompare(b.ships_from) || a.release_id.localeCompare(b.release_id))
         .map((r) => ({ releaseId: r.release_id, skuId: r.sku_id, qty: r.suggested_qty! }));
-      return fitSuggestions(suggested, catalog).map((s) => `${s.qty} × ${catalog.find((i) => i.skuId === s.skuId)!.name}`);
+      for (const date of new Set(rows.map((r) => r.ships_from).toSorted())) {
+        for (const s of fitSuggestions(suggested, catalog)) {
+          const item = catalog.find((i) => i.skuId === s.skuId)!;
+          if (item.releases![0].shipsFrom === date) item.qty = s.qty;
+        }
+      }
+      return catalog.filter((i) => i.qty > 0).map((i) => `${i.qty} × ${i.name}`);
     };
 
     it.each([

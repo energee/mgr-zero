@@ -608,6 +608,35 @@ describe("Shop ship dates, limits and suggestions", () => {
     expect(htmlOf(createElement(ShopView, { model: toShopViewProps({ ...ridgelineShop, catalog }), section: "pre-order", footer: null }))).not.toMatch(/Use suggested quantities/);
   });
 
+  it("offers each ship date its own suggestion, and never takes more than the limit once they are accepted", () => {
+    const [feb11, feb18] = ["2027-02-11", "2027-02-18"];
+    const slipped = (id: string, shipsFrom: string, bblPerUnit: number) => rel(id, shipsFrom, { batchId: "slipped", bblPerUnit, limitLeftBbl: 2, limitLiftsOn: "2027-01-28" });
+    const catalog = [
+      item("k", "Harbor Light", 0, { releases: [slipped("r-1", feb11, 0.5)] }),
+      item("c", "Harbor Light", 0, { name: "Case", formatName: "Case", packageType: "can", kegSize: null, releases: [slipped("r-2", feb18, 0.1)] }),
+    ];
+    const usual = (kegs: number) => [{ releaseId: "r-1", skuId: "k", qty: kegs }, { releaseId: "r-2", skuId: "c", qty: 20 }];
+    const offered = (cart: ShopCatalogItem[], kegs: number) => toShopViewProps({ ...ridgelineShop, catalog: cart, suggested: usual(kegs) }).preOrder?.suggested;
+    /** The cart after a date's Use suggested quantities. */
+    const accept = (cart: ShopCatalogItem[], kegs: number, date: string) => {
+      const fill = fitSuggestions(usual(kegs), cart);
+      return cart.map((i) => (i.releases![0].shipsFrom === date ? { ...i, qty: fill.find((s) => s.skuId === i.skuId)?.qty ?? i.qty } : i));
+    };
+    const qtys = (cart: ShopCatalogItem[]) => cart.map((i) => i.qty);
+
+    // Four half barrels are the whole 2 bbl, yet both dates are offered until one is accepted.
+    expect(offered(catalog, 4)).toEqual([feb11, feb18]);
+    const first = accept(catalog, 4, feb11);
+    expect(qtys(first)).toEqual([4, 0]);
+    expect(offered(first, 4)).toEqual([]);
+    // Three leave 0.5 bbl, which is five cases.
+    expect(qtys(accept(accept(catalog, 3, feb11), 3, feb18))).toEqual([3, 5]);
+    // The other way round, 20 cases are the whole limit and leave no keg.
+    const cases = accept(catalog, 4, feb18);
+    expect(qtys(cases)).toEqual([0, 20]);
+    expect(offered(cases, 4)).toEqual([]);
+  });
+
   describe("Fill the pallet", () => {
   const half = (qty: number, extra = {}): ShopCatalogItem =>
     item("h", "Hazy", qty, { packageType: "keg", kegSize: "half_bbl", unitsPerCase: null, palletFit: 8, palletFitMixed: 6, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5, releases: [rel("r-h", "2026-12-09", { bblPerUnit: 0.5, ...extra })] });

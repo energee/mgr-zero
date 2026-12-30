@@ -309,15 +309,18 @@ function fillLayers(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): Sh
 
 /** The buyer's usual quantities as an order worth shipping: each ship date
  *  filled to full layers when that is close (fillLayers), then held to their
- *  limit (heldToLimits) after what the cart already holds of each batch. A
+ *  limit (heldToLimits) after what the cart already holds of each batch. Each
+ *  date is held on its own, so one not accepted takes nothing from another. A
  *  package the cart holds gets no suggestion. */
 export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalogItem[]): ShopSuggestion[] {
   const open = fillLayers(suggested, catalog).flatMap((s) => {
     const { item, release } = suggestionTarget(s, catalog);
     return item && release && item.qty <= 0 ? [{ s, release }] : [];
   });
-  const held = heldToLimits(open.map(({ s, release }) => ({ ...release, qty: s.qty })), (batchId) => batchBbl(catalog, batchId));
-  return open.map(({ s }) => ({ ...s, qty: held.get(s.releaseId)! })).filter((s) => s.qty > 0);
+  return [...Map.groupBy(open, ({ release }) => release.shipsFrom).values()].flatMap((date) => {
+    const held = heldToLimits(date.map(({ s, release }) => ({ ...release, qty: s.qty })), (batchId) => batchBbl(catalog, batchId));
+    return date.map(({ s }) => ({ ...s, qty: held.get(s.releaseId)! })).filter((s) => s.qty > 0);
+  });
 }
 
 /** The barrels the cart holds of one batch, whatever dates they ship: a batch's packages share the buyer's one limit in
