@@ -19,8 +19,8 @@ const typed: OrderDraft = {
   poNumber: "PO-7", pickup: true, lines: [{ skuId: "keg", qty: "12" }, { skuId: "old", qty: "" }], note: "Back door",
 };
 const customers = [
-  { id: "buyer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }, { id: "door", label: "Door", is_default: true }] },
-  { id: "other", name: "Other Buyer", sale_channel_id: "channel", shipTos: [] },
+  { id: "buyer", name: "Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }, { id: "door", label: "Door", is_default: true }] },
+  { id: "other", name: "Other Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [] },
 ];
 const locations = [{ id: "warehouse", name: "Warehouse", kind: "warehouse" as const }, { id: "bar", name: "Bar", kind: "taproom" as const }];
 
@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 const read = (options: Partial<Parameters<typeof readOrderDraft>[1]> = {}) => readOrderDraft(sessionStorage.getItem(key), { customers, locations, ...options })?.order ?? null;
 const open = (linkedCustomerId?: string) => renderToStaticMarkup(createElement(BreweryProvider, { id: "brewery", actorId: "actor" },
-  createElement(OrderForm, { customers, locations, skus: [{ id: "keg", label: "Pils · Keg" }], timeZone: "UTC", linkedCustomerId })));
+  createElement(OrderForm, { customers, locations, fractional: false, skus: [{ id: "keg", label: "Pils · Keg", whole: "kegs" }], timeZone: "UTC", linkedCustomerId })));
 
 it("gives back every field, private to this person and brewery", () => {
   expect(orderDraftKey(actor)).toBe(key);

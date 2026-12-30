@@ -57,10 +57,11 @@ it("gives a completed batch its final ABV and attenuation from its first and las
 });
 
 it("leaves ABV and Attenuation out of a phone card with no figure, and draws them where there is one", () => {
-  const batch = { id: "batch", batch_no: 1, planned_on: "2026-09-27", planned_bbl: 10, brewed_on: "2026-09-27", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1",
+  const batch = { id: "batch", batch_no: 1, planned_on: "2026-09-27", planned_bbl: 10, knockout_bbl: 9.75 as number | null, brewed_on: "2026-09-27", closed_at: null, cancelled_at: null, brand_name: "Pils", recipe_name: null, vessel_name: "FV1",
     og_reading: { id: "og", gravity_plato: 20 }, active_occupancies: [{ id: "first", vessel_name: "FV1", latest_reading: null, current_gravity: null as { id: string; gravity_plato: number } | null }] };
   const card = (row: typeof batch) => [...renderToStaticMarkup(createElement(BatchesView, { model: toBatchesViewProps(batchesFromQuery([row])) })).matchAll(/<dt[^>]*>([^<]*)</g)].map(match => match[1]);
-  expect(card(batch)).toEqual(["Brand", "Recipe", "Brewed on", "Planned barrels", "Vessel and latest reading"]);
+  expect(card(batch)).toEqual(["Brand", "Recipe", "Brewed on", "Knockout barrels", "Vessel and latest reading"]);
+  expect(card({ ...batch, knockout_bbl: null })).not.toContain("Knockout barrels");
   expect(card({ ...batch, active_occupancies: [{ ...batch.active_occupancies[0], current_gravity: { id: "latest", gravity_plato: 5 } }] })).toEqual(expect.arrayContaining(["ABV", "Attenuation"]));
 });
 

@@ -15,7 +15,6 @@ It ran on a local stack with provider fixtures, so it proves nothing about live 
 | ID | Gap | Where |
 | --- | --- | --- |
 | A04 | Switching brewery or customer account does not warn about a form with unsaved entries. | `switchBrewery` in `app/(auth)/actions.ts` |
-| O05 | An order with every line at 0 can ship. It becomes **shipped** with no invoice. The Ship page does not say this closes the order or that Cancel may be the right step, and its preview still says the invoice number is "assigned on commit". Only the receipt afterwards says "No invoice was created". | `lib/mgr/ship-view.ts`; `private.ship_order_impl` |
 | O08 | A beer credit always writes a stock return. `return_shipment` can then post damaged beer to loss. A price-only credit, or a credit for beer that never came back, cannot be recorded. Product and Finance must decide whether to support one. | `create_credit_memo` and `return_shipment` in `lib/commands/orders.ts` |
 | P04 | If a price, address, source or deposit changes after cart review, submit is refused and the buyer must review again. The message does not name what changed. | `portal_submit_quote` |
 | R05 | A purchase receipt cannot record damaged quantity or what the supplier will do about it. A test pins the missing columns until this is designed. | `tests/purchasing.test.ts` |
@@ -50,7 +49,7 @@ The pilot jobs (J01, J02, J06) still need a fresh pass on the release revision.
 
 | Job | State |
 | --- | --- |
-| J01 ordering, from setup to invoice | The setup checklist, CSV import, order-form remedies and buyer confirmation email it lacked are built. The all-zero shipment (O05) and the unnamed price change (P04) remain. |
+| J01 ordering, from setup to invoice | The setup checklist, CSV import, order-form remedies and buyer confirmation email it lacked are built. The unnamed price change (P04) remains. |
 | J02 picked-order adjustment: 10 ordered, 6 picked, 4 shipped, 2 put back | Proven locally, including two workers racing. |
 | J03 production recall | Finished-lot and material-lot traces reach recipients. The whole job has not been walked end to end. |
 | J04 taproom count, sale and refund | Proven with fixtures only. Square sandbox acceptance is deferred past the pilot. |
