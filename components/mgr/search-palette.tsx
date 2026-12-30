@@ -57,7 +57,7 @@ export function SearchSheet({ roles }: { roles: readonly StaffRole[] }) {
   };
   const navigate = (href: string) => {
     changeOpen(false);
-    rememberPageScroll(); // A result is opened by the router, not by a link.
+    rememberPageScroll(); // A result is a list row, not a link or button.
     router.push(href);
   };
   useEffect(() => {
