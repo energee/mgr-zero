@@ -8,7 +8,7 @@
 --     already confirmed on the batch. New ones clear its wholesale pool. Otherwise as
 --     in 20260928220000_unstarted_plans_efficiency.sql.
 --   * set_batch_pool reads that confirmed total from batch_confirmed_bbl, which
---     reschedule_batch shares. Otherwise as in 20261119160000_release_pool_ceilings.sql.
+--     reschedule_batch shares and which rounds it. Otherwise as in 20261119160000_release_pool_ceilings.sql.
 create or replace function public.set_batch_recipe(p_brewery uuid, p_batch uuid, p_recipe_version uuid, p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_replay jsonb; v_row public.batches; v_version uuid := p_recipe_version;
@@ -51,10 +51,11 @@ begin
   return private.complete_command_request(p_request_id, to_jsonb(v_row));
 end $$;
 
--- The barrels already confirmed on a batch, withdrawn releases included: their orders stay.
+-- The barrels already confirmed on a batch, withdrawn releases included: their orders stay. Rounded to the three
+-- decimals of planned_bbl: 42 sixtels sum to 7.00000014, and a refusal naming 7 bbl must then accept 7.
 create function private.batch_confirmed_bbl(p_brewery uuid, p_batch uuid)
 returns numeric language sql stable set search_path = '' as $$
-  select coalesce(sum(r.confirmed * r.bbl_per_unit), 0) from private.release_state(p_brewery) r where r.batch_id = p_batch;
+  select round(coalesce(sum(r.confirmed * r.bbl_per_unit), 0), 3) from private.release_state(p_brewery) r where r.batch_id = p_batch;
 $$;
 revoke all on function private.batch_confirmed_bbl(uuid, uuid) from public, anon, authenticated, service_role;
 
@@ -68,7 +69,7 @@ begin
     raise exception 'cannot open % bbl: the batch is planned at % bbl', trim_scale(p_wholesale_bbl), trim_scale(v_planned);
   end if;
   if p_wholesale_bbl < v_confirmed then
-    raise exception 'cannot lower the pool below the % bbl already confirmed', trim_scale(round(v_confirmed, 2));
+    raise exception 'cannot lower the pool below the % bbl already confirmed', trim_scale(v_confirmed);
   end if;
   update public.batches set wholesale_bbl = p_wholesale_bbl where id = p_batch;
 end $$;
@@ -97,7 +98,7 @@ begin
   if v_bbl < v_row.planned_bbl then
     v_confirmed := private.batch_confirmed_bbl(p_brewery, p_batch);
     if v_bbl < v_confirmed then
-      raise exception 'cannot lower the planned barrels below the % bbl already confirmed', trim_scale(round(v_confirmed, 2));
+      raise exception 'cannot lower the planned barrels below the % bbl already confirmed', trim_scale(v_confirmed);
     end if;
   end if;
   -- A withdrawn release leaves its pool on the batch, where the next release would take it unchecked.
