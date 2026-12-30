@@ -8,9 +8,10 @@
 // run record_invoice_payment (its Method starts on the customer's last
 // payment method), and Void on each unvoided payment for a viewer
 // who may run void_invoice_payment; otherwise both slots are null.
-// QuickBooks mapping, exact retry, corrected re-push and local write-off use
-// the same registered commands as the API. Write off also shows for an
-// outstanding local balance (#1228) when the viewer may run write_off_invoice.
+// QuickBooks mapping, exact retry, starting over a push that sent nothing,
+// corrected re-push and local write-off use the same registered commands as
+// the API. Write off also shows for an outstanding local balance (#1228) when
+// the viewer may run write_off_invoice.
 // Print is the pick sheet's PrintButton: the browser's own print of this page.
 // An unknown id renders not-found.
 import { InvoiceReturnButton, InvoiceView } from "@/components/mgr/views/invoice";
@@ -42,7 +43,7 @@ type Question = { id: string; body: string; created_at: string; answered_at: str
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, snapshot } = await getInvoicePageData(id);
-  const { invoice, lines, payments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, creditedSalePaid, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; hasPendingPush: boolean; wasPushedToQbo: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
+  const { invoice, lines, payments, hasPendingPush, wasPushedToQbo, pushNeverSent, localPaidCents, localCreditCents, creditedSalePaid, creditedSaleClosed, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; hasPendingPush: boolean; wasPushedToQbo: boolean; pushNeverSent: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; creditedSaleClosed: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
   const [questions, health] = (await Promise.all([
     canRun(ctx, "list_invoice_questions") ? runCommand("list_invoice_questions", { invoiceId: id }, ctx) : [],
     brewery.roles.includes("admin") || brewery.roles.includes("sales") ? runCommand("get_qbo_connection", {}, ctx) : null,
@@ -53,7 +54,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const realm = health?.connected ? health.realmId : null;
   const requiredMappings = realm && health
     ? invoiceMappingRows(invoice.customers, lines, realm, health, brewery.roles.includes("admin")) : [];
-  const presentation = qboInvoicePresentation({ kind: invoice.kind, roles: brewery.roles, connected: Boolean(health?.connected), syncStatus: invoice.qbo_sync_status, localPaidCents, creditedSalePaid, hasPendingPush, syncError: invoice.qbo_sync_error, remoteState: invoice.qbo_remote_state, balanceCents: invoice.qbo_balance_cents, cashCollectedCents: invoice.qbo_cash_collected_cents, totalCents: invoice.qbo_total_cents, accountantDrift: invoice.qbo_accountant_drift, writtenOff: Boolean(invoice.written_off_at), missingMappings: requiredMappings.length > 0, canFixMappings: requiredMappings.some(row => !row.unavailable) });
+  const presentation = qboInvoicePresentation({ kind: invoice.kind, roles: brewery.roles, connected: Boolean(health?.connected), syncStatus: invoice.qbo_sync_status, localPaidCents, creditedSalePaid, creditedSaleClosed, hasPendingPush, pushNeverSent, syncError: invoice.qbo_sync_error, remoteState: invoice.qbo_remote_state, balanceCents: invoice.qbo_balance_cents, cashCollectedCents: invoice.qbo_cash_collected_cents, totalCents: invoice.qbo_total_cents, accountantDrift: invoice.qbo_accountant_drift, writtenOff: Boolean(invoice.written_off_at), missingMappings: requiredMappings.length > 0, canFixMappings: requiredMappings.some(row => !row.unavailable) });
   const mappings = presentation.showMappings ? requiredMappings : undefined;
   const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
