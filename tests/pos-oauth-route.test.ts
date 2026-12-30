@@ -4,7 +4,10 @@ const lifecycle = vi.hoisted(() => ({ claim: vi.fn(), complete: vi.fn(), fail: v
 const session = vi.hoisted(() => ({ breweryCookie: "brewery-1" as string | undefined, roles: ["admin"] }));
 
 vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => ({ get: vi.fn((name: string) => name === "brewery" && session.breweryCookie ? { value: session.breweryCookie } : undefined) })),
+  cookies: vi.fn(async () => ({
+    get: vi.fn((name: string) => name === "brewery" && session.breweryCookie ? { value: session.breweryCookie } : undefined),
+    delete: vi.fn((name: string) => { if (name === "brewery") session.breweryCookie = undefined; }),
+  })),
 }));
 vi.mock("@/lib/brewery", () => ({
   getActiveBrewery: vi.fn(async () => ({ id: "brewery-1", name: "Fixture", roles: session.roles })),
@@ -49,6 +52,8 @@ describe("Square OAuth callback", () => {
     expect(console.error).toHaveBeenCalledWith("square_oauth_callback_failed", {
       name: "Error", status: null, stage: "oauth_session",
     });
+    // The stale choice is cleared, so it cannot refuse the next attempt too; a real one is kept.
+    expect(session.breweryCookie).toBe(role === "admin" ? undefined : breweryCookie);
   });
 
   it("rejects invalid durable state before provider fetch", async () => {

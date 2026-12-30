@@ -1,12 +1,13 @@
 import { PG_INT_MAX } from "@/lib/mgr/quantity-input";
 import { z } from "zod";
 import { BRAND_ABV } from "@/lib/mgr/brand-abv";
-import { cents, completeRows, defineCommand, defineQuery, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
+import { cents, completeRows, defineCommand, defineQuery, expectedColumns, latestOf, PAGE_SIZE, unwrap, CommandError, STAFF_ROLES, type Ctx } from "./registry";
 import { quotedSearchPattern } from "@/lib/escape-regex";
 import { beerCost, type RecipeVersionCost } from "./recipe-cost";
 import { BRAND_SORTS, KEG_SIZES, LOCATION_USES, PACKAGE_TYPES } from "@/lib/mgr/enums";
 import { UPC_MESSAGE, UPC_PATTERN } from "@/lib/mgr/upc";
 import { TAX_TREATMENTS } from "@/lib/mgr/tax-treatments";
+import { BRAND_COLUMNS } from "@/lib/mgr/saved-columns";
 import { BATCH_SHARE_MIN, ouncesRangeError } from "@/lib/mgr/sku-view";
 import { FORMAT_QTY_MIN } from "@/lib/format-edit-rules";
 
@@ -51,12 +52,13 @@ defineCommand({
     id: z.string().uuid().optional().describe("The brand to edit; omit to create one"), name: z.string().trim().min(1).describe("The brand's name"), style: z.string().optional(), abv: z.number().min(BRAND_ABV.min, BRAND_ABV.message).max(BRAND_ABV.max, BRAND_ABV.message).optional(),
     description: z.string().optional(), category: z.string().optional().describe("The brand's catalog category"), priceGroupId: z.string().uuid().nullable().optional().describe("Admin or Pricing Manager only: omit to keep the price group, null to clear it"), hops: z.string().optional(),
     alias: z.string().trim().min(1).optional(),
+    expected: expectedColumns(BRAND_COLUMNS).optional().describe("For an edit, the brand's saved columns as list_brands last returned them; the save is refused if one has changed since; omit to save without the check"),
   }),
   roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("upsert_brand", {
     p_brewery: ctx.breweryId, p_id: i.id ?? null, p_name: i.name, p_style: i.style ?? null, p_abv: i.abv ?? null,
     p_description: i.description ?? null, p_category: i.category ?? null, p_price_group: i.priceGroupId ?? null, p_hops: i.hops ?? null,
-    p_alias: i.alias ?? null, p_keep_price_group: i.priceGroupId === undefined, p_request_id: execution.requestId,
+    p_alias: i.alias ?? null, p_keep_price_group: i.priceGroupId === undefined, p_request_id: execution.requestId, p_expected: i.expected,
   })),
 });
 
@@ -100,7 +102,7 @@ defineCommand({
 // Formats (§16.2): the physical shape, and the only place bbl_per_unit is
 // typed. A poured format holds no stock and carries no package facts.
 defineCommand({
-  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume is always derived, never stored on the parent",
+  name: "create_composed_format", description: "Create a packaged format and its atomic child quantities together; volume and units_per_case always come from the children",
   compensation: "Reverse with delete_format while the format is unused.",
   input: z.object({ name: z.string().trim().min(1).describe("The format's name"), packageType: z.enum(PACKAGE_TYPES), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })).min(1) }).strict(),
   roles: ["admin", "sales"],
@@ -111,19 +113,19 @@ defineCommand({
 });
 
 defineCommand({
-  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.",
+  name: "delete_format", description: "Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.",
   compensation: "Reverse by creating it again with upsert_format or create_composed_format, then replace_format_bom; it gets a new ID.",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("delete_format", { p_brewery: ctx.breweryId, p_id: i.formatId, p_request_id: execution.requestId })),
 });
 
 defineCommand({
-  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves, and also renames the SKUs sold in the format, except one given its own name. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
+  name: "upsert_format", description: "Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves, and also renames the SKUs sold in the format, except one given its own name. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear",
   compensation: "Reverse an edit with upsert_format and the previous values, or remove an unused new format with delete_format.",
   input: z.object({
     id: z.string().uuid().optional().describe("The format to edit; omit to create one"), name: z.string().trim().min(1).describe("The format's name"), basis: z.enum(["packaged", "poured"]),
     packageType: z.enum(PACKAGE_TYPES).optional(), kegSize: z.enum(KEG_SIZES).optional(),
-    unitsPerCase: z.number().int().positive().optional(), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
+    unitsPerCase: z.number().int().positive().optional().describe("How many containers make one unit of this format. A composed format's count comes from its contents: send the saved units_per_case"), bblPerUnit: z.number().min(0.00000001, "Enter a volume of at least 0.00000001 bbl.").optional(),
     priceGroupId: z.string().uuid().optional(), ounces: z.number().superRefine((ounces, issue) => {
       const message = ouncesRangeError(ounces);
       if (message) issue.addIssue({ code: "custom", message });
@@ -151,7 +153,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume; do not clear a derived volume.",
+  name: "replace_format_components", description: "Replace a composed format's atomic packaged children. Once the format is in use, preserve its volume and units_per_case; do not clear a derived volume. units_per_case is recalculated from the children, and is null while any child has none.",
   compensation: "Reverse with replace_format_components and the previous children.",
   input: z.object({ formatId: z.string().uuid(), components: z.array(z.object({ childFormatId: z.string().uuid(), qty: formatQty.describe("How many of this child format make one unit of the parent") })) }),
   roles: ["admin", "sales"],

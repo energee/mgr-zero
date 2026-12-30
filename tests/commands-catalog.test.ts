@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { admin, closePgSessions, ins, makeBrewery, makeStaffCtx, pgSession, seedCatalog, seedCustomer, seedPriceGroup, staffSession } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { BRAND_COLUMNS, savedColumns } from "../lib/mgr/saved-columns";
 import "../lib/commands/all";
 
 let adminCtx: { db: SupabaseClient<Database>; userId: string; breweryId: string; roles: StaffRole[] };
@@ -79,7 +80,7 @@ describe("catalog commands", () => {
     await expect(runCommand("set_brand_price_group", { brandId: brand.id, priceGroupId: groupId }, foreign)).rejects.toBeTruthy();
   });
 
-  it("requires pricing authority for pour assignments but preserves Sales nonpricing edits and additive roles", async () => {
+  it("requires Sales and pricing authority for every pour edit and preserves additive roles", async () => {
     const groupId = await seedPriceGroup(adminCtx.breweryId, `Pour assignment ${crypto.randomUUID()}`, 3);
     const input = { name: "Assignment pint", basis: "poured", priceGroupId: groupId, ounces: 16 };
     await expect(runCommand("upsert_format", input, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
@@ -92,7 +93,8 @@ describe("catalog commands", () => {
     await expect(runCommand("upsert_format", input, manager)).rejects.toMatchObject({ code: "permission_denied" });
     const combined = await makeStaffCtx(adminCtx.breweryId, ["sales", "pricing_manager"]);
     const pour = await runCommand("upsert_format", input, combined) as { id: string };
-    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
+    await expect(runCommand("upsert_format", { ...input, id: pour.id, name: "Renamed assignment pint" }, combined)).resolves.toMatchObject({ name: "Renamed assignment pint", price_group_id: groupId });
     await expect(runCommand("upsert_format", { id: pour.id, name: "Clear pour group", basis: "packaged" }, salesCtx)).rejects.toMatchObject({ code: "permission_denied" });
     await expect(runCommand("delete_format", { formatId: pour.id }, manager)).rejects.toMatchObject({ code: "permission_denied" });
   });
@@ -108,6 +110,30 @@ describe("catalog commands", () => {
       p_request_id: crypto.randomUUID(),
     });
     expect(raw.error).not.toBeNull();
+  });
+});
+
+// #2733: a save sends every field, so one from an older page put back what someone else had changed.
+describe("upsert_brand expected", () => {
+  type Brand = { id: string; name: string; alias: string | null; style_id: string | null; abv: number | null; description: string | null; category: string | null; price_group_id: string | null; hops: string | null };
+  const read = async (id: string) => (await runCommand("list_brands", {}, salesCtx) as Brand[]).find(b => b.id === id)!;
+  const saved = ({ name, alias, style_id, abv, description, category, price_group_id, hops }: Brand) => ({ name, alias, style_id, abv, description, category, price_group_id, hops });
+
+  it("refuses a save from an older copy and keeps the new price group", async () => {
+    const [core, seasonal] = [await seedPriceGroup(salesCtx.breweryId, "Outdated core", 21), await seedPriceGroup(salesCtx.breweryId, "Outdated seasonal", 22)];
+    const { id } = await runCommand("upsert_brand", { name: "Outdated Pils", priceGroupId: core }, adminCtx) as Brand;
+    const opened = await read(id);
+    await runCommand("upsert_brand", { id, name: "Outdated Pils", priceGroupId: seasonal, abv: 6.2, style: "Pils", category: "Core", expected: saved(opened) }, adminCtx);
+    const stale = { id, name: "Outdated Pils", priceGroupId: core, description: "Crisp" };
+    await expect(runCommand("upsert_brand", { ...stale, expected: saved(opened) }, adminCtx))
+      .rejects.toMatchObject({ status: 409, code: "conflict", message: "This brand was changed after you opened it. Reload the page, then make your change again." });
+    const kept = await read(id);
+    expect(kept).toMatchObject({ price_group_id: seasonal, abv: 6.2, description: null });
+    // The same save goes through once it starts from what is saved, and without expected as before.
+    await expect(runCommand("upsert_brand", { ...stale, expected: saved(kept) }, adminCtx)).resolves.toMatchObject({ description: "Crisp" });
+    await expect(runCommand("upsert_brand", { id, name: "Unchecked Pils" }, adminCtx)).resolves.toMatchObject({ name: "Unchecked Pils", description: null });
+    // Only the saved columns can be compared.
+    await expect(runCommand("upsert_brand", { id, name: "Unchecked Pils", expected: { brewery_id: null } }, adminCtx)).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
 
@@ -197,6 +223,8 @@ describe("renaming a brand or a format", () => {
   const save = (command: "upsert_brand" | "upsert_format", input: Record<string, unknown>) => runCommand(command, input, salesCtx) as Promise<{ id: string }>;
   const can = (name: string) => ({ name, basis: "packaged", packageType: "can", bblPerUnit: 0.004 });
   const sku = (brandId: string, formatId: string, name?: string) => runCommand("create_sku", { brandId, formatId, name }, salesCtx) as Promise<{ id: string }>;
+  // What the brand page sends as `expected`, from the row it last read or got back from a save.
+  const formOf = (row: object) => savedColumns(row as Database["public"]["Tables"]["brands"]["Row"], BRAND_COLUMNS);
   const namesOf = async (brandId: string) =>
     (await runCommand("list_skus", {}, salesCtx) as { name: string; brand_id: string }[]).filter(s => s.brand_id === brandId).map(s => s.name).sort();
 
@@ -225,6 +253,26 @@ describe("renaming a brand or a format", () => {
     await save("upsert_format", { id: format.id, ...can("16 oz case") });
     expect(await namesOf(amber.id)).toEqual(["Rename Amber · 16 oz case", "Rename Amber · Tray"]);
     expect(await namesOf(brown.id)).toEqual(["Rename Brown · 16 oz case", "Rename Brown · Tray"]);
+  });
+
+  it("does not make the person's next save of a renamed beer look outdated, but still refuses a coworker's older page", async () => {
+    const [format, brand] = [await save("upsert_format", can("Next case")), await save("upsert_brand", { name: "Next Kiet" })];
+    await sku(brand.id, format.id);
+    const open = formOf(brand);
+    const renamed = await save("upsert_brand", { id: brand.id, name: "Next Kite", expected: open });
+    await save("upsert_format", { id: format.id, ...can("Next tray") });
+    await save("upsert_brand", { id: brand.id, name: "Next Kite", abv: 5, expected: formOf(renamed) });
+    await expect(save("upsert_brand", { id: brand.id, name: "Next Kiet", expected: open })).rejects.toThrow("This brand was changed after you opened it");
+    expect(await namesOf(brand.id)).toEqual(["Next Kite · Next tray"]);
+  });
+
+  it("renames the SKU of a package built from smaller ones and keeps its can count", async () => {
+    const [four, brand] = [await save("upsert_format", { ...can("Built four"), unitsPerCase: 4 }), await save("upsert_brand", { name: "Built Kite" })];
+    const built = await runCommand("create_composed_format", { name: "Built case", packageType: "can", components: [{ childFormatId: four.id, qty: 6 }] }, salesCtx) as { id: string };
+    await sku(brand.id, built.id);
+    await save("upsert_format", { id: built.id, name: "Built tray", basis: "packaged", packageType: "can", unitsPerCase: 24 });
+    expect(await namesOf(brand.id)).toEqual(["Built Kite · Built tray"]);
+    expect((await admin.from("formats").select("units_per_case, bbl_per_unit").eq("id", built.id).single().throwOnError()).data).toEqual({ units_per_case: 24, bbl_per_unit: null });
   });
 
   it("refuses a rename while an order holds one of the SKUs, so the two cannot deadlock, and saves it on a retry", async () => {
