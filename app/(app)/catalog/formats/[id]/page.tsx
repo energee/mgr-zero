@@ -3,6 +3,7 @@ import { E } from "@/components/mgr/e";
 import { PackageBomView } from "@/components/mgr/views/package-bom";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
+import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import { orNotFound } from "@/lib/mgr/not-found";
 import { toPackageBomViewProps } from "@/lib/mgr/package-bom-view";
@@ -42,10 +43,11 @@ const getFormatPageData = cache(async function getFormatPageData(id: string) {
 export default async function FormatPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, data, title } = await getFormatPageData(id);
-  const writable = ctx.roles.includes("admin") || ctx.roles.includes("sales");
+  const writable = canRun(ctx, "upsert_format");
   if (data.format.basis === "poured") {
     const f = data.format;
-    return <>{E.back("Catalog", title, writable && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.polite(`${f.ounces} oz · poured · never held as stock`)}</>;
+    const canManagePours = writable && canRun(ctx, "upsert_price_group");
+    return <>{E.back("Catalog", title, canManagePours && f.price_group_id ? <PourForm key={`${f.id}-${f.name}-${f.ounces}`} priceGroupId={f.price_group_id} groupName={f.price_groups?.name} pour={{ id: f.id, name: f.name, ounces: f.ounces! }} /> : undefined, "/catalog")}{E.polite(`${f.ounces} oz · poured · never held as stock`)}</>;
   }
   const children = eligibleChildren(id, data.formats);
   const volume = data.formats.find(format => format.id === id)?.bbl_per_unit;

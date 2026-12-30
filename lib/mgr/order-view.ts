@@ -8,7 +8,7 @@ import { lineLabel, type BrandedSku } from "./brand-lines";
 import { docNo, orderParty } from "./doc-no";
 import { money } from "./money";
 import { shipToLine } from "./ship-to-view";
-import { orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
+import { cancelledAsDraft, orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
 import { canReorderRefused, orderNeedsRepick } from "./fulfillment-workflow";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { stagedQty } from "./put-back-view";
@@ -244,8 +244,7 @@ function orderSummary(
   if (order.kind === "taproom_transfer") return { rows: [], note: "Taproom transfer · not a customer charge. No invoice or balance due." };
   const itemsCents = lines.reduce((sum, l) => sum + orderLineCents(l.qty_ordered, l.unit_price_cents), 0);
   const items = money(itemsCents);
-  const neverSubmitted = order.status === "draft" || (order.status === "cancelled" && !events.some((e) => e.event === "submitted"));
-  if (neverSubmitted) {
+  if (order.status === "draft" || cancelledAsDraft(order.status, events)) {
     return {
       rows: [{ label: "Keg deposits and fees", value: "Not finalized until submission" }],
       total: { label: "Items estimate", value: items },
