@@ -109,7 +109,7 @@ export function SearchSheet({ roles }: { roles: readonly StaffRole[] }) {
     items: pages.map(page => [page.label, page.about ?? "", `page:${page.href}`]),
   });
   const before = <>
-    <p className="px-3 py-2 text-sm text-muted-foreground">Try any word in a name or alias, or a document number such as ORD-0002.</p>
+    {viewGroups.length > 0 && <p className="px-3 py-2 text-sm text-muted-foreground">Try a page, a name or alias, a customer PO or a document number such as ORD-0002.</p>}
     {loading && <div role="status" aria-label="Loading results" className="space-y-2 p-3">{[1, 2, 3].map(n => <Skeleton key={n} className="h-12" />)}</div>}
     {currentStatus === "offline" && <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Offline · {hits.length ? "cached matches only" : "no cached matches"}</p>}
     {currentStatus === "error" && <p role="alert" className="px-3 py-2 text-sm text-destructive">Search failed · {error}</p>}
