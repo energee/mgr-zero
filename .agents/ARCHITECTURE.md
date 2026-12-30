@@ -385,6 +385,17 @@ no status columns that won't be kept accurate. Full rationale:
 *Enforced by:* `tests/schema-rls-indexes.test.ts`, which also explains
 `portal_availability` and expects both index-only scans.
 
+A function that writes stock takes its locks in this order. Two functions that
+disagree deadlock, and one person's save is refused (#2822).
+
+1. The ledgers, through `private.lock_ledger`: `inventory_movements`, then
+   `material_movements`, then `keg_events`. Skip the ones it does not write.
+2. The document number. Inserting a numbered document, such as an invoice or a
+   packaging run, locks that brewery's `brewery_counters` row until commit.
+
+*Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
+shipment. Add a concurrent-session test for each new pair.
+
 ## Working files
 
 Agent-facing files and where each harness reads them.
