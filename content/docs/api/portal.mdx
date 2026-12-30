@@ -190,7 +190,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: the caller's orders, newest first, one page at a time; use portal_order for one order's events and shipment
+Portal: the caller's orders, newest first, one page at a time. Each row includes invoice_timing from its shipment (null before shipping). Subtract qty_refused from qty_shipped only for on_delivery. Use portal_order for one order's events and shipment.
 
 | Field | Type | Required |
 | --- | --- | --- |
