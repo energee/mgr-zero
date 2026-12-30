@@ -25,7 +25,10 @@ export function TeamView({
 }) {
   return (
     <>
-      {E.back("Settings", "Team", undefined, model.backHref)}
+      {E.back("Settings", "Team",
+        <div className="contents [&>[role=status]]:order-last [&>[role=status]]:basis-full [&>[role=status]:empty]:sr-only">
+          {createAction !== undefined ? createAction : <Button variant="outline">Invite staff</Button>}
+        </div>, model.backHref)}
       {model.rows.map((row) => (
         <Fragment key={row.key}>
           {memberActions?.[row.key] !== undefined ? memberActions[row.key] : <TeamRosterRowView row={row} />}
@@ -39,7 +42,6 @@ export function TeamView({
           </Fragment>
         ))}
       </section>
-      {E.pin(createAction !== undefined ? createAction : <Button variant="outline">Invite staff</Button>)}
     </>
   );
 }

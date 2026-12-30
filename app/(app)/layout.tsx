@@ -43,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           items={navFor(shippedNav(STAFF_NAV), brewery.roles)}
           sidebarOpen={sidebarOpen}
           banner={identity?.masquerade && <MasqueradeBanner email={identity.email ?? identity.userId} scope={brewery.name} expiresAt={identity.masquerade.expiresAt} />}
-          composer={<Composer key={`${identity!.userId}:${brewery.id}:${roleScope}`} roles={brewery.roles} chatConfigured={isChatConfigured()} askMgr={identity!.superadmin} />}
+          composer={<Composer key={`${identity!.userId}:${brewery.id}:${roleScope}`} roles={brewery.roles} timeZone={brewery.timeZone} chatConfigured={isChatConfigured()} askMgr={identity!.superadmin} />}
           headerRight={
             <>
               {!onlyRoles(brewery.roles, ["taproom"]) && <SearchSheet roles={brewery.roles} />}
