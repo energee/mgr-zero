@@ -94,8 +94,7 @@ export function shipToFormFields(shipTo: ShipToRecord | undefined, customerCount
 
 /** A ship-to as one line: street, then the city, state and zip, then the
  *  country outside the US. Missing parts drop out, so a foreign ship-to with
- *  no address reads as its country. Callers that only show the place (such
- *  as order summaries) may omit street and zip; the portal uses shipToPlace. */
+ *  no address reads as its country. Portal Account shows the full address. */
 export type ShipToAddressParts = { country: string } & Partial<Record<"address1" | "address2" | "city" | "state" | "zip", string | null>>;
 
 export function shipToAddress(s: ShipToAddressParts): string {
@@ -105,7 +104,7 @@ export function shipToAddress(s: ShipToAddressParts): string {
 }
 
 /** Where a ship-to is, without street or zip: "Phoenixville, PA", or the
- *  country outside the US ("Japan"). The portal shows this to buyers. */
+ *  country outside the US ("Japan"). Used by the portal Shop ship-to picker. */
 export const shipToPlace = (s: ShipToAddressParts) =>
   shipToAddress({ country: s.country, city: s.city, state: s.state });
 

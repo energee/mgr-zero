@@ -37,9 +37,10 @@ export const CancelOrderButton = (props: ComponentProps<typeof Button>) => (
   <Button variant="ghost" size="sm" type="button" className="-mr-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive" {...props}>Cancel order</Button>
 );
 
-/** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason. */
+/** The bottom row: the Cancel button (or the dialog opened from it), at the end. Its dialog asks for the reason.
+ *  Ship links to it by id when there is nothing to ship. */
 export function OrderCancelRow({ children }: { children: ReactNode }) {
-  return <div className="flex justify-end border-t pt-4">{children}</div>;
+  return <div id="cancel-order" className="flex justify-end border-t pt-4">{children}</div>;
 }
 
 /** Short reason and warning, in words, under a line's name. */
@@ -62,6 +63,7 @@ export function OrderView({
   quantityErrors,
   onQuantity,
   reason,
+  reasonError,
   onReason,
   reasonCode,
   onReasonCode,
@@ -85,13 +87,14 @@ export function OrderView({
   onQuantity?: (key: string, value: string) => void;
   /** Shown, and required, with onReason: adjust_order_lines records it. */
   reason?: string;
+  reasonError?: string;
   onReason?: (value: string) => void;
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
   /** What the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
-  /** Opens the ship-to, date and customer PO sheet, beside the Order details heading; only where the caller may change them. */
+  /** Opens Edit order details beside the heading when the caller may change the order. */
   detailsEdit?: ReactNode;
   /** Present only when staff may change fulfillment before shipping. */
   pickup?: { value: boolean; onChange?: (value: boolean) => void; busy?: boolean; error?: string | null };
@@ -231,8 +234,13 @@ export function OrderView({
         </ul>
         {lineEdit ? <Button type="button" variant="ghost" className="mt-3 w-fit" onClick={lineEdit.onAdd}>Add line</Button> : null}
         {onReason || lineActions ? <div className="mt-3 flex flex-col gap-2">
-          {onReason && onReasonCode ? E.pick("Reason", reasonCode ?? "", [{ value: "", label: "Choose a reason" }, ...ORDER_CHANGE_REASON_OPTIONS], { onChange: onReasonCode, required: true }) : null}
-          {onReason ? E.edit(onReasonCode ? "Note" : "Reason", reason ?? "", "text", undefined, { onChange: onReason, required: onReasonCode ? reasonCode === "other" : true }) : null}
+          {onReason && onReasonCode ? E.pick("Reason", reasonCode ?? "", [{ value: "", label: "Choose a reason" }, ...ORDER_CHANGE_REASON_OPTIONS], {
+            id: "line-change-code", onChange: onReasonCode, required: true, error: !reasonCode ? reasonError : undefined,
+          }) : null}
+          {onReason ? E.edit(onReasonCode ? "Note" : "Reason", reason ?? "", "text", undefined, {
+            id: "line-change-reason", onChange: onReason, required: !onReasonCode || reasonCode === "other",
+            error: !onReasonCode || reasonCode ? reasonError : undefined,
+          }) : null}
           {lineActions}
         </div> : null}
       </section>

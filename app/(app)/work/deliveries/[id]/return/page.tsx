@@ -1,7 +1,7 @@
 import { RefusedReturnStatusView } from "@/components/mgr/views/refused-return";
 import { getActiveBrewery } from "@/lib/brewery";
 import { buildContext } from "@/lib/commands/context";
-import { runPageQuery, requirePagePermission } from "@/lib/mgr/page-query";
+import { runPageQuery } from "@/lib/mgr/page-query";
 import { canRun } from "@/lib/commands/registry";
 import { orNotFound } from "@/lib/mgr/not-found";
 import type { ReturnSource } from "@/lib/commands/orders";
@@ -14,7 +14,7 @@ import { refusedReturnPolicy } from "@/lib/mgr/fulfillment-workflow";
 const getReturnData = cache(async function getReturnData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx)) as { invoice: { id: string } | null };
+  const stop = await orNotFound(runPageQuery("get_delivery_stop", { deliveryId: id }, ctx, "this refused return")) as { invoice: { id: string } | null };
   return { ctx, stop };
 });
 
@@ -24,16 +24,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: navTitle("/work/deliveries") };
 }
 
-type Outstanding = { order_line_id: string; sku_id: string; sku_name: string; outstanding_qty: number; customer_name: string; invoice_timing: string };
+type Outstanding = { order_line_id: string; sku_id: string; sku_name: string; outstanding_qty: number; customer_name: string; needs_credit: boolean };
 export default async function ReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, stop } = await getReturnData(id);
-  const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx) as Outstanding[];
+  const lines = await runPageQuery("list_refused_returns", { deliveryId: id }, ctx, "this refused return") as Outstanding[];
   const policy = refusedReturnPolicy(lines);
   const backHref = `/work/deliveries/${id}`;
   if (!policy.outstanding) return <RefusedReturnStatusView backHref={backHref} />;
   if (policy.credit) return <RefusedReturnStatusView invoiceNow backHref={backHref} returnHref={stop.invoice && canRun(ctx, "return_shipment") ? `/invoices/${stop.invoice.id}/return?refusedDeliveryId=${id}` : null} />;
-  requirePagePermission(ctx, "check_in_refused_return");
+  if (!canRun(ctx, "check_in_refused_return")) return <RefusedReturnStatusView checkInRequired backHref={backHref} />;
   const [sources, locations, bins] = await Promise.all([
     runPageQuery("get_invoice_return_sources", { deliveryId: id }, ctx) as Promise<ReturnSource[]>,
     runPageQuery("list_locations", {}, ctx) as Promise<{ id: string; name: string }[]>,

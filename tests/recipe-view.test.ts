@@ -53,7 +53,7 @@ describe("recipe batch size", () => {
 
   it("resizes the editable totals and saves them without changing rates or pH", () => {
     const doubled = resizeRecipe(draft, "30");
-    expect(versionInput("r1", doubled, false)).toMatchObject({
+    expect(versionInput("r1", doubled, false, 1)).toMatchObject({
       process: { batchBbl: 30, preBoilBbl: 34 },
       water: { mashGal: 800, spargeGal: 500, targetMashPh: 5.3, additions: [{ qty: 240 }] },
     });
@@ -950,12 +950,13 @@ describe("a recipe that starts from a base (docs/plans/recipe-base.md)", () => {
       fermentationSchedule: [{ name: "Secondary", kind: "conditioning", tempF: 65, days: 14 }],
       water: { targetProfileId: "p1", sourceProfileId: "", mashGal: "100", spargeGal: "", targetMashPh: "5.3", additions: [{ materialId: "m-gypsum", qty: 40, unit: "g", stage: "mash" }] },
     };
-    expect(versionInput("r-final", draft, true)).toEqual({
-      recipeId: "r-final", mashSchedule: [], fermentationSchedule: draft.fermentationSchedule, process: { batchBbl: 10 }, note: "Fruit",
+    expect(versionInput("r-final", draft, true, 2)).toEqual({
+      recipeId: "r-final", expectedVersion: 2, mashSchedule: [], fermentationSchedule: draft.fermentationSchedule, process: { batchBbl: 10 }, note: "Fruit",
       ingredients: [{ materialId: "m-fruit", perBblQty: 20, stage: "fermentation", timingMinutes: undefined }],
     });
     // A recipe without a base saves everything, as before.
-    expect(versionInput("r1", draft, false)).toMatchObject({
+    expect(versionInput("r1", draft, false, 0)).toMatchObject({
+      expectedVersion: 0,
       mashSchedule: draft.mashSchedule, brewhouseEfficiency: 0.75, yeastAttenuation: 0.78, boilMinutes: 60,
       process: { batchBbl: 10, preBoilBbl: 12, knockoutTempF: 66 }, water: { targetProfileId: "p1", mashGal: 100, additions: draft.water.additions },
     });

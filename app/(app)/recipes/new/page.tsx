@@ -17,6 +17,7 @@ import type { BatchMeasurement } from "@/lib/mgr/recipe-assumptions";
 import { RecipeEditor } from "../[id]/recipe-version-form";
 import { basePickOptions } from "@/lib/mgr/recipe-view";
 import { navTitle } from "@/lib/mgr/nav";
+import { RefreshOnReturn } from "@/components/mgr/refresh-on-return";
 
 export const metadata = { title: navTitle("/recipes/new") };
 
@@ -30,6 +31,8 @@ export default async function NewRecipePage() {
     runCommand("list_material_costs", {}, ctx), runCommand("list_batch_measurements", {}, ctx), runCommand("list_recipes", { bases: true }, ctx),
   ])) as [Named[], RecipeMaterial[], { effective: GravityUnit }, WaterProfileRow[], Parameters<typeof toMaterialCosts>[0], BatchMeasurement[], { id: string; title: string }[]];
   return (
+    <>
+    <RefreshOnReturn />
     <RecipeEditor
       title="New recipe" backHref="/recipes"
       brands={brands.map(({ id, name, alias }) => ({ id, name, alias }))} canCreateBrand={canRun(ctx, "upsert_brand")} bases={basePickOptions(bases)}
@@ -37,5 +40,6 @@ export default async function NewRecipePage() {
       profiles={profiles.map(toWaterProfileOption)} unit={gravityUnit.effective}
       costs={toMaterialCosts(costs)} measurements={measurements}
     />
+    </>
   );
 }
