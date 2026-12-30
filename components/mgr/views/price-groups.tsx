@@ -135,6 +135,7 @@ export function PriceGroupsView({
               ))}
             </TableBody>
           </Table>
+          {!model.headers.length && E.polite(<>{E.link("Add a format", "/catalog#formats")} to set prices.</>)}
         </ArrowKeyGrid>}
     </>
   );

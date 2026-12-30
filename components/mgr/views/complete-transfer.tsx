@@ -37,7 +37,7 @@ export function CompleteTransferView({
       {model.lines.map((line) => (
         <Fragment key={line.key}>{E.row(line.name, `move / picked · ${line.detail}`, <OrderQuantity label={`${line.name} transfer quantity`} value={quantities?.[line.key] ?? line.qty} max={line.picked} step="0.01" required onChange={onQuantity && (value => onQuantity(line.key, value))} />, line.tone ?? "")}</Fragment>
       ))}
-      {E.tape(tape ?? model.tape)}
+      {E.tape((tape ?? model.tape).map(([label, volume], index) => [label, <span key={index} className="whitespace-nowrap">{volume}</span>]))}
       {sources}
       {messages}
       {E.sp()}

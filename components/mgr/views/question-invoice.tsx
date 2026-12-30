@@ -29,8 +29,8 @@ export function QuestionInvoiceView({
     <>
       {E.fld("Invoice", model.label)}
       {sent ? E.info("Sent to the brewery. Someone will get back to you; nothing on the invoice changes.") : <Field>
-        <FieldLabel>What’s wrong with this invoice?</FieldLabel>
-        <Textarea aria-label="What’s wrong with this invoice?" maxLength={MAX_BODY} required value={onBody ? body : undefined} defaultValue={onBody ? undefined : body} onChange={event => onBody?.(event.target.value)} />
+        <FieldLabel>Your question</FieldLabel>
+        <Textarea aria-label="Your question" maxLength={MAX_BODY} required value={onBody ? body : undefined} defaultValue={onBody ? undefined : body} onChange={event => onBody?.(event.target.value)} />
         {onBody && <FieldDescription className="text-right">{body.length.toLocaleString("en-US")} of {MAX_BODY.toLocaleString("en-US")} characters{body.length >= MAX_BODY ? " · longer text is cut off" : ""}</FieldDescription>}
       </Field>}
       {messages}
