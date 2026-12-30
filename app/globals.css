@@ -341,6 +341,12 @@
   summary {
     min-height: 48px;
   }
+  /* An explicit min-height replaces a flex child's content minimum. Without this,
+     a row in a page taller than the screen shrinks to 48px and its text runs
+     into the next row (#2761). */
+  [data-slot="item"] {
+    flex-shrink: 0;
+  }
   summary {
     align-content: center;
   }
