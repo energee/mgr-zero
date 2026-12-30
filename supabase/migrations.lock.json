@@ -418,6 +418,6 @@
   "20261229120400_catalog_pricing.sql": "3c74f22577bc2ae4092b3fa2e8bfcd6fe2417c322898eb74eff9eaecb94b8a9f",
   "20261229120500_square_pricing.sql": "b2301dee4407db0c46be77e610f13fb55145e2a076231908ece9e5aa15ae8161",
   "20261229130000_qbo_credit_and_relink.sql": "f15ead11073ef823a5a97890b98aad524dfdb2b6ba2b5dafa3ca56f7e60a89f3",
-  "20261229210000_destination_state_document_labels.sql": "b1369655f5198310d83d22616a58db53ef3b695b62cdc8eaa3005713b37effad",
-  "20261229210001_destination_state_return_labels.sql": "ec37b5973239c2877d0bfb7b5dc90371462c42d33bc403fdca9394332a51d353"
+  "20261230050802_destination_state_document_labels.sql": "b1369655f5198310d83d22616a58db53ef3b695b62cdc8eaa3005713b37effad",
+  "20261230050803_destination_state_return_labels.sql": "ec37b5973239c2877d0bfb7b5dc90371462c42d33bc403fdca9394332a51d353"
 }
