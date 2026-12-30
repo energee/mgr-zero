@@ -1,5 +1,5 @@
 // app/(app)/pricing/page.tsx — Price groups (screen record): the price grid,
-// one sale channel at a time (?channel=<id>, the first by default), price
+// one sale channel at a time (?channel=<id>, Wholesale when available), price
 // groups down and formats across. Reads list_sale_channels, list_price_groups,
 // list_formats, list_channel_prices (the whole grid in one read) and
 // list_price_group_barcodes; Catalog's and Brand's pricing links check the same reads

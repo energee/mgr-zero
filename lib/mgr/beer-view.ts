@@ -32,7 +32,8 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
   const o = s.overview;
   const navs = [
     { key: "fg", title: "Finished goods", detail: `${plural(o.fgShortages, "shortage")} · Available by SKU`, href: "/inventory" },
-    { key: "taproom", title: "Weekly count", detail: `${plural(o.taproomBelowPar, "SKU")} below par · weekly count`, href: "/taproom" },
+    { key: "taproom", title: "Weekly count", detail: navAbout("Weekly count"), href: "/taproom" },
+    { key: "replenishment", title: "Replenishment", detail: `${plural(o.taproomBelowPar, "SKU")} below par`, href: "/replenishment" },
     { key: "taps", title: "Tap board", detail: `${plural(o.openTaps, "keg")} on tap`, href: "/taproom/board" },
     { key: "variance", title: "Variance by brand", detail: navAbout("Variance by brand"), href: "/taproom/variance" },
     { key: "cellar", title: "Cellar", detail: `${plural(o.openOccupancies, "tank")} in use`, href: "/cellar" },
@@ -45,7 +46,7 @@ export function toBeerViewProps(s: BeerSnapshot): BeerViewModel {
   return { navs: navs.filter((n) => canOpen(s.roles, n.href)) };
 }
 
-/** One beer at one taproom, as get_beer_overview returns it to Taproom. `par` is null when none is set. `onOrder` is 0 when none is on its way. */
+/** One beer at one taproom, as get_beer_overview returns it to Taproom. `par` is null when none is set or the SKU is switched off. `onOrder` is 0 when none is on its way. */
 export type TaproomStockRow = { skuId: string; locationId: string; sku: string; location: string; qty: number; par: number | null; onOrder: number };
 
 export function taproomBeerView(stock: TaproomStockRow[]): BeerViewModel {

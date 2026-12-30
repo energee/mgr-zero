@@ -45,6 +45,8 @@ export type FinishedGoodsViewModel = {
 export type FinishedGoodsMovements = {
   rows: {
     key: string; title: string; detail: string; outbound: boolean;
+    /** Opens this exact entry on its SKU's existing correction surface. */
+    href: string;
     /** The recorded day; consecutive rows of one day share a heading. */
     day: string;
     time: string;
