@@ -3277,7 +3277,7 @@ Each change shows what it does, which agent proposed it and when, its details by
 - A brewery details edit keeps the TTB registry number, customer phone and invoice address if the agent leaves them out. A blank clears the corresponding field.
 - If MGR cannot read a detail's current value, a note above the details names it. Check that detail before you approve.
 
-Some changes replace a whole list, so approving one deletes whatever the agent left out. MGR compares the lines with those saved now for these changes:
+Some changes replace a whole list. If the change saves, it removes any lines the agent left out. MGR compares the lines with those saved now for these changes:
 
 - **Orders:** editing a draft order, adjusting an order's lines, and editing a draft purchase order.
 - **Packaging and brewing:** changing a run's planned units, correcting a run's counts or materials, saving a batch's Prep pulls, and correcting a brew day.
@@ -3286,7 +3286,8 @@ Some changes replace a whole list, so approving one deletes whatever the agent l
 
 For any other change that shows a list, such as what a location is used for, open the record and check that nothing is missing before you approve. For the changes above:
 
-- A line the change removes has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. That includes a line a colleague added while the change waited. An order adjustment is refused instead when the lines changed after the agent read them.
+- A line the change would remove has its own row, such as **Removed: Pilsner · Case**, with its old quantity struck through and **None** beside it. Check these rows before approving. You could remove a line a colleague added while the change waited.
+- MGR refuses an order adjustment if the order lines have changed since the agent read them. It refuses a route edit if the driver, delivery date, stops or stop order differ from the plan the agent read. It also refuses a correction to a run's counts, a run's materials or a brew day if someone already corrected the same record. In each case, ask the agent to read the current record and propose the change again.
 - A route's stop shows its old place, such as **Stop 2**. In a correction, a removed line means none was made or used.
 - A brew day correction keeps the turn's recorded process readings, such as mash pH, if the agent leaves readings out altogether. If the agent sends readings, they replace all the recorded ones. A reading that would be cleared shows its old value struck through and **None**.
 - A kept line shows its old quantity when that changes. A material line also shows its old lot, location and bin. On a purchase order it also shows the old unit cost, contract and expected lot code. One the agent left out is cleared and reads **None**, except that a line with a contract and no cost of its own reads **Contract price, if it has one**. A contract with no price leaves the line with no cost.
