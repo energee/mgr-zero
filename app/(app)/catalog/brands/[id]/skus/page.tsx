@@ -30,7 +30,8 @@ type Format = { package_type: string | null; id: string; name: string; bbl_per_u
 const getSkuListPageData = cache(async function getSkuListPageData(id: string) {
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const canWrite = brewery.roles.includes("admin") || brewery.roles.includes("sales");
+  const canWrite = canRun(ctx, "update_sku");
+  const canManagePours = canRun(ctx, "upsert_format") && canRun(ctx, "upsert_price_group");
   const [brands, formats, pools, barcodes] = await Promise.all([
     runCommand("list_brands", {}, ctx) as Promise<Brand[]>,
     // A SKU is always a packaged format, so the filtered read names every row's format.
@@ -41,12 +42,12 @@ const getSkuListPageData = cache(async function getSkuListPageData(id: string) {
     canRun(ctx, "list_price_group_barcodes") ? runCommand("list_price_group_barcodes", { brandId: id }, ctx) as Promise<PriceGroupBarcode[]> : Promise.resolve(undefined),
   ]);
   const brand = brands.find((b) => b.id === id) ?? notFound();
-  return { canWrite, formats, pools, barcodes, brand };
+  return { canWrite, canManagePours, formats, pools, barcodes, brand };
 });
 
 export default async function SkuListPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { canWrite, formats, pools, barcodes, brand } = await getSkuListPageData(id);
+  const { canWrite, canManagePours, formats, pools, barcodes, brand } = await getSkuListPageData(id);
   const formatById = new Map(formats.map((f) => [f.id, f]));
   const skus = brand.skus.map((sku) => ({ ...sku, formats: formatById.get(sku.format_id) ?? null }));
   return (
@@ -54,10 +55,9 @@ export default async function SkuListPage({ params }: { params: Promise<{ id: st
       model={toSkuListViewProps({ brand, skus, pours: brand.pours, barcodes, backHref: canWrite ? `/catalog/brands/${id}#sells-as` : undefined })}
       rowAction={canWrite ? (row) => {
         if (row.kind === "poured") {
+          if (!canManagePours || !brand.price_group_id) return null;
           const pour = brand.pours.find(p => `pour:${p.id}` === row.key)!;
-          return brand.price_group_id
-            ? <PourForm key={`${pour.id}-${pour.name}-${pour.ounces}`} priceGroupId={brand.price_group_id} groupName={brand.price_groups?.name} pour={pour} />
-            : null;
+          return <PourForm key={`${pour.id}-${pour.name}-${pour.ounces}`} priceGroupId={brand.price_group_id} groupName={brand.price_groups?.name} pour={pour} />;
         }
         const sku = skus.find((s) => s.id === row.key)!;
         return <SkuEditForm sku={sku} formatName={sku.formats?.name ?? "—"} packageType={sku.formats?.package_type} pools={pools} />;
