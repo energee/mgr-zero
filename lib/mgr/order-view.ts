@@ -7,6 +7,7 @@ import { emailDeliveryWorkflow } from "@/lib/mgr/connections-workflow";
 import { lineLabel, type BrandedSku } from "./brand-lines";
 import { docNo, orderParty } from "./doc-no";
 import { money } from "./money";
+import { fromTicks, toTicks } from "./quantity-input";
 import { shipToLine } from "./ship-to-view";
 import { cancelledAsDraft, orderAllows, shownState, type DeliveryOutcome, type OrderStatus } from "./order-status";
 import { canReorderRefused, orderNeedsRepick } from "./fulfillment-workflow";
@@ -30,6 +31,7 @@ export type OrderLineView = {
   /** Brewery-wide ATP. get_order asks the atp view for every line's SKU, so a SKU with no row has 0 available. */
   atp: string;
   unitPrice: string;
+  unitCents: number;
   /** Ordered quantity × captured price, rounded to the cent. */
   amount: string;
   shortReason?: string;
@@ -164,7 +166,7 @@ function skuQuantities(entries: unknown): (readonly [string, number])[] {
 }
 
 /** ship_to is the ship-to's name when the change was made; changes recorded before ship-tos could change have none. */
-type OrderDetails = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number"> & { ship_to?: string | null };
+type OrderDetails = Pick<OrderSnapshot["order"], "requested_ship_date" | "po_number"> & { ship_to?: string | null; note?: string | null };
 const shipDateText = (date: string | null) => (date ? formatDate(date) : "Not scheduled");
 const poText = (po: string | null) => po?.trim() || "Not specified";
 
@@ -174,16 +176,20 @@ function orderDetailsChange({ before, ...after }: OrderDetails & { before: Order
     before.ship_to === after.ship_to ? "" : `Ship-to ${before.ship_to} to ${after.ship_to}`,
     before.requested_ship_date === after.requested_ship_date ? "" : `Requested ship date ${shipDateText(before.requested_ship_date)} to ${shipDateText(after.requested_ship_date)}`,
     before.po_number === after.po_number ? "" : `Customer PO ${poText(before.po_number)} to ${poText(after.po_number)}`,
+    before.note === after.note ? "" : `Note ${before.note || "Not specified"} to ${after.note || "Not specified"}`,
   ].filter(Boolean).join("; ");
 }
 
-/** What the ship-to, ship date and PO sheet sends: only a field that differs from what the sheet opened with, so a page that
- *  was behind, or that refreshed under the open sheet, cannot put back another field's old value. An emptied date is null and an emptied PO is "", which clear them. */
-export function changedOrderDetails(sheet: { date: string; po: string; shipTo: string; openedDate: string; openedPo: string; openedShipTo: string }) {
+/** Send only changed fields: a stale sheet must not undo someone else's edit. */
+export function changedOrderDetails(sheet: {
+  date: string; po: string; shipTo: string; note: string;
+  openedDate: string; openedPo: string; openedShipTo: string; openedNote: string;
+}) {
   return {
     requestedShipDate: sheet.date === sheet.openedDate ? undefined : sheet.date || null,
     poNumber: sheet.po === sheet.openedPo ? undefined : sheet.po,
     shipToId: sheet.shipTo === sheet.openedShipTo ? undefined : sheet.shipTo,
+    note: sheet.note === sheet.openedNote ? undefined : sheet.note,
   };
 }
 
@@ -205,6 +211,28 @@ function lineWarning(picked: number | null, ordered: number, atp?: number): stri
   if (picked !== null && picked > ordered) return `Picked ${picked}, more than ordered`;
   if (atp !== undefined && atp < 0) return "Available is below zero";
   return undefined;
+}
+
+/** The saved allocation is already included in ATP. Only the change consumes more or releases stock. */
+export function previewOrderLines(model: OrderViewModel, edits: {
+  qtys: Record<string, string>; qtyErrors: Record<string, string>; removed: string[];
+}): OrderViewModel {
+  const showAvailable = model.columns.some(([, field]) => field === "atp");
+  const lines: OrderLineView[] = [];
+  for (const line of model.lines) {
+    if (edits.removed.includes(line.key)) continue;
+    const typed = edits.qtys[line.key];
+    if (typed === line.ordered || edits.qtyErrors[line.key]) {
+      lines.push(line);
+      continue;
+    }
+    const qty = Number(typed);
+    const available = fromTicks(toTicks(Number(line.atp)) + toTicks(Number(line.ordered)) - toTicks(qty));
+    const picked = line.picked === "Not recorded" ? null : Number(line.picked);
+    lines.push({ ...line, amount: money(orderLineCents(qty, line.unitCents)), atp: String(available),
+      warning: lineWarning(picked, qty, showAvailable ? available : undefined) });
+  }
+  return { ...model, lines, summary: { ...model.summary, note: `From the last save. ${model.summary.note}` } };
 }
 
 /** Availability matters until the order is picked: before submit nothing is
@@ -231,15 +259,20 @@ export function orderLineCents(qty: number, unitCents: number): number {
   return Math.floor((hundredths + 50) / 100);
 }
 
+/** The delivery destination shown on staff order and confirmation screens. */
+export function orderShipTo(order: Pick<OrderSnapshot["order"], "pickup" | "ship_tos">): string | undefined {
+  return order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
+}
+
 /** The order's money summary: the before-tax order amount for a submitted
  *  wholesale order, an items estimate for a draft (or a draft cancelled before
  *  it was ever submitted, since keg charges freeze at submit), nothing payable
  *  for a transfer. A total needs every charge collection; an undefined
  *  deposits list or line fee means it was not supplied, which is not the same
  *  as none. */
-function orderSummary(
-  order: OrderSnapshot["order"],
-  lines: OrderSnapshot["lines"],
+export function orderSummary(
+  order: Pick<OrderSnapshot["order"], "kind" | "status">,
+  lines: Pick<OrderSnapshot["lines"][number], "qty_ordered" | "unit_price_cents" | "one_way_fee_cents">[],
   deposits: OrderSnapshot["deposits"],
   events: OrderSnapshot["events"],
 ): PriceSummaryModel {
@@ -310,7 +343,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
   const lineNames = new Map(lines.map((l) => [l.id, lineLabel(l.skus).name]));
   const source = order.from_location_id ? locations?.find((l) => l.id === order.from_location_id)?.name : undefined;
   const state = shownState(order.status, order.needs_restock, deliveryOutcome ?? null, Boolean(order.pickup), order.kind);
-  const shipTo = order.pickup ? "Pickup" : order.ship_tos ? shipToLine(order.ship_tos) : undefined;
+  const shipTo = orderShipTo(order);
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
@@ -354,6 +387,7 @@ export function toOrderViewProps({ order, lines, events, eventSkus = [], atp, lo
         shipped: qtyText(shipped),
         atp: String(qtyAtp ?? 0),
         unitPrice: money(Number(l.unit_price_cents)),
+        unitCents: l.unit_price_cents,
         amount: money(orderLineCents(ordered, l.unit_price_cents)),
         shortReason: l.short_reason ?? undefined,
         warning: lineWarning(picked, ordered, awaitsStock(order.status) ? qtyAtp : undefined),

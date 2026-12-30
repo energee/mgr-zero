@@ -302,7 +302,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed",
+  name: "get_portal_account", description: "Portal: the caller's customer, ship-tos with full addresses including address2, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed",
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
@@ -310,7 +310,7 @@ defineQuery({
     const [palletRules, customer, shipTos, deposits, brewery] = await Promise.all([
       unwrap(ctx.db.rpc("portal_pallet_rules", { p_customer: customerId })),
       unwrap(ctx.db.from("portal_customers").select("id, name").eq("id", customerId).single()),
-      unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
+      unwrap(ctx.db.from("ship_tos").select("id, label, country, address1, address2, city, state, zip, is_default").eq("customer_id", customerId).order("label")),
       unwrap(ctx.db.from("portal_keg_deposits").select("keg_size, kegs_on_deposit, deposit_cents").eq("customer_id", customerId)),
       // Only this brewery's explicitly configured location while it retains
       // warehouse use, matching the quote guard. Neither customer nor staff RLS
@@ -339,15 +339,18 @@ defineCommand({
 });
 
 defineQuery({
-  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), and the brewery's customer-facing phone for paying it; another customer's id is not found",
+  name: "portal_invoice", description: "Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), the brewery's customer-facing phone and latestQuestionOn (the brewery date of the account's latest question, or null). Another customer's id is not found.",
   roles: "customer",
   input: z.object({ invoiceId: z.string().uuid() }),
   handler: async (ctx, i) => {
     const customerId = requireCustomer(ctx);
     // RLS already scopes to the caller's customer; the customer_id filter makes a foreign id a plain not_found
-    const [row, brewery] = await Promise.all([
+    const [row, brewery, question] = await Promise.all([
       unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
-      unwrap(ctx.db.from("portal_brewery").select("name, customer_phone").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("portal_brewery").select("name, customer_phone, timezone").eq("id", ctx.breweryId).single()),
+      unwrap(ctx.db.from("invoice_questions").select("created_at")
+        .eq("invoice_id", i.invoiceId).eq("customer_id", customerId)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.
     const { invoice_lines: lines, shipment_id: shipmentId, ...invoice } = row!;
@@ -356,6 +359,8 @@ defineQuery({
     const order = shipment?.order_id ? await unwrap(ctx.db.rpc("portal_order_rows", { p_order: shipment.order_id }).select("id, order_no").maybeSingle()) : null;
     const localTotal = (lines as { amount_cents: number }[]).reduce((n, l) => n + l.amount_cents, 0);
     const total_cents = invoiceCurrentTotalCents(invoice as { kind: "invoice" | "credit_memo"; qbo_total_cents: number | null }, localTotal);
-    return { invoice: { ...invoice, total_cents }, lines, brewery, order };
+    const { name, customer_phone, timezone } = brewery!;
+    const latestQuestionOn = question ? breweryDate(timezone!, new Date(question.created_at)) : null;
+    return { invoice: { ...invoice, total_cents }, lines, brewery: { name, customer_phone }, order, latestQuestionOn };
   },
 });

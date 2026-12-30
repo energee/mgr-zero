@@ -27,8 +27,8 @@ export function SkuEditForm({ sku, formatName, packageType, pools = [] }: { sku:
     target: sku.id,
     build: () => edit.input, reset,
     // Neither screen that opens this sheet shows every field. The brand page's Sells as row shows the format,
-    // price and on/off switch; the SKU list row adds the UPC and a missing keg pool. A change to the batch share
-    // or stock setting leaves both looking the same.
+    // price, on/off switch and whether it is on the portal; the SKU list row adds the UPC and a missing keg pool.
+    // A change to the batch share leaves both looking the same.
     onSuccess: () => toast.success("SKU saved"),
   });
   return (

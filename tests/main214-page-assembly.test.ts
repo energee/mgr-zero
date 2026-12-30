@@ -154,10 +154,13 @@ it.each([
 ])("Catalog links for %s only the pages that role may open", async (role, linked, inert) => {
   state.roles = [role];
   const html = render(await CatalogPage());
+  const canPrice = role === "admin" || role === "sales";
+  expect(state.calls.includes("list_channel_prices")).toBe(canPrice);
+  expect(html.includes(">Price group<")).toBe(canPrice);
   for (const href of linked) expect(html).toContain(`href="${href}"`);
   for (const href of inert) expect(html).not.toContain(`href="${href}`);
-  // The rows still draw for every role; one without its link is plain, not a dead tap.
-  for (const text of [">Hazy<", "Price groups", "Water profiles"]) expect(html).toContain(text);
+  for (const text of [">Hazy<", "Price groups"]) expect(html).toContain(text);
+  expect(html.includes("Water profiles")).toBe(role === "admin");
   if (role === "warehouse") expect(html).not.toMatch(/\sdata-tap[\s>=]/);
   // Every role that reaches Catalog may open a format.
   expect(html).toContain('href="/catalog/formats/keg"');
@@ -232,8 +235,10 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(page.props.detail.shipTos[0].action.props.shipTo.is_default).toBe(true);
   // Only a non-default ship-to offers Delete: the default goes once another is the default (#1487).
   expect(page.props.detail.shipTos[0].remove).toBeNull();
-  expect(page.props.detail.shipTos[1].remove.props).toMatchObject({ command: "delete_ship_to", input: { shipToId: "back" }, redirect: "/customers/buyer" });
+  expect(page.props.detail.shipTos[1].remove.props).toMatchObject({ command: "delete_ship_to", input: { shipToId: "back" } });
   expect(page.props.detail.revokePortalUser.user.props).toMatchObject({ command: "revoke_customer_user", input: { customerId: "buyer", userId: "user" } });
+  // Neither goes to another page, so the customer sheet stays open with what is typed (#2530).
+  for (const removal of [page.props.detail.shipTos[1].remove, page.props.detail.revokePortalUser.user]) expect(removal.props.redirect).toBeUndefined();
   expect(page.props.detail.invitationActions.invited.props).toEqual({ customerId: "buyer", userId: "invited", email: "new@buyer.test", canResend: true });
   expect(page.props.detail.invitationActions.invite.props).toEqual({ inviteId: "invite", email: "known@buyer.test", canResend: true });
   const html = render(page);

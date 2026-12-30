@@ -28,7 +28,7 @@ beforeEach(() => { harness.values = []; harness.sent = []; harness.succeeded = n
 
 function submitQuantity(kind: "par" | "standing", qty: string): void {
   harness.values = ["sku", qty, []];
-  const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils" }], kind, values: {} });
+  const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils", active: true }], kind, values: {} });
   surface.props.children.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
 }
 
@@ -126,10 +126,18 @@ describe("quantity form submit boundaries", () => {
   });
 
   it.each(["par", "standing"] as const)("an untouched %s sheet picks no SKU for the user, so it sends nothing (inventory-L168)", kind => {
-    const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils" }, { id: "other", name: "Meadow Pale" }], kind, values: { sku: 4 } });
+    const surface = QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus: [{ id: "sku", name: "Lantern Pils", active: true }, { id: "other", name: "Meadow Pale", active: true }], kind, values: { sku: 4 } });
     surface.props.children.props.onSubmit({ preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as FormEvent);
     expect(harness.sent).toEqual([]);
     expect(surface.props.children.props.children[0].props.location).toBe("Lantern taproom");
+  });
+
+  it("does not offer a switched-off SKU for a par, so nobody overwrites the par it keeps (#2878)", () => {
+    const skus = [{ id: "sku", name: "Lantern Pils", active: true }, { id: "retired", name: "Meadow Pale", active: false }];
+    const offered = (kind: "par" | "standing") => QuantityForm({ locationId: "taproom", locationName: "Lantern taproom", skus, kind, values: {} })
+      .props.children.props.children[0].props.skus.map((sku: { id: string }) => sku.id);
+    expect(offered("par")).toEqual(["sku"]);
+    expect(offered("standing")).toEqual(["sku", "retired"]);
   });
 
   it("sends valid fractional par and reserved quantities without rounding them", () => {

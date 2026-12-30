@@ -5,6 +5,7 @@ import { useCommandContext } from "@/lib/brewery-provider";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import { discardRecovery, inFlightRequests, readRecoveries, RECOVERY_CHANGED, type RecoveryAttempt } from "@/lib/commands/recovery";
 import { CommandRecoveryView } from "./views/command-recovery";
+import { brandDraftKey, clearSavedBrand } from "@/lib/mgr/brand-draft";
 import { deliveryDraftKey } from "@/lib/mgr/confirm-delivery-view";
 import { toast } from "sonner";
 
@@ -36,6 +37,10 @@ export function CommandRecovery() {
       if (target && (name === "confirm_delivery" || name === "leave_delivery_for_later")) {
         try { sessionStorage.removeItem(deliveryDraftKey(context, target)); }
         catch { toast.error("The stop was saved, but this tab could not clear its entries."); }
+      }
+      if (name === "upsert_brand" && !target) {
+        try { clearSavedBrand(sessionStorage, brandDraftKey(context), input); }
+        catch { setError("The brand was saved, but this tab could not clear its draft. Reload and check the brand before starting over."); return; }
       }
       location.reload();
     }, { requestId, target, provenance, refresh: false });
