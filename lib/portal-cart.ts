@@ -129,12 +129,14 @@ const workingCartSchema = z.object({
   lines: z.array(z.object({ skuId: z.string(), name: z.string(), qty: z.string(), offer: z.string().optional() })),
   // The buyer's "Ship with" choices: an order's ship date ("" for stock) to the later date it ships with.
   shipWith: z.record(z.string(), z.string()).optional(),
+  // The saved draft these lines were set aside from, while its first order is being placed. Absent on any other cart.
+  stagedFor: z.string().optional(),
 });
-export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string> }, items: { skuId: string; name: string }[], now = Date.now()) {
+export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: { fields: WorkingFields; qty: Record<string, string>; offers?: Record<string, string>; shipWith?: Record<string, string>; stagedFor?: string }, items: { skuId: string; name: string }[], now = Date.now()) {
   const { shipToId, poNumber, note, requestedShipDate } = cart.fields;
   const lines = Object.entries(cart.qty).filter(([, qty]) => qty.trim()).map(([skuId, qty]) => ({ skuId, qty, name: items.find(i => i.skuId === skuId)?.name ?? skuId, ...(cart.offers?.[skuId] ? { offer: cart.offers[skuId] } : {}) }));
   try {
-    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith });
+    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, fields: { shipToId, poNumber, note, requestedShipDate }, lines, shipWith: cart.shipWith, stagedFor: cart.stagedFor });
     storage().setItem(workingCartKey(scope), raw);
     return raw;
   }
@@ -144,6 +146,18 @@ export function clearWorkingCart(storage: CartStorage, scope: CartScope) {
   try { storage().removeItem(workingCartKey(scope)); return null; }
   catch { /* Nothing was stored if storage is unavailable. */ }
 }
+/** Clears what a tab kept for a draft that was cancelled before it was placed: its unanswered request, which a retry
+ *  could only see refused while the cart stays locked, and the lines set aside from it. Another order's request or
+ *  lines stay. */
+export function forgetPortalDraft(tab: CartStorage, scope: PortalScope, orderId: string) {
+  try {
+    const attempt = restorePortalAttempt(tab().getItem(portalAttemptKey(scope)), scope);
+    if (attempt && "orderId" in attempt.input && attempt.input.orderId === orderId) tab().removeItem(portalAttemptKey(scope));
+    const setAside = tab().getItem(workingCartKey(scope));
+    if (setAside && workingCartSchema.parse(JSON.parse(setAside)).stagedFor === orderId) clearWorkingCart(tab, scope);
+  } catch { /* Blocked or unreadable: the cart reports that itself when it opens. */ }
+}
+
 function readCart(storage: CartStorage, key: string) {
   try { return storage().getItem(key); }
   catch { return undefined; } // Storage blocked: keep this tab in memory.

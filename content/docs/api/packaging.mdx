@@ -209,7 +209,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Sales may delete an unused pour; packaged formats stay admin.
+Delete an unused format and its own contents and materials; refuse formats referenced by SKUs, other packages, prices or history. Deleting a pour requires Admin or both Sales and Pricing Manager. Only Admin can delete packaged formats.
 
 | Field | Type | Required |
 | --- | --- | --- |
@@ -672,7 +672,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock; assigning or clearing a price group also requires Admin or Pricing Manager). A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
+Create or edit a format: packaged (holds stock; atomic ones carry bbl_per_unit) or poured (priceGroupId and ounces from 0.0001 to 999.9999 required; no package facts, never stock). Creating, editing or converting a pour requires Admin or both Sales and Pricing Manager. A format in use keeps its basis: one used by a SKU, component or BOM stays packaged; one used by a POS mapping, menu or sale stays poured. The same use also fixes its bblPerUnit, unitsPerCase and ounces; a rename still saves. palletFit and palletFitMixed (advisory, packaged only) are Admin only: omit to keep, null to clear
 
 | Field | Type | Required |
 | --- | --- | --- |
