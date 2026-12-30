@@ -1490,7 +1490,7 @@ What the customer is charged depends on the invoice timing:
 - On an **Invoice now** shipment whose invoice was written off, voided or deleted, the correction bills nothing and does not reopen that invoice. Use it when the customer has the beer and you do not mean to charge for it. To charge for it, do not correct it: check it in and ship it on a new order, as below. If the invoice was deleted in QuickBooks by mistake, you can re-push it instead, and it then charges for the beer again.
 - On an **Invoice on delivery** shipment, the beer, its keg deposits and its one-way keg fees join the stop's own invoice at the order's prices. A stop that was wholly refused gets its invoice now, dated today. An invoice already there keeps its number and dates.
 
-MGR refuses the correction when that **Invoice on delivery** invoice was sent to QuickBooks, has a payment or a credit, was written off, or is dated in a filed period. Instead:
+MGR refuses the correction when that **Invoice on delivery** invoice was sent to QuickBooks, has a payment or a credit, was written off, or is dated in or before a filed period. Instead:
 
 1. [Check in the refused beer](#check-in-refused-beer), including what the customer kept.
 2. Select **Reorder refused beer** on the order. The draft holds everything marked refused, so take off what the customer really refused. An order can be reordered only once: if that was done already, enter a new order for the beer the customer kept.
