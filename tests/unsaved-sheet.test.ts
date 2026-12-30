@@ -183,6 +183,10 @@ describe("what counts as unsaved", () => {
     license(`${saved}9`);
     const save = () => (find(view(), "form").props.onSubmit as (event: unknown) => unknown)({ preventDefault() {} });
     expect(view(true).props["data-unsaved"]).toBe("saving");
+    // Put back while the save runs: the earlier value is still on its way, so the sheet must not close.
+    license(saved);
+    expect(view(true).props["data-unsaved"]).toBe("saving");
+    license(`${saved}9`);
     onSave.mockResolvedValueOnce(false);
     await save();
     expect(view().props["data-unsaved"]).toBe("true");

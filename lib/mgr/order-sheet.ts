@@ -29,8 +29,9 @@ export function sheetHref(pathname: string, search: string, param: string, id: s
   return rest ? `${pathname}?${rest}` : pathname;
 }
 
-/** A form's `data-unsaved` attribute: absent when its fields equal the saved ones, "saving" while a change is being sent. */
+/** A form's `data-unsaved` attribute: "saving" while a save runs, whatever the fields say now; after that, absent when
+ *  the fields equal the saved ones. */
 export function unsavedMark(fields: object, saved: object, saving: boolean): "true" | "saving" | undefined {
-  if (JSON.stringify(fields) === JSON.stringify(saved)) return undefined;
-  return saving ? "saving" : "true";
+  if (saving) return "saving";
+  return JSON.stringify(fields) === JSON.stringify(saved) ? undefined : "true";
 }
