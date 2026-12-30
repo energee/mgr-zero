@@ -92,7 +92,7 @@ export function OrderView({
   /** A confirmed or picked order's change names one reason code; reason is then its Note. */
   reasonCode?: string;
   onReasonCode?: (value: string) => void;
-  /** What the last save said (its ATP warnings), drawn under the lines. */
+  /** The stock read's state while a line is added, else what the last save said (its ATP warnings), drawn under the lines. */
   lineActions?: ReactNode;
   /** Opens Edit order details beside the heading when the caller may change the order. */
   detailsEdit?: ReactNode;
