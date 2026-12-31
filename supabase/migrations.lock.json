@@ -465,5 +465,8 @@
   "20261230050809_authoritative_brew_dates.sql": "c9bfe34b2713a5257b3ba0c91d342dc5662ed22ce42d2fcb27ff8194fea87afb",
   "20261230050810_block_negative_compliance_stock.sql": "26c5a383551dc35c67f2deade350e0cd1dec72d5a0ab7322aff74b8221c5cb61",
   "20261230050811_receipt_concurrency.sql": "d1e15b55ca881754daf3ff040a14a1bfb854da2410b096a2116610febf86699b",
-  "20261230050812_receipt_concurrency_message.sql": "55bc70effab05acb5ce7f98b426c6cb36ccc879865d28448f22ee6484e91c2dc"
+  "20261230050812_receipt_concurrency_message.sql": "55bc70effab05acb5ce7f98b426c6cb36ccc879865d28448f22ee6484e91c2dc",
+  "20261230050813_square_current_sales.sql": "54d14b4868b50219946c564a34dd178bc9aed234bcdf873cfc86fec751d42d69",
+  "20261230050814_square_missing_catalog_recovery.sql": "2e0db8785a061a1fc74107abf837ad0efb73c3e3d26c4f8de12fe4ab229db1d5",
+  "20261230050815_square_historical_menu_variations.sql": "b10781010c9205cf35648a408ccc74d49ad7ee124b8a55f71e90d6b53f471692"
 }
