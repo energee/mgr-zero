@@ -348,8 +348,8 @@ defineQuery({
     const [row, brewery, question] = await Promise.all([
       unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
       unwrap(ctx.db.from("portal_brewery").select("name, customer_phone, timezone").eq("id", ctx.breweryId).single()),
-      unwrap(ctx.db.from("invoice_questions").select("created_at")
-        .eq("invoice_id", i.invoiceId).eq("customer_id", customerId)
+      unwrap(ctx.db.rpc("portal_invoice_question_rows", { p_invoice: i.invoiceId }).select("created_at")
+        .eq("customer_id", customerId)
         .order("created_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.
