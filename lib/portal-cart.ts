@@ -130,7 +130,7 @@ export function storePortalAttempt(storage: Pick<Storage, "setItem">, attempt: P
  *    ordered yet (#2871). `leftSince` is when that began. With nothing left it
  *    stays, without lines, so that every tab can tell the draft was placed. */
 export const WORKING_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-type CartScope = PortalScope & { draft?: { id: string; version?: string } };
+type CartScope = PortalScope & { draft?: { id: string; version?: string; legacyVersion?: string } };
 export const workingCartKey = (s: CartScope) => ["mgr-portal-cart", s.actorId, s.customerId, s.breweryId, ...(s.draft ? [s.draft.id] : [])].join(":");
 type WorkingItem = { skuId: string; releases?: { releaseId: string }[] };
 type WorkingShipTo = { id: string; is_default?: boolean };
@@ -333,7 +333,7 @@ export function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: Port
  *  stay kept, in case that beer is sold again. */
 export function openPortalCart(
   { tab, browser }: { tab: CartStorage; browser: BrowserStorage }, scope: PortalScope,
-  { attempt, draft, draftDone = false }: { attempt: PortalAttempt | null; draft?: { id: string; version: string }; draftDone?: boolean },
+  { attempt, draft, draftDone = false }: { attempt: PortalAttempt | null; draft?: { id: string; version: string; legacyVersion?: string }; draftDone?: boolean },
   items: WorkingItem[], shipTos: WorkingShipTo[], now = Date.now(),
 ) {
   const open = (from?: CartScope["draft"]) => openWorkingCart(browser, { ...scope, draft: from }, items, shipTos, now, attempt?.requestId);
@@ -369,7 +369,9 @@ function readSavedCart(storage: CartStorage, scope: CartScope, items: WorkingIte
     return { working: null, saved, raw: clearWorkingCart(storage, scope) };
   }
   // Browser Back can show an older draft, so what is kept for the newer one stays.
-  if (!saved || (!saved.leftSince && saved.draftVersion !== scope.draft?.version)) return { working: null, saved, raw };
+  const matchesDraft = saved?.draftVersion === scope.draft?.version
+    || (scope.draft?.legacyVersion !== undefined && saved?.draftVersion === scope.draft.legacyVersion);
+  if (!saved || (!saved.leftSince && !matchesDraft)) return { working: null, saved, raw };
   return { working: fitWorkingCart(saved, items, shipTos), saved, raw };
 }
 
@@ -454,8 +456,8 @@ export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; remo
 }
 /** A save replaces line IDs, so even an unchanged save invalidates this browser's older edits.
  * Renaming a beer or address alone does not. */
-function draftVersion({ order, lines }: PortalSavedOrder): string {
-  const ordered = lines.map(l => [l.id, l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
+function draftVersion({ order, lines }: PortalSavedOrder, withLineIds = true): string {
+  const ordered = lines.map(l => [...(withLineIds ? [l.id] : []), l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
   return JSON.stringify([order.ship_to_id, order.po_number, order.note, order.requested_ship_date, ordered]);
 }
 /** A saved draft as the cart opens it. `releasesClosed` names the lines whose release is no longer offered:
@@ -469,6 +471,8 @@ export function reconcilePortalOrder(saved: PortalSavedOrder, items: { skuId: st
     draftId: saved.order.id,
     expectedLines: Object.fromEntries(saved.lines.map(line => [line.id, Number(line.qty_ordered)])),
     version: draftVersion(saved),
+    // Restore pre-rollout unsaved edits only if their content version still matches this actual saved draft.
+    legacyVersion: draftVersion(saved, false),
     removed,
     fields: {
       shipToId: shipTos.some(s => s.id === saved.order.ship_to_id) ? saved.order.ship_to_id! : "",
