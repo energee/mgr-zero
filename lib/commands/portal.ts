@@ -11,6 +11,7 @@ import type { QboOAuthClient } from "@/lib/qbo";
 import type { Database } from "@/lib/supabase/database";
 
 const expectedIdentity = z.object({ actorId: z.string().uuid(), customerId: z.string().uuid() }).optional();
+const expectedLines = z.record(z.string().uuid(), z.number().positive()).optional().describe("The complete order-line ID to ordered quantity map from portal_order. Required when saving or placing an existing draft; omit only for a new cart or to replay a completed legacy request.");
 function assertExpectedIdentity(ctx: Ctx, expected: z.infer<typeof expectedIdentity>) {
   if (expected && (expected.actorId !== ctx.userId || expected.customerId !== ctx.customerId)) {
     throw new CommandError("The signed-in account changed. Sign back in to the original account to retry this order.", 403, "permission_denied");
@@ -94,12 +95,12 @@ defineCommand({
   name: "portal_submit_quote", description: "Portal: atomically submit an unchanged reviewed quote as a new or existing draft order",
   compensation: "A buyer cannot take it back; brewery staff reverse it with cancel_order.",
   roles: "customer",
-  input: z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedIdentity }),
+  input: z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedLines, expectedIdentity }),
   handler: (ctx, i, execution) => {
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("portal_submit_quote", {
       p_brewery: ctx.breweryId, p_customer: requireCustomer(ctx), p_quote: i.quoteId,
-      p_order: i.orderId ?? null, p_request_id: execution.requestId,
+      p_order: i.orderId ?? null, p_request_id: execution.requestId, p_expected_lines: i.expectedLines,
     }));
   },
 });
@@ -129,14 +130,14 @@ defineCommand({
   name: "portal_update_draft_order", description: "Portal: replace a draft order's lines and header fields before submitting it",
   compensation: "Reverse with portal_update_draft_order and the previous values.",
   roles: "customer",
-  input: z.object({ orderId: z.string().uuid(), shipToId: z.string().uuid().optional(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedIdentity, lines }),
+  input: z.object({ orderId: z.string().uuid(), shipToId: z.string().uuid().optional(), poNumber: z.string().optional(), note: z.string().optional(), requestedShipDate: isoDate.nullable().optional(), expectedLines, expectedIdentity, lines }),
   handler: (ctx, i, execution) => {
     assertExpectedIdentity(ctx, i.expectedIdentity);
     return unwrap(ctx.db.rpc("update_draft_order", {
       p_expected_brewery: ctx.breweryId, p_expected_customer: requireCustomer(ctx),
       p_order: i.orderId, p_ship_to: i.shipToId ?? null, p_requested: i.requestedShipDate ?? null, p_clear_requested: i.requestedShipDate === null,
       p_po: i.poNumber ?? null, p_note: i.note ?? null,
-      p_lines: rpcLines(i.lines), p_request_id: execution.requestId,
+      p_lines: rpcLines(i.lines), p_request_id: execution.requestId, p_expected_lines: i.expectedLines,
     }));
   },
 });

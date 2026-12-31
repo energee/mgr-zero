@@ -15,6 +15,17 @@ Portal orders are wholesale orders shipped from the brewery's warehouse, with th
 same lifecycle as [staff orders](/docs/api/orders). A portal user drafts, updates and
 submits. The brewery confirms, picks and ships.
 
+To update a saved draft with `portal_update_draft_order`, or place it with
+`portal_submit_quote` and `orderId`, send `expectedLines`: the complete map of
+`portal_order.lines[].id` to `qty_ordered` that you read before editing.
+Every draft save replaces its line IDs, even if only the note changed.
+A missing or outdated map returns 409 without changing or placing the draft.
+Read the latest draft, apply the buyer's changes again, and obtain a fresh quote
+before placing it. A new-cart checkout omits both `orderId` and `expectedLines`;
+later groups of a split draft do the same after its first order is placed.
+Keep the exact input and request ID for retries: completed requests replay their
+first result, including legacy requests that did not carry `expectedLines`.
+
 `get_portal_account` returns `fulfillmentSource: null` if the brewery has not
 selected a shipping location or the selected location is no longer a warehouse.
 Do not offer a new save or submission until the brewery selects a valid source.
@@ -284,6 +295,7 @@ Portal: atomically submit an unchanged reviewed quote as a new or existing draft
 | --- | --- | --- |
 | `quoteId` | uuid | yes |
 | `orderId` | uuid | no |
+| `expectedLines` | record of number | no |
 | `expectedIdentity` | object | no |
 
 ```bash
@@ -322,6 +334,7 @@ Portal: replace a draft order's lines and header fields before submitting it
 | `poNumber` | string | no |
 | `note` | string | no |
 | `requestedShipDate` | date (YYYY-MM-DD) or null | no |
+| `expectedLines` | record of number | no |
 | `expectedIdentity` | object | no |
 
 ```bash

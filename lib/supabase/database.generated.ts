@@ -6190,7 +6190,7 @@ isOneToOne: false
             }[]
                            },
 "portal_submit_quote":
-{ Args: { "p_brewery": string,"p_customer": string,"p_order": string,"p_quote": string,"p_request_id": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_customer": string,"p_expected_lines"?: Json,"p_order": string,"p_quote": string,"p_request_id": string }; Returns: Json
                            },
 "portal_suggested_order":
 { Args: { "p_customer": string }; Returns: {

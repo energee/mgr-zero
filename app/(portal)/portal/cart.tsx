@@ -17,7 +17,7 @@ import { CommandForm, CommandFormMessage } from "@/components/mgr/command-form";
 import { command, CommandResponseError } from "@/lib/commands/client";
 import { defaultShipToId } from "@/lib/order-form-rules";
 import { money } from "@/lib/mgr/money";
-import { addReorder, adoptTabCart, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, draftIsLeft, dropTabCart, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
+import { addReorder, adoptTabCart, cartActionsDisabled, cartDoneMessage, cartLines, cartMissingInput, cartQtyError, draftIsLeft, dropTabCart, MAX_LINE_QTY, requestedDateError, sentRequestedDate, planDraftSync, unsentCart, portalAttemptKey, restorePortalAttempt, executePortalAttempt, canRetirePortalFailure, isPortalDraftConflict, fitWorkingCart, keepCart, openPortalCart, type KeptCart, type PortalAttempt, type PortalScope, type PortalFields, type reconcilePortalOrder, type reorderFrom, reorderNotice } from "@/lib/portal-cart";
 
 /** A portal_catalog row: badge is the stock offer (null: not orderable from stock), releases the release offers;
  *  the package facts and pallet fit feed the summary's Pallet fit. */
@@ -158,6 +158,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   // Only delivery edits opened by Review return to a fresh quote when the sheet closes.
   const [detailsFrom, setDetailsFrom] = useState<"shop" | "review" | null>(null);
   const [error, setError] = useState<string | null>(recovery.error);
+  const draftConflict = conflict && error !== null && isPortalDraftConflict(error);
   useEffect(() => {
     // Follows what other tabs do to the kept cart: the new cart, the rest of a split draft, or its unanswered order until
     // one tab gets the answer. A request this tab sent and the edits of an opened draft stay as they are here.
@@ -286,13 +287,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
             active = {
               scope, purpose, fields: { ...fields, requestedShipDate: order.requestedShipDate, lines: order.lines },
               command: "portal_submit_quote", requestId: crypto.randomUUID(),
-              input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId } : {}) }, cart: from,
+              input: { quoteId: order.quote.quoteId, ...identity, ...(draftId && index === 0 ? { orderId: draftId, expectedLines: draft?.expectedLines } : {}) }, cart: from,
             };
           } else {
             // A draft keeps the buyer's date; release floors apply to each quoted order, not the whole saved cart.
             const snapshot = { ...fields, lines: lines! };
             const plan = planDraftSync(draftId);
-            active = { scope, purpose, fields: snapshot, command: plan.command, requestId: crypto.randomUUID(), input: { ...snapshot, ...identity, ...(plan.command === "portal_update_draft_order" ? { orderId: plan.orderId } : {}) }, cart: from };
+            active = { scope, purpose, fields: snapshot, command: plan.command, requestId: crypto.randomUUID(), input: { ...snapshot, ...identity, ...(plan.command === "portal_update_draft_order" ? { orderId: plan.orderId, expectedLines: draft?.expectedLines } : {}) }, cart: from };
           }
         }
         const request = active;
@@ -354,6 +355,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
           if (active?.command === "portal_submit_quote" && canRetirePortalFailure(active.command, err.status, true, err.code, err.message)) {
             setReview(false); setQuotes(null);
           }
+          if (isPortalDraftConflict(err.message)) showConflict();
         }
         catch { /* Keep the exact attempt if storage cannot retire it. */ }
       }
@@ -387,12 +389,12 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   const feedback = <>
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
     {conflict && <div ref={intoView} className="scroll-mb-24">
-      {E.info("Your cart changed in another tab. Copy any edits you want to keep before loading the latest cart.", "alert")}
+      {E.info(draftConflict ? "This draft was saved in another tab or by someone on your account. Your changes were not saved or ordered. Copy any edits you want to keep, then load the latest draft." : "Your cart changed in another tab. Copy any edits you want to keep before loading the latest cart.", "alert")}
       {(fields.poNumber || fields.note) && <div className="max-h-32 overflow-y-auto whitespace-pre-wrap wrap-anywhere select-text">
         {fields.poNumber && E.fld("PO number", fields.poNumber)}
         {fields.note && E.fld("Note", fields.note)}
       </div>}
-      <Button type="button" onClick={() => reload(!draftId)}>Load latest cart</Button>
+      <Button type="button" onClick={() => draftConflict ? location.reload() : reload(!draftId)}>{draftConflict ? "Load latest draft" : "Load latest cart"}</Button>
     </div>}
     {/* A request still on its way has not failed: only one that got no answer needs a retry. */}
     {busy === "sending" ? E.polite("Sending your request…") : attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}

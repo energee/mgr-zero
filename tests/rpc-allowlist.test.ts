@@ -203,7 +203,7 @@ const AUTHENTICATED_RPCS = [
   "portal_create_order(uuid,uuid,uuid,text,text,jsonb,uuid,date)",
   "portal_discard_draft(uuid,uuid,uuid,uuid)",
   "portal_quote_order(uuid,uuid,uuid,date,text,text,jsonb,uuid)",
-  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid)",
+  "portal_submit_quote(uuid,uuid,uuid,uuid,uuid,jsonb)",
   "receive_purchase_order(uuid,uuid,uuid,uuid,date,jsonb,uuid)",
   "correct_purchase_receipt(uuid,uuid,text,jsonb,uuid,uuid,uuid)",
   "receive_stock_transfer(uuid,jsonb,uuid)",

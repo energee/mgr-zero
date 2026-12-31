@@ -53,7 +53,8 @@ const items = [
 ];
 const shipTos = [{ id: shipTo, label: "Dock", country: "US" }];
 const fields = { shipToId: shipTo, poNumber: "PO-7", note: "Back door", requestedShipDate: null, lines: [{ skuId: stockId, qty: 2 }, { skuId: laterId, qty: 3, releaseId }] };
-const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, version: "v1", removed: [], releasesClosed: [] } };
+const expectedLines = { ["00000000-0000-4000-8000-000000000021"]: 2, ["00000000-0000-4000-8000-000000000022"]: 3 };
+const props: ComponentProps<typeof Cart> = { items, shipTos, scope, fulfillmentSource: { id: "source", name: "Brewery" }, today: "2026-12-12", initial: { fields, draftId: orderId, expectedLines, version: "v1", removed: [], releasesClosed: [] } };
 
 type MemoryStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 /** Keeps a cart as the page would. */
@@ -147,6 +148,52 @@ function submitWithLostResponse() {
     throw new Error("response lost");
   });
 }
+
+describe("saved draft concurrency", () => {
+  it.each(["save", "place"] as const)("locks a stale %s with a reason and a real latest-draft reload", async action => {
+    const load = vi.fn();
+    vi.stubGlobal("location", { reload: load });
+    transport.send.mockImplementation(async (_brewery, name, payload) => {
+      if (name === "portal_quote_order") return quote(payload);
+      throw new CommandResponseError("This draft was changed after you opened it. Reload the page, then make your change again.", 409, "conflict");
+    });
+    if (action === "save") render().shop.props.controls!.saveDraft!();
+    else await place();
+    await settled();
+    const page = render();
+    expect(page.shop.props.locked).toBe(true);
+    expect(session.getItem(portalAttemptKey(scope))).toBeNull();
+    expect(renderToStaticMarkup(page.shop.props.messages)).toContain("saved in another tab or by someone on your account");
+    const button = find(page.tree, p => p.children === "Load latest draft")!;
+    (button.props.onClick as () => void)();
+    expect(load).toHaveBeenCalledOnce();
+    expect(transport.push).not.toHaveBeenCalled();
+    const sent = transport.send.mock.calls.find(call => call[1] === (action === "save" ? "portal_update_draft_order" : "portal_submit_quote"))!;
+    expect(sent[2]).toMatchObject({ orderId, expectedLines });
+  });
+
+  it("sends the opened draft baseline only for the first split group", async () => {
+    transport.send.mockImplementation(async (_brewery, name, payload) => name === "portal_quote_order" ? quote(payload) : { order_id: orderId });
+    await place();
+    await vi.waitFor(() => expect(transport.push).toHaveBeenCalled());
+    const sent = transport.send.mock.calls.filter(call => call[1] === "portal_submit_quote");
+    expect(sent[0][2]).toMatchObject({ orderId, expectedLines });
+    expect(sent[1][2]).not.toHaveProperty("orderId");
+    expect(sent[1][2]).not.toHaveProperty("expectedLines");
+  });
+
+  it("keeps an uncertain save's baseline on reload rather than adopting a newer page's", async () => {
+    transport.send.mockRejectedValueOnce(new Error("response lost"));
+    render().shop.props.controls!.saveDraft!();
+    await settled();
+    const original = transport.send.mock.calls[0];
+    hooks.values = [];
+    const newer = { ...props, initial: { ...props.initial!, expectedLines: { [orderId]: 9 } } };
+    transport.send.mockResolvedValueOnce({ order_id: orderId });
+    await retry(newer);
+    expect(transport.send.mock.calls[1]).toEqual(original);
+  });
+});
 
 describe("shared working cart", () => {
   const input = { ...props, initial: undefined };
@@ -784,7 +831,7 @@ describe("portal cart draft retry", () => {
     expect(payload.requestedShipDate).toBe(requested);
     const initial = reconcilePortalOrder({
       order: { id: orderId, order_no: 5, status: "draft", ship_to_id: payload.shipToId, po_number: payload.poNumber, note: payload.note, requested_ship_date: payload.requestedShipDate },
-      lines: payload.lines.map(line => ({ sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
+      lines: payload.lines.map(line => ({ id: crypto.randomUUID(), sku_id: line.skuId, qty_ordered: line.qty, release_id: line.releaseId })),
     }, items, shipTos);
     hooks.values = [];
     const reopened = { ...props, initial };

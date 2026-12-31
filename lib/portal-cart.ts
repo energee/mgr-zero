@@ -72,7 +72,10 @@ const fieldsSchema = z.object({ shipToId: z.string().uuid(), poNumber: z.string(
 const identitySchema = z.object({ actorId: z.string().uuid(), customerId: z.string().uuid() }).strict();
 const createInputSchema = fieldsSchema.extend({ expectedIdentity: identitySchema });
 const submitInputSchema = z.object({ orderId: z.string().uuid(), expectedIdentity: identitySchema }).strict();
-const submitQuoteInputSchema = z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedIdentity: identitySchema }).strict();
+// Optional here so exact pre-upgrade requests remain recoverable; the server refuses new draft writes without it.
+const expectedLinesSchema = z.record(z.string().uuid(), z.number().positive()).optional();
+const updateInputSchema = createInputSchema.extend({ orderId: z.string().uuid(), expectedLines: expectedLinesSchema });
+const submitQuoteInputSchema = z.object({ quoteId: z.string().uuid(), orderId: z.string().uuid().optional(), expectedLines: expectedLinesSchema, expectedIdentity: identitySchema }).strict();
 /** What the browser keeps of a cart. A package's name is kept so one later removed from the catalog can still be named.
  *  offer is the chosen release id ("" or absent: packaged stock). shipWith holds the buyer's "Ship with" choices: an
  *  order's ship date ("" for stock) to the later date it ships with. */
@@ -85,18 +88,18 @@ export type KeptCart = z.infer<typeof keptCartSchema>;
 const attemptSchema = z.object({
   scope: scopeSchema, requestId: z.string().uuid(), purpose: z.enum(["draft", "submit"]), fields: fieldsSchema,
   command: z.enum(["portal_create_order", "portal_update_draft_order", "portal_submit_order", "portal_submit_quote"]),
-  input: z.union([createInputSchema, createInputSchema.extend({ orderId: z.string().uuid() }), submitInputSchema, submitQuoteInputSchema]),
+  input: z.union([createInputSchema, updateInputSchema, submitInputSchema, submitQuoteInputSchema]),
   // Everything not ordered yet when it was sent, and the draft it came from. It belongs to this attempt, not to
   // whichever page Retry opens on. An attempt an earlier version stored has none, or another shape.
   cart: keptCartSchema.extend({ draft: z.object({ id: z.string(), version: z.string().optional() }).optional() }).optional().catch(undefined),
 }).strict().superRefine((a, ctx) => {
   const expected = a.command === "portal_submit_quote" ? submitQuoteInputSchema
     : a.command === "portal_submit_order" ? submitInputSchema
-    : a.command === "portal_create_order" ? createInputSchema : createInputSchema.extend({ orderId: z.string().uuid() });
+    : a.command === "portal_create_order" ? createInputSchema : updateInputSchema;
   if (a.input.expectedIdentity.actorId !== a.scope.actorId || a.input.expectedIdentity.customerId !== a.scope.customerId) ctx.addIssue({ code: "custom", message: "Recovery identity changed" });
   if (!expected.safeParse(a.input).success || (a.command === "portal_submit_order" && a.purpose !== "submit")) ctx.addIssue({ code: "custom", message: "Invalid recovery stage" });
   if (a.command === "portal_create_order" || a.command === "portal_update_draft_order") {
-    const fields = fieldsSchema.parse(Object.fromEntries(Object.entries(a.input).filter(([key]) => key !== "orderId" && key !== "expectedIdentity")));
+    const fields = fieldsSchema.parse(Object.fromEntries(Object.entries(a.input).filter(([key]) => key !== "orderId" && key !== "expectedIdentity" && key !== "expectedLines")));
     if (JSON.stringify(fields) !== JSON.stringify(a.fields)) ctx.addIssue({ code: "custom", message: "Recovery fields changed" });
   }
 });
@@ -404,7 +407,7 @@ export function cartLines(qty: Record<string, string>) {
 }
 export type PortalSavedOrder = {
   order: { id: string; order_no: number | null; status: string; ship_to_id: string | null; po_number: string | null; note: string | null; requested_ship_date: string | null };
-  lines: { sku_id: string; qty_ordered: number; release_id?: string | null; skus?: { name: string } | null }[];
+  lines: { id: string; sku_id: string; qty_ordered: number; release_id?: string | null; skus?: { name: string } | null }[];
 };
 /** The saved lines the catalog still offers, and the names of the others. */
 function offeredLines(saved: PortalSavedOrder, items: { skuId: string }[]) {
@@ -449,9 +452,10 @@ export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; remo
   if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
   return `Added ${plural(added, "item")} from ${reorder.orderNo}.`;
 }
-/** Changes when what the draft orders changes, and not when a beer or address on it is renamed. */
+/** A save replaces line IDs, so even an unchanged save invalidates this browser's older edits.
+ * Renaming a beer or address alone does not. */
 function draftVersion({ order, lines }: PortalSavedOrder): string {
-  const ordered = lines.map(l => [l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
+  const ordered = lines.map(l => [l.id, l.sku_id, Number(l.qty_ordered), l.release_id ?? null].join()).sort();
   return JSON.stringify([order.ship_to_id, order.po_number, order.note, order.requested_ship_date, ordered]);
 }
 /** A saved draft as the cart opens it. `releasesClosed` names the lines whose release is no longer offered:
@@ -463,6 +467,7 @@ export function reconcilePortalOrder(saved: PortalSavedOrder, items: { skuId: st
   return {
     releasesClosed: kept.filter(l => l.release_id && !offered(l)).map(l => l.skus?.name ?? l.sku_id),
     draftId: saved.order.id,
+    expectedLines: Object.fromEntries(saved.lines.map(line => [line.id, Number(line.qty_ordered)])),
     version: draftVersion(saved),
     removed,
     fields: {
@@ -483,7 +488,16 @@ export function canRetirePortalFailure(command: PortalAttempt["command"] | undef
         message === "quote expired; review the order again"
         || message === "order details changed; review the current quote again"
       )));
-  return refusedBeforeOrdering || canRetireCommandFailure(status, retrying, code);
+  // Both draft writers replay before checking this baseline, including a legacy request without one.
+  const refusedDraft = (command === "portal_submit_quote" || command === "portal_update_draft_order")
+    && status === 409 && code === "conflict" && isPortalDraftConflict(message);
+  return refusedDraft || refusedBeforeOrdering || canRetireCommandFailure(status, retrying, code);
+}
+
+/** These exact replay-first refusals prove that this request did not overwrite or place a draft. */
+export function isPortalDraftConflict(message: string) {
+  return message === "This draft was changed after you opened it. Reload the page, then make your change again."
+    || message === "Reload this draft before you change it. A draft save or checkout must send expectedLines, the lines as last read.";
 }
 
 /** Explicit retry only. Each stage is durable before transport; a lost submit
