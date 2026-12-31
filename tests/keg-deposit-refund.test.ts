@@ -70,6 +70,29 @@ describe("keg deposit refund credit memo", () => {
     expect((await admin.from("inventory_movements").select("qty,type").eq("ref", result.credit_memo_id).throwOnError()).data)
       .toEqual([{ qty: 2, type: "return_in" }]);
     expect(await balance(f)).toEqual({ kegs: 2, cents: 5000 });
+
+    if (reason === "lost") {
+      const deposit = (await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId).eq("kind", "keg_deposit").single().throwOnError()).data!;
+      await runCommand("return_shipment", { invoiceId, lines: [{ invoiceLineId: deposit.id, qty: 2 }] }, sales);
+      const warehouse = await makeStaffCtx(f.brewery.id, "warehouse");
+      await expect(runCommand("record_keg_event", {
+        poolId: f.poolId, kegSize: "half_bbl", qty: 1, reason: "returned",
+        locationId: f.source.id, binId: f.source.binId, customerId: f.customer.customerId,
+      }, warehouse)).rejects.toThrow(/customer holds 0/);
+      await runCommand("record_keg_event", {
+        poolId: f.poolId, kegSize: "half_bbl", qty: 1, reason: "found",
+        locationId: f.source.id, binId: f.source.binId, note: "Recovered shell previously recorded Lost",
+      }, warehouse);
+
+      await expectShellHoldings(f, 0, 2);
+      expect((await admin.from("keg_events").select("qty").eq("customer_id", f.customer.customerId).eq("reason", "lost").throwOnError()).data)
+        .toEqual([{ qty: 1 }]);
+      expect(await balance(f)).toEqual({ kegs: 0, cents: 0 });
+      expect(await runCommand("get_customer_keg_balance", { customerId: f.customer.customerId }, warehouse))
+        .toMatchObject({ rows: [{ kegs_out: 0, kegs_on_deposit: 0, mismatch: true }] });
+      expect((await admin.from("inventory_movements").select("qty,type").eq("ref", result.credit_memo_id).throwOnError()).data)
+        .toEqual([{ qty: 2, type: "return_in" }]);
+    }
   });
 
   it("#2749 still credits beer and refunds deposits when both shells were already returned", async () => {
