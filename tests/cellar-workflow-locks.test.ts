@@ -36,6 +36,22 @@ async function waitForLock(observer: Client, pid: number) {
 const completionSql = "select public.complete_batch($1,$2,$3,$4) result";
 
 describe("cellar workflow serialization", { concurrent: false }, () => {
+  it("rechecks the unstarted edit guard after a concurrent start commits", async () => {
+    const f = await brew(1);
+    const run = await runCommand("schedule_packaging_run", { brandId: f.brandId, occupancyId: f.occupancyId, plannedOn: "2026-09-03", outputs: [{ skuId: f.skuId, qtyPlanned: 8 }] }, brewer) as { id: string };
+    const a = await staffSession(brewer.userId);
+    const b = await staffSession(brewer.userId, false);
+    await a.query("select public.update_packaging_run($1,$2,null,$3::jsonb,now(),$4)", [breweryId, run.id, JSON.stringify([{ sku_id: f.skuId, qty_planned: 12 }]), crypto.randomUUID()]);
+    await a.query("reset role");
+    const pid = (await b.query("select pg_backend_pid() pid")).rows[0].pid;
+    const pending = b.query("select public.update_packaging_run($1,$2,null,$3::jsonb,null,$4,true)", [breweryId, run.id, JSON.stringify([{ sku_id: f.skuId, qty_planned: 10 }]), crypto.randomUUID()]);
+    pending.catch(() => {});
+    await waitForLock(a, pid);
+    await a.query("commit");
+    await expect(pending).rejects.toThrow(/already started/);
+    expect(await runCommand("get_packaging_run", { runId: run.id }, brewer)).toMatchObject({ outputs: [{ qty_planned: 12 }] });
+  });
+
   it("locks the observed occupancy through a first reading while completed retries bypass closure", async () => {
     const f = await brew(1);
     const requestId = crypto.randomUUID();

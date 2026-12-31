@@ -133,8 +133,11 @@ export function prepareSquareCatalogPublication(source: SquarePublicationSource,
       })) },
     }, itemVersion: null, variationVersions: { versions: {} as Record<string, number>, changed: [] as string[] } };
   }
-  if (!current || current.type !== "ITEM" || current.id !== source.externalItemId || current.is_deleted === true
-    || !Number.isSafeInteger(current.version)) throw new SquareCatalogReadError("provider_missing", "Square catalog item changed or is unavailable");
+  if (!current || current.type !== "ITEM" || current.id !== source.externalItemId) {
+    throw new SquareCatalogReadError("provider_invalid", "Square catalog item identity is invalid");
+  }
+  if (current.is_deleted === true) throw new SquareCatalogReadError("provider_missing");
+  if (!Number.isSafeInteger(current.version)) throw new SquareCatalogReadError("provider_invalid", "Square catalog item version is invalid");
   const currentItemData = current.item_data as Record<string, unknown> | undefined;
   const currentVariations = currentItemData?.variations;
   if (!Array.isArray(currentVariations)) throw new SquareCatalogReadError("provider_invalid", "Square catalog item has no writable variations");
@@ -147,7 +150,17 @@ export function prepareSquareCatalogPublication(source: SquarePublicationSource,
   const changedVariationIds: string[] = [];
   const ownedIds = new Set(source.variations.flatMap((variation) => variation.externalVariationId ? [variation.externalVariationId] : []));
   for (const sourceVariation of source.variations) {
-    if (!sourceVariation.externalVariationId) {
+    const original = currentVariations.find((entry) => !!entry && typeof entry === "object"
+      && (entry as Record<string, unknown>).id === sourceVariation.externalVariationId) as Record<string, unknown> | undefined;
+    if (original && original.type !== "ITEM_VARIATION") {
+      throw new SquareCatalogReadError("provider_invalid", "Square catalog variation type is invalid");
+    }
+    if (!sourceVariation.externalVariationId || !original || original.is_deleted === true) {
+      if (original) {
+        const index = variations.findIndex((entry) => !!entry && typeof entry === "object"
+          && (entry as Record<string, unknown>).id === sourceVariation.externalVariationId);
+        variations.splice(index, 1);
+      }
       if (!sourceVariation.present || sourceVariation.priceCents === null) continue;
       const variation = { type: "ITEM_VARIATION", id: `#mgr-variation-${sourceVariation.formatId}`,
         present_at_all_locations: false, present_at_location_ids: [source.locationId], item_variation_data: {
@@ -156,12 +169,9 @@ export function prepareSquareCatalogPublication(source: SquarePublicationSource,
         } };
       variations.push(variation); changed.push(variation); continue;
     }
-    const original = currentVariations.find((entry) => !!entry && typeof entry === "object"
-      && (entry as Record<string, unknown>).id === sourceVariation.externalVariationId) as Record<string, unknown> | undefined;
     const variation = variations.find((entry) => !!entry && typeof entry === "object"
-      && (entry as Record<string, unknown>).id === sourceVariation.externalVariationId) as Record<string, unknown> | undefined;
-    if (!original || !variation || original.type !== "ITEM_VARIATION" || original.is_deleted === true
-      || !Number.isSafeInteger(original.version)) throw new SquareCatalogReadError("provider_missing", "Square catalog variation changed or is unavailable");
+      && (entry as Record<string, unknown>).id === sourceVariation.externalVariationId) as Record<string, unknown>;
+    if (!Number.isSafeInteger(original.version)) throw new SquareCatalogReadError("provider_invalid", "Square catalog variation version is invalid");
     const before = JSON.stringify(writableCatalogValue(original));
     const variationData = variation.item_variation_data as Record<string, unknown> | undefined;
     if (!variationData || variationData.item_id !== source.externalItemId) throw new SquareCatalogReadError("provider_invalid", "Square catalog ownership changed");
@@ -190,8 +200,8 @@ export function prepareSquareCatalogPublication(source: SquarePublicationSource,
   const parentNeedsName = anyPresent && source.ownership === "mgr" && itemData.name !== source.brand;
   if (parentNeedsLocation || parentNeedsRemoval) setLocationPresence(item, source.locationId, parentNeedsLocation);
   if (parentNeedsName) itemData.name = source.brand;
-  // A beer keeps one Square item for life: an owned item present at no location is archived (Square keeps its
-  // ID and order references; a delete would not), and the same item is restored when a variation returns.
+  // Keep the owned Square item while it exists: archive at no locations, then restore
+  // the same item when a variation returns. Only confirmed deletion releases its identity.
   // ponytail: only a location-listed item (present_at_all_locations false) is ever archived; an all-locations
   // item is never "present nowhere" here.
   const presentNowhere = item.present_at_all_locations === false
@@ -425,8 +435,9 @@ export class SquareClient {
     const data = await response.json().catch(() => null) as Record<string, unknown> | null;
     if (!response.ok) {
       if (terminalAuthorization(response.status, data)) throw new SquareProviderError(true, response.status, "catalog_read_response");
-      if (response.status === 404 || Array.isArray(data?.errors) && data.errors.some((entry) => !!entry
-        && typeof entry === "object" && (entry as Record<string, unknown>).code === "NOT_FOUND")) {
+      if (response.status === 404 || response.status >= 400 && response.status < 500
+        && response.status !== 408 && response.status !== 429 && Array.isArray(data?.errors) && data.errors.some((entry) => !!entry
+          && typeof entry === "object" && (entry as Record<string, unknown>).code === "NOT_FOUND")) {
         throw new SquareCatalogReadError("provider_missing");
       }
       if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
@@ -516,7 +527,8 @@ export async function publishSquareCatalogItem(
       }
       if (error instanceof SquareCatalogReadError) {
         await finishSquarePublication(ctx, start.attemptId, error.code, null);
-        throw new CommandError("Square no longer has the selected catalog item", 409, "conflict");
+        throw new CommandError(error.code === "provider_missing"
+          ? "Square no longer has the selected catalog item" : "Square catalog data is not writable", 409, "conflict");
       }
       throw unavailable(error, "publication_read");
     }

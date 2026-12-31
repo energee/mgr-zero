@@ -191,6 +191,13 @@ describe("pricing commands", () => {
     expect((await runCommand("list_price_groups", {}, cctx) as unknown[]).length).toBe(1);
   });
 
+  it("a price for a group a coworker just deleted says it is gone, not a database error (#2692)", async () => {
+    const { id: gone } = await runCommand("upsert_price_group", { name: "Gone", position: 98 }, cctx) as { id: string };
+    await runCommand("delete_price_group", { priceGroupId: gone }, cctx);
+    await expect(runCommand("set_channel_price", { saleChannelId: cWholesale, priceGroupId: gone, formatId: ccat.formatId, unitPriceCents: 1250 }, cctx))
+      .rejects.toMatchObject({ status: 404, code: "not_found" });
+  });
+
   it("upsert_customer requires a sale channel and upsert_brand takes a price group", async () => {
     await expect(runCommand("upsert_customer", { name: "X", type: "retailer", state: "PA" }, cctx)).rejects.toThrow();
     const c = await runCommand("upsert_customer", { name: "X", type: "retailer", state: "PA", saleChannelId: cWholesale }, cctx) as { id: string; sale_channel_id: string };

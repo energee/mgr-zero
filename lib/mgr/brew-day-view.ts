@@ -178,7 +178,7 @@ export function knockoutBblError(typed: string): string | undefined {
 }
 
 /** A new turn needs an exact vessel, valid date and recordable barrels within the vessel's capacity. */
-export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessels" | "initialBbl" | "brewedOn">): string[] {
+export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessels" | "initialBbl" | "brewedOn" | "today">): string[] {
   const vessel = model.vessels.find(item => item.id === model.vesselId);
   const bbl = Number(model.initialBbl), bblNeed = knockoutBblNeed(model.initialBbl);
   return [
@@ -186,6 +186,7 @@ export function knockoutNeeds(model: Pick<BrewDayViewModel, "vesselId" | "vessel
     ...(bblNeed ? [bblNeed] : []),
     ...(vessel && bbl > Number(vessel.capacity_bbl) ? [`at most ${Number(vessel.capacity_bbl)} bbl into ${vessel.name}`] : []),
     ...(isoDate.safeParse(model.brewedOn).success ? [] : ["a brew date"]),
+    ...(model.today && model.brewedOn > model.today ? ["a brew date that is not in the future"] : []),
   ];
 }
 

@@ -543,9 +543,11 @@ it("copies every root line and counts an unchanged shortage exactly once", async
 });
 
 it("uses a correction as the next baseline, posts it in the audit period, and leaves a filed snapshot byte-identical", async () => {
-  const f = await fixture(); const adminCtx = await makeStaffCtx(f.brewery.id, "admin");
+  const f = await fixture(0); const adminCtx = await makeStaffCtx(f.brewery.id, "admin");
   const historical = sql(`select (date '${f.day}'-40)::text||'|'||date_trunc('month',date '${f.day}'-40)::date||'|'||(date_trunc('month',date '${f.day}'-40)+interval '1 month'-interval '1 day')::date`)[0].split("|");
   const observed = sql(`select ((date '${historical[0]}' + time '12:00') at time zone 'America/New_York')::text`)[0];
+  await ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: f.cat.skuId, location_id: f.location.id,
+    bin_id: f.location.binId, qty: 7, type: "opening_balance", created_by: f.ctx.userId, created_at: observed });
   const root = await ins("taproom_counts", { brewery_id: f.brewery.id, location_id: f.location.id, counted_on: historical[0],
     observed_at: observed, created_at: observed, counted_by: f.ctx.userId });
   const channel = (await admin.from("sale_channels").select("id,tax_treatment").eq("brewery_id", f.brewery.id).eq("system_code", "taproom").single()).data!;

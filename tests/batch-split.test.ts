@@ -314,8 +314,9 @@ describe("a split batch on its own pages", () => {
   });
 
   it("refuses a brew turn, and has no brew record to correct", async () => {
+    const today = sql(`select private.brewery_today('${breweryId}')`, true)[0];
     const turn = (vesselId: string) => runCommand("record_brew_day", { actuals: [], confirmEmpty: true,
-      batchId: split.batchId, vesselId, initialBbl: 5, brewedOn: new Date().toISOString().slice(0, 10) }, ctx);
+      batchId: split.batchId, vesselId, initialBbl: 5, brewedOn: today }, ctx);
     await expect(turn(split.vesselId)).rejects.toThrow("a cellar transfer already depends on this batch");
     await expect(turn((await tank()).id)).rejects.toThrow("brew turn must use the batch existing open tank");
     await expect(runCommand("correct_brew_record", { recordId: crypto.randomUUID(), reason: "None", initialBbl: 5, actuals: [], confirmEmpty: true }, ctx))

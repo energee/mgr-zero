@@ -76,6 +76,12 @@ export function publicationNotice({ requestId, status, errorCode }: {
   if (status === "succeeded") return {
     label: "Published", detail: `Attempt ${requestId} was confirmed by Square.`, retry: false, tone: "success" as const,
   };
+  if (status === "rejected" && errorCode === "provider_missing") return {
+    label: "Rejected",
+    detail: `Attempt ${requestId} was rejected because the Square item was deleted. Choose Start corrected attempt to recreate it if offered, or leave it out if sold out.`,
+    retry: false,
+    tone: "warning" as const,
+  };
   if (status === "rejected") return {
     label: "Rejected", detail: `Attempt ${requestId} was rejected${errorCode ? ` · ${errorCode.replaceAll("_", " ")}` : ""}. Fix the cause before starting a corrected attempt.`, retry: false, tone: "warning" as const,
   };
