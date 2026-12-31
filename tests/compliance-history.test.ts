@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { listedPeriods, periodOver } from "@/lib/compliance-period";
+import { listedPeriods, periodOver, periodRange } from "@/lib/compliance-period";
+import { getCommandDefinition } from "@/lib/commands/registry";
+import "@/lib/commands/compliance";
 
 describe("monthly compliance history", () => {
+  it.each(["0000-05", "0000-Q1", "0000"])("refuses year zero in the period parser and activity API: %s", key => {
+    expect(periodRange(key)).toBeNull();
+    expect(getCommandDefinition("list_compliance_active_periods")!.input.safeParse({ periods: [key] }).success).toBe(false);
+  });
+
   it("makes an unfiled month four months back reachable alongside recent and filed months", () => {
     expect(listedPeriods("2026-06-15", "month", "2025-01-01", ["2026-03"], "2026-02"))
       .toEqual(["2026-06", "2026-05", "2026-04", "2026-03", "2026-02"]);

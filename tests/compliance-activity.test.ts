@@ -1,5 +1,5 @@
 // tests/compliance-activity.test.ts — list_compliance_active_periods names the
-// recent periods (every cadence) holding anything the compliance report reads,
+// requested periods, or recent periods when omitted, holding anything the compliance report reads,
 // so the Compliance list can mark an ended, unfiled, empty period No activity
 // (#1209). list_compliance_reports leaves that scan out: Settings and a period
 // page read filings only (#1491).

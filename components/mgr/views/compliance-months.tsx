@@ -1,6 +1,6 @@
 // components/mgr/views/compliance-months.tsx — Compliance months list: a
-// Monthly / Quarterly / Annual tab bar over the periods of that cadence, then
-// Licenses, then Lot trace: a lot code, beer or material search and the lots it found. Live
+// Monthly / Quarterly / Annual tab bar, optional earlier-month controls, then
+// periods, Licenses and Lot trace: a lot code, beer or material search and the lots it found. Live
 // models supply period / registry / lot hrefs and cadence tab hrefs.
 import { Fragment, type ReactNode } from "react";
 import { E } from "@/components/mgr/e";

@@ -18,7 +18,7 @@ import type { Filing, LotRowOut } from "@/lib/commands/compliance";
 import type { SearchHit } from "@/lib/commands/search";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
-import { cadenceOf, firstPeriodFrom, JURISDICTION, listedPeriods, periodKey, type Cadence } from "@/lib/compliance-period";
+import { cadenceOf, firstPeriodFrom, JURISDICTION, listedPeriods, periodKey, periodOver, type Cadence } from "@/lib/compliance-period";
 import { noLotMatch, noPeriodsYet, periodRow } from "@/lib/mgr/compliance-months-view";
 import { listParams } from "@/lib/mgr/list-params";
 import { navTitle } from "@/lib/mgr/nav";
@@ -34,22 +34,29 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const cadence = CADENCES[on][0];
   const brewery = await getActiveBrewery();
   const ctx = await buildContext(brewery.id);
-  const [{ filings, today, booksOpenedOn }, lots, materialLots] = (await Promise.all([
-    runCommand("list_compliance_reports", {}, ctx),
-    q ? runCommand("list_lots", { q }, ctx) : [],
-    q ? runCommand("search_entities", { q, kinds: ["material_lot"] }, ctx) : [],
-  ])) as [{ filings: Filing[]; today: string; booksOpenedOn: string | null }, LotRowOut[], SearchHit[]];
-  const lotRows = [
-    ...lots.map((l) => ({ key: l.id, title: l.code, detail: `${l.brands?.name ?? ""} · packaged ${formatDate(l.packaged_on)}`, href: `/compliance/lots/${l.id}` })),
-    ...materialLots.map((hit) => ({ key: hit.id, title: hit.label, detail: hit.detail, href: hit.href })),
-  ];
+  const { filings, today, booksOpenedOn } = await runCommand("list_compliance_reports", {}, ctx) as {
+    filings: Filing[]; today: string; booksOpenedOn: string | null;
+  };
   const filed = new Map(filings.filter((f) => f.jurisdiction === JURISDICTION).flatMap((f) => {
     const key = periodKey(f.period_start, f.period_end);
     return key && cadenceOf(key) === cadence ? [[key, f] as const] : [];
   }));
   const months = listedPeriods(today, cadence, booksOpenedOn, filed.keys(), month);
-  const activePeriods = await runCommand("list_compliance_active_periods", { periods: months }, ctx) as string[];
-  const selectedMonth = months.includes(month) ? month : "";
+  const periodsToInspect = months.filter(key => !filed.has(key) && periodOver(key, today));
+  const [activePeriods, lots, materialLots] = await Promise.all([
+    periodsToInspect.length ? runCommand("list_compliance_active_periods", { periods: periodsToInspect }, ctx) : [],
+    q ? runCommand("list_lots", { q }, ctx) : [],
+    q ? runCommand("search_entities", { q, kinds: ["material_lot"] }, ctx) : [],
+  ]) as [string[], LotRowOut[], SearchHit[]];
+  const lotRows = [
+    ...lots.map((l) => ({ key: l.id, title: l.code, detail: `${l.brands?.name ?? ""} · packaged ${formatDate(l.packaged_on)}`, href: `/compliance/lots/${l.id}` })),
+    ...materialLots.map((hit) => ({ key: hit.id, title: hit.label, detail: hit.detail, href: hit.href })),
+  ];
+  const firstMonth = booksOpenedOn ? firstPeriodFrom(booksOpenedOn, "month") : undefined;
+  const currentMonth = today.slice(0, 7);
+  const monthError = month && !months.includes(month)
+    ? `Enter a valid month as YYYY-MM, no later than ${currentMonth}${firstMonth ? ` and no earlier than ${firstMonth}` : ""}.`
+    : undefined;
   return (
     <ComplianceMonthsView
       model={{
@@ -64,17 +71,18 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
       }}
       linkRows
       cadenceHrefs={Object.fromEntries(CADENCES.map(([c, name]) => [name, `/compliance?cadence=${c}`]))}
-      periodControls={cadence === "month" ? <form method="get" action="/compliance" aria-label="Find an earlier month" className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      periodControls={cadence === "month" && (!firstMonth || firstMonth <= currentMonth) ? <form method="get" action="/compliance" aria-label="Find an earlier month" className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <input type="hidden" name="cadence" value="month" />
         {q && <input type="hidden" name="q" value={q} />}
-        {E.edit("Earlier month", selectedMonth, "month", undefined, {
+        {E.edit("Earlier month", month, "month", undefined, {
           id: "compliance-history-month", name: "month", required: true,
-          min: booksOpenedOn ? firstPeriodFrom(booksOpenedOn, "month") : undefined,
-          max: today.slice(0, 7),
+          min: firstMonth ?? "0001-01", max: currentMonth,
+          placeholder: "YYYY-MM", pattern: "(?!0000)[0-9]{4}-(0[1-9]|1[0-2])",
+          error: monthError,
         })}
         {E.submit("Show month", { variant: "outline" })}
       </form> : undefined}
-      controls={<ListControls resultCount={q ? lotRows.length : undefined} search={{ label: "Search lot code, beer or material", value: q, keep: { ...(on > 0 ? { cadence } : {}), ...(selectedMonth ? { month: selectedMonth } : {}) }, path: "/compliance" }} />}
+      controls={<ListControls resultCount={q ? lotRows.length : undefined} search={{ label: "Search lot code, beer or material", value: q, keep: { ...(on > 0 ? { cadence } : {}), ...(month ? { month } : {}) }, path: "/compliance" }} />}
     />
   );
 }

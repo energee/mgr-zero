@@ -10,6 +10,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The year, first month (1-12), and month count a period key covers. */
 function span(key: string): { y: number; m: number; n: number } | null {
+  if (key.slice(0, 4) === "0000") return null;
   let r = /^(\d{4})-(\d{2})$/.exec(key);
   if (r) return Number(r[2]) >= 1 && Number(r[2]) <= 12 ? { y: Number(r[1]), m: Number(r[2]), n: 1 } : null;
   r = /^(\d{4})-Q([1-4])$/.exec(key);
