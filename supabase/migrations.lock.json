@@ -476,5 +476,10 @@
   "20261231155001_material_recall_tanks.sql": "474b71c2ef0db8390da594549398c1cb06a96c32445ec56299e8ecc8915794b3",
   "20261231155002_packaging_plan_unstarted_guard.sql": "d4e6c8c535772d3c0d8168ba58fef643674cd08dc7f2c9101cd1aabe2f8634f4",
   "20261231155003_shortage_date.sql": "11c3c61d2d9e3ec2c67c24b21c52732601c22dfaf8ec0b39d0afcfd082b4285c",
-  "20261231155004_shortage_purchase_units.sql": "ce3f4e52fcd1cc8e7631afd32693476b8cb2263cfbca7568af5cc337ee2ecfa5"
+  "20261231155004_shortage_purchase_units.sql": "ce3f4e52fcd1cc8e7631afd32693476b8cb2263cfbca7568af5cc337ee2ecfa5",
+  "20261231155005_return_locks_stock_first.sql": "873ccb96acc867b87f463024f10d54bb2b9bf8a972d0cbc30592ec2ba9d67ef5",
+  "20261231155006_portal_submit_lighter_locks.sql": "4f46a24e1268438e86ba55b8a7f9e02697e657ac12a75dd0232e75371e711038",
+  "20261231155007_square_sales_wait_for_portal_order.sql": "abac98298d43b221cfc20a589d87f78d9c7cd599d327f5f98a0855c1e575415d",
+  "20261231155008_recipe_and_discard_lock_order.sql": "1cbc3921313707c541bc658e502b8a3b23ed49698d5d1775687f8dbf20fc386d",
+  "20261231155009_portal_submit_lighter_draft_lock.sql": "81f58640e44069671f15fcc397181b460f05ceb366d3f3287ba65e3efb798d8c"
 }

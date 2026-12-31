@@ -12,7 +12,10 @@ vi.mock("@/lib/brewery-provider", () => ({
 import { useCommandAction, useCommandForm, type CommandAction } from "@/lib/commands/use-command-form";
 import { CommandRecovery } from "@/components/mgr/command-recovery";
 import { brandDraftKey } from "@/lib/mgr/brand-draft";
-import { beginRecovery, inFlightRequests, readRecoveries } from "@/lib/commands/recovery";
+import { beginRecovery, inFlightRequests, readRecoveries, RECORD_FIELD } from "@/lib/commands/recovery";
+import { getCommandDefinition } from "@/lib/commands/registry";
+import "@/lib/commands/all";
+import { z } from "zod";
 import { useExactCommand } from "@/components/mgr/views/pos-controls";
 import { readFileSync } from "node:fs";
 import { command, COMMAND_DATA_CHANGED } from "@/lib/commands/client";
@@ -360,6 +363,62 @@ it("keeps an unknown outcome on one targeted row from blocking the same command 
   expect(readRecoveries(sessionStorage, renderedContext).map(attempt => attempt.input)).toEqual([{ invoiceId: "invoice-a" }]);
   expect(await action.run("push_invoice_to_qbo", { invoiceId: "invoice-a", memo: "edited" }, undefined, { target: "invoice-a" })).toBe(false);
   expect(requests).toHaveLength(2);
+});
+
+// #2699: the shared key names the record, so these callers pass no target.
+it("keeps a lost answer on one order from blocking the same action on another order (#2699)", async () => {
+  const requests: { requestId: string; input: { orderId: string } }[] = [];
+  let online = false;
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (!online) throw new Error("response lost");
+    return { status: 200, json: async () => ({ ok: true, data: {} }) };
+  }));
+  let action!: ReturnType<typeof useCommandAction>;
+  function Harness() { action = useCommandAction(); return null; }
+  const load = () => renderToStaticMarkup(createElement(Harness));
+  const pick = (orderId: string, qty: number) => ({ orderId, picks: [{ lineId: `${orderId}-line`, qty }] });
+  load();
+  expect(await action.run("record_pick", pick("a", 2))).toBe(false);
+  online = true;
+  load(); // A reload: only sessionStorage survives.
+  expect(await action.run("record_pick", pick("b", 5))).toBe(true);
+  expect(readRecoveries(sessionStorage, renderedContext).map(saved => saved.input)).toEqual([pick("a", 2)]);
+  // The first order's request still guards that order.
+  expect(await action.run("record_pick", pick("a", 3))).toBe(false);
+  expect(requests).toHaveLength(2);
+  expect(await action.run("record_pick", pick("a", 2))).toBe(true);
+  expect(requests[2].requestId).toBe(requests[0].requestId);
+  expect(readRecoveries(sessionStorage, renderedContext)).toEqual([]);
+});
+
+it("replays the original request from the panel while another order's request waits (#2699)", async () => {
+  const sent: string[] = [];
+  vi.stubGlobal("location", { pathname: "/orders", reload: vi.fn() });
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => { sent.push(JSON.parse(init.body).requestId); return { status: 200, json: async () => ({ ok: true, data: {} }) }; }));
+  const [a, b] = ["a", "b"].map(orderId => beginRecovery(sessionStorage, renderedContext, `/orders/${orderId}/ship`, "ship_order", { orderId }).attempt);
+  renderToStaticMarkup(createElement(CommandRecovery));
+  await retrySaved(a.requestId);
+  expect(sent).toEqual([a.requestId]);
+  expect(readRecoveries(sessionStorage, renderedContext)).toEqual([b]);
+});
+
+it("does not let a lost Start run lock Close run, which shares one lock per run (#2699)", async () => {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => { sent.push(JSON.parse(init.body).name); throw new Error("response lost"); }));
+  let start!: ReturnType<typeof useCommandAction>, close!: ReturnType<typeof useCommandAction>;
+  function Harness() { start = useCommandAction(); close = useCommandAction("run"); return null; }
+  renderToStaticMarkup(createElement(Harness));
+  await start.run("update_packaging_run", { runId: "run", startedAt: "2026-12-29T12:00:00Z" });
+  await close.run("close_packaging_run", { runId: "run" });
+  expect(sent).toEqual(["update_packaging_run", "close_packaging_run"]);
+});
+
+it("names a real input field for every command locked to its record (#2699)", () => {
+  for (const [name, field] of Object.entries(RECORD_FIELD)) {
+    const { properties } = z.toJSONSchema(getCommandDefinition(name)!.input, { io: "input", unrepresentable: "any" });
+    expect(properties, `${name}.${field}`).toHaveProperty(field);
+  }
 });
 
 // #1970: the Cellar transfer sheet sends split_batch or record_cellar_transfer, so its lock is its target, not one command name.
