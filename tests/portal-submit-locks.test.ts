@@ -83,14 +83,14 @@ async function race(pause: Statement, placing: Statement, rival: Statement, riva
   await holder.query("commit");
   return { placed: await place.outcome, rival: await other.outcome, rivalWaited };
 }
-/** The reverse of race: `rival` pauses at the row that `pause` locks, then the buyer places. */
-async function raceBehind(pause: Statement, rival: Statement, placing: Statement, rivalSession?: Session) {
+/** The reverse of race: `rival` pauses first, then the competing request starts. */
+async function raceBehind(pause: Statement, rival: Statement, placing: Statement, rivalSession?: Session, placingUser = s.buyer.id) {
   const holder = await pgSession(), observer = await pgSession();
   await holder.query("begin");
   await holder.query(pause);
   const other = await start(rivalSession ?? await staffSession(s.staff.userId), rival, observer);
   expect(await other.waits(), "the rival pauses").toBe(true);
-  const place = await start(await staffSession(s.buyer.id), placing, observer);
+  const place = await start(await staffSession(placingUser), placing, observer);
   await place.waits();
   await holder.query("commit");
   return { placed: await place.outcome, rival: await other.outcome };
@@ -99,7 +99,74 @@ const atSource = (): Statement => ({ text: "select 1 from public.locations where
 const atCustomer = (): Statement => ({ text: "select 1 from public.customers where id=$1 for update", values: [s.customer.customerId] });
 const atPrices = (): Statement => ({ text: "select 1 from public.channel_prices where brewery_id=$1 for update", values: [s.breweryId] });
 
+async function caseAndPacks() {
+  // portal_submit_quote locks formats by id: the pack, then the one it pauses at, then the case.
+  const [pack, between, box] = [uuid(), uuid(), uuid()].sort();
+  sql(`insert into public.formats(id,brewery_id,name,basis,package_type,bbl_per_unit) values
+      ('${pack}','${s.breweryId}','4-pack','packaged','can',0.01),
+      ('${between}','${s.breweryId}','Single','packaged','can',0.003),
+      ('${box}','${s.breweryId}','Case','packaged','can',null);
+    insert into public.format_components(brewery_id,parent_format_id,child_format_id,qty) values('${s.breweryId}','${box}','${pack}',6)`);
+  const lines: Line[] = [];
+  for (const [product, format] of [["Lager", "4-pack"], ["Saison", "Single"], ["Gose", "Case"]]) {
+    const { skuId, brandId, formatId } = await seedCatalog(s.breweryId, { product, sku: `${product} ${format}`, format });
+    await priceSku(s.breweryId, { saleChannelId: s.customer.saleChannelId, brandId, formatId, cents: 1000 });
+    lines.push({ sku_id: skuId, qty: 1 });
+  }
+  const { skuId } = await seedCatalog(s.breweryId, { product: "Kolsch", sku: "Kolsch case", format: "Case" });
+  const pause = { text: "select 1 from public.formats where id=$1 for update", values: [between] };
+  return { pause, lines, skuId };
+}
+
 describe("a buyer places an order (#2798)", { concurrent: false }, () => {
+  describe("while staff approve an Ask MGR stock movement (#2929)", () => {
+    async function approval({ depletion = false, skuId = s.kegs[0], location = s.warehouse }: {
+      depletion?: boolean; skuId?: string; location?: typeof s.warehouse;
+    } = {}): Promise<Statement> {
+      const { id: conversationId } = await runCommand("create_chat_conversation", {}, s.staff) as { id: string };
+      const selection = { skuId, locationId: location.id, binId: location.binId };
+      const saleChannelId = depletion ? s.customer.saleChannelId : null;
+      const input = depletion ? { ...selection, type: "depletion", qty: -1, saleChannelId } : { ...selection, type: "adjustment", qty: 1 };
+      const { preview } = await runCommand("preview_command", { name: "record_movement", input, conversationId }, s.staff) as { preview: { previewToken: string } };
+      return {
+        text: "select public.record_inventory_movement($1,$2,$3,$4,$5,$6,$7,null,null,$8,null,'chat',$9,$10)",
+        values: [s.breweryId, selection.skuId, selection.locationId, selection.binId, input.qty, input.type, saleChannelId, uuid(), conversationId, preview.previewToken],
+      };
+    }
+
+    it("waits behind checkout at the source, and both retries leave just one write", async () => {
+      const place = await reviewed([{ sku_id: s.kegs[0], qty: 1 }]);
+      const approve = await approval();
+      // Stop checkout after the source, but let a competing share lock through.
+      const sku = { text: "select 1 from public.skus where id=$1 for share", values: [s.kegs[0]] };
+      expect(await race(sku, place, approve)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+      await (await staffSession(s.staff.userId, false)).query(approve);
+      await (await staffSession(s.buyer.id, false)).query(place);
+      expect(sql(`select qty::int from public.inventory_movements where brewery_id='${s.breweryId}'`)).toEqual(["1"]);
+      expect(sql(`select status from public.orders where brewery_id='${s.breweryId}'`)).toEqual(["submitted"]);
+    });
+
+    it("lets checkout follow a depletion that locks its sale channel before the source", async () => {
+      await runCommand("record_movement", { skuId: s.kegs[0], locationId: s.warehouse.id, binId: s.warehouse.binId, qty: 3, type: "opening_balance" }, s.staff);
+      const bin = { text: "select 1 from public.bins where id=$1 for update", values: [s.warehouse.binId] };
+      expect(await raceBehind(bin, await approval({ depletion: true }), await reviewed([{ sku_id: s.kegs[0], qty: 1 }])))
+        .toEqual({ placed: "saved", rival: "saved" });
+    });
+
+    it("waits before locking a case at the taproom when checkout holds the pack at the warehouse", async () => {
+      const { pause, lines, skuId } = await caseAndPacks();
+      const move = await approval({ skuId, location: s.taproom });
+      expect(await race(pause, await reviewed(lines), move)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+    });
+
+    it("requires a new preview when the source changes while approval waits", async () => {
+      const rename = { text: "update public.locations set name='New warehouse' where id=$1", values: [s.warehouse.id] };
+      const result = await raceBehind(rename, await approval(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]));
+      expect(result.rival).toBe("preview changed; preview again");
+      expect(result.placed).toBe("order details changed; review the current quote again");
+      expect(sql(`select id from public.inventory_movements where brewery_id='${s.breweryId}'`)).toEqual([]);
+    });
+  });
   it("while a taproom taps a keg of the same beer: both finish, and the tap does not wait", async () => {
     const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]),
       { text: "select public.tap_keg($1,$2,$3,null,null,'1',1,$4)", values: [s.breweryId, s.taproom.id, s.kegs[0], uuid()] });
@@ -119,6 +186,35 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     }, placing);
     expect(result).toEqual({ placed: "saved", rival: "saved" });
   });
+
+  describe("while staff edit the package (#2927)", () => {
+    const edit = (fromStock: boolean): Statement => ({
+      text: "select public.update_sku($1,$2,true,null,$3,p_batch_share => 0.6,p_portal_from_stock => $4,p_keep_upc => true)",
+      values: [s.breweryId, s.kegs[0], uuid(), fromStock],
+    });
+
+    it("waits for checkout before editing the share, and neither retry writes again", async () => {
+      const place = await reviewed([{ sku_id: s.kegs[0], qty: 1 }]);
+      const change = edit(true);
+      expect(await race(atSource(), place, change)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+
+      await runCommand("update_sku", { skuId: s.kegs[0], active: true, batchShare: 0.4 }, s.staff);
+      const retry = await (await staffSession(s.staff.userId, false)).query(change);
+      expect(retry.rows[0].update_sku.batch_share).toBe(0.6);
+      expect((await admin.from("skus").select("batch_share").eq("id", s.kegs[0]).single().throwOnError()).data.batch_share).toBe(0.4);
+      await (await staffSession(s.buyer.id, false)).query(place);
+      expect(sql(`select status from public.orders where brewery_id='${s.breweryId}'`)).toEqual(["submitted"]);
+    });
+
+    it("rechecks a withdrawn offer when the editor goes first", async () => {
+      // Key share stops update_sku at the SKU but lets checkout's no-key-update through.
+      const sku = { text: "select 1 from public.skus where id=$1 for key share", values: [s.kegs[0]] };
+      const result = await raceBehind(sku, edit(false), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]));
+      expect(result).toEqual({ rival: "saved", placed: expect.stringMatching(/not orderable from stock/) });
+      expect(sql(`select id from public.orders where brewery_id='${s.breweryId}'`)).toEqual([]);
+    });
+  });
+
 
   // A sale in Square is matched to a beer one at a time, in the sequence it arrives.
   describe("while Square sales are matched to beers", () => {
@@ -175,22 +271,9 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     });
 
     it("staff connect a Square item sold by the case, and the buyer orders cases and the packs inside them: both finish", async () => {
-      // portal_submit_quote locks formats by id: the pack, then the one it pauses at, then the case.
-      const [pack, between, box] = [uuid(), uuid(), uuid()].sort();
-      sql(`insert into public.formats(id,brewery_id,name,basis,package_type,bbl_per_unit) values
-          ('${pack}','${s.breweryId}','4-pack','packaged','can',0.01),
-          ('${between}','${s.breweryId}','Single','packaged','can',0.003),
-          ('${box}','${s.breweryId}','Case','packaged','can',null);
-        insert into public.format_components(brewery_id,parent_format_id,child_format_id,qty) values('${s.breweryId}','${box}','${pack}',6)`);
-      const lines: Line[] = [];
-      for (const [product, format] of [["Lager", "4-pack"], ["Saison", "Single"], ["Gose", "Case"]]) {
-        const { skuId, brandId, formatId } = await seedCatalog(s.breweryId, { product, sku: `${product} ${format}`, format });
-        await priceSku(s.breweryId, { saleChannelId: s.customer.saleChannelId, brandId, formatId, cents: 1000 });
-        lines.push({ sku_id: skuId, qty: 1 });
-      }
-      const { skuId } = await seedCatalog(s.breweryId, { product: "Kolsch", sku: "Kolsch case", format: "Case" });
+      const { pause, lines, skuId } = await caseAndPacks();
       mapVariation("case", null); mapLocation(s.taproom.id); storeSale("case");
-      const result = await race({ text: "select 1 from public.formats where id=$1 for update", values: [between] }, await reviewed(lines),
+      const result = await race(pause, await reviewed(lines),
         { text: "select public.set_pos_item_mapping($1,'case','case',$2,null,false,$3)", values: [s.breweryId, skuId, uuid()] });
       expect(result).toMatchObject({ placed: "saved", rival: "saved" });
       expect(await matched()).toEqual([skuId]);
@@ -308,14 +391,68 @@ describe("the brewery lock still protects the reviewed quote (#2798)", { concurr
     expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
   });
 
-  it("the first QuickBooks connection waits", async () => {
+  describe("while staff link the customer to QuickBooks (#2928)", () => {
+    const link = (): Statement => ({ text: "select public.set_qbo_customer_mapping($1,$2,'customer-1',$3)",
+      values: [s.breweryId, s.customer.customerId, uuid()] });
+    const mapping = async () => (await admin.from("customers").select("qbo_customer_id,qbo_realm_id")
+      .eq("id", s.customer.customerId).single().throwOnError()).data;
+    beforeEach(async () => {
+      await admin.from("qbo_connections").insert({ brewery_id: s.breweryId, realm_id: s.breweryId, state: "connected" }).throwOnError();
+    });
+
+    it("waits behind checkout before locking the connection; retries preserve a newer link", async () => {
+      const place = await reviewed([{ sku_id: s.kegs[0], qty: 1 }]);
+      const change = link();
+      const brewery = { text: "select 1 from public.breweries where id=$1 for no key update", values: [s.breweryId] };
+      expect(await race(brewery, place, change)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+      expect(await mapping()).toEqual({ qbo_customer_id: "customer-1", qbo_realm_id: s.breweryId });
+
+      const staff = await staffSession(s.staff.userId, false);
+      await staff.query("select public.set_qbo_customer_mapping($1,$2,'customer-2',$3)", [s.breweryId, s.customer.customerId, uuid()]);
+      expect((await staff.query(change)).rows[0].set_qbo_customer_mapping.qboCustomerId).toBe("customer-1");
+      expect((await mapping()).qbo_customer_id).toBe("customer-2");
+      await (await staffSession(s.buyer.id, false)).query(place);
+      expect(sql(`select status from public.orders where brewery_id='${s.breweryId}'`)).toEqual(["submitted"]);
+    });
+
+    it("links to the current realm and makes the buyer review a changed quote when staff go first", async () => {
+      const realm = uuid();
+      const switchCompany = { text: "update public.qbo_connections set realm_id=$1 where brewery_id=$2", values: [realm, s.breweryId] };
+      const result = await raceBehind(switchCompany, link(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]));
+      expect(result).toEqual({ placed: "order details changed; review the current quote again", rival: "saved" });
+      expect(await mapping()).toEqual({ qbo_customer_id: "customer-1", qbo_realm_id: realm });
+    });
+
+    it("lets a link follow a company switch that is still clearing the old customer links", async () => {
+      const realm = uuid();
+      const { statement, connecting } = await connectCompany(realm);
+      // SHARE blocks the trigger's UPDATE, not the row locks taken by either request.
+      const pause = { text: "lock table public.customers in share mode", values: [] };
+      expect(await raceBehind(pause, statement, link(), connecting, s.staff.userId))
+        .toEqual({ rival: "saved", placed: "saved" });
+      expect(await mapping()).toEqual({ qbo_customer_id: "customer-1", qbo_realm_id: realm });
+    });
+
+    it("refuses to link a disconnected company", async () => {
+      await admin.from("qbo_connections").update({ state: "disconnected" }).eq("brewery_id", s.breweryId).throwOnError();
+      await expect((await staffSession(s.staff.userId)).query(link())).rejects.toThrow("QuickBooks connection required");
+      expect(await mapping()).toEqual({ qbo_customer_id: null, qbo_realm_id: null });
+    });
+  });
+
+  async function connectCompany(realm: string) {
     const intent = sql(`insert into private.qbo_oauth_intents(brewery_id,actor_id,state_hash,redirect_uri,provider_intent,requested_scopes,expires_at,consumed_at,exchange_state)
       values('${s.breweryId}','${s.staff.userId}','${uuid()}','https://example.test/qbo/callback','connect',array['com.intuit.quickbooks.accounting'],now()+interval '10 minutes',now(),'exchanging')
       returning id`)[0];
     const connecting = await pgSession();
     await connecting.query("begin");
-    const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]),
-      { text: "select public.complete_qbo_oauth($1,$2,$3,'Demo','access','refresh',now(),3600,86400,null)", values: [intent, s.staff.userId, `realm-${uuid()}`] }, connecting);
+    const statement = { text: "select public.complete_qbo_oauth($1,$2,$3,'Demo','access','refresh',now(),3600,86400,null)", values: [intent, s.staff.userId, realm] };
+    return { statement, connecting };
+  }
+
+  it("the first QuickBooks connection waits", async () => {
+    const { statement, connecting } = await connectCompany(`realm-${uuid()}`);
+    const result = await race(atSource(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]), statement, connecting);
     expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
   });
 });

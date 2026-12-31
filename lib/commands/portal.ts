@@ -215,12 +215,11 @@ defineQuery({
 });
 
 defineQuery({
-  name: "portal_suggested_order", description: "Portal: the buyer's usual quantity of each open batch release, following their recent buying: an average of their last six order lines from the past 180 days in which the latest counts most, of the same style and package when they have ordered it and otherwise of the package alone, less what they already ordered on the release and never more than is left; lastOn is the date of the latest order it drew on, and releases with nothing to suggest are left out",
+  name: "portal_suggested_order", description: "Portal: usual quantities from the buyer's last six order lines within 180 days, newest weighted most, matching style and package or otherwise package alone, less purchases on the release. Ship dates are alternatives: packages on each date jointly fit the shared batch availability after subtracting cart selections. Selected SKUs and zero suggestions are omitted. lastOn is the latest historical order date; canRoundUp permits layer rounding within that date's remaining availability. Exact pool availability is never returned. Combined carts and submissions still require validation",
   roles: "customer",
-  input: z.object({}),
-  handler: async (ctx) => {
-    // canRoundUp: a layer of every package suggested from the batch still fits, so the portal may round this one up to a full layer.
-    const rows = await unwrap(ctx.db.rpc("portal_suggested_order", { p_customer: requireCustomer(ctx) })) as { release_id: string; sku_id: string; qty: number; last_on: string; can_round_up: boolean }[];
+  input: z.object({ cart: z.array(lines.element).default([]).describe("Current positive cart selections across all ship dates, including stock lines; omit for an empty cart. Refresh suggestions whenever quantities or selected releases change") }),
+  handler: async (ctx, input) => {
+    const rows = await unwrap(ctx.db.rpc("portal_suggested_order", { p_customer: requireCustomer(ctx), p_cart: rpcLines(input.cart) })) as { release_id: string; sku_id: string; qty: number; last_on: string; can_round_up: boolean }[];
     return rows.map(r => ({ releaseId: r.release_id, skuId: r.sku_id, qty: Number(r.qty), lastOn: r.last_on, canRoundUp: r.can_round_up }));
   },
 });
@@ -349,8 +348,8 @@ defineQuery({
     const [row, brewery, question] = await Promise.all([
       unwrap(ctx.db.from("portal_invoices").select(`${INVOICE_ROW}, shipment_id, issued_on, due_on, qbo_tax_cents, invoice_lines`).eq("id", i.invoiceId).eq("customer_id", customerId).single()),
       unwrap(ctx.db.from("portal_brewery").select("name, customer_phone, timezone").eq("id", ctx.breweryId).single()),
-      unwrap(ctx.db.from("invoice_questions").select("created_at")
-        .eq("invoice_id", i.invoiceId).eq("customer_id", customerId)
+      unwrap(ctx.db.rpc("portal_invoice_question_rows", { p_invoice: i.invoiceId }).select("created_at")
+        .eq("customer_id", customerId)
         .order("created_at", { ascending: false }).limit(1).maybeSingle()),
     ]);
     // .single() makes unwrap throw on zero rows; the view type is just nullable.

@@ -309,9 +309,11 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: the buyer's usual quantity of each open batch release, following their recent buying: an average of their last six order lines from the past 180 days in which the latest counts most, of the same style and package when they have ordered it and otherwise of the package alone, less what they already ordered on the release and never more than is left; lastOn is the date of the latest order it drew on, and releases with nothing to suggest are left out
+Portal: usual quantities from the buyer's last six order lines within 180 days, newest weighted most, matching style and package or otherwise package alone, less purchases on the release. Ship dates are alternatives: packages on each date jointly fit the shared batch availability after subtracting cart selections. Selected SKUs and zero suggestions are omitted. lastOn is the latest historical order date; canRoundUp permits layer rounding within that date's remaining availability. Exact pool availability is never returned. Combined carts and submissions still require validation
 
-Takes no input.
+| Field | Type | Required |
+| --- | --- | --- |
+| `cart` | array of object | no |
 
 ```bash
 curl -X POST "$MGR_URL/api/command" \
