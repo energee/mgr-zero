@@ -526,7 +526,7 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     const page = render(mixed);
     expect(page.shop.props.quantities).toEqual({ [laterId]: "1" });
     expect(working()?.offers).toEqual({ [laterId]: releaseId });
-    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils. Sold out for this selection.")).toBeTruthy();
+    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils. Check availability and pre-order limits.")).toBeTruthy();
     expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Added 1 item from ORD-0005.", expect.anything());
   });
 
@@ -535,7 +535,16 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
       ...item, badge: "out", releases: item.releases.map(r => ({ ...r, badge: "out" })),
     })) });
     expect(page.shop.props.quantities).toEqual({});
-    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils, IPA. Sold out for this selection.")).toBeTruthy();
+    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils, IPA. Check availability and pre-order limits.")).toBeTruthy();
+    expect(transport.toast).not.toHaveBeenCalled();
+  });
+
+  it("names a release the buyer has exhausted without reporting an addition (#2922)", () => {
+    const capped = { ...items[1].releases[0], batchId: "batch", bblPerUnit: 0.1, limitLeftBbl: 0 };
+    const page = render({ ...cart, items: [{ ...items[1], releases: [capped] }],
+      reorder: { ...reorder.reorder, lines: [{ skuId: laterId, qty: 1 }] } });
+    expect(page.shop.props.quantities).toEqual({});
+    expect(find(page.tree, p => p.children === "Not added from ORD-0005: IPA. Check availability and pre-order limits.")).toBeTruthy();
     expect(transport.toast).not.toHaveBeenCalled();
   });
 

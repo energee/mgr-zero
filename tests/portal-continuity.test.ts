@@ -26,7 +26,7 @@ describe("portal continuity", () => {
     const lines = [{ skuId: "pils", qty: 4 }, { skuId: "ipa", qty: 1 }, { skuId: "stout", qty: 2 }];
     // Stout was taken out of the cart, so it does not go back on the pre-order it was on; Pils is still on one.
     const once = addReorder({ qty: { pils: "1", ipa: "3", stout: "0", keg: "1" }, offers: { pils: "release-1", stout: "release-2" } }, lines, catalog);
-    expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5, skipped: [], soldOut: [] });
+    expect(once).toEqual({ qty: { pils: "4", ipa: "3", stout: "2", keg: "1" }, offers: { pils: "release-1" }, added: 5, skipped: [], unavailable: [] });
     expect(addReorder(once, lines, catalog)).toEqual({ ...once, added: 0 });
     // A quantity still being corrected stays for the buyer to fix.
     for (const typed of ["x", "1.5"]) expect(addReorder({ qty: { pils: typed }, offers: {} }, [lines[0]], catalog)).toMatchObject({ qty: { pils: typed }, added: 0, skipped: ["pils"] });
@@ -36,11 +36,35 @@ describe("portal continuity", () => {
   it("skips an old quantity the portal cannot order, and leaves the cart's own line alone (#2515)", () => {
     const lines = [{ skuId: "pils", qty: 2.5 }, { skuId: "ipa", qty: 1200 }, { skuId: "stout", qty: 3 }];
     expect(addReorder({ qty: { pils: "2" }, offers: { pils: "release-1" } }, lines, catalog))
-      .toEqual({ qty: { pils: "2", stout: "3" }, offers: { pils: "release-1" }, added: 3, skipped: ["pils", "ipa"], soldOut: [] });
+      .toEqual({ qty: { pils: "2", stout: "3" }, offers: { pils: "release-1" }, added: 3, skipped: ["pils", "ipa"], unavailable: [] });
   });
+  it.each([0, 0.09, 0.15])("uses the next release when the buyer's %s bbl cannot cover two cases (#2922)", limitLeftBbl => {
+    const capped = { ...catalog[0].releases[0], batchId: "first", bblPerUnit: 0.1, limitLeftBbl };
+    const later = { ...capped, releaseId: "later", batchId: "next", limitLeftBbl: 0.2 };
+    const items = [{ ...catalog[0], badge: "out", releases: [capped, later] }];
+    expect(addReorder({ qty: {}, offers: {} }, [{ skuId: "pils", qty: 2 }], items))
+      .toMatchObject({ added: 2, offers: { pils: "later" } });
+  });
+
+  it("shares the buyer's limit across cart and reorder lines without counting held units twice (#2922)", () => {
+    const items = catalog.map(item => ({ ...item, badge: null, releases: [{
+      ...item.releases[0], releaseId: item.skuId, batchId: "same", bblPerUnit: 0.16666667, limitLeftBbl: 1,
+    }] }));
+    const cart = { qty: { pils: "2", ipa: "1" }, offers: { pils: "pils", ipa: "ipa" } };
+    const lines = [{ skuId: "pils", qty: 5 }, { skuId: "stout", qty: 1 }];
+    expect(addReorder(cart, lines, items)).toMatchObject({ qty: { pils: "5", ipa: "1" }, added: 3, offers: cart.offers });
+  });
+
+  it("does not flag an unavailable offer when the cart already holds the requested quantity (#2922)", () => {
+    const cart = { qty: { pils: "4" }, offers: {} };
+    const lines = [{ skuId: "pils", qty: 4 }];
+    const result = addReorder(cart, lines, [{ ...catalog[0], badge: "out", releases: [] }]);
+    expect(reorderNotice({ orderNo: "ORD-0005", lines, removed: [] }, result)).toBe("Everything from ORD-0005 is already in your cart.");
+  });
+
   it("says everything is in the cart only when it is (#2515)", () => {
     const reorder = { orderNo: "ORD-0005", lines: [{}], removed: [] as string[] };
-    const unchanged = { added: 0, skipped: [], soldOut: [] };
+    const unchanged = { added: 0, skipped: [], unavailable: [] };
     expect(reorderNotice(reorder, unchanged)).toBe("Everything from ORD-0005 is already in your cart.");
     expect(reorderNotice({ ...reorder, removed: ["Old lager"] }, unchanged)).toBe("Everything you can still order from ORD-0005 is already in your cart.");
     // The cart names what was skipped, so there is nothing else to say.

@@ -325,7 +325,7 @@ export function fitSuggestions(suggested: ShopSuggestion[], catalog: ShopCatalog
 
 /** The barrels the cart holds of one batch, whatever dates they ship: a batch's packages share the buyer's one limit in
  *  barrels, and each date's order counts against the next one's. `qty` reads each line's quantity. */
-function batchBbl(catalog: ShopCatalogItem[], batchId: ShopRelease["batchId"], qty = (i: ShopCatalogItem) => i.qty): number {
+export function batchBbl(catalog: ShopCatalogItem[], batchId: ShopRelease["batchId"], qty = (i: ShopCatalogItem) => i.qty): number {
   return catalog.filter((i) => chosenRelease(i)?.batchId === batchId).reduce((n, i) => n + qty(i) * (chosenRelease(i)?.bblPerUnit ?? 0), 0);
 }
 

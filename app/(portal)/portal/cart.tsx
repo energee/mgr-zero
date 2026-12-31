@@ -114,7 +114,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       return {
         prefilled: cart.added > 0, fields: { ...fields, shipToId }, qty: cart.qty, offers: cart.offers,
         removed: either(removed, reorder.removed),
-        reordered: { notice: reorderNotice(reorder, cart), orderNo: reorder.orderNo, skipped, soldOut: cart.soldOut },
+        reordered: { notice: reorderNotice(reorder, cart), orderNo: reorder.orderNo, skipped, unavailable: cart.unavailable },
       };
     }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
@@ -463,8 +463,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
           : E.polite("This cart is left from an earlier order that was not fully sent. To open your own cart, place it or set its quantities to 0."))}
         {gone.length > 0 && E.polite(`Left from an earlier order, but not for sale now: ${gone.join(", ")}.`)}
         {/* After a reorder this may be the only sign that beer was left out, so it is scrolled to. */}
-        {dropped.removed.length || opening.reordered?.skipped.length || opening.reordered?.soldOut.length ? <div ref={opening.reordered && intoView} className="flex scroll-mb-24 flex-col gap-3">
-          {opening.reordered?.soldOut.length ? E.info(`Not added from ${opening.reordered.orderNo}: ${opening.reordered.soldOut.join(", ")}. Sold out for this selection.`, "alert") : null}
+        {dropped.removed.length || opening.reordered?.skipped.length || opening.reordered?.unavailable.length ? <div ref={opening.reordered && intoView} className="flex scroll-mb-24 flex-col gap-3">
+          {opening.reordered?.unavailable.length ? E.info(`Not added from ${opening.reordered.orderNo}: ${opening.reordered.unavailable.join(", ")}. Check availability and pre-order limits.`, "alert") : null}
           {/* A cart that kept nothing has no remaining quantities to review. */}
           {dropped.removed.length ? E.info(cartLines(opening.qty)?.length === 0 ? `None of these can be ordered now: ${dropped.removed.join(", ")}.` : `Removed unavailable or unpriced items: ${dropped.removed.join(", ")}. Review the remaining quantities.`, "alert") : null}
           {opening.reordered?.skipped.length ? E.info(`Not added from ${opening.reordered.orderNo}: ${opening.reordered.skipped.join(", ")}. Here you can order whole quantities up to ${MAX_LINE_QTY}. For anything else, contact the brewery.`, "alert") : null}
