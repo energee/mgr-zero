@@ -5,6 +5,8 @@ import { INVENTORY_DETAIL } from "./fixtures/inventory-detail";
 import type * as ContextModule from "@/lib/commands/context";
 
 const state = vi.hoisted(() => ({ roles: [] as string[], rows: [] as unknown[] }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery", timeZone: "UTC", roles: state.roles }) }));
 vi.mock("@/lib/commands/context", async original => ({ ...await original<typeof ContextModule>(), buildContext: async () => ({ roles: state.roles }) }));
 vi.mock("@/lib/mgr/page-query", () => ({
@@ -17,11 +19,34 @@ vi.mock("@/lib/mgr/page-query", () => ({
 import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 
 const counted = { ...INVENTORY_DETAIL.movements[0], type: "depletion", ref: "count", ref_kind: "count", ref_label: "Count Dec 1, 2026", location_id: "taproom", locations: { name: "Taproom", uses: ["taproom"] } };
-const page = async (row: object) => {
-  state.rows = [row];
+const page = async (...rows: object[]) => {
+  state.rows = rows;
   return renderToStaticMarkup(await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve({}) }));
 };
 beforeEach(() => { state.roles = ["admin"]; });
+
+it("distinguishes simultaneous movements and keeps each action on its own document", async () => {
+  const movement = INVENTORY_DETAIL.movements[0];
+  const html = await page(...["a", "b"].flatMap(id => [
+    { ...movement, id },
+    { ...movement, id: `original-${id}`, reversed_by: `fix-${id}` },
+    { ...movement, id: `fix-${id}`, compensates_id: `original-${id}` },
+    { ...counted, id: `count-${id}`, ref: id },
+    { ...movement, id: `sale-${id}`, type: "sale_removal", ref: id },
+    { ...movement, id: `run-${id}`, type: "production", ref: id, ref_kind: "run", ref_label: `Run ${id}` },
+  ]));
+  const actions = [...html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/g)].map(([, , attrs, body]) =>
+    [body.replace(/<[^>]+>/g, ""), /href="([^"]+)"/.exec(attrs)?.[1]]);
+  for (const [id, offset] of [["a", 0], ["b", 6]] as const) {
+    const time = "Sep 8, 2026, 12:00 PM";
+    expect(actions).toContainEqual([`Reverse movement +1 · Adjustment · Warehouse · ${time} · row ${offset + 1}`, undefined]);
+    expect(actions).toContainEqual([`Open correction +1 · Adjustment · Warehouse · ${time} · row ${offset + 2}`, `/inventory/sku?movement=original-${id}`]);
+    expect(actions).toContainEqual([`Open original +1 · Correction · Adjustment · Warehouse · ${time} · row ${offset + 3}`, `/inventory/sku?movement=original-${id}`]);
+    expect(actions).toContainEqual([`Open count +1 · Depletion · Taproom · ${time} · row ${offset + 4}`, `/taproom?location=taproom&amp;count=${id}#saved-count`]);
+    expect(actions).toContainEqual([`Return shipment +1 · Sale removal · Warehouse · ${time} · row ${offset + 5}`, `/orders/${id}`]);
+    expect(actions).toContainEqual([`Run ${id} +1 · Production · Warehouse · ${time} · row ${offset + 6}`, `/packaging/${id}`]);
+  }
+});
 
 it.each(["admin", "warehouse"])("sends a %s to the saved count, where it can be corrected", async role => {
   state.roles = [role];

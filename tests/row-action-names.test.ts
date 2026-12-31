@@ -11,6 +11,11 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/brewery-provider", () => ({ useBrewery: () => "brewery", useCommandContext: () => ({ actorId: "actor", breweryId: "brewery" }) }));
 import { BatchesView } from "@/components/mgr/views/batches";
+import { DriverRouteView } from "@/components/mgr/views/driver-route";
+import { PlanningView } from "@/components/mgr/views/planning";
+import { PortalOrdersView } from "@/components/mgr/views/portal-orders";
+import { SkuEditForm } from "@/app/(app)/catalog/sku-form";
+import { toPortalOrdersViewProps } from "@/lib/mgr/portal-orders-view";
 import { FinishedGoodsView } from "@/components/mgr/views/finished-goods";
 import { OrdersView } from "@/components/mgr/views/orders-list";
 import { PackagingRunsView } from "@/components/mgr/views/packaging-runs";
@@ -37,9 +42,54 @@ function names(view: ReactElement, ...verbs: string[]) {
   return [...new Set(texts.filter(text => verbs.some(verb => text.startsWith(verb))))];
 }
 
+function links(view: ReactElement) {
+  return [...renderToStaticMarkup(view).matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)]
+    .map(([, href, text]) => [text.replace(/<[^>]+>/g, ""), href]);
+}
+
 const noChips = { workChips: ["all"], workChipIndex: 0 };
 
 describe("row actions name their row", () => {
+  it("keeps delivery and refusal links on their own stop", () => {
+    const stops = [1, 2, 3, 4].map(n => ({
+      key: String(n), title: `Stop ${n} · Dock`, detail: "",
+      ...n < 3 ? { next: n === 1, deliverHref: `/work/deliveries/${n}` } : { outstanding: 1, returnHref: `/work/deliveries/${n}/return` },
+    }));
+    const targets = links(createElement(DriverRouteView, { model: { title: "Route", departed: "8 AM", driverVehicle: "Van", stops } }));
+    expect(targets).toEqual(expect.arrayContaining([
+      ["Deliver Stop 1 · Dock", "/work/deliveries/1"], ["Deliver Stop 2 · Dock", "/work/deliveries/2"],
+      ["Check in Stop 3 · Dock", "/work/deliveries/3/return"], ["Check in Stop 4 · Dock", "/work/deliveries/4/return"],
+    ]));
+  });
+
+  it("Planning links to the named material", () => {
+    const rows = ["Malt", "Hops"].map(title => ({ key: title, title, detail: "", quantity: "2", warning: false, setVendorHref: `/materials?q=${title}` }));
+    const groups = [{ key: "none", vendor: null, rows, draftIds: [], draftOrders: [] }];
+    expect(links(createElement(PlanningView, { model: { groups } }))).toEqual(expect.arrayContaining([
+      ["Set vendor Malt", "/materials?q=Malt"], ["Set vendor Hops", "/materials?q=Hops"],
+    ]));
+  });
+
+  it("keeps each buyer action separate from its order link", () => {
+    const orders = ["draft", "draft", "shipped", "shipped"].map((status, i) => ({
+      id: `o${i}`, order_no: 1000 + i, status, requested_ship_date: null, order_lines: [],
+    }));
+    const model = toPortalOrdersViewProps({ breweryName: "Test", orders });
+    const targets = links(createElement(PortalOrdersView, { model, linkRows: true }));
+    expect(targets).toEqual(expect.arrayContaining([
+      ["Continue / edit ORD-1000", "/portal?draft=o0"], ["Continue / edit ORD-1001", "/portal?draft=o1"],
+      ["Reorder ORD-1002", "/portal?reorder=o2"], ["Reorder ORD-1003", "/portal?reorder=o3"],
+    ]));
+    for (const order of orders) expect(targets).toContainEqual([`ORD-${order.order_no}`, `/portal/orders/${order.id}`]);
+  });
+
+  it("names the SKU on the trigger shared by both brand lists", () => {
+    const edits = ["Case", "Keg"].map(formatName => createElement(SkuEditForm, { key: formatName, formatName,
+      sku: { id: formatName, name: `Pils · ${formatName}`, active: true, upc: null, batch_share: null, portal_from_stock: true },
+    }));
+    expect(names(createElement("div", null, edits), "Edit SKU")).toEqual(["Edit SKU Pils · Case", "Edit SKU Pils · Keg"]);
+  });
+
   it("Today and Work", () => {
     const rows: QueueRow[] = ["ORD-0001", "ORD-0002"].map(title => ({ key: title, title, detail: "", verb: "Confirm", tone: "info", href: `/orders/${title}/confirm` }));
     expect(names(createElement(QueueTable, { rows, linkRows: true }), "Confirm")).toEqual(["Confirm ORD-0001", "Confirm ORD-0002"]);
