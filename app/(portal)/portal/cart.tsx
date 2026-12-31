@@ -42,6 +42,8 @@ type CartProps = {
   /** An old order to add to the new cart. */
   reorder?: ReturnType<typeof reorderFrom>;
 };
+/** Wait for cart typing or stepper taps to pause before spending a query. */
+const SUGGESTION_PAUSE_MS = 300;
 const subscribe = () => () => {};
 const storages = { tab: () => sessionStorage, browser: () => localStorage };
 /** Ref for a message the buyer must not miss: the cart's error, and beer a reorder left out.
@@ -90,10 +92,10 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   });
   const initialFields = recovered?.fields ?? draft?.fields;
   /** The buyer's usual quantities for one ship date (absent: the soonest with any), for packages the cart does not hold yet, each on the release it was suggested for. */
-  const suggestions = (held: Record<string, string>, heldOffers: Record<string, string>, shipsFrom?: string) => {
+  const suggestions = (held: Record<string, string>, heldOffers: Record<string, string>, shipsFrom?: string, available = suggested) => {
     // What the cart holds counts against the buyer's limit on each batch before anything is suggested.
     const cart = items.map(item => ({ ...item, qty: Number(held[item.skuId] ?? 0), offer: heldOffers[item.skuId] }));
-    const dated = fitSuggestions(suggested, cart).map(s => ({ ...s, shipsFrom: suggestionShipsFrom(s, cart) ?? "" }));
+    const dated = fitSuggestions(available, cart).map(s => ({ ...s, shipsFrom: suggestionShipsFrom(s, cart) ?? "" }));
     const date = shipsFrom ?? dated.map(s => s.shipsFrom).sort()[0];
     return dated.filter(s => s.shipsFrom === date);
   };
@@ -115,7 +117,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
     // removed suggestion would return on reload or Back to that link.
-    const fill = autoSuggest && !initialFields && !working ? suggestions(qty, offers) : [];
+    const fill = autoSuggest && !recovery.error && !initialFields && !working ? suggestions(qty, offers) : [];
     return { prefilled: fill.length > 0, fields, removed, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
   });
   const [fields, setFields] = useState(opening.fields);
@@ -180,6 +182,36 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       window.removeEventListener("pageshow", refresh);
     };
   }, [shared, attempt, draftId, busy, conflict, reload]);
+  // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
+  const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
+  const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
+  // A result belongs to exactly these selections. Hide it immediately on an edit,
+  // before the effect runs, and abort old requests so late answers cannot restore it.
+  const suggestionCart = JSON.stringify(catalog.filter(item => item.qty > 0).map(item => {
+    const releaseId = chosenOffer(item);
+    return { skuId: item.skuId, qty: item.qty, ...(releaseId ? { releaseId } : {}) };
+  }));
+  const [suggestionResult, setSuggestionResult] = useState<{ cart: string; rows: NonNullable<ShopSnapshot["suggested"]>; error?: string }>({ cart: "[]", rows: suggested });
+  const suggestionsEnabled = section === "pre-order" && ready && !attempt && !(shared?.reviewTab && !recovered);
+  // The page already queried an empty cart. Loaded carts still need their first
+  // fit, and once edited even an emptied cart needs a fresh one.
+  const useOpeningSuggestions = useRef(suggestionsEnabled && suggestionCart === "[]");
+  useEffect(() => {
+    if (!suggestionsEnabled || (useOpeningSuggestions.current && suggestionCart === "[]")) return;
+    useOpeningSuggestions.current = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const expected = { actorId: scope.actorId, breweryId: scope.breweryId, customerId: scope.customerId };
+      const cart = JSON.parse(suggestionCart) as PortalFields["lines"];
+      void command(scope.breweryId, "portal_suggested_order", { cart }, crypto.randomUUID(), expected, undefined, controller.signal).then(rows => {
+        if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: rows as NonNullable<ShopSnapshot["suggested"]> });
+      }).catch(error => {
+        if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: [], error: error instanceof Error ? error.message : "Suggested quantities are unavailable." });
+      });
+    }, SUGGESTION_PAUSE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [suggestionCart, suggestionsEnabled, scope.breweryId, scope.actorId, scope.customerId]);
+  const currentSuggestions = suggestionsEnabled && suggestionResult.cart === suggestionCart ? suggestionResult.rows : [];
   if (shared?.reviewTab && !recovered && ready) {
     const previous = shared.reviewTab;
     const decide = async (restore: boolean) => {
@@ -208,9 +240,6 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       {error && <CommandFormMessage error={error} />}
     </section>;
   }
-  // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
-  const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
-  const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
   // Each line names the release it orders from; a stock line names none.
   const lines = cartLines(qty)?.map(line => {
     const item = catalog.find(i => i.skuId === line.skuId);
@@ -404,7 +433,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     // A cart that splits has a date per order, so the summary shows only the date the buyer chose for what ships now.
     requestedDate: (orders.length > 1 ? fields.requestedShipDate : requestedShipDate) ?? "", poNumber: fields.poNumber, note: fields.note,
     source: { name: fulfillmentSource?.name ?? "Not configured" },
-    catalog, brands, planned, share, suggested, palletRules, shipWith,
+    catalog, brands, planned, share, suggested: currentSuggestions, palletRules, shipWith,
   });
   shopModel.subtotal = unavailable.length ? "Unavailable for the pending request" : money(subtotal);
   shopModel.requestedDateError = dateError;
@@ -445,13 +474,14 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         note: note => setFields(prev => ({ ...prev, note })),
         saveDraft: () => { void run("draft"); }, review: () => { void openReview(); },
         suggest: shipsFrom => {
-          const fill = suggestions(qty, offers, shipsFrom);
+          const fill = suggestions(qty, offers, shipsFrom, currentSuggestions);
           setQty(prev => ({ ...prev, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }));
           setOffers(prev => ({ ...prev, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) }));
         },
         fill: shipsFrom => setQty(prev => ({ ...prev, ...Object.fromEntries(Object.entries(fillPallet(catalog, shipsFrom, palletRules, shipWith)).map(([id, n]) => [id, String(n)])) })),
       }}
       messages={<>
+        {section === "pre-order" && suggestionResult.cart === suggestionCart && suggestionResult.error && E.info(`${suggestionResult.error} Reload the page to refresh suggested quantities. You can still enter quantities yourself.`, "alert")}
         {!fulfillmentSource && E.info("The brewery has not set where orders ship from. Contact them before ordering.")}
         {/* Without this the buyer's own cart seems lost. */}
         {rest && !attempt && !conflict && (lines?.length === 0

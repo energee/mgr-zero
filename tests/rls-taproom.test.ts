@@ -515,7 +515,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
-  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
+  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid,jsonb)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
   readSignatures.push("portal_invoice_question_rows(uuid)");
   readSignatures.push("add_business_days(date,integer)");
