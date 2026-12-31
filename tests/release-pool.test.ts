@@ -538,6 +538,34 @@ describe("suggested order", () => {
       }
     });
 
+    it("subtracts composed cases before fitting a later keg and its rounding allowance", async () => {
+      const style = await newStyle();
+      const regular = await makeBuyer("Composed-case buyer");
+      const four = await runCommand("upsert_format", { name: "Suggestion 4pk 16oz", basis: "packaged", packageType: "can", bblPerUnit: 0.016129 }, adminCtx) as { id: string };
+      const cases = await runCommand("upsert_format", { name: "Suggestion case 6x4pk", basis: "packaged", packageType: "can" }, adminCtx) as { id: string };
+      await runCommand("replace_format_components", { formatId: cases.id, components: [{ childFormatId: four.id, qty: 6 }] }, adminCtx);
+      const packaged = async (name: string, pool: number) => {
+        const keg = await seedCatalog(breweryId, { product: name, sku: `${name} keg`, packageType: "keg", bblPerUnit: 0.5, format: "Composed suggestion keg" });
+        await admin.from("brands").update({ style_id: style.id }).eq("id", keg.brandId);
+        const caseSku = await ins("skus", { brewery_id: breweryId, brand_id: keg.brandId, format_id: cases.id, name: `${name} case` });
+        for (const formatId of [keg.formatId, cases.id]) await priceSku(breweryId, { saleChannelId, brandId: keg.brandId, formatId, cents: 2000 });
+        await admin.from("formats").update({ pallet_fit: 1 }).eq("id", keg.formatId);
+        const batch = await ins("batches", { brewery_id: breweryId, intended_brand_id: keg.brandId, planned_on: "2030-01-02", planned_bbl: 10, created_by: adminCtx.userId });
+        const { releases } = await runCommand("release_sku", { batchId: batch.id, wholesaleBbl: pool, shipsFrom: "2030-01-16", lines: [{ skuId: caseSku.id }, { skuId: keg.skuId }] }, salesCtx) as { releases: Release[] };
+        return { kegId: keg.skuId, caseId: caseSku.id, keg: releases.find(r => r.sku_id === keg.skuId)!.id, cases: releases.find(r => r.sku_id === caseSku.id)!.id };
+      };
+      const past = await packaged("Composed history", 10);
+      await submit(regular, [{ skuId: past.caseId, releaseId: past.cases, qty: 10 }, { skuId: past.kegId, releaseId: past.keg, qty: 1 }]);
+      const next = await packaged("Composed alternatives", 1);
+      sql(`update public.releases set ships_from = '2030-01-23' where id = '${next.keg}'`);
+      expect((await admin.from("formats").select("bbl_per_unit").eq("id", cases.id).single()).data?.bbl_per_unit).toBeNull();
+      const suggest = async (qty: number) => (await runCommand("portal_suggested_order", { cart: qty ? [{ skuId: next.caseId, releaseId: next.cases, qty }] : [] }, regular) as Suggestion[]).find(s => s.releaseId === next.keg);
+      expect(await suggest(0)).toMatchObject({ qty: 1, canRoundUp: true });
+      expect(await suggest(5)).toMatchObject({ qty: 1, canRoundUp: false });
+      expect(await suggest(10)).toBeUndefined();
+      expect(await suggest(0)).toMatchObject({ qty: 1, canRoundUp: true });
+    });
+
     it("still suggests a package when an earlier one of the batch did not fit", async () => {
       const style = await newStyle();
       const regular = await regularOf(style.id, 5, 1);

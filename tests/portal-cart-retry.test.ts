@@ -7,7 +7,7 @@ import type * as CommandClient from "@/lib/commands/client";
 
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
-const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
+const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[], cleanups: new Set<() => void>() }));
 const transport = vi.hoisted(() => ({ send: vi.fn(), suggest: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
@@ -21,13 +21,17 @@ vi.mock("react", async original => ({
     const next: Effect = { deps, window: typeof window === "undefined" ? undefined : window };
     hooks.values[index] = next;
     hooks.effects.push(() => {
-      if (previous?.cleanup) {
+      previous?.cleanup?.();
+      const cleanup = effect();
+      if (!cleanup) return;
+      const clean = () => {
         const currentWindow = typeof window === "undefined" ? undefined : window;
-        vi.stubGlobal("window", previous.window);
-        try { previous.cleanup(); }
-        finally { vi.stubGlobal("window", currentWindow); }
-      }
-      next.cleanup = effect() || undefined;
+        vi.stubGlobal("window", next.window);
+        try { cleanup(); }
+        finally { vi.stubGlobal("window", currentWindow); hooks.cleanups.delete(clean); }
+      };
+      next.cleanup = clean;
+      hooks.cleanups.add(clean);
     });
   },
   useRef: (initial: unknown) => {
@@ -136,7 +140,10 @@ beforeEach(() => {
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  for (const cleanup of [...hooks.cleanups]) cleanup();
+  vi.unstubAllGlobals();
+});
 
 function quote(input: { lines: { skuId: string; qty: number }[] }) {
   return { quoteId: crypto.randomUUID(), taxStatus: "pending", subtotalCents: 200, depositCents: 0, amountBeforeTaxCents: 200, source: props.fulfillmentSource,
@@ -469,14 +476,43 @@ describe("checking an older cart before using an order link", () => {
 describe("cart-aware date suggestions", () => {
   const input = { ...props, initial: undefined, section: "pre-order" as const, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
 
+  it("uses the rendered empty-cart suggestions without spending another request", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(transport.suggest).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("waits for a pause in cart edits and cancels superseded timers", async () => {
+    vi.useFakeTimers();
+    try {
+      render(input);
+      for (const qty of ["1", "12", "120"]) {
+        render(input).shop.props.controls!.quantity!(stockId, qty);
+        expect(render(input).shop.props.model.preOrder?.suggested).toEqual([]);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(transport.suggest).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(transport.suggest).toHaveBeenCalledTimes(1);
+      expect(transport.suggest.mock.calls[0][2]).toEqual({ cart: [{ skuId: stockId, qty: 120 }] });
+      expect(render(input).shop.props.quantities).toEqual({ [stockId]: "120" });
+    } finally { vi.clearAllTimers(); vi.useRealTimers(); }
+  });
+
   it("keeps the latest cart fit when an older response arrives after a quantity edit", async () => {
     type Suggestions = NonNullable<ComponentProps<typeof Cart>["suggested"]>;
     const older = Promise.withResolvers<Suggestions>();
     const latest = Promise.withResolvers<Suggestions>();
     transport.suggest.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise);
-    expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]);
+    saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "1" } }, items);
+    render(input);
+    await vi.waitFor(() => expect(transport.suggest).toHaveBeenCalledTimes(1));
     render(input).shop.props.controls!.quantity!(stockId, "2");
     expect(render(input).shop.props.model.preOrder?.suggested).toEqual([]);
+    await vi.waitFor(() => expect(transport.suggest).toHaveBeenCalledTimes(2));
     latest.resolve([{ skuId: laterId, releaseId, qty: 2 }]);
     await vi.waitFor(() => expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]));
     older.resolve(input.suggested);

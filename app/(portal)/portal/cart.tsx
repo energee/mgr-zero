@@ -42,6 +42,8 @@ type CartProps = {
   /** An old order to add to the new cart. */
   reorder?: ReturnType<typeof reorderFrom>;
 };
+/** Wait for cart typing or stepper taps to pause before spending a query. */
+const SUGGESTION_PAUSE_MS = 300;
 const subscribe = () => () => {};
 const storages = { tab: () => sessionStorage, browser: () => localStorage };
 /** Ref for a message the buyer must not miss: the cart's error, and beer a reorder left out.
@@ -191,17 +193,23 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   }));
   const [suggestionResult, setSuggestionResult] = useState<{ cart: string; rows: NonNullable<ShopSnapshot["suggested"]>; error?: string }>({ cart: "[]", rows: suggested });
   const suggestionsEnabled = section === "pre-order" && ready && !attempt && !(shared?.reviewTab && !recovered);
+  // The page already queried an empty cart. Loaded carts still need their first
+  // fit, and once edited even an emptied cart needs a fresh one.
+  const useOpeningSuggestions = useRef(suggestionsEnabled && suggestionCart === "[]");
   useEffect(() => {
-    if (!suggestionsEnabled) return;
+    if (!suggestionsEnabled || (useOpeningSuggestions.current && suggestionCart === "[]")) return;
+    useOpeningSuggestions.current = false;
     const controller = new AbortController();
-    const expected = { actorId: scope.actorId, breweryId: scope.breweryId, customerId: scope.customerId };
-    const cart = JSON.parse(suggestionCart) as PortalFields["lines"];
-    void command(scope.breweryId, "portal_suggested_order", { cart }, crypto.randomUUID(), expected, undefined, controller.signal).then(rows => {
-      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: rows as NonNullable<ShopSnapshot["suggested"]> });
-    }).catch(error => {
-      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: [], error: error instanceof Error ? error.message : "Suggested quantities are unavailable." });
-    });
-    return () => controller.abort();
+    const timer = setTimeout(() => {
+      const expected = { actorId: scope.actorId, breweryId: scope.breweryId, customerId: scope.customerId };
+      const cart = JSON.parse(suggestionCart) as PortalFields["lines"];
+      void command(scope.breweryId, "portal_suggested_order", { cart }, crypto.randomUUID(), expected, undefined, controller.signal).then(rows => {
+        if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: rows as NonNullable<ShopSnapshot["suggested"]> });
+      }).catch(error => {
+        if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: [], error: error instanceof Error ? error.message : "Suggested quantities are unavailable." });
+      });
+    }, SUGGESTION_PAUSE_MS);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [suggestionCart, suggestionsEnabled, scope.breweryId, scope.actorId, scope.customerId]);
   const currentSuggestions = suggestionsEnabled && suggestionResult.cart === suggestionCart ? suggestionResult.rows : [];
   if (shared?.reviewTab && !recovered && ready) {
