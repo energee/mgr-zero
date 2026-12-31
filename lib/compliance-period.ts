@@ -81,6 +81,17 @@ export function recentPeriods(today: string, cadence: Cadence, booksOpenedOn: st
   return keys.filter((key) => !startsBeforeBooks(key, booksOpenedOn));
 }
 
+/** Recent and filed periods, plus a selected eligible month; newest first, with no duplicates.
+ *  Filed snapshots remain reachable even after a reporting-basis correction. */
+export function listedPeriods(today: string, cadence: Cadence, booksOpenedOn: string | null, filedKeys: Iterable<string>, selectedMonth = ""): string[] {
+  const keys = new Set([...recentPeriods(today, cadence, booksOpenedOn), ...filedKeys]);
+  if (cadence === "month" && /^\d{4}-\d{2}$/.test(selectedMonth) && periodRange(selectedMonth)
+    && selectedMonth <= today.slice(0, 7) && !startsBeforeBooks(selectedMonth, booksOpenedOn)) {
+    keys.add(selectedMonth);
+  }
+  return [...keys].sort().reverse();
+}
+
 /** The first period of `cadence` that starts on or after the books opened: the one holding that day, or the next. */
 export function firstPeriodFrom(booksOpenedOn: string, cadence: Cadence): string {
   const holding = periodBack(booksOpenedOn, cadence, 0);

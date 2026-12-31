@@ -44,6 +44,40 @@ describe("list_compliance_active_periods", () => {
     expect(activePeriods).not.toContain(before);
   });
 
+  it("distinguishes an older displayed month's activity from a quiet month without including other periods or tenants", async () => {
+    const brewery = await makeBrewery();
+    const staff = await makeStaffCtx(brewery.id, "sales");
+    const { today } = await runCommand("list_compliance_reports", {}, staff) as { today: string };
+    const current = today.slice(0, 7);
+    const previousMonth = (back: number) => {
+      const day = new Date(`${current}-01T00:00:00Z`);
+      day.setUTCMonth(day.getUTCMonth() - back);
+      return day.toISOString().slice(0, 7);
+    };
+    const older = previousMonth(4);
+    const quiet = previousMonth(5);
+    const { skuId } = await seedCatalog(brewery.id, { bblPerUnit: 0.5 });
+    const loc = await seedLocation(brewery.id);
+    for (const month of [older, current]) {
+      insertFixture("inventory_movements", {
+        brewery_id: brewery.id, sku_id: skuId, location_id: loc.id, bin_id: loc.binId,
+        created_by: staff.userId, qty: 4, type: "production_in", occurred_on: `${month}-01`,
+      });
+    }
+    const other = await makeBrewery();
+    const otherStaff = await makeStaffCtx(other.id);
+    const otherCatalog = await seedCatalog(other.id, { bblPerUnit: 0.5 });
+    const otherLoc = await seedLocation(other.id);
+    insertFixture("inventory_movements", {
+      brewery_id: other.id, sku_id: otherCatalog.skuId, location_id: otherLoc.id, bin_id: otherLoc.binId,
+      created_by: otherStaff.userId, qty: 4, type: "production_in", occurred_on: `${quiet}-01`,
+    });
+    expect(await runCommand("list_compliance_active_periods", { periods: [older, quiet, older] }, staff)).toEqual([older]);
+    expect(await runCommand("list_compliance_active_periods", { periods: [current] }, staff)).toEqual([current]);
+    expect(await runCommand("list_compliance_active_periods", { periods: [] }, staff)).toEqual([]);
+    await expect(runCommand("list_compliance_active_periods", { periods: ["2026-13"] }, staff)).rejects.toMatchObject({ status: 400 });
+  });
+
   // #1607: the scan reads invoice months itself, keeping the export exclusion.
   it("names a month holding only an invoice line, and not one holding only an export's invoice", async () => {
     const brewery = await makeBrewery();
