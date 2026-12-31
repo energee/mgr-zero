@@ -9,7 +9,7 @@ const model: RefusedReturnModel = {
   locations: [{ value: "warehouse", label: "Warehouse" }, { value: "taproom", label: "Taproom" }],
   bins: [{ value: "cold", label: "Cold", locationId: "warehouse" }, { value: "tap", label: "Tap", locationId: "taproom" }],
   lines: [{ id: "line", name: "Pils", outstanding: 3, sources: [
-    { id: "first", label: "First lot", shipped: 2 }, { id: "second", label: "Second lot", shipped: 2 },
+    { id: "first", label: "First lot", returnable: 2 }, { id: "second", label: "Second lot", returnable: 2 },
   ] }],
 };
 const receipt = (qty: number, binId = "cold") => ({ qty, binId, damaged: false });

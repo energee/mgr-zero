@@ -433,8 +433,8 @@ describe("Confirm delivery", () => {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }],
       lines: [
-        { id: "case", name: "Case", outstanding: 1, sources: [{ id: "half", label: "Half case", shipped: 0.5, packageType: "can" as const }] },
-        { id: "keg", name: "Keg", outstanding: 1, sources: [{ id: "whole", label: "Whole keg", shipped: 1, packageType: "keg" as const }] },
+        { id: "case", name: "Case", outstanding: 1, sources: [{ id: "half", label: "Half case", returnable: 0.5, packageType: "can" as const }] },
+        { id: "keg", name: "Keg", outstanding: 1, sources: [{ id: "whole", label: "Whole keg", returnable: 1, packageType: "keg" as const }] },
       ],
     };
     const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
@@ -446,7 +446,7 @@ describe("Confirm delivery", () => {
     const model = {
       title: "Check in", locationId: "wh", locations: [{ value: "wh", label: "Warehouse" }],
       bins: [{ value: "cold", label: "Cold", locationId: "wh" }, { value: "dry", label: "Dry", locationId: "wh" }],
-      lines: [{ id: "case", name: "Case", outstanding: 2, sources: [{ id: "s1", label: "No lot · Cold", shipped: 6, packageType: "can" as const }] }],
+      lines: [{ id: "case", name: "Case", outstanding: 2, sources: [{ id: "s1", label: "No lot · Cold", returnable: 6, packageType: "can" as const }] }],
     };
     const markup = htmlOf(createElement(RefusedReturnFormView, { model }));
     expect(markup).toContain("Still needed: a destination bin for each received quantity.");

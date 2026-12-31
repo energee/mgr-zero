@@ -12,7 +12,7 @@ import { Fragment } from "react";
 /** How much of each line came back from each source with beer left to return.
  *  With one source left there is nothing to split, so it gets no box. */
 export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
-  groups: { key: string; name: string; sources: { id: string; label: string; shipped: number }[] }[];
+  groups: { key: string; name: string; sources: { id: string; label: string; returnable: number }[] }[];
   quantities?: Record<string, string>; onQuantity?: (id: string, value: string) => void;
 }) {
   const split = groups.filter(group => group.sources.length > 1);
@@ -21,7 +21,7 @@ export function ReturnSourcesView({ groups, quantities = {}, onQuantity }: {
     {E.ttl("Original shipped source")}
     {split.map(group => <div key={group.key} className="flex flex-col gap-2">
       {E.ttl(group.name)}
-      {group.sources.map(source => <Fragment key={source.id}>{E.edit(source.label + " (" + source.shipped + " left to return)", quantities[source.id] ?? "", "number", undefined, { onChange: onQuantity ? (nextValue: string) => onQuantity?.(source.id, nextValue) : undefined, min: "0", max: source.shipped, step: "0.01", placeholder: "Quantity from this source", "aria-label": `${group.name} · ${source.label} return quantity` })}</Fragment>)}
+      {group.sources.map(source => <Fragment key={source.id}>{E.edit(source.label + " (" + source.returnable + " left to return)", quantities[source.id] ?? "", "number", undefined, { onChange: onQuantity ? (nextValue: string) => onQuantity?.(source.id, nextValue) : undefined, min: "0", max: source.returnable, step: "0.01", placeholder: "Quantity from this source", "aria-label": `${group.name} · ${source.label} return quantity` })}</Fragment>)}
     </div>)}
   </>;
 }

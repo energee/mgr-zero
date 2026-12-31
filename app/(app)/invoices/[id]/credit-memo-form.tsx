@@ -6,7 +6,6 @@ import { CommandFormMessage } from "@/components/mgr/command-form";
 import { stopEnterSubmit } from "@/components/mgr/irreversible-submit";
 import { ReturnCreditView, ReturnSourcesView } from "@/components/mgr/views/return-credit";
 import { RETURN_REASONS, returnCreditReason, returnQuantities, toReturnCreditViewProps, type ReturnDeposit } from "@/lib/mgr/return-credit-view";
-import { transferSourceQty } from "@/lib/mgr/transfer-detail-view";
 import { useCommandAction } from "@/lib/commands/use-command-form";
 import type { ReturnSource } from "@/lib/commands/orders";
 
@@ -15,18 +14,19 @@ import type { ReturnSource } from "@/lib/commands/orders";
 export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; deposit?: ReturnDeposit; qtyRefused?: number } | { kind: "keg_deposit"; skuId: null });
 
 /** The return_shipment lines for every quantity above zero. A line's only
- *  shipped source takes the whole quantity, and several take what was typed.
+ *  remaining source takes the whole quantity, ignoring any earlier split entry.
+ *  Several remaining sources take what was typed.
  *  Blank and zero sources are left out. A negative or unreadable one stays in,
  *  so returnCreditReason adds up the same numbers the person sees. */
 export function buildReturnLines(lines: ReturnLine[], qtys: Record<string, string>, sources: ReturnSource[], sourceQtys: Record<string, string>, binId: string, shipmentId: string | null) {
   return lines.filter(l => Number(qtys[l.id] ?? 0) > 0).map(l => {
     const qty = Number(qtys[l.id]);
-    const shipped = sources.filter(s => s.sku_id === l.skuId);
+    const remaining = sources.filter(s => s.sku_id === l.skuId);
     return {
       invoiceLineId: l.id,
       qty,
       ...(shipmentId === null || l.kind === "keg_deposit" ? {} : {
-        sources: shipped.map(s => ({ movementId: s.id, binId, qty: Number(transferSourceQty(sourceQtys[s.id], shipped.length, qty)) }))
+        sources: remaining.map(s => ({ movementId: s.id, binId, qty: remaining.length === 1 ? qty : Number(sourceQtys[s.id] ?? "") }))
           .filter(s => s.qty !== 0),
       }),
     };
@@ -71,7 +71,7 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
       bins={shipmentId === null && !checkInEmpty ? undefined : bins.filter(bin => bin.location_id === locationId)} binId={binId} onBin={setBinId}
       sources={<ReturnSourcesView groups={beerLines.filter(line => Number(qtys[line.id]) > 0).map(line => ({
         key: line.id, name: line.label, sources: sources.filter(source => source.sku_id === line.skuId).map(source => ({
-          id: source.id, label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`, shipped: source.returnable,
+          id: source.id, label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`, returnable: source.returnable,
         })),
       }))} quantities={sourceQtys} onQuantity={(id, value) => setSourceQtys(prev => ({ ...prev, [id]: value }))} />}
       submitting={saving} blockedReason={blockedReason} messages={<CommandFormMessage error={error} />} />
