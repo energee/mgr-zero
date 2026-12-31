@@ -141,6 +141,16 @@ describe("schema rules", () => {
       .toEqual(["TABLE(id uuid, brewery_id uuid, name text, sale_channel_id uuid)"]);
   });
 
+  it("pins invoice question reads to staff and exposes only owned question dates to buyers (#2865)", () => {
+    expect(sql(`
+      select polname from pg_policy where polrelid = 'public.invoice_questions'::regclass
+      and polcmd = 'r' order by 1
+    `)).toEqual(["staff_read"]);
+    expect(columns("portal_invoice_questions")).toBe("invoice_id,customer_id,created_at");
+    expect(sql(`select pg_get_function_result('public.portal_invoice_question_rows(uuid)'::regprocedure)`))
+      .toEqual(["TABLE(invoice_id uuid, customer_id uuid, created_at timestamp with time zone)"]);
+  });
+
   it("pins buyer reads of invoices, invoice lines, order events, shipments and deliveries to portal projections (#754)", () => {
     // Same reason as portal_brewery: a customer policy on the base table would
     // expose every column, since staff and customers share the table grant.

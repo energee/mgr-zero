@@ -30,7 +30,7 @@ import { shortPickNeeds, toShortPickViewProps } from "../lib/mgr/short-pick-view
 const html = (node: ReturnType<typeof createElement>) => renderToStaticMarkup(node);
 
 it("asks for source quantities only where a line shipped from several sources (#2463)", () => {
-  const source = (id: string) => ({ id, label: `Lot ${id}`, shipped: 5 });
+  const source = (id: string) => ({ id, label: `Lot ${id}`, shipped: 5, maxReturning: 5, step: "0.01" });
   const draw = (sources: ReturnType<typeof source>[]) => html(createElement(ReturnSourcesView, { groups: [{ key: "sku", name: "Pils", sources }] }));
   expect(draw([source("A")])).toBe("");
   const split = draw([source("A"), source("B")]);
@@ -471,6 +471,15 @@ describe("Shipment done view", () => {
 });
 
 describe("Return and credit view", () => {
+  it.each([undefined, "stop"])("#2749 explains the shell cap and Lost recovery on a beer return (%s)", refusedDeliveryId => {
+    const model = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId });
+    const markup = html(createElement(ReturnCreditView, { model }));
+    expect(markup).toContain("recorded holding for that pool and size");
+    expect(markup).toContain("beer credit is unchanged");
+    expect(markup).toContain("ask Admin or Warehouse to record Found");
+    expect(markup).not.toContain("A full keg also returns its shell.");
+  });
+
   it("keeps an invoice-only return factual and uses the selected destination", () => {
     const model = toReturnCreditViewProps({ ...orderReturnCredit, order: undefined, returnLocationId: "taproom", locations: [{ id: "taproom", name: "Taproom" }], lines: orderReturnCredit.lines.slice(0, 1) });
     expect(model.backTo).toBe("INV-1042");
@@ -547,9 +556,7 @@ describe("Return and credit view", () => {
     expect(refund).toContain("Check in empty kegs with this refund");
     expect(refund).toContain("Turn on only if empty kegs are arriving now, not if they were already recorded.");
     // What becomes of the beer is said only when beer is coming back.
-    expect(refund).not.toContain(model.note);
-    const beer = toReturnCreditViewProps(orderReturnCredit);
-    expect(html(createElement(ReturnCreditView, { model: beer }))).toContain(beer.note);
+    expect(refund).not.toContain("Full-keg shells");
     expect(model.tape.at(-1)).toEqual(["Credit memo (number assigned on save)", "−$30.00"]);
     const checkIn = html(createElement(ReturnCreditView, { model, returnEmptyKegs: true, bins: [{ id: "cold", name: "Cold" }] }));
     expect(checkIn).toContain("Return to bin");
@@ -616,8 +623,8 @@ describe("Return and credit view", () => {
 
 describe("Return shipment names what it waits for (#1485)", () => {
   // Beer shipped 3 (fractions allowed); a keg deposit on 3 kegs (whole kegs only).
-  const beer = { key: "beer", name: "Hazy IPA", maxReturning: 3, step: "0.01" };
-  const keg = { key: "keg", name: "Keg deposit", maxReturning: 3, step: "1" };
+  const beer = { key: "beer", kind: "sku" as const, name: "Hazy IPA", maxReturning: 3, step: "0.01" };
+  const keg = { key: "keg", kind: "keg_deposit" as const, name: "Keg deposit", maxReturning: 3, step: "1" };
   const lines = [beer, keg].map(line => ({ ...line, detail: "", qty: 0, shipped: 3 }));
   const ready = { lines, quantities: { beer: "1" }, reason: "unsold", locationId: "warehouse", binMissing: false };
 
@@ -676,7 +683,7 @@ describe("Return shipment names what it waits for (#1485)", () => {
 
 it("labels refused-delivery returns separately from accepted beer returns", () => {
   const model = toReturnCreditViewProps({ ...orderReturnCredit, refusedDeliveryId: "delivery-id" });
-  expect(model.note).toBe("Refused beer only. Return accepted beer from the invoice.");
+  expect(model.note).toContain("Refused beer only. Return accepted beer from the invoice.");
 });
 
 it("bounds refusal returns by the outstanding quantity without changing shipped facts", () => {

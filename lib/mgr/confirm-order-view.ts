@@ -7,6 +7,7 @@ import { money } from "./money";
 import { orderLineCents, orderShipTo, orderSummary, type OrderSnapshot, type OrderViewModel } from "./order-view";
 import { orderQtyError } from "@/lib/order-form-rules";
 import { plural } from "./plural";
+import { fromTicks, toTicks } from "./quantity-input";
 
 export type ConfirmOrderLineView = {
   key: string;
@@ -21,9 +22,9 @@ export type ConfirmOrderLineView = {
   /** Source stock, brewery-wide ATP, unit price and current line amount. */
   detail: string;
   tone?: "" | "w" | "ok";
-  /** Over stock, in words beside the line: "Short at {source}" when the source
-   *  holds less, else "More than available" when it oversells ATP. Only a
-   *  warning: confirming over stock stays staff's call. */
+  /** "Short at {source}" when physical stock less outgoing commitments cannot
+   *  cover the line, else "More than available" when it oversells ATP.
+   *  These are warnings: confirming stays staff's call. */
   warning?: string;
   /** Portal release problems to settle before confirming: "Release withdrawn",
    *  "Release closed: batch cancelled", "Slipped: …" when the batch is now
@@ -68,6 +69,8 @@ export type ConfirmOrderSnapshot = {
   buyerCount?: number;
   atp: { sku_id: string; qty: number }[];
   sourceOnHand?: { sku_id: string; qty: number }[];
+  /** Receivable beer on open outgoing stock transfers, not yet removed from on-hand. */
+  sourceTransferCommitted?: { sku_id: string; qty: number }[];
   locations: { id: string; name: string }[];
   /** list_releases for the releases the lines order from. */
   releases?: ReleaseRow[];
@@ -95,15 +98,18 @@ function releaseFlags(release: ReleaseRow | undefined, requested: string | null)
  * once, under the source shortage; the per-line `w` tone marks every short line.
  * Lines come grouped by brand, each named by its format (brand-lines.ts).
  */
-export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0, atp, sourceOnHand, locations, releases = [], backHref }: ConfirmOrderSnapshot): ConfirmOrderViewModel {
+export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0, atp, sourceOnHand, sourceTransferCommitted = [], locations, releases = [], backHref }: ConfirmOrderSnapshot): ConfirmOrderViewModel {
   const atpMap = new Map(atp.map((a) => [a.sku_id, Number(a.qty)]));
   const sourceMap = new Map(sourceOnHand?.map((row) => [row.sku_id, Number(row.qty)]));
+  const committedMap = new Map(sourceTransferCommitted.map(row => [row.sku_id, Number(row.qty)]));
   const sourceName = locations.find((l) => l.id === order.from_location_id)?.name ?? "source";
   const ships = order.requested_ship_date ? ` · ships ${formatDate(order.requested_ship_date)}` : "";
   const judged = byBrand(lines).map((l): JudgedLine => {
-    const sourceQty = sourceOnHand === undefined ? undefined : sourceMap.get(l.sku_id) ?? 0;
+    const onHandQty = sourceOnHand === undefined ? undefined : sourceMap.get(l.sku_id) ?? 0;
+    const committedQty = committedMap.get(l.sku_id) ?? 0;
+    const sourceQty = onHandQty === undefined ? undefined : fromTicks(toTicks(onHandQty) - toTicks(committedQty));
     const qtyAtp = atpMap.get(l.sku_id);
-    return { l, sourceQty, qtyAtp, short: sourceQty !== undefined && sourceQty < l.qty_ordered, oversold: qtyAtp !== undefined && qtyAtp - l.qty_ordered < 0 };
+    return { l, onHandQty, committedQty, sourceQty, qtyAtp, short: sourceQty !== undefined && sourceQty < l.qty_ordered, oversold: qtyAtp !== undefined && qtyAtp - l.qty_ordered < 0 };
   });
   const submitted = order.status === "submitted";
   const wholesale = order.kind === "wholesale";
@@ -139,14 +145,15 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
     emailNotice: submitted && wholesale && buyerCount > 0 ? `Confirming emails ${plural(buyerCount, "buyer")}.` : undefined,
     inventoryHref: submitted && judged.some(j => j.short) ? "/inventory" : undefined,
     fulfillmentSource: sourceName,
-    lines: judged.map(({ l, sourceQty, qtyAtp, short, oversold }) => {
+    lines: judged.map(({ l, onHandQty, committedQty, sourceQty, qtyAtp, short, oversold }) => {
       const flags = releaseFlags(releases.find((r) => r.id === l.release_id), order.requested_ship_date);
       return {
         key: l.id,
         ...brandLabel(l.skus),
         qty: Number(l.qty_ordered),
         detail: [
-          sourceQty === undefined ? "" : `${sourceQty} at ${sourceName}`,
+          onHandQty === undefined ? "" : `${onHandQty} on hand at ${sourceName}`,
+          onHandQty !== undefined && committedQty > 0 ? `${committedQty} on outgoing transfers · ${formatSigned(sourceQty!)} uncommitted at ${sourceName}` : "",
           qtyAtp === undefined ? "" : `${qtyAtp} available, all locations`,
           oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "",
           ...(wholesale ? [`${money(l.unit_price_cents)} each`] : []),
@@ -162,16 +169,24 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
   };
 }
 
-type JudgedLine = { l: ConfirmOrderSnapshot["lines"][number]; sourceQty?: number; qtyAtp?: number; short: boolean; oversold: boolean };
+type JudgedLine = { l: ConfirmOrderSnapshot["lines"][number]; onHandQty?: number; committedQty: number; sourceQty?: number; qtyAtp?: number; short: boolean; oversold: boolean };
 
-/** One message for the whole order. Each short line is named once: under the
- *  source shortage when it is short there, otherwise under the ATP oversell. */
+/** One message for the whole order. Name each line once, under its physical
+ *  shortage, transfer priority decision or ATP oversell. */
 function shortageNote(judged: JudgedLine[], sourceName: string): string | null {
-  const name = ({ l }: JudgedLine) => l.skus?.name ?? "Line";
-  const short = judged.filter((j) => j.short).map(name);
-  const oversold = judged.filter((j) => !j.short && j.oversold).map(name);
+  const short: string[] = [];
+  const promised: string[] = [];
+  const oversold: string[] = [];
+  for (const j of judged) {
+    const name = j.l.skus?.name ?? "Line";
+    if (j.short) {
+      if (j.onHandQty! < j.l.qty_ordered) short.push(name);
+      else promised.push(name);
+    } else if (j.oversold) oversold.push(name);
+  }
   const parts = [
     short.length ? `Short at ${sourceName}: ${short.join(", ")}. Add stock at ${sourceName} before picking, or confirm knowing the full quantity cannot be picked there.` : "",
+    promised.length ? `Beer promised to outgoing transfers at ${sourceName}: ${promised.join(", ")}. Decide which goes first, or change or cancel the transfer; you can still confirm this order.` : "",
     oversold.length ? `Confirming promises more than is available for ${oversold.join(", ")}; that stays your call.` : "",
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : null;
