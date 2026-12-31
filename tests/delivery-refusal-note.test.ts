@@ -2,19 +2,24 @@
 // transfer, whose stock stays in transit, does not say it, and what a finished stop says about a mistake.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
-
-// Received by, refused quantities, reason, note, transfer refused: the form's own state, in order.
-const typed = vi.hoisted(() => ({ states: [] as unknown[] }));
-vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => [typed.states.length ? typed.states.shift() : initial, () => {}] }));
+import { expect, it } from "vitest";
+import { initialDeliveryDraft } from "@/lib/mgr/confirm-delivery-view";
 import { DeliveryOutcomeForm, DeliveryReadoutView } from "@/components/mgr/views/confirm-delivery";
 import { helpTexts } from "./help-texts";
 
 const NOTE = "Refused beer closes on this order. Stock returns only after it is checked in; redelivery needs a new order.";
-const form = (transfer: boolean, refused: Record<string, string>, transferRefused: boolean) => {
-  typed.states = ["", refused, "", "", transferRefused];
-  return renderToStaticMarkup(createElement(DeliveryOutcomeForm, { transfer, lines: [{ key: "line", title: "Pils case", qty: "4" }] }));
-};
+const form = (transfer: boolean, refused: Record<string, string>, transferRefused: boolean, invoicedAtShip = false) =>
+  renderToStaticMarkup(createElement(DeliveryOutcomeForm, {
+    transfer, invoicedAtShip, heading: "Jetty", initial: { ...initialDeliveryDraft(), refused, transferRefused },
+    lines: [{ key: "line", title: "Pils case", qty: "4" }],
+  }));
+
+it("names who records the return on a billed stop and pairs the counts with the beer", () => {
+  const html = form(false, { line: "1" }, false, true);
+  expect(html).toContain("Accepted 3 of 4");
+  expect(html).toContain("Admin or Sales records the return and credit");
+  expect(html).not.toContain("checked in");
+});
 
 it("says what a refusal does to stock and to the order, only once beer is refused", () => {
   expect(form(false, { line: "1" }, false)).toContain(NOTE);
@@ -44,7 +49,7 @@ it("warns before a refusal is recorded who can correct it, and only then (#2516)
 
 it("explains behind an ⓘ on a finished customer stop how a mistake is corrected (#2516)", () => {
   const help = (transfer: boolean) => helpTexts(createElement(DeliveryReadoutView, {
-    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007", refused: false },
+    state: { kind: "delivered", receivedBy: "Sam", outcome: "Delivered", transfer, invoice: "INV-0007" },
   }))["Correct a mistake"];
   expect(help(false)).toContain("If beer was marked refused by mistake, an Admin selects Correct a refusal on this page");
   expect(help(false)).toContain("not checked in, credited or on a reorder that has not shipped");

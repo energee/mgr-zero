@@ -59,6 +59,26 @@ describe("POST /api/command bearer auth", () => {
     });
   });
 
+  it("exposes a retryable CSV update message when the database returns the older manifest response", async () => {
+    const requestId = randomUUID();
+    const input = { kind: "ship_tos", rows: [{ customerId: randomUUID(), label: "Saved", state: "PA", zip: "1910" }] };
+    const originalFetch = globalThis.fetch;
+    const intercept = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/rest/v1/rpc/begin_csv_import")) return Response.json({ rows: 1 });
+      return originalFetch(url, init);
+    });
+    try {
+      const response = await POST(commandReq({ breweryId, name: "import_csv", input, requestId }, adminToken));
+      expect(response.status).toBe(503);
+      expect(await response.clone().json()).toMatchObject({ ok: false, requestId, error: { code: "import_updating" } });
+      intercept.mockResolvedValueOnce(response);
+      const failure = await command(breweryId, "import_csv", input, requestId).catch(classifyCommandFailure);
+      expect(failure).toMatchObject({ kind: "unknown", message: expect.stringContaining("CSV import is being updated. Retry the same batch shortly.") });
+    } finally {
+      intercept.mockRestore();
+    }
+  });
+
   it("keeps an uncertain provider conflict distinct from a definitive refusal through HTTP", async () => {
     executionHandler.mockRejectedValueOnce(new UncertainCommandError("Check the original request.", 409, "conflict"));
     const response = await POST(commandReq({ breweryId, name: "execution_metadata_probe", input: {}, requestId: randomUUID() }, adminToken));

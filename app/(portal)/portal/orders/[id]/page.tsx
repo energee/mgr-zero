@@ -38,7 +38,8 @@ export default async function PortalOrderDetailPage({ params }: { params: Promis
   const { customer, ctx } = await getPortalContext();
   const brands = await runCommand("portal_brands", {}, ctx) as PortalBrand[];
   const scope = { actorId: ctx.userId, customerId: customer.customerId, breweryId: customer.breweryId };
-  const model = toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone });
+  const model = toPortalOrderViewProps({ ...snapshot, backHref: "/portal/orders", timeZone: customer.timeZone,
+    breweryName: customer.breweryName, breweryPhone: customer.breweryPhone });
   const isDraft = snapshot.order.status === "draft";
   return (
     <>

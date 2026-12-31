@@ -24,14 +24,14 @@ export type ComplianceMonthsViewModel = {
   /** Shown in place of the periods when there are none; `detail` says why, under it. */
   empty?: EmptyState & { detail?: string };
   registry: ComplianceNavView;
-  /** The lots a lot-code search found; none before a search. */
+  /** The lots a lot code, beer or material search found; none before a search. */
   lots: ComplianceNavView[];
   /** Shown in place of the lots when a search matched none. */
   lotsEmpty?: EmptyState;
 };
 
-/** A lot-code search that found no lot (#1510). */
-export const noLotMatch: EmptyState = { title: "No lots match" };
+/** A lot code, beer or material search that found no lot (#1510). */
+export const noLotMatch: EmptyState = { title: "No lot code, beer or material matches" };
 
 const CADENCE_WORD: Record<Cadence, string> = { month: "monthly", quarter: "quarterly", year: "annual" };
 
@@ -58,7 +58,7 @@ export function noPeriodsYet(cadence: Cadence, booksOpenedOn: string, today: str
 export function periodRow(key: string, filing: Filing | undefined, today: string, timeZone: string, active: boolean): ComplianceNavView {
   const title = periodLabel(key);
   if (!filing) {
-    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends`, tone: "w" };
+    if (!periodOver(key, today)) return { key, title, detail: `In progress · File after the ${cadenceOf(key)} ends` };
     return { key, title, detail: `Not filed · ${active ? "Ready to review" : "No activity"}`, tone: "w" };
   }
   const filed = filing.filed_at ? `Filed ${formatDate(filing.filed_at, timeZone)}` : "Filed";

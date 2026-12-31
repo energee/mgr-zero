@@ -14,9 +14,9 @@ import { SubmitButton } from "@/components/mgr/submit-button";
 import { E } from "@/components/mgr/e";
 
 export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy = false, reason, error, onDelete, size, tone = "destructive", dismissLabel = "Cancel", busyLabel = "Deleting…" }: {
-  /** Sheet title, confirm label, and the trigger's accessible name, e.g. "Delete customer". */
+  /** Sheet title and confirm label, e.g. "Delete customer". */
   title: string;
-  /** Shorter visible trigger text for a row verb ("Delete"); `title` then names the row for assistive tech. */
+  /** Use the title as the accessible name only when it expands the visible verb, e.g. "Delete". */
   triggerLabel?: string;
   /** What is being acted on; the first sentence, may hold `<strong>`. */
   name: ReactNode;
@@ -41,9 +41,11 @@ export function ConfirmDeleteControl({ title, triggerLabel, name, warning, busy 
   const [failed, setFailed] = useState(false);
   const toggle = (next: boolean) => { if (!busy) { setOpen(next); setFailed(false); } };
   const irreversible = tone === "irreversible";
+  let triggerVariant: "ghost" | "default" | "destructive" = irreversible ? "default" : "destructive";
+  if (size === "sm" && triggerLabel) triggerVariant = "ghost";
   return <CommandForm open={open} onOpenChange={toggle} title={title}
-    trigger={<SubmitButton type="button" variant={irreversible ? "default" : "destructive"} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
-      aria-label={triggerLabel ? title : undefined} {...(irreversible ? { "data-variant": "irreversible", className: `w-full md:w-fit md:self-end ${IRREVERSIBLE}` } : {})} label={triggerLabel ?? title} />}>
+    trigger={<SubmitButton type="button" variant={triggerVariant} size={size} disabled={busy} aria-disabled={busy || undefined} reason={reason}
+      aria-label={triggerLabel && title.startsWith(triggerLabel) ? title : undefined} {...(irreversible ? { "data-variant": "irreversible", className: `w-full md:w-fit md:self-end ${IRREVERSIBLE}` } : {})} label={triggerLabel ?? title} />}>
     <form className="flex flex-col gap-4" onSubmit={async event => {
       event.preventDefault();
       event.stopPropagation();

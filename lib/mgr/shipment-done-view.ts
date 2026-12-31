@@ -4,6 +4,7 @@ import { docNo } from "./doc-no";
 import { kegShortageText, type KegShortage } from "./keg-fleet-view";
 import { saleVolume } from "@/lib/volume";
 import { stateOrCountry } from "./ship-to-view";
+import { putBackNote, stagedQty } from "./put-back-view";
 
 export type ShipmentDoneViewModel = {
   backTo: string;
@@ -15,6 +16,8 @@ export type ShipmentDoneViewModel = {
   routeHref?: string;
   /** The invoice's Return page, where this shipment is corrected; live pages only. */
   returnHref?: string;
+  restockHref?: string;
+  restockNote?: string;
   tape: [string, string][];
   /** Where the correction starts: Return shipment on the invoice, or, deferred, the invoice delivery raises. */
   info: string;
@@ -27,6 +30,7 @@ export type ShipmentDoneSnapshot = {
   backHref?: string;
   invoiceHref?: string;
   routeHref?: string;
+  canReturn?: boolean;
   invoiceTiming?: "now" | "on_delivery";
   order: {
     id: string;
@@ -36,7 +40,9 @@ export type ShipmentDoneSnapshot = {
   invoice: { invoice_no: number | null } | null;
   lines: {
     id: string;
+    qty_ordered: number;
     qty_shipped: number | null;
+    qty_picked: number | null;
     bbl_per_unit?: number;
     /** The shortage reason saved on the line (#624), named on its tape row. */
     short_reason?: string | null;
@@ -46,7 +52,7 @@ export type ShipmentDoneSnapshot = {
 };
 
 /** Map get_order + get_invoice onto ShipmentDoneView. */
-export function toShipmentDoneViewProps({ order, invoice, lines, backHref, invoiceHref, routeHref, invoiceTiming, warnings }: ShipmentDoneSnapshot): ShipmentDoneViewModel {
+export function toShipmentDoneViewProps({ order, invoice, lines, backHref, invoiceHref, routeHref, invoiceTiming, warnings, canReturn = false }: ShipmentDoneSnapshot): ShipmentDoneViewModel {
   const dest = stateOrCountry(order.ship_tos);
   const inv = docNo("INV", invoice?.invoice_no ?? null, "Invoice");
   const tape: [string, string][] = [];
@@ -60,6 +66,10 @@ export function toShipmentDoneViewProps({ order, invoice, lines, backHref, invoi
   // An on-delivery invoice exists only once its delivery raised it.
   if (invoice) tape.push([inv, invoiceTiming === "on_delivery" ? "invoiced at delivery" : "invoiced now"]);
   const href = invoice ? invoiceHref : undefined;
+  const restock = lines.flatMap(line => {
+    const remaining = stagedQty("shipped", line);
+    return remaining > 0 ? [`${remaining} ${lineLabel(line.skus).name}`] : [];
+  });
   return {
     backTo: docNo("ORD", order.order_no, "Order"),
     backHref,
@@ -67,9 +77,12 @@ export function toShipmentDoneViewProps({ order, invoice, lines, backHref, invoi
     invoice: invoice ? `${inv} · assigned` : invoiceTiming === "on_delivery" ? "Deferred to delivery" : "No invoice was created",
     invoiceHref: href,
     routeHref,
-    returnHref: href && `${href}/return`,
+    returnHref: canReturn && href ? `${href}/return` : undefined,
+    restockHref: restock.length ? `/orders/${order.id}/restock` : undefined,
+    restockNote: restock.length ? putBackNote(restock) : undefined,
     tape,
-    info: invoice ? "To correct this shipment, use Return shipment."
+    info: !canReturn ? "To correct this shipment, ask Admin or Sales to use Return shipment."
+      : invoice ? "To correct this shipment, use Return shipment."
       : invoiceTiming === "on_delivery" ? "The invoice is raised at delivery. To correct this shipment, open that invoice and select Return."
       : "Return shipment corrects a shipment through its invoice, and this one has none.",
     warnings: (warnings ?? []).map(kegShortageText),

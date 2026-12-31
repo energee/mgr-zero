@@ -261,6 +261,18 @@ describe("format_bom", () => {
 });
 
 describe("format editing detail", () => {
+  it("distinguishes an unused package from a brand actively selling it", async () => {
+    const sales = await makeStaffCtx(ctx.breweryId, "sales");
+    const format = await runCommand("upsert_format", { name: "Active check", basis: "packaged", packageType: "can", bblPerUnit: 0.05 }, sales) as { id: string };
+    const usage = () => runCommand("get_format_composition", { formatId: format.id }, sales);
+    expect(await usage()).toMatchObject({ hasActiveSku: false });
+    const brand = await runCommand("upsert_brand", { name: "Active check lager" }, sales) as { id: string };
+    const sku = await runCommand("create_sku", { brandId: brand.id, formatId: format.id }, sales) as { id: string };
+    expect(await usage()).toMatchObject({ hasActiveSku: true });
+    await runCommand("update_sku", { skuId: sku.id, active: false }, sales);
+    expect(await usage()).toMatchObject({ hasActiveSku: false });
+  });
+
   it("loads complete replacement sets and minimal material options for Sales, with tenant and role boundaries", async () => {
     const child = await runCommand("upsert_format", { name: "Detail can", basis: "packaged", packageType: "can", bblPerUnit: 0.004 }, ctx) as { id: string };
     const parent = await runCommand("upsert_format", { name: "Detail case", basis: "packaged", packageType: "can" }, ctx) as { id: string };

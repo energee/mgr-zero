@@ -9,8 +9,8 @@ For step-by-step instructions, use the [Staff guide](/docs/staff-guide).
 Three rules run through everything:
 
 - A balance is the sum of recorded entries. Nobody types in a balance.
-- A recorded entry is never edited. A correction is a new entry linked to the old one.
-- Facts that feed money or tax are frozen when recorded, so later edits never rewrite history.
+- A ledger entry is never edited. A correction is a new entry linked to the old one.
+- Changing a price or tax setting does not change past sales.
 
 ## Concepts [#concepts]
 
@@ -110,12 +110,12 @@ For example, you have five unreserved kegs at the warehouse and none recorded at
 
 ### Shipping and invoice timing [#shipping-and-invoicing]
 
-Shipping is the moment beer leaves inventory. An invoice bills what shipped, not what was ordered, at the prices on the order. Its due date comes from the customer's payment terms.
+Shipping is the moment beer leaves inventory. The invoice uses the order's prices. Its due date comes from the customer's payment terms.
 
 | Choice | When the invoice is raised |
 | --- | --- |
-| Invoice now | At shipping. |
-| On delivery | When the driver closes the stop, for accepted beer only. |
+| Invoice now | At shipping, for the beer shipped. |
+| Invoice on delivery | When the driver closes the stop, for accepted beer only. |
 | Pickup | Always at shipping. |
 | Taproom transfer | Never. It is not a sale. |
 
@@ -145,9 +145,9 @@ A purchase order is what you asked a vendor for. A receipt is what you counted w
 
 ### Compliance periods and filing [#compliance]
 
-MGR builds the TTB report for a calendar month, quarter or year from the ledgers. The figures stay live until you file. Each package class must balance: begin plus in, less out, equals end.
+MGR builds the TTB report for a calendar month, quarter or year from the ledgers. The figures stay live until you file. Each package class must balance: begin plus in, less out, equals end. Begin and End must also be zero or more after rounding to two decimals, even when the figures add up. A negative figure names the class and blocks filing. Check for missing opening stock or stock entered before **Books opened on**, which reports exclude. Admin can check that date in **Settings → Brewery details**, or use **Correct reporting basis** after a filing.
 
-MGR does not file with TTB. You file there yourself, then record the filing in MGR, which saves a snapshot that never changes. A period can be filed only once, only after it ends, and only when it balances. The first filing also locks the Books opened on date and the timezone.
+MGR does not file with TTB. You file there yourself, then record the filing in MGR, which saves a snapshot that never changes. A period can be filed only once, only after it ends, and only when every class balances and has nonnegative Begin and End. The first filing also locks the Books opened on date and the timezone.
 
 A shipment counts on its Shipped on date, which is today unless you choose an earlier day. An adjustment counts on its Counted on date in the same way. Packaged beer counts on its Packaged on date, which cannot be after today, or in or before a filed period. On the default Taproom channel, a taproom sale is a taxable removal, like a wholesale sale.
 
@@ -155,7 +155,11 @@ A shipment counts on its Shipped on date, which is today unless you choose an ea
 
 ### QuickBooks and money [#quickbooks]
 
-QuickBooks is the book of record for money. MGR creates each invoice and freezes its lines. Staff push it to QuickBooks, and a manual sync reads the results back. After a push, QuickBooks owns the current total, tax, balance and payment state. If an accountant edits the invoice there, MGR reports the change and does not overwrite it.
+MGR keeps invoice lines unchanged except when an Admin [corrects beer marked refused by mistake](/docs/staff-guide#correct-a-confirmed-delivery). With **Invoice on delivery**, MGR updates the stop's invoice lines and total to include that beer at the order's prices. The invoice keeps its number and dates. If the whole delivery was marked refused and there is no invoice yet, MGR creates one. The correction never changes an invoice issued at shipping.
+
+MGR blocks the correction if the on-delivery invoice was sent to QuickBooks, has a payment or credit, was written off or is dated in or before a filed period.
+
+QuickBooks is the book of record for money. Staff push invoices to QuickBooks, and a manual sync reads the results back. After a push, QuickBooks owns the current total, tax, balance and payment state. If an accountant edits the invoice there, MGR reports the change and does not overwrite it.
 
 MGR does not calculate sales tax. Bills post from a receipt, and vendor payments stay in QuickBooks.
 
@@ -180,7 +184,7 @@ Admin can take every step below that Sales, Warehouse or Brewer can.
 | To picked | Warehouse has counted every line. |
 | Back to confirmed | Sales adds or raises a line on a picked order, so it needs another pick. |
 | To shipped | Warehouse ships. Stock leaves and the [invoice timing](#shipping-and-invoicing) applies. |
-| To cancelled | Sales cancels with a reason. Reservations are released. |
+| To cancelled | Sales cancels with a reason. Warehouse can cancel only a taproom transfer. Reservations are released. |
 
 A replenishment order for a taproom starts at `confirmed`. Delivered is not a state. A shipped order's stop reads Delivered, Partly delivered or Refused.
 
@@ -269,6 +273,6 @@ Planned → Started → Closed, or Cancelled.
 
 Closing creates the [lot](#lots), posts the finished goods and uses the packaging materials in one step. Packages cannot hold more than the barrels drawn or the batch had.
 
-Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record remaining loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
+Closing does not end the tank stay. A transfer can leave beer in the source tank or record the remainder as loss. If the brewer keeps the remainder and later loses it, **Record what is left as loss** empties just that source tank without completing the batch. A started run blocks a transfer or loss that would empty its tank.
 
 **Cannot be undone:** a started run cannot go back to planned. Cancel it if it was started by mistake. Closed is final, and a run never reopens. Counts and materials can be corrected with a reason, but not once the lot has been sold, transferred, repacked or adjusted. The same applies after the batch completes, or once a filed period ends on or after the Packaged on date.

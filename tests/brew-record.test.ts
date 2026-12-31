@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { admin, ins, makeBrewery, makeStaffCtx, seedLocation, seedMaterial, seedMovement, sql } from "./helpers";
+import type { Report } from "@/lib/commands/compliance";
 import { breweryToday, runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import type { BrewMaterialSource, BrewPlan } from "@/lib/mgr/brew-day-view";
-import { timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
+import type { BrewMaterialSource, BrewPlan, BrewPull } from "@/lib/mgr/brew-day-view";
+import { brewIngredients, timelineRecordPayload, waterAdditionRows } from "@/lib/mgr/brew-prep-view";
 import { currentFigures, fermentationState, type BatchListRow } from "@/lib/mgr/batches-view";
 
 async function plannedBrew(stock = 200) {
@@ -24,6 +26,108 @@ async function plannedBrew(stock = 200) {
   return { brewery, brewer, owner, materialId, location, lot, recipe, version, batch, vessel, input };
 }
 
+describe("authoritative brew dates", () => {
+  it("rejects future first and later turns without writing brew, tank, reading, stock or request history", async () => {
+    const f = await plannedBrew(400);
+    const tomorrow = sql(`select private.brewery_today('${f.brewery.id}') + 1`, true)[0];
+    const execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const future = { ...f.input, brewedOn: tomorrow, startingGravityPlato: 12 };
+    await expect(runCommand("record_brew_day", future, f.brewer, execution)).rejects.toThrow("a brew cannot be dated in the future");
+    expect(sql(`select
+      (select count(*) from vessel_occupancies where batch_id='${f.batch.id}'),
+      (select count(*) from brew_records where batch_id='${f.batch.id}'),
+      (select count(*) from fermentation_readings where batch_id='${f.batch.id}'),
+      (select count(*) from material_movements where brewery_id='${f.brewery.id}' and type='consumption'),
+      (select count(*) from private.command_requests where request_id='${execution.requestId}'),
+      (select brewed_on is null from batches where id='${f.batch.id}')`, true)).toEqual(["0|0|0|0|0|t"]);
+    await runCommand("record_brew_day", f.input, f.brewer);
+    const before = sql(`select to_jsonb(o) from vessel_occupancies o where batch_id='${f.batch.id}'`, true);
+    await expect(runCommand("record_brew_day", { ...future, startingGravityPlato: undefined }, f.brewer, execution)).rejects.toThrow("a brew cannot be dated in the future");
+    expect(sql(`select to_jsonb(o) from vessel_occupancies o where batch_id='${f.batch.id}'`, true)).toEqual(before);
+    expect(sql(`select
+      (select count(*) from brew_records where batch_id='${f.batch.id}'),
+      (select count(*) from material_movements where brewery_id='${f.brewery.id}' and type='consumption'),
+      (select count(*) from private.command_requests where request_id='${execution.requestId}')`, true)).toEqual(["1|1|0"]);
+  });
+
+  it.each(["Etc/GMT+12", "Pacific/Kiritimati"])("accepts the brewery's today and previous day in %s", async timezone => {
+    const f = await plannedBrew(400);
+    sql(`update breweries set timezone='${timezone}' where id='${f.brewery.id}'`);
+    const [today, yesterday] = sql(`select private.brewery_today('${f.brewery.id}'), private.brewery_today('${f.brewery.id}') - 1`, true)[0].split("|");
+    const first = await runCommand("record_brew_day", { ...f.input, brewedOn: yesterday }, f.brewer) as { record: { brewed_on: string } };
+    expect(first.record.brewed_on).toBe(yesterday);
+    const second = await runCommand("record_brew_day", { ...f.input, brewedOn: today }, f.brewer) as { record: { brewed_on: string } };
+    expect(second.record.brewed_on).toBe(today);
+  });
+
+  it("replays an accepted legacy future date before applying the new date guard", async () => {
+    const f = await plannedBrew();
+    const tomorrow = sql(`select private.brewery_today('${f.brewery.id}') + 1`, true)[0];
+    const requestId = crypto.randomUUID();
+    sql(`insert into private.command_requests(actor_id,brewery_id,request_id,command_name,payload_hash,result)
+      values('${f.brewer.userId}','${f.brewery.id}','${requestId}','record_brew_day',
+      digest(jsonb_build_object('brewery','${f.brewery.id}'::uuid,'batch','${f.batch.id}'::uuid,'vessel','${f.vessel.id}'::uuid,'initial_bbl',2,'brewed_on','${tomorrow}'::date)::text,'sha256'),'{"legacy":true}')`);
+    expect(await runCommand("record_brew_day", { batchId: f.batch.id, vesselId: f.vessel.id, initialBbl: 2, brewedOn: tomorrow }, f.brewer, { requestId, correlationId: requestId })).toEqual({ legacy: true });
+  });
+
+  it("repairs linked legacy corrections on their own turn day only outside dependent filed periods", async () => {
+    const unfiled = await plannedBrew();
+    const filed = await plannedBrew();
+    const ids: string[] = [];
+    for (const f of [unfiled, filed]) {
+      sql(`update breweries set timezone='Pacific/Kiritimati' where id='${f.brewery.id}'`);
+      await runCommand("record_brew_day", { ...f.input, brewedOn: "2025-10-01", actuals: [], confirmEmpty: true }, f.brewer);
+      const turn = await runCommand("record_brew_day", { ...f.input, brewedOn: "2025-11-20", actuals: [], confirmEmpty: true }, f.brewer) as { record: { id: string } };
+      const corrected = await runCommand("correct_brew_record", { recordId: turn.record.id, reason: "Second turn sheet", initialBbl: 3, actuals: [], confirmEmpty: true }, f.brewer) as { record: { volume_adjustment_id: string } };
+      ids.push(corrected.record.volume_adjustment_id);
+      sql(`update volume_adjustments set at=now() where id='${corrected.record.volume_adjustment_id}'`);
+    }
+    await ins("report_filings", { brewery_id: filed.brewery.id, jurisdiction: "TTB", period_start: "2025-12-01", period_end: "2025-12-31", figures: {}, filed_at: "2026-01-01T12:00:00Z", filed_by: filed.brewer.userId });
+    const before = sql(`select to_jsonb(a)-'at' from volume_adjustments a where id in ('${ids.join("','")}') order by id`, true);
+    const migration = readFileSync(new URL("../supabase/migrations/20261230050809_authoritative_brew_dates.sql", import.meta.url), "utf8");
+    const repaired = sql(`begin;
+      create temporary table original_adjustments as select * from volume_adjustments where id in ('${ids.join("','")}');
+      ${migration}
+      select a.id='${ids[0]}', (a.at at time zone 'Pacific/Kiritimati')::date='2025-11-20',
+        a.at=old.at, (to_jsonb(a)-'at')=(to_jsonb(old)-'at')
+      from volume_adjustments a join original_adjustments old on old.id=a.id order by a.id='${ids[0]}' desc;
+      rollback;`, true);
+    expect(repaired).toEqual(["t|t|f|t", "f|f|t|t"]);
+    expect(sql(`select to_jsonb(a)-'at' from volume_adjustments a where id in ('${ids.join("','")}') order by id`, true)).toEqual(before);
+  });
+
+  it.each(["complete", "transfer", "loss", "release"])("counts a past-month correction on its brew day and allows a later dated %s", async action => {
+    const f = await plannedBrew();
+    await runCommand("upsert_vessel", { id: f.vessel.id, name: "FV actuals", kind: "fermenter", capacityBbl: 20 }, f.owner);
+    const brewedOn = "2025-11-20";
+    const brew = await runCommand("record_brew_day", { ...f.input, brewedOn, initialBbl: 10, actuals: [], confirmEmpty: true }, f.brewer) as { record: { id: string }; occupancy: { id: string } };
+    const period = { jurisdiction: "TTB", periodStart: "2025-11-01", periodEnd: "2025-11-30" };
+    const report = async () => (await runCommand("generate_compliance_report", period, f.owner) as Report).figures;
+    expect(await report()).toMatchObject({ beerProduced: 10, inProcess: 10 });
+    await runCommand("correct_brew_record", { recordId: brew.record.id, reason: "Knockout sheet", initialBbl: 15, actuals: [], confirmEmpty: true }, f.brewer);
+    expect(await report()).toMatchObject({ beerProduced: 15, inProcess: 15 });
+    expect(sql(`select (a.at at time zone b.timezone)::date, a.created_at > a.at
+      from volume_adjustments a join breweries b on b.id=a.brewery_id where a.occupancy_id='${brew.occupancy.id}'`, true)).toEqual([`${brewedOn}|t`]);
+    if (action === "complete") {
+      await runCommand("complete_batch", { batchId: f.batch.id, completedOn: "2025-12-10", confirmInTankBbl: 15 }, f.brewer);
+      expect(sql(`select (closed_at at time zone 'America/New_York')::date from batches where id='${f.batch.id}'`, true)).toEqual(["2025-12-10"]);
+    } else if (action === "transfer") {
+      const target = await runCommand("upsert_vessel", { name: "Correction target", kind: "brite", capacityBbl: 20 }, f.owner) as { id: string };
+      await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: target.id, volumeBbl: 15, transferredOn: "2025-12-10" }, f.brewer);
+      expect(sql(`select bbl from transfers where from_occupancy_id='${brew.occupancy.id}'`, true)).toEqual(["15.000"]);
+    } else if (action === "loss") {
+      const target = await runCommand("upsert_vessel", { name: "Loss target", kind: "brite", capacityBbl: 20 }, f.owner) as { id: string };
+      await runCommand("record_cellar_transfer", { fromOccupancyId: brew.occupancy.id, toVesselId: target.id, volumeBbl: 1, transferredOn: "2025-12-09" }, f.brewer);
+      await runCommand("record_cellar_loss", { occupancyId: brew.occupancy.id, confirmInTankBbl: 14, lostOn: "2025-12-10" }, f.brewer);
+      expect(sql(`select bbl from volume_adjustments where occupancy_id='${brew.occupancy.id}' and reason='loss'`, true)).toEqual(["-14.000"]);
+    } else {
+      await runCommand("release_tank_for_packaging", { occupancyId: brew.occupancy.id, emptiedOn: "2025-12-10", confirmInTankBbl: 15 }, f.brewer);
+      expect(sql(`select (ended_at at time zone 'America/New_York')::date from vessel_occupancies where id='${brew.occupancy.id}'`, true)).toEqual(["2025-12-10"]);
+    }
+    expect(await report()).toMatchObject({ beerProduced: 15, inProcess: 15 });
+  });
+});
+
 describe("starting gravity", () => {
   it("times today's reading at recording so a steady check 16 hours later is not Finished", async () => {
     const f = await plannedBrew();
@@ -33,7 +137,8 @@ describe("starting gravity", () => {
     };
     const occupancyId = brew.occupancy.id;
     const at = new Date(Date.parse(brew.record.created_at) + 16 * 3_600_000).toISOString();
-    await runCommand("record_fermentation_reading", { occupancyId, at, gravityPlato: 12.4 }, f.brewer);
+    // Written as a row: the command takes no reading from tomorrow.
+    await ins("fermentation_readings", { brewery_id: f.brewer.breweryId, batch_id: f.input.batchId, occupancy_id: occupancyId, at, gravity_plato: 12.4, created_by: f.brewer.userId });
     const [batch] = await runCommand("list_batches", { readings: true }, f.brewer) as BatchListRow[];
     const recent = batch.active_occupancies[0].recent_gravity;
     expect(recent).toMatchObject([{ gravity_plato: 12.4 }, { at: brew.record.created_at, gravity_plato: 12.5 }]);
@@ -63,6 +168,22 @@ describe("starting gravity", () => {
     const f = await plannedBrew();
     const brew = await runCommand("record_brew_day", f.input, f.brewer) as { occupancy: { id: string } };
     expect(await runCommand("list_fermentation_readings", { occupancyId: brew.occupancy.id }, f.brewer)).toEqual([]);
+  });
+});
+
+describe("correcting a turn's process readings (#2715)", () => {
+  it("keeps the recorded readings when a correction leaves process out, clears them for {} and replaces them with a sent set", async () => {
+    const f = await plannedBrew();
+    const brewed = await runCommand("record_brew_day", { ...f.input, process: { targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 } }, f.brewer) as { record: { id: string } };
+    const request = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() };
+    const correct = async (recordId: string, extra: object = {}, execution = { requestId: crypto.randomUUID(), correlationId: crypto.randomUUID() }) =>
+      (await runCommand("correct_brew_record", { recordId, reason: "Dipped the tank", initialBbl: 1.9, actuals: f.input.actuals, ...extra }, f.brewer, execution) as { record: { id: string; process: object } }).record;
+    const kept = await correct(brewed.record.id, {}, request);
+    expect(kept.process).toEqual({ targetMashPh: 5.35, boilMinutes: 60, mashWaterGal: 120 });
+    expect(await correct(brewed.record.id, {}, request)).toEqual(kept);
+    const replaced = await correct(kept.id, { process: { boilMinutes: 75 } });
+    expect(replaced.process).toEqual({ boilMinutes: 75 });
+    expect((await correct(replaced.id, { process: {} })).process).toEqual({});
   });
 });
 
@@ -333,6 +454,28 @@ describe("actual brew-day record (#622)", () => {
     await runCommand(command, input, f.brewer);
     const movements = await admin.from("material_movements").select("qty").eq("material_id", gypsum).eq("type", "consumption").throwOnError();
     expect(movements.data).toEqual([{ qty: -80 }]);
+  });
+
+  it("records one recipe line from two lots, taking each from stock and into its own lot trace (#2731)", async () => {
+    const f = await plannedBrew(48.5);
+    const next = await ins("material_lots", { brewery_id: f.brewery.id, material_id: f.materialId, lot_code: "MALT-NEXT", received_on: "2026-09-02" });
+    await seedMovement(f.brewery.id, { materialId: f.materialId, locationId: f.location.id, binId: f.location.binId, lotId: next.id, qty: 100, createdBy: f.brewer.userId });
+    const pull = { ...f.input.actuals[0], stage: undefined };
+    await runCommand("save_batch_pulls", { batchId: f.batch.id, vesselId: f.vessel.id, lines: [{ ...pull, qty: 48.5 }, { ...pull, lotId: next.id, qty: 66.5 }] }, f.brewer);
+    const { plan, sources, pulls } = await runCommand("get_brew_day_plan", { batchId: f.batch.id }, f.brewer) as { plan: BrewPlan; sources: BrewMaterialSource[]; pulls: BrewPull[] };
+    const [command, input] = timelineRecordPayload({
+      title: "Pale", vesselId: f.vessel.id, vessels: [], brewedOn: f.input.brewedOn, initialBbl: "2", startingGravity: { text: "", unit: "plato" },
+      sources, targets: {}, later: [], process: {}, ingredients: brewIngredients(plan, pulls, sources, 2),
+    }, f.batch.id);
+    await runCommand(command, input, f.brewer);
+
+    const used = await admin.from("material_movements").select("lot_id, qty").eq("brewery_id", f.brewery.id).eq("type", "consumption").order("qty", { ascending: false }).throwOnError();
+    expect(used.data).toEqual([{ lot_id: f.lot.id, qty: -48.5 }, { lot_id: next.id, qty: -66.5 }]);
+    const { records } = await runCommand("get_brew_record", { batchId: f.batch.id }, f.brewer) as { records: { additions: { lot_code: string; confirmed_qty: number }[] }[] };
+    expect(records[0].additions.map(row => [row.lot_code, row.confirmed_qty]).sort()).toEqual([["MALT-NEXT", 66.5], ["MALT-ORIGINAL", 48.5]]);
+    for (const lot of [f.lot, next]) {
+      expect(JSON.stringify(await runCommand("trace_material_lot", { materialLotId: lot.id }, f.owner))).toContain(f.batch.id);
+    }
   });
 
   it("consumes confirmed quantities from the exact lot once, independent of recipe theory", async () => {

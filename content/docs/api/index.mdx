@@ -130,10 +130,11 @@ voided or deleted. The payment link is never returned or stored by the command
 API. App redirects use `APP_URL`, not the request Host. Responses prevent
 caching and set `Referrer-Policy: no-referrer`.
 
-### Website menu feed
+### Website menu feed [#website-menu-feed]
 
 `GET /api/public/menus/{publicId}` is public and read-only. The id selects one
-configured POS location. The response holds that location's name, a deterministic
+configured POS location; an admin or warehouse caller reads it as `publicId` from
+[`get_pos_menu`](/docs/api/team#get_pos_menu). The response holds that location's name, a deterministic
 `version`, and its published, currently stocked rows with `brand`, `format`,
 `ounces`, `priceCents` and `available`. It exposes no other identifiers. A `200` sets
 `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300` and
@@ -207,7 +208,7 @@ filter.
 | `begin_chat_installation` | Today & notifications | ✓ |  |  |  |  |  |  |
 | `begin_chat_reauthorization` | Today & notifications | ✓ |  |  |  |  |  |  |
 | `cancel_batch` | Production | ✓ |  |  | ✓ |  |  |  |
-| `cancel_order` | Orders & invoicing | ✓ | ✓ |  |  |  |  |  |
+| `cancel_order` | Orders & invoicing | ✓ | ✓ | ✓ |  |  |  |  |
 | `cancel_packaging_run` | Packaging | ✓ |  | ✓ | ✓ |  |  |  |
 | `cancel_purchase_order` | Purchasing & materials | ✓ |  | ✓ |  |  |  |  |
 | `cancel_stock_transfer` | Inventory & locations | ✓ |  | ✓ |  |  |  |  |
@@ -351,6 +352,7 @@ filter.
 | `list_batch_history` | Production | ✓ |  |  | ✓ |  |  |  |
 | `list_batch_measurements` | Production | ✓ |  |  | ✓ |  |  |  |
 | `list_batch_packaging_runs` | Production | ✓ |  | ✓ | ✓ |  |  |  |
+| `list_batch_transfers` | Production | ✓ |  |  | ✓ |  |  |  |
 | `list_batches` | Production | ✓ |  |  | ✓ |  |  |  |
 | `list_bins` | Inventory & locations | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `list_brands` | Catalog & pricing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |
@@ -676,6 +678,7 @@ server log line with the operation name, `code`, `requestId` and `correlationId`
 | 502 | `square_order_invalid` | Square returned malformed order data during sales sync. The failed page was not imported or recorded as covered; earlier completed pages remain saved. | Contact support to identify and correct the order using server diagnostics, then retry with the same `requestId`. Repeating an unchanged malformed page will not repair it. |
 | 502 | `upstream_unavailable` | An outside service the operation reads did not answer: it timed out, errored, or changed its page. The message names the service (TTB's public COLA registry for `search_colas`, or QuickBooks refusing to return one document for `sync_qbo_payments`). | Follow the message; when it names a QuickBooks document to check, fix that first. Otherwise retry later. A failed read is never reported as an empty result, so an empty list is a real no-match. |
 | 503 | `admission_unavailable` | The authenticated admission check was unavailable, so the operation did not run. | Retry later with the same `requestId` for an unchanged write. Report persistent failures with the `correlationId`. |
+| 503 | `import_updating` | A CSV import update is in progress. Some rows may already have been saved. | Wait briefly, then retry the identical batch with the same `requestId`. |
 {/* end ops:errors */}
 
 `error.outcomeUnknown: true` means the operation may have taken effect, even on a
@@ -784,8 +787,8 @@ the same batch.
 
 ### Fields the server computes [#computed]
 
-A field an operation does not declare is dropped before the handler runs, and the
-request still succeeds. So sending your own `bbl` on an inventory movement has no
+`/api/command` normally drops fields an operation does not declare. MCP refuses
+unknown top-level fields instead. In `/api/command`, sending your own `bbl` on an inventory movement has no
 effect: the server computes it from the SKU and quantity. Read the computed value
 back. `create_composed_format`, `publish_pos_item`, `publish_pos_menu` and
 `record_fermentation_reading` are the exception. They refuse an undeclared field
@@ -843,10 +846,20 @@ or integrations are hidden, and so are reads that reach a provider or chat
 history. Calling one returns `agent_not_allowed`. Agents share the person's
 [request budget](#endpoint).
 
-`run_query` returns at most 50 rows and sets `truncated` when there are more. A
-result over 20,000 characters comes back empty, with a message to narrow the
-request. `get_started` returns the same flag as `todayTruncated` beside `today`:
-when it is true, do not infer that there is no work.
+`run_query` and `propose_command` refuse unknown top-level input fields with
+`invalid_input`. Use `describe_operation` to check the names before retrying.
+
+`run_query` returns the first complete rows that fit within 50 rows and 20,000
+characters. A shortened result sets `truncated` and omits `workflow`. For a
+plain list, `total` counts the rows this request returned before shortening.
+That may be just one page. Filter the request or, if the query accepts `limit`
+and `page`, start again at page 1 with a smaller limit so no rows are skipped.
+For a history page, pass `data.nextCursor` as `cursor` without `page` to read
+on from the last row shown. A numbered page keeps its own `data.total`.
+If a single record cannot fit, `data` is null. Narrow the request and retry.
+
+`get_started` gives the same warning as `todayTruncated` and `todayMessage`
+beside `today`. When shortened, the list is only the start of the day's work.
 
 A complete result can include `workflow`: `state` describes the result,
 `attention` lists conditions to review, `recovery` explains what to do next, and

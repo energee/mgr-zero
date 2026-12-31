@@ -8,10 +8,10 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
 
 export type ShipToEditData = ShipToRecord & { id: string };
 
-/** customerCountry seeds a new ship-to's country; an edit keeps its own.
+/** New ship-tos start in the customer's country and state; edits keep their own.
  *  shipTos are the customer's loaded ship-tos, checked for a duplicate label. */
-export function ShipToForm({ customerId, customerCountry, shipTo, shipTos }: { customerId: string; customerCountry: string; shipTo?: ShipToEditData; shipTos: readonly { id: string; label: string }[] }) {
-  const initial = shipToFormFields(shipTo, customerCountry);
+export function ShipToForm({ customerId, customerCountry, customerState, shipTo, shipTos }: { customerId: string; customerCountry: string; customerState: string | null; shipTo?: ShipToEditData; shipTos: readonly { id: string; label: string }[] }) {
+  const initial = shipToFormFields(shipTo, customerCountry, customerState);
   const [fields, setFields] = useState(initial);
   const set = <K extends keyof typeof initial>(key: K) => (value: typeof initial[K]) => setFields(prev => ({ ...prev, [key]: value }));
   const form = useCommandForm("upsert_ship_to", {

@@ -40,7 +40,7 @@ never copy it into a second place.
 | `app/(app)/<area>/`, `app/(portal)/` | Staff and customer pages and forms. Thin: read via queries, mutate via commands. |
 | `lib/env/{public,server,server-parser}.ts` | Runtime configuration. `public` holds the only Supabase values allowed in browser bundles. `readAppUrl` is the public origin for links and OAuth redirects, never taken from a request Host. |
 | `lib/order-form-rules.ts` | Whether the New Order form can be submitted, mirroring `create_order`'s input schema. Only wholly blank spare rows are omitted. |
-| `lib/portal-cart.ts` | Which command saves the portal cart. The unsaved new cart is kept in localStorage for 7 days per buyer, customer account and brewery (#710), separate from exact-request recovery in sessionStorage. |
+| `lib/portal-cart.ts` | Which command saves the portal cart. The unsaved new cart is kept in localStorage for 7 days per buyer, customer account and brewery (#710). Each saved draft has its own entry there: its unsaved edits, then the beer its orders have not sent yet (#2871). Exact-request recovery is in sessionStorage; a split draft's unanswered order is kept in its entry too. |
 | `lib/mgr/pallet-fit.ts` | Advisory pallet packing hints on Shop, Review order and the staff Order page; nothing enforces them. |
 | `lib/keg-deposits.ts` | Joins keg and deposit balances per customer, pool and size. It flags a mismatch only once a deposit was refunded and kegs on deposit differ from kegs out plus kegs lost at that customer. The deposit refund and the Returned shell event stay separate records; `return_shipment` can write both atomically. |
 | `components/mgr/views/`, `lib/mgr/*-view.ts` | Live presentation and pure payload adapters. Pages load authorized data. Forms own editing, routing and request recovery. Views receive actual options, actions and links, not sample alternatives. Test inputs belong under `tests/`. |
@@ -89,7 +89,9 @@ never copy it into a second place.
   attempt is recorded.
 - An unknown outcome replays the frozen body, and a menu replay covers only its saved
   manifest. A known version conflict needs a new snapshot of the current object. A
-  missing or malformed owned object rejects its attempt.
+  missing or malformed owned object rejects its attempt. Only a confirmed missing
+  parent releases its current ownership link; sales retain their mappings and
+  publication history. Missing variations are recreated only when offered.
 - A definitive child rejection records every child outcome, so corrected work can
   start. An uncertain child keeps the manifest recoverable.
 - The catalog generation advances with a successful snapshot commit. A newer catalog

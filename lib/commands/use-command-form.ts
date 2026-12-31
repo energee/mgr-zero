@@ -118,7 +118,7 @@ export function useCommandAction(actionTarget?: string, validationFields: readon
     } catch (err) {
       let detail = classifyCommandFailure(err, saved?.resumed);
       try {
-        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt);
+        if (saved && detail.kind === "definitive") finishRecovery(sessionStorage, saved.attempt, detail.message);
         else if (saved && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED)); // finishRecovery already notifies.
       } catch (cause) {
         detail = { kind: "unknown", message: cause instanceof Error ? cause.message : "The saved request could not be updated." };
