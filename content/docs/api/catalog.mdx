@@ -487,7 +487,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `command` · admin, sales
 
-Change a release's quantity and order-by date (null clears it); never below the quantity already confirmed on it, and a larger stock release must fit what is free to promise. On a batch release with a pool, a null qty removes the package's own limit, and wholesaleBbl changes the batch's pool for all its packages
+Change a release's quantity and order-by date (null clears it); never below the quantity already confirmed on it, and a larger or reopened stock release must fit what is free to promise. On a batch release with a pool, a null qty removes the package's own limit, and wholesaleBbl changes the batch's pool for all its packages
 
 | Field | Type | Required |
 | --- | --- | --- |

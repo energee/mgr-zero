@@ -43,14 +43,65 @@ export function recoveryOutcome(event: Event, context: CommandContextExpectation
   return detail.outcome;
 }
 /**
- * Which saved request a submit belongs to: the command plus the row it acts on.
- * Only a caller that runs one command against several existing rows (a price
- * cell, an invoice push, a menu item, a delete) passes `target`; ids inside a
- * create's input are choices, not the record, so without a target the lock
- * stays per command and a changed submit cannot become a duplicate.
+ * The input field that names the one record each of these commands acts on.
+ * Never add an id that a person picks in the form, such as the bin of a
+ * movement: after a lost answer, picking another one could save the same thing
+ * twice.
  */
-export function recoveryKey(name: string, target?: string) {
-  return JSON.stringify([name, target ?? null]);
+export const RECORD_FIELD: Record<string, string> = {
+  confirm_order: "orderId",
+  record_pick: "orderId",
+  resolve_short_pick: "lineId",
+  ship_order: "orderId",
+  confirm_restock: "orderId",
+  cancel_order: "orderId",
+  adjust_order_lines: "orderId",
+  set_order_pickup: "orderId",
+  reorder_refused_delivery: "orderId",
+  return_route: "routeId",
+  return_shipment: "invoiceId",
+  record_invoice_payment: "invoiceId",
+  void_invoice_payment: "paymentId",
+  write_off_invoice: "invoiceId",
+  raise_invoice_question: "invoiceId",
+  set_qbo_customer_mapping: "customerId",
+  set_qbo_vendor_mapping: "vendorId",
+  update_purchase_order: "poId",
+  send_purchase_order: "poId",
+  receive_purchase_order: "poId",
+  cancel_purchase_order: "poId",
+  close_purchase_order_short: "poId",
+  correct_purchase_receipt: "receiptId",
+  update_packaging_run: "runId",
+  reschedule_packaging_run: "runId",
+  cancel_packaging_run: "runId",
+  reschedule_batch: "batchId",
+  cancel_batch: "batchId",
+  set_batch_brand: "batchId",
+  set_batch_recipe: "batchId",
+  save_batch_pulls: "batchId",
+  upsert_vessel: "id",
+  delete_vessel: "vesselId",
+  update_recipe: "recipeId",
+  set_recipe_brand: "recipeId",
+  set_recipe_base: "recipeId",
+  create_recipe_version: "recipeId",
+  replace_format_components: "formatId",
+  replace_format_bom: "formatId",
+  withdraw_release: "releaseId",
+  reverse_inventory_movement: "movementId",
+};
+/**
+ * Which saved request a submit belongs to: the command plus the record it acts
+ * on, so an unanswered request holds up only that record. The record is the
+ * caller's `target` (a price cell, a menu item), else the field RECORD_FIELD
+ * names. With neither, one lock covers every submit of the command, so a
+ * changed create cannot become a duplicate.
+ */
+function recoveryKey({ name, input, target }: { name: string; input: unknown; target?: string }) {
+  const field = RECORD_FIELD[name];
+  const record = target ?? (field && (input as Record<string, unknown>)[field]);
+  return JSON.stringify([name, record ?? null]);
 }
 /** Request ids this tab is sending right now: their outcome is still coming, so the panel neither shows nor discards them. */
 export const inFlightRequests = new Set<string>();
@@ -66,7 +117,7 @@ export const inFlightRequests = new Set<string>();
  */
 export function beginRecovery(storage: RecoveryStorage, context: CommandContextExpectation, path: string, name: string, input: unknown, { requestId, target, owner, provenance, exclusiveTarget = false }: { requestId?: string; target?: string; owner?: RecoveryAttempt["owner"]; provenance?: RecoveryAttempt["provenance"]; exclusiveTarget?: boolean } = {}): { attempt: RecoveryAttempt; resumed: boolean } {
   const attempts = readRecoveries(storage, context);
-  const previous = attempts.find(attempt => recoveryKey(attempt.name, attempt.target) === recoveryKey(name, target));
+  const previous = attempts.find(attempt => recoveryKey(attempt) === recoveryKey({ name, input, target }));
   if (exclusiveTarget && target && attempts.some(attempt => attempt.target === target && (attempt !== previous || (requestId && requestId !== attempt.requestId)))) {
     throw new Error("An earlier request for this record may have completed. Use Retry saved request or check the result before discarding it.");
   }

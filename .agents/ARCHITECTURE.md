@@ -398,6 +398,36 @@ no status columns that won't be kept accurate. Full rationale:
 *Enforced by:* `tests/schema-rls-indexes.test.ts`, which also explains
 `portal_availability` and expects both index-only scans.
 
+A function that writes stock takes its locks in this order. Two functions that
+disagree deadlock, and one person's save is refused (#2822).
+
+1. The ledgers, through `private.lock_ledger`: `inventory_movements`, then
+   `material_movements`, then `keg_events`. Skip the ones it does not write.
+2. The document number. Inserting a numbered document, such as an invoice or a
+   packaging run, locks that brewery's `brewery_counters` row until commit.
+
+A function that changes an existing order locks that order before any record the
+order names. Placing a portal order (`portal_submit_quote`) then locks, in this
+order: customer, ship-to, brewery, QuickBooks connection, sale channel, source
+location, SKUs, brands, formats, prices, keg pools, batches, releases. Rows of
+one table go by id (#2798).
+
+Lock a record that others only refer to with `for no key update`, not
+`for update`. Both stop an edit, a delete and a second buyer. Only `for update`
+also stops every insert that names the record, and every delete that checks
+whether the record is in use. That wait causes deadlocks.
+An update of several rows locks them in no fixed sequence, so lock them by id
+first.
+
+A function that cannot lock beers and packages in that order first takes the
+brewery `for share`, which waits for a portal order being placed. Matching
+Square sales and raising an order line do this.
+
+*Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
+shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and
+`tests/portal-adjust-deadlock.test.ts` for raising an order line. Add a
+concurrent-session test for each new pair.
+
 ## Working files
 
 Agent-facing files and where each harness reads them.

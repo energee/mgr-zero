@@ -6171,7 +6171,7 @@ isOneToOne: false
                            },
 "portal_releases":
 { Args: { "p_customer": string }; Returns: {
-              "badge": string,"bbl_per_unit": number,"from_batch": boolean,"lb_per_bbl": number,"limit_left_bbl": number,"limit_lifts_on": string,"orders_close_on": string,"release_id": string,"ships_from": string,"sku_id": string
+              "badge": string,"batch_id": string,"bbl_per_unit": number,"from_batch": boolean,"lb_per_bbl": number,"limit_left_bbl": number,"limit_lifts_on": string,"orders_close_on": string,"release_id": string,"ships_from": string,"sku_id": string
             }[]
                            },
 "portal_schedule_rows":
@@ -6364,7 +6364,7 @@ isOneToOne: false
                            },
 "release_digest_rows":
 { Args: Record<PropertyKey, never>; Returns: {
-              "badge": string,"bbl_per_unit": number,"brand": string,"brewery_id": string,"brewery_name": string,"customer_id": string,"customer_name": string,"digest_week": string,"lift_days": number,"limit_left_bbl": number,"limit_lifts_on": string,"new_this_week": boolean,"orders_close_on": string,"package": string,"release_id": string,"ships_from": string,"sku_id": string,"suggested_qty": number,"today": string,"user_id": string
+              "badge": string,"batch_id": string,"bbl_per_unit": number,"brand": string,"brewery_id": string,"brewery_name": string,"customer_id": string,"customer_name": string,"digest_week": string,"lift_days": number,"limit_left_bbl": number,"limit_lifts_on": string,"new_this_week": boolean,"orders_close_on": string,"package": string,"release_id": string,"ships_from": string,"sku_id": string,"suggested_qty": number,"today": string,"user_id": string
             }[]
                            },
 "release_qbo_token_refresh":
@@ -6731,7 +6731,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_id": string,"p_name": string,"p_request_id": string,"p_uses": (Database["public"]['Enums']["location_kind"])[] }; Returns: Json
                            },
 "update_packaging_run":
-{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_run": string,"p_started_at": string }; Returns: Json
+{ Args: { "p_brewery": string,"p_occupancy": string,"p_outputs": Json,"p_request_id": string,"p_require_unstarted"?: boolean,"p_run": string,"p_started_at": string }; Returns: Json
                            },
 "update_purchase_order":
 { Args: { "p_brewery": string,"p_expected_on": string,"p_lines": Json,"p_po": string,"p_request_id": string,"p_vendor": string }; Returns: Json

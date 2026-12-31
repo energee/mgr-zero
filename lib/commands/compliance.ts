@@ -448,7 +448,7 @@ defineQuery({
 
 defineQuery({
   name: "trace_material_lot",
-  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
+  description: "One ingredient or packaging-material lot: effective consumption in batches and runs, every affected tank through splits and time-specific transfers (including emptied tanks awaiting packaging counts), finished lots with beer names through recorded blend lineage, actual shipment recipients with dated SKU shipments and linked returns, and remaining recorded material; corrections reverse prior usage. Brewery-wide pending brew turns flag unknown use without assigning this material lot or inferring recipients",
   roles: [...ROLES],
   input: z.object({ materialLotId: z.string().uuid() }),
   handler: async (ctx, input) => {
