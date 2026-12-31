@@ -16,6 +16,7 @@ const pureTests = [
   "tests/lot-recall-detail.test.ts",
   "tests/portal-cart-failure.test.ts",
   "tests/portal-cart-retry.test.ts",
+  "tests/schedule-planning.test.ts",
   "tests/replenishment-source.test.ts",
   "tests/seed-dev-early.test.ts",
   "tests/seed-dev-url.test.ts",
