@@ -514,7 +514,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("get_saved_cola_image_permit(uuid,text,text)");
   readSignatures.push("get_stored_cola_label_image(uuid,text,text)");
   readSignatures.push("release_rows(uuid,uuid[],uuid[],uuid[],boolean)", "portal_releases(uuid)");
-  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid)", "portal_pallet_rules(uuid)");
+  readSignatures.push("release_share_rows(uuid)", "portal_release_share(uuid)", "portal_suggested_order(uuid,jsonb)", "portal_pallet_rules(uuid)");
   readSignatures.push("order_change_rows(uuid,text,uuid,uuid)", "portal_order_change_rows(uuid)");
   readSignatures.push("add_business_days(date,integer)");
   const ownSignatures = ["leave_agent_note(uuid,text,text)","record_agent_step(uuid,text,text,integer,uuid,text,text,text,text,uuid)","begin_agent_proposal(uuid,uuid,jsonb)","create_agent_proposal(uuid,text,jsonb,uuid,uuid)","decline_agent_proposal(uuid,uuid)","finish_agent_proposal(uuid,text,text)","accept_account_invitation(uuid,uuid)","set_my_gravity_unit(uuid,text,uuid)","consume_chat_link_proof(uuid,text,uuid)","unlink_chat_user(uuid,uuid,uuid)","set_notification_preference(uuid,text,boolean,time without time zone,time without time zone,text,boolean,uuid)","set_personal_notification_destination(uuid,text,uuid,uuid)","create_chat_conversation(uuid,text,uuid)","append_chat_message(uuid,uuid,text,text,uuid)"];

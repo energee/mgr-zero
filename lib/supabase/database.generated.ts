@@ -6193,7 +6193,7 @@ isOneToOne: false
 { Args: { "p_brewery": string,"p_customer": string,"p_order": string,"p_quote": string,"p_request_id": string }; Returns: Json
                            },
 "portal_suggested_order":
-{ Args: { "p_customer": string }; Returns: {
+{ Args: { "p_cart"?: Json,"p_customer": string }; Returns: {
               "can_round_up": boolean,"last_on": string,"qty": number,"release_id": string,"sku_id": string
             }[]
                            },
