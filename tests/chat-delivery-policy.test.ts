@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { admin, channelId, ins, makeBrewery, makeStaffCtx, orderLineBaseline, priceSku, sql } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
 import "@/lib/commands/all";
-import { runChatDeliveryBatch } from "@/lib/chat/jobs";
+import { consumeSlackInteraction, runChatDeliveryBatch } from "@/lib/chat/jobs";
 import type { ChatProviderTransport } from "@/lib/chat/provider";
 
 import * as slackAdapterModule from "@/lib/chat/slack-adapter";
@@ -519,6 +519,84 @@ describe("work that comes back after it was finished", () => {
           where o.subject_id='${id}' and o.reason='pick_due' and dst.user_id='${picker.userId}';
         rollback;`, true)).toEqual([expected]);
     }
+  });
+
+  it.each(["valid DM", "wrong DM", "no action"])("holds a lost due edit across snoozes: %s", async (evidence) => {
+    const picker = await linkedWarehouse();
+    const user = `U-${picker.userId.slice(0, 8)}`;
+    const channel = `D${picker.userId.slice(0, 8).toUpperCase()}`;
+    const ts = "1798646400.000123";
+    await ok(admin.from("notification_destinations").update({ external_destination_id: channel }).eq("user_id", picker.userId));
+    const id = await orderToPick();
+    const writes: string[] = [];
+    const slack: ChatProviderTransport = {
+      ...transport,
+      send: async (args) => {
+        if (args.destinationId !== channel) return transport.send(args);
+        writes.push("post");
+        return { conversationId: channel, messageId: ts };
+      },
+      update: async (args) => {
+        if (args.ref.conversationId !== channel) return transport.update(args);
+        writes.push(`${args.ref.messageId} ${args.resolved ? "resolved" : "due"}`);
+      },
+    };
+    const work = () => runChatDeliveryBatch({ now: nextRun(), transport: slack, db: admin });
+    await scanNow();
+    await work();
+    const [deliveryId] = sql(`select id from notification_deliveries where provider_conversation_id='${channel}' and installation_id='${inst.id}'`);
+    const reference = () => sql(`select provider_conversation_id, provider_message_id from notification_deliveries where id='${deliveryId}'`);
+    const snooze = () => runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+
+    // ab543b8c reactivated only the occurrence. Use its actual upsert in a
+    // session-local function so no other test ever sees the legacy code.
+    const baseline = readFileSync(new URL("../supabase/migrations/00001_baseline.sql", import.meta.url), "utf8");
+    const upsert = baseline.match(/create function chat_upsert_occurrences[^]*?end \$\$;/)![0];
+    const reopen = async () => {
+      await raise(id);
+      sql(`${upsert.replace("function chat_upsert_occurrences", "function pg_temp.chat_upsert_occurrences")}
+        select pg_temp.chat_upsert_occurrences('${b.id}','${nextRun().toISOString()}','${id}')`);
+    };
+    await pickAll(id);
+    await scanNow();
+    const [marked] = sql(`select resolved_at from notification_deliveries where id='${deliveryId}' and state='queued'`);
+    await reopen();
+    await work();
+    // The old completion kept the previous marker even when the edit said due.
+    sql(`update notification_deliveries set resolved_at='${marked}' where id='${deliveryId}'`);
+    await pickAll(id);
+    await scanNow();
+    await reopen();
+    expect(writes).toEqual(["post", `${ts} due`]);
+    sql(repair);
+    expect(sql(`select state,provider_conversation_id,provider_message_id from notification_deliveries where id='${deliveryId}'`)).toEqual(["updated||"]);
+    if (evidence !== "no action") await snooze(); // Already queued when the fix arrives.
+    const guard = readFileSync(new URL("../supabase/migrations/20261231015538_guard_legacy_slack_edits.sql", import.meta.url), "utf8");
+    sql(guard.slice(0, guard.indexOf(";") + 1));
+    await work();
+    await snooze();
+    await work();
+    expect(writes).toEqual(["post", `${ts} due`]);
+
+    const [intent] = sql(`select id from chat_action_intents where subject_id='${deliveryId}' and allowed_action='mgr_snooze' order by created_at desc limit 1`);
+    const action = {
+      type: "block_actions", team: { id: `T-${b.id.slice(0, 8)}` }, user: { id: user },
+      actions: [{ action_id: "mgr_snooze", value: intent }],
+      container: { type: "message", channel_id: evidence === "wrong DM" ? "DOTHER" : channel, message_ts: ts },
+    };
+    expect((await consumeSlackInteraction({ ...action, team: { id: "TOTHER" } })).disposition).toBe("ignored");
+    if (evidence !== "no action") expect((await consumeSlackInteraction(action)).disposition).toBe("processed");
+    expect(reference()).toEqual(evidence === "valid DM" ? [`${channel}|${ts}`] : ["|"]);
+    await work();
+    await pickAll(id);
+    await scanNow();
+    await work();
+    await raise(id);
+    await scanNow();
+    await work();
+    expect(writes).toEqual(evidence === "valid DM"
+      ? ["post", `${ts} due`, `${ts} due`, `${ts} resolved`, "post"]
+      : ["post", `${ts} due`, "post"]);
   });
 
   it("does not cut a snooze short when the work comes back", async () => {
