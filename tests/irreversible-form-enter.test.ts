@@ -72,7 +72,7 @@ const receive = (state: string) => ReceiveForm({
 const returned = () => CreditMemoForm({
   invoiceId: "invoice", invoiceNo: 35, shipmentId: "shipment", locations, bins,
   lines: [{ id: "line", kind: "sku", skuId: "case", label: "Night Ferry case", qty: 5, qtyReturnable: 3, unitPriceCents: 4000 }],
-  sources: [{ id: "shipped", sku_id: "case", qty: -5, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
+  sources: [{ id: "shipped", sku_id: "case", qty: -5, returnable: 3, package_type: "can", lot_id: null, location_id: "warehouse", lots: null, bins: null }],
 });
 const repack = () => RepackForm({ locations, bins, parents: [{ id: "case", label: "Night Ferry case", unit: "case", bblPerUnit: 0.1, child: { skuId: "can", unit: "can", quantity: 24 } }], formatsHref: null });
 const addition = () => CellarAdditionForm({ occupancies: cellarAdditionCitra.occupancies, materials: cellarAdditionCitra.materials, lotsByMaterial: cellarAdditionCitra.lotsByMaterial, today: "2026-09-08" });
