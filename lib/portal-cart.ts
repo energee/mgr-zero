@@ -2,6 +2,7 @@ import { isoDate } from "@/lib/commands/registry";
 import { canRetireCommandFailure } from "@/lib/commands/failure";
 import { docNo } from "@/lib/mgr/doc-no";
 import { plural } from "@/lib/mgr/plural";
+import { chosenOffer, type ShopCatalogItem } from "@/lib/mgr/shop-view";
 import { submitReason } from "@/lib/mgr/submit-reason";
 import { isUuid } from "@/lib/uuid";
 // lib/portal-cart.ts — pure decisions behind the portal cart's Save draft /
@@ -430,23 +431,49 @@ export function reorderFrom(saved: PortalSavedOrder, items: { skuId: string }[],
  *  release it was on. `skipped` names the packages left as they are because the cart refuses a quantity: the old
  *  order's (staff can sell 2.5, or more than 999), or one the buyer typed and has yet to correct.
  *  `added` counts units, as the cart's own total does. */
-export function addReorder(cart: { qty: Record<string, string>; offers: Record<string, string> }, lines: { skuId: string; qty: number }[]) {
-  const inCart = (skuId: string) => Number(cart.qty[skuId] ?? 0);
-  const refused = (l: { skuId: string; qty: number }) => cartQtyError(String(l.qty)) ?? cartQtyError(cart.qty[l.skuId] ?? "");
-  const raised = lines.filter(l => !refused(l) && l.qty > inCart(l.skuId));
-  const returning = new Set(raised.filter(l => inCart(l.skuId) === 0).map(l => l.skuId));
-  return {
-    qty: { ...cart.qty, ...Object.fromEntries(raised.map(l => [l.skuId, String(l.qty)])) },
-    offers: Object.fromEntries(Object.entries(cart.offers).filter(([skuId]) => !returning.has(skuId))),
-    added: raised.reduce((sum, l) => sum + l.qty - inCart(l.skuId), 0),
-    skipped: lines.filter(refused).map(l => l.skuId),
-  };
+export function addReorder(
+  cart: { qty: Record<string, string>; offers: Record<string, string> },
+  lines: { skuId: string; qty: number }[],
+  items: Omit<ShopCatalogItem, "qty" | "offer">[],
+) {
+  const qty = { ...cart.qty };
+  const offers = { ...cart.offers };
+  const skipped: string[] = [];
+  const soldOut: string[] = [];
+  let added = 0;
+  for (const line of lines) {
+    const { skuId } = line;
+    const raw = qty[skuId] ?? "";
+    if (cartQtyError(String(line.qty)) || cartQtyError(raw)) {
+      skipped.push(skuId);
+      continue;
+    }
+    const held = Number(raw);
+    // reorderFrom already matched each line to this catalog. Never switch a buyer's existing choice.
+    const item = items.find(i => i.skuId === skuId)!;
+    const selected = held ? chosenOffer({ ...item, qty: held, offer: offers[skuId] }) : undefined;
+    const stock = !selected && item.badge != null && item.badge !== "out";
+    const release = stock ? undefined : item.releases?.find(r =>
+      r.badge !== "out" && (selected === undefined || r.releaseId === selected));
+    if (!stock && !release) {
+      soldOut.push(item.name);
+      continue;
+    }
+    if (line.qty <= held) continue;
+    if (!held) {
+      if (release) offers[skuId] = release.releaseId;
+      else delete offers[skuId];
+    }
+    qty[skuId] = String(line.qty);
+    added += line.qty - held;
+  }
+  return { qty, offers, added, skipped, soldOut };
 }
 /** The success message after a reorder. Null when there is no success to report: no line can be ordered now, or nothing
  *  was added and some lines were skipped. The cart page then shows its own alert, which names that beer. */
-export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped }: { added: number; skipped: string[] }): string | null {
-  if (!reorder.lines.length || (!added && skipped.length)) return null;
-  if (!added) return `Everything ${reorder.removed.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
+export function reorderNotice(reorder: { orderNo: string; lines: unknown[]; removed: string[] }, { added, skipped, soldOut }: { added: number; skipped: string[]; soldOut: string[] }): string | null {
+  if (reorder.lines.length === soldOut.length || (!added && skipped.length)) return null;
+  if (!added) return `Everything ${reorder.removed.length || soldOut.length ? "you can still order " : ""}from ${reorder.orderNo} is already in your cart.`;
   return `Added ${plural(added, "item")} from ${reorder.orderNo}.`;
 }
 /** Changes when what the draft orders changes, and not when a beer or address on it is renamed. */

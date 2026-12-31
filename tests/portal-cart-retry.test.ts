@@ -439,6 +439,37 @@ describe("Reorder adds to the buyer's cart (#2515)", () => {
     expect(transport.send).not.toHaveBeenCalled();
   });
 
+  it("names sold-out beer and counts only units added on the first available release (#2922)", () => {
+    const sold = { ...items[1].releases[0], releaseId: "sold", badge: "out" };
+    const mixed = { ...reorder, items: [
+      { ...items[0], badge: null, releases: [sold] },
+      { ...items[1], badge: "out", releases: [sold, ...items[1].releases] },
+    ] };
+    const page = render(mixed);
+    expect(page.shop.props.quantities).toEqual({ [laterId]: "1" });
+    expect(working()?.offers).toEqual({ [laterId]: releaseId });
+    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils. Sold out for this selection.")).toBeTruthy();
+    expect(transport.toast).toHaveBeenCalledExactlyOnceWith("Added 1 item from ORD-0005.", expect.anything());
+  });
+
+  it("names every sold-out package without a success message (#2922)", () => {
+    const page = render({ ...reorder, items: items.map(item => ({
+      ...item, badge: "out", releases: item.releases.map(r => ({ ...r, badge: "out" })),
+    })) });
+    expect(page.shop.props.quantities).toEqual({});
+    expect(find(page.tree, p => p.children === "Not added from ORD-0005: Pils, IPA. Sold out for this selection.")).toBeTruthy();
+    expect(transport.toast).not.toHaveBeenCalled();
+  });
+
+  it("does not switch or increase a sold-out cart selection even when stock is available (#2922)", () => {
+    saveWorkingCart(() => local, scope, { fields, qty: { [laterId]: "1" }, offers: { [laterId]: releaseId } }, items);
+    const page = render({ ...cart, items: [{ ...items[1], badge: "in", releases: [{ ...items[1].releases[0], badge: "out" }] }],
+      reorder: { ...reorder.reorder, lines: [{ skuId: laterId, qty: 4 }] } });
+    expect(page.shop.props.quantities).toEqual({ [laterId]: "1" });
+    expect(working()?.offers).toEqual({ [laterId]: releaseId });
+    expect(transport.toast).not.toHaveBeenCalled();
+  });
+
   it("does not raise the quantities when tapped twice", () => {
     render(reorder);
     transport.toast.mockReset();
