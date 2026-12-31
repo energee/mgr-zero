@@ -6,6 +6,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation, sql } from "./helpers";
 import { runCommand } from "../lib/commands/registry";
+import { toShopViewProps, type ShopCatalogItem } from "../lib/mgr/shop-view";
 import "../lib/commands/all";
 
 type StaffCtx = Awaited<ReturnType<typeof makeStaffCtx>>;
@@ -183,6 +184,41 @@ describe("customer ceiling", () => {
 });
 
 describe("ceiling on a batch released for two ship dates", () => {
+  it("matches joined and separate warnings to quote and sequential submission without bypassing the pool (#2925)", async () => {
+    const joinedBuyer = await makeBuyer("Joined allowance demo");
+    const separateBuyer = await makeBuyer("Separate allowance demo");
+    const { error } = await admin.from("customers").update({ release_share_pct: 10 })
+      .in("id", [joinedBuyer.customerId, separateBuyer.customerId]);
+    if (error) throw error;
+    const b = await beer("Joined Allowance Saison");
+    const early = day(10), late = day(30);
+    const release = async (skuId: string, shipsFrom: string) =>
+      ((await runCommand("release_sku", { batchId: b.batchId, wholesaleBbl: 10, shipsFrom, lines: [{ skuId }] }, salesCtx)) as { releases: Release[] }).releases[0].id;
+    const keg = await release(b.kegId, early), cases = await release(b.caseId, late);
+    const lines = [{ skuId: b.kegId, qty: 3, releaseId: keg }, { skuId: b.caseId, qty: 5, releaseId: cases }];
+    const catalog = await runCommand("portal_catalog", {}, joinedBuyer) as ShopCatalogItem[];
+    const cart = catalog.map((i) => {
+      const line = lines.find((l) => l.skuId === i.skuId);
+      return { ...i, qty: line?.qty ?? 0, offer: line?.releaseId };
+    });
+    const snapshot = { catalog: cart, shipTos: [], shipToId: joinedBuyer.shipToId, requestedDate: late, source: { name: "WH" } };
+    const separate = toShopViewProps(snapshot);
+    const joined = toShopViewProps({ ...snapshot, shipWith: { [early]: late } });
+    const warning = (view: typeof joined) => view.preOrder!.groups.find((g) => g.product === "Joined Allowance Saison" && g.shipsFrom === late)!;
+    expect(warning(separate)).toMatchObject({ overLimit: true, limit: expect.stringContaining("1 bbl over") });
+    expect(warning(joined)).toMatchObject({ limit: expect.stringContaining("0.5 bbl more") });
+    expect(warning(joined).overLimit).toBeUndefined();
+    await expect(runCommand("portal_quote_order", { shipToId: joinedBuyer.shipToId, requestedShipDate: late, lines }, joinedBuyer))
+      .resolves.toMatchObject({ quoteId: expect.any(String) });
+    await expect(runCommand("portal_quote_order", {
+      shipToId: joinedBuyer.shipToId, requestedShipDate: late, lines: [{ ...lines[0], qty: 21 }, lines[1]],
+    }, joinedBuyer)).rejects.toThrow(/left in this release/);
+    // A separate lifted order is already used beer when the capped order is placed.
+    await submit(separateBuyer, [lines[0]], early);
+    await expect(submit(separateBuyer, [lines[1]], late)).rejects.toThrow(/limit on Joined Allowance Saison/);
+    expect((await offers(separateBuyer)).find((o) => o.release_id === cases)).toMatchObject({ limit_left_bbl: 0 });
+  });
+
   it("lifts each release on its own ship date, so an earlier one cannot lift a later one's ceiling", async () => {
     const capped = await makeBuyer("Two-date buyer");
     await admin.from("customers").update({ release_share_pct: 25 }).eq("id", capped.customerId);

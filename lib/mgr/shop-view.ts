@@ -557,13 +557,20 @@ export function toShopViewProps({
   }
   const groups = toGroups(catalogRows);
   const releaseOf = new Map(preOrderRows.map(({ row, release }) => [row.offer, release]));
+  const orders = shipGroups(catalog, shipWith);
   // Listed by ship date, soonest first, then by name.
   const preOrderGroups = toGroups(preOrderRows).sort((a, b) => a.shipsFrom!.localeCompare(b.shipsFrom!) || a.product.localeCompare(b.product)).map((group): ShopGroupView => {
     // Its first package's release heads the group and carries the buyer's limit on that batch.
     const release = releaseOf.get(group.items[0].offer)!;
     const until = release.limitLiftsOn ? ` until ${formatMonthDay(release.limitLiftsOn)}` : "";
-    // What the ceiling still allows once this batch's lines in the cart are counted.
-    const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - batchBbl(catalog, release.batchId);
+    // Earlier orders use all their batch barrels. Within this order only still-capped
+    // lines count, just as at quote and submit; a joined lifted portion is unrestricted.
+    const orderDate = orders.find((o) => o.items.some((i) => ownShipDate(i) === release.shipsFrom))?.shipsFrom ?? release.shipsFrom;
+    const left = release.limitLeftBbl == null ? null : release.limitLeftBbl - orders.reduce((used, order) => {
+      if (order.shipsFrom > orderDate) return used;
+      return used + batchBbl(order.items, release.batchId, (i) =>
+        order.shipsFrom < orderDate || chosenRelease(i)?.limitLeftBbl != null ? i.qty : 0);
+    }, 0);
     return {
       ...group,
       // The heading says when the beer ships, so its rows say only that little is left; one with another order-by date names its own dates.
