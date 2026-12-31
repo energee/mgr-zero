@@ -3,6 +3,10 @@ import { formatDate } from "@/lib/date-format";
 import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
 import { docNo, orderParty } from "./doc-no";
 import { bbl, roundBbl, type ReleaseRow } from "./release-view";
+import { money } from "./money";
+import { orderLineCents, orderShipTo, orderSummary, type OrderSnapshot, type OrderViewModel } from "./order-view";
+import { orderQtyError } from "@/lib/order-form-rules";
+import { plural } from "./plural";
 
 export type ConfirmOrderLineView = {
   key: string;
@@ -14,7 +18,7 @@ export type ConfirmOrderLineView = {
   name: string;
   /** qty_ordered; Confirm order edits it in place. */
   qty: number;
-  /** Stock at the source and brewery ATP for this line. */
+  /** Source stock, brewery-wide ATP, unit price and current line amount. */
   detail: string;
   tone?: "" | "w" | "ok";
   /** Over stock, in words beside the line: "Short at {source}" when the source
@@ -31,8 +35,12 @@ export type ConfirmOrderLineView = {
 export type ConfirmOrderViewModel = {
   backHref?: string;
   title: string;
+  orderHref: string;
   where: string;
-  state: string;
+  facts: OrderViewModel["facts"];
+  summary?: OrderViewModel["summary"];
+  emailNotice?: string;
+  inventoryHref?: string;
   fulfillmentSource?: string;
   lines: ConfirmOrderLineView[];
   /** One message naming every short line, or null when all are covered. */
@@ -44,13 +52,20 @@ export type ConfirmOrderSnapshot = {
   order: {
     id: string;
     order_no: number | null;
-    status: string;
+    kind: OrderSnapshot["order"]["kind"];
+    status: OrderSnapshot["order"]["status"];
+    po_number: string | null;
+    note: string | null;
+    ship_tos: OrderSnapshot["order"]["ship_tos"];
+    pickup?: boolean;
     requested_ship_date: string | null;
     from_location_id: string;
     customers: { name: string } | null;
     to_location?: { name: string } | null;
   };
-  lines: { id: string; sku_id: string; qty_ordered: number; release_id?: string | null; skus: BrandedSku }[];
+  lines: { id: string; sku_id: string; qty_ordered: number; unit_price_cents: number; one_way_fee_cents: number | null; release_id?: string | null; skus: BrandedSku }[];
+  deposits: NonNullable<OrderSnapshot["deposits"]>;
+  buyerCount?: number;
   atp: { sku_id: string; qty: number }[];
   sourceOnHand?: { sku_id: string; qty: number }[];
   locations: { id: string; name: string }[];
@@ -80,7 +95,7 @@ function releaseFlags(release: ReleaseRow | undefined, requested: string | null)
  * once, under the source shortage; the per-line `w` tone marks every short line.
  * Lines come grouped by brand, each named by its format (brand-lines.ts).
  */
-export function toConfirmOrderViewProps({ order, lines, atp, sourceOnHand, locations, releases = [], backHref }: ConfirmOrderSnapshot): ConfirmOrderViewModel {
+export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0, atp, sourceOnHand, locations, releases = [], backHref }: ConfirmOrderSnapshot): ConfirmOrderViewModel {
   const atpMap = new Map(atp.map((a) => [a.sku_id, Number(a.qty)]));
   const sourceMap = new Map(sourceOnHand?.map((row) => [row.sku_id, Number(row.qty)]));
   const sourceName = locations.find((l) => l.id === order.from_location_id)?.name ?? "source";
@@ -90,11 +105,39 @@ export function toConfirmOrderViewProps({ order, lines, atp, sourceOnHand, locat
     const qtyAtp = atpMap.get(l.sku_id);
     return { l, sourceQty, qtyAtp, short: sourceQty !== undefined && sourceQty < l.qty_ordered, oversold: qtyAtp !== undefined && qtyAtp - l.qty_ordered < 0 };
   });
+  const submitted = order.status === "submitted";
+  const wholesale = order.kind === "wholesale";
+  const state = `${submitted ? "Submitted" : "Confirmed"}${ships}`;
+  const shipTo = orderShipTo(order);
+  const quantitiesValid = lines.every(l => !orderQtyError(String(l.qty_ordered)));
+  let summary: OrderViewModel["summary"] | undefined;
+  if (wholesale) {
+    summary = { rows: [], note: "Enter valid quantities to see the order amount." };
+    if (quantitiesValid) {
+      // Deposits follow edited quantities along with items and one-way fees.
+      const quantities = new Map(lines.map(l => [l.id, l.qty_ordered]));
+      const currentDeposits = deposits.map(d => {
+        const qty = quantities.get(d.order_line_id)!;
+        return { ...d, qty_ordered: qty, amount_cents: orderLineCents(qty, d.unit_price_cents) };
+      });
+      summary = orderSummary(order, lines, currentDeposits, []);
+    }
+  }
   return {
     backHref,
     title: docNo("ORD", order.order_no, "Order"),
+    orderHref: `/orders/${order.id}`,
     where: orderParty(order),
-    state: `Submitted${ships}`,
+    facts: [
+      { label: "State", value: state },
+      { label: "Fulfillment source", value: sourceName },
+      ...(wholesale && shipTo ? [{ label: "Ship-to", value: shipTo }] : []),
+      ...(wholesale && order.po_number ? [{ label: "Customer PO", value: order.po_number }] : []),
+      ...(order.note ? [{ label: "Note", value: order.note, wide: true }] : []),
+    ],
+    summary,
+    emailNotice: submitted && wholesale && buyerCount > 0 ? `Confirming emails ${plural(buyerCount, "buyer")}.` : undefined,
+    inventoryHref: submitted && judged.some(j => j.short) ? "/inventory" : undefined,
     fulfillmentSource: sourceName,
     lines: judged.map(({ l, sourceQty, qtyAtp, short, oversold }) => {
       const flags = releaseFlags(releases.find((r) => r.id === l.release_id), order.requested_ship_date);
@@ -102,13 +145,20 @@ export function toConfirmOrderViewProps({ order, lines, atp, sourceOnHand, locat
         key: l.id,
         ...brandLabel(l.skus),
         qty: Number(l.qty_ordered),
-        detail: [sourceQty === undefined ? "" : `${sourceQty} at ${sourceName}`, qtyAtp === undefined ? "" : `${qtyAtp} available`, oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "", ...flags].filter(Boolean).join(" · "),
+        detail: [
+          sourceQty === undefined ? "" : `${sourceQty} at ${sourceName}`,
+          qtyAtp === undefined ? "" : `${qtyAtp} available, all locations`,
+          oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "",
+          ...(wholesale ? [`${money(l.unit_price_cents)} each`] : []),
+          ...(wholesale && quantitiesValid ? [`${money(orderLineCents(l.qty_ordered, l.unit_price_cents))} amount`] : []),
+          ...flags,
+        ].filter(Boolean).join(" · "),
         tone: short || oversold || flags.length ? "w" : "",
         ...(short ? { warning: `Short at ${sourceName}` } : oversold ? { warning: "More than available" } : {}),
         flags,
       };
     }),
-    shortageNote: shortageNote(judged, sourceName),
+    shortageNote: submitted ? shortageNote(judged, sourceName) : null,
   };
 }
 
@@ -121,13 +171,13 @@ function shortageNote(judged: JudgedLine[], sourceName: string): string | null {
   const short = judged.filter((j) => j.short).map(name);
   const oversold = judged.filter((j) => !j.short && j.oversold).map(name);
   const parts = [
-    short.length ? `Short at ${sourceName}: ${short.join(", ")}. Replenish ${sourceName} before picking, or confirm knowing the full quantity cannot be picked there.` : "",
+    short.length ? `Short at ${sourceName}: ${short.join(", ")}. Add stock at ${sourceName} before picking, or confirm knowing the full quantity cannot be picked there.` : "",
     oversold.length ? `Confirming promises more than is available for ${oversold.join(", ")}; that stays your call.` : "",
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : null;
 }
 
 /** A negative count with a true minus sign, as an operator reads it. */
-function formatSigned(n: number): string {
+export function formatSigned(n: number): string {
   return n < 0 ? `−${Math.abs(n)}` : String(n);
 }

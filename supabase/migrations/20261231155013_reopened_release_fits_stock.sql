@@ -1,4 +1,4 @@
--- 20261230024751_reopened_release_fits_stock.sql: a stock release past its order-by
+-- 20261231155013_reopened_release_fits_stock.sql: a stock release past its order-by
 -- date gives its beer back, and moving that date later took it again without a
 -- check, so two releases could sell the same cases (#2801). Reopening a release is
 -- now checked against the free stock, like making one larger.

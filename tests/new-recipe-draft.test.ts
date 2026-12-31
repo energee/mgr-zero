@@ -56,7 +56,7 @@ function render(props: Props = page) {
   harness.effects = [];
   const drawn = RecipeEditor(props);
   const view = find(drawn, RecipeView)!.props as unknown as Parameters<typeof RecipeView>[0];
-  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void; busy: boolean } | undefined;
+  const fields = find(view.parentForm, NewRecipeFieldsView)?.props as unknown as (Parameters<typeof NewRecipeFieldsView>[0] & { values: NewRecipeValues; onChange: (values: NewRecipeValues) => void }) | undefined;
   harness.effects.forEach(effect => effect());
   const ferment = (view.slots!.sheet!("fermentation", null) as ReactElement<Parameters<typeof FermentationScheduleSheet>[0]>).props;
   const mash = (view.slots!.sheet!("mash", null) as ReactElement<Parameters<typeof MashScheduleSheet>[0]>).props;
@@ -119,6 +119,36 @@ it("does not multiply existing totals while the first size is being typed", () =
   render().numbers.onOpenChange(false);
   render().numbers.onChange("batchBbl", "30");
   expect(render().model.preBoil).toBe("34");
+});
+
+it("edits one optional batch size from the new recipe fields and Recipe numbers", () => {
+  visit().fields!.onBatchBblChange!("30");
+  expect(render().fields!.batchBbl).toBe("30");
+  expect(render().model.batchBbl).toBe("30");
+  render().numbers.onChange("batchBbl", "15");
+  expect(render().fields!.batchBbl).toBe("15");
+  render().fields!.onBatchBblChange!("");
+  expect(render().fields!.batchBbl).toBe("");
+  expect(render().controls.blockedReason).not.toContain("batch size");
+});
+
+it("settles an inline first size on blur before scaling later edits", () => {
+  visit().numbers.onChange("preBoil", "17");
+  for (const value of ["1", "15"]) render().fields!.onBatchBblChange!(value);
+  expect(render().model.preBoil).toBe("17");
+  render().fields!.onBatchBblBlur?.();
+  render().fields!.onBatchBblChange!("30");
+  expect(render().model.preBoil).toBe("34");
+});
+
+it("does not restore discarded recipe contents when another inline size is typed", () => {
+  visit().ferment.onChange([primary]);
+  render().numbers.onChange("preBoil", "17");
+  render().fields!.onBatchBblChange!("15");
+  render().controls.onDiscard!();
+  render().fields!.onBatchBblChange!("30");
+  expect(render().model).toMatchObject({ batchBbl: "30", preBoil: "", fermentationSchedule: [] });
+  expect(visit().model).toMatchObject({ batchBbl: "30", preBoil: "", fermentationSchedule: [] });
 });
 
 it("restores the fields and the sheet of a new recipe, and says so", () => {

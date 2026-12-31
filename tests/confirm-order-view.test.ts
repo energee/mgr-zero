@@ -8,20 +8,89 @@ import { describe, expect, it } from "vitest";
 import { ConfirmOrderView } from "../components/mgr/views/confirm-order";
 import { toConfirmOrderViewProps, type ConfirmOrderSnapshot } from "../lib/mgr/confirm-order-view";
 import type { ReleaseRow } from "../lib/mgr/release-view";
+import { toOrderViewProps } from "../lib/mgr/order-view";
 
 const release: ReleaseRow = {
   id: "r1", batch_id: "b1", batch_no: 12, sku_id: "s1", sku_name: "Stout · case", qty: 40, ships_from: "2026-12-04",
   orders_close_on: null, withdrawn_at: null, ready_on: "2026-12-04", open: true, cancelled: false, confirmed: 20, preordered: 10, remaining: 10,
 };
 const snapshot: ConfirmOrderSnapshot = {
-  order: { id: "o1", order_no: 7, status: "submitted", requested_ship_date: "2026-12-05", from_location_id: "l1", customers: { name: "Bar" } },
+  order: { id: "o1", order_no: 7, kind: "wholesale", status: "submitted", requested_ship_date: "2026-12-05", from_location_id: "l1", customers: { name: "Bar" }, po_number: "PO-42", note: "Use loading dock", ship_tos: { label: "Dock", country: "US", city: "Portland", state: "OR" } },
   lines: [
-    { id: "line-release", sku_id: "s1", qty_ordered: 10, release_id: "r1", skus: { name: "Stout · case" } },
-    { id: "line-stock", sku_id: "s2", qty_ordered: 2, release_id: null, skus: { name: "Pils · case" } },
+    { id: "line-release", sku_id: "s1", qty_ordered: 10, unit_price_cents: 5000, one_way_fee_cents: 250, release_id: "r1", skus: { name: "Stout · case" } },
+    { id: "line-stock", sku_id: "s2", qty_ordered: 2, unit_price_cents: 2000, one_way_fee_cents: null, release_id: null, skus: { name: "Pils · case" } },
   ],
   atp: [], locations: [{ id: "l1", name: "Warehouse" }], releases: [release],
+  deposits: [{ order_line_id: "line-stock", description: "Keg deposit", qty_ordered: 2, unit_price_cents: 3000, amount_cents: 6000 }],
 };
 const flagsOf = (s: ConfirmOrderSnapshot) => Object.fromEntries(toConfirmOrderViewProps(s).lines.map((l) => [l.key, l.flags]));
+
+describe("Confirmation details and consequences", () => {
+  it("shows the order's details and the same total including keg charges", () => {
+    const model = toConfirmOrderViewProps(snapshot);
+    const order = toOrderViewProps({
+      ...snapshot, order: { ...snapshot.order, needs_restock: false },
+      lines: snapshot.lines.map(l => ({ ...l, qty_picked: null, qty_shipped: null })),
+      events: [], timeZone: "UTC",
+    });
+    expect(model.summary).toEqual(order.summary);
+    expect(model.summary?.total?.value).toBe("$625.00");
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
+    expect(markup).toContain('href="/orders/o1"');
+    for (const text of ["Ship-to", "Dock", "Customer PO", "PO-42", "Note", "Use loading dock", "$50.00 each", "$500.00", "Order amount · before tax", "$625.00"]) {
+      expect(markup).toContain(text);
+    }
+  });
+
+  it("recalculates item amounts, deposits and fees when quantities change", () => {
+    const model = toConfirmOrderViewProps({ ...snapshot, lines: snapshot.lines.map(l => ({ ...l, qty_ordered: 3 })) });
+    expect(model.lines.find(l => l.key === "line-release")?.detail).toContain("$150.00");
+    expect(model.summary?.total?.value).toBe("$307.50");
+  });
+
+  it.each([0, -5, NaN])("withholds amounts for an invalid quantity (%s)", qty => {
+    const model = toConfirmOrderViewProps({ ...snapshot, lines: snapshot.lines.map(l => ({ ...l, qty_ordered: qty })) });
+    expect(model.summary?.total).toBeUndefined();
+    expect(model.summary?.note).toBe("Enter valid quantities to see the order amount.");
+    expect(model.lines.every(l => !l.detail.includes(" amount"))).toBe(true);
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
+    expect(markup).not.toContain("$0.00");
+    expect(markup).not.toContain("$NaN");
+  });
+
+  it("announces the buyers only before wholesale confirmation", () => {
+    expect(toConfirmOrderViewProps({ ...snapshot, buyerCount: 1 }).emailNotice).toBe("Confirming emails 1 buyer.");
+    expect(toConfirmOrderViewProps({ ...snapshot, buyerCount: 3 }).emailNotice).toBe("Confirming emails 3 buyers.");
+    expect(toConfirmOrderViewProps(snapshot).emailNotice).toBeUndefined();
+    const model = toConfirmOrderViewProps({ ...snapshot, buyerCount: 3, order: { ...snapshot.order, status: "confirmed" }, sourceOnHand: [] });
+    expect(model.facts.find(f => f.label === "State")?.value).toBe("Confirmed · ships Dec 5, 2026");
+    expect(model.emailNotice).toBeUndefined();
+    expect(model.shortageNote).toBeNull();
+    expect(model.lines.find(l => l.key === "line-release")?.warning).toBe("Short at Warehouse");
+    expect(renderToStaticMarkup(createElement(ConfirmOrderView, { model, readOnly: true }))).not.toContain("confirm knowing");
+  });
+
+  it("leaves customer charges and notification off transfers", () => {
+    const model = toConfirmOrderViewProps({ ...snapshot, buyerCount: 3, order: { ...snapshot.order, kind: "taproom_transfer", customers: null, to_location: { name: "Taproom" } } });
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
+    expect(model.summary).toBeUndefined();
+    expect(model.emailNotice).toBeUndefined();
+    for (const text of ["$", "Customer PO", "PO-42", "Ship-to", "Bar"]) expect(markup).not.toContain(text);
+    expect(markup).toContain("Taproom transfer to Taproom");
+  });
+
+  it("labels brewery-wide stock and links Finished goods only for source shortages", () => {
+    const stocked = { ...snapshot, sourceOnHand: [{ sku_id: "s1", qty: 8 }, { sku_id: "s2", qty: 2 }], atp: [{ sku_id: "s1", qty: 12 }] };
+    const model = toConfirmOrderViewProps(stocked);
+    expect(model.lines.find(l => l.key === "line-release")?.detail).toContain("8 at Warehouse · 12 available, all locations");
+    const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));
+    expect(markup).toContain("Add stock at Warehouse before picking");
+    expect(markup).toMatch(/href="\/inventory"[^>]*>Finished goods</);
+    expect(markup).not.toContain("Replenish");
+    const covered = toConfirmOrderViewProps({ ...stocked, sourceOnHand: [{ sku_id: "s1", qty: 10 }, { sku_id: "s2", qty: 2 }], atp: [{ sku_id: "s1", qty: 1 }] });
+    expect(renderToStaticMarkup(createElement(ConfirmOrderView, { model: covered }))).not.toContain('href="/inventory"');
+  });
+});
 
 describe("Confirm order release flags", () => {
   it("flags nothing while the release holds and the batch is ready in time", () => {
@@ -52,7 +121,7 @@ describe("Confirm order release flags", () => {
 
 describe("Confirm order brand alias", () => {
   it("heads a brand's lines with the brand name and its alias muted under it", () => {
-    const aliased = { ...snapshot, lines: [{ id: "g", sku_id: "s3", qty_ordered: 4, release_id: null, skus: { name: "Animal #31 · Sixtel", brands: { name: "Masai Giraffe", alias: "Animal #31" }, formats: { name: "Sixtel" } } }] };
+    const aliased = { ...snapshot, lines: [{ ...snapshot.lines[0], id: "g", sku_id: "s3", qty_ordered: 4, release_id: null, skus: { name: "Animal #31 · Sixtel", brands: { name: "Masai Giraffe", alias: "Animal #31" }, formats: { name: "Sixtel" } } }] };
     const model = toConfirmOrderViewProps(aliased);
     expect(model.lines[0]).toMatchObject({ group: "Masai Giraffe", alias: "Animal #31", name: "Sixtel" });
     const markup = renderToStaticMarkup(createElement(ConfirmOrderView, { model }));

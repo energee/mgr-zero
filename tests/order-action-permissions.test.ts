@@ -6,6 +6,7 @@ vi.mock("@/lib/brewery-provider", () => ({
   useBrewery: () => "brewery-a",
   useCommandContext: () => ({ actorId: "actor-a", breweryId: "brewery-a" }),
 }));
+vi.mock("@/components/mgr/query-provider", () => ({ useCommandQuery: () => ({ data: undefined, error: null }) }));
 const page = vi.hoisted(() => ({ data: {} as unknown }));
 vi.mock("@/app/(app)/orders/order-data", () => ({ getOrderPageData: async () => page.data }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: async () => [] }));

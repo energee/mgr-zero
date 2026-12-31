@@ -311,8 +311,8 @@ defineCommand({
     });
     // inventory_movements, customers, orders and channel_prices reference the
     // channel `on delete restrict` and pos_menus by a plain foreign key, so a
-    // channel in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500. The
+    // channel in use comes back as a raw foreign-key violation; name the
+    // channel here, because rpcError can only say "This is still in use". The
     // RPC refuses the system Taproom channel itself, in its own words.
     if (result.error?.code === "23503") throw new CommandError("channel is in use");
     return unwrap(Promise.resolve(result));
@@ -398,8 +398,8 @@ defineCommand({
   handler: async (ctx, i, execution) => {
     const result = await ctx.db.rpc("delete_price_group", { p_brewery: ctx.breweryId, p_id: i.priceGroupId, p_request_id: execution.requestId });
     // brands, pours and channel_prices reference the group without a cascade, so a
-    // group still in use comes back as a raw foreign-key violation; say it in
-    // product terms rather than letting it fall through to a generic 500.
+    // group still in use comes back as a raw foreign-key violation; name the
+    // group here, because rpcError can only say "This is still in use".
     if (result.error?.code === "23503") throw new CommandError("price group is in use");
     return unwrap(Promise.resolve(result));
   },
@@ -438,18 +438,20 @@ defineQuery({
 // Replacement inputs must include the entire set, even beyond PostgREST's row cap.
 // Format editing needs only material identity/unit, not purchasing details.
 defineQuery({
-  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, and material names and base units",
+  name: "get_format_composition", description: "One format with its components, packaging BOM, atomic child options, material names and base units, and whether any active SKU uses it (hasActiveSku)",
   input: z.object({ formatId: z.string().uuid() }), roles: ["admin", "sales", "warehouse"],
   handler: async (ctx, i) => {
     const format = await unwrap(ctx.db.from("formats").select("*, price_groups(name)").eq("brewery_id", ctx.breweryId).eq("id", i.formatId).maybeSingle());
     if (!format) throw new CommandError("Format not found", 404, "not_found");
-    const [components, lines, formats, materials, parents] = await Promise.all([
+    const [components, lines, formats, materials, parents, activeSku] = await Promise.all([
       completeRows("Format", start => ctx.db.from("format_components").select("child_format_id, qty", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("parent_format_id", i.formatId).order("child_format_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_bom").select("material_id, qty_per_unit, on_break", { count: "exact" }).eq("brewery_id", ctx.breweryId).eq("format_id", i.formatId).order("material_id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("format_volumes").select("id, name, basis, bbl_per_unit, composed", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       completeRows("Format", start => ctx.db.from("materials").select("id, name, base_uom, active", { count: "exact" }).eq("brewery_id", ctx.breweryId).order("name").order("id").range(start, start + PAGE_SIZE - 1)),
       unwrap(ctx.db.from("format_components").select("parent_format_id").eq("brewery_id", ctx.breweryId).eq("child_format_id", i.formatId).limit(1)),
+      format.basis === "packaged" && unwrap(ctx.db.from("skus").select("id").eq("brewery_id", ctx.breweryId)
+        .eq("format_id", i.formatId).eq("active", true).limit(1).maybeSingle()),
     ]);
-    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0 };
+    return { format, components, lines, formats, materials, usedAsChild: (parents ?? []).length > 0, hasActiveSku: Boolean(activeSku) };
   },
 });

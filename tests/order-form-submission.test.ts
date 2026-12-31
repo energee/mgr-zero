@@ -54,7 +54,7 @@ function render(lines: { skuId: string; qty: string }[], kind: "wholesale" | "ta
   harness.renderingOrder = true;
   // Selected SKUs must be offered options, or #714's unavailable-SKU gate blocks the save instead.
   try { return OrderForm({ timeZone: "America/Los_Angeles", fractional: typed.fractional ?? true, canCreateCustomer: typed.canCreateCustomer,
-    customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", shipTos: [{ id: "dock", label: "Dock" }] }],
+    customers: emptyCatalog ? [] : [{ id: "customer", name: "Buyer", sale_channel_id: "channel", sale_channels: { name: "Wholesale" }, shipTos: [{ id: "dock", label: "Dock" }] }],
     locations: [{ id: "source", name: "Warehouse", kind: "warehouse" }],
     skus: emptyCatalog ? [] : [{ id: "sku-1", label: "One" }, { id: "sku-2", label: "Two" }],
   }); }
@@ -166,6 +166,11 @@ it("sends the Note, and a Customer PO only on a wholesale order, which alone sho
   expect(renderToStaticMarkup(render([complete]).props.children)).toContain("Customer PO");
 });
 
+it("chooses the selected customer's default ship-to without dropping the order's lines", () => {
+  const form = render([complete]);
+  form.props.children.props.controls.customer("customer");
+  expect(harness.state).toMatchObject({ order: { customerId: "customer", shipToId: "dock", lines: [complete] } });
+});
 it("asks for a destination location in sentence case", () => {
   expect(render([complete], "taproom_transfer").props.children.props.reason).toBe("Still needed: a destination location.");
 });

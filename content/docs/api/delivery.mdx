@@ -35,7 +35,7 @@ original order, with everything still refused.
 
 On an on-delivery invoice the call adds the beer to the stop's invoice at the order's
 prices, or creates that invoice after a full refusal. If that invoice was sent to
-QuickBooks, paid, credited, written off or is dated in a filed period, the call returns
+QuickBooks, paid, credited, written off or is dated in or before a filed period, the call returns
 `400 bad_request` with the reason and changes nothing.
 
 `get_delivery_stop` returns the `refused` and `corrected` quantity of each line,
@@ -207,7 +207,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route (not_invoiced marks an order that is invoiced on delivery); and the members who may drive, with their emails
+Delivery routes (one route by id, one day, or by status: open, the default, is every route not yet returned; returned is every returned route, newest first) with their stops and their driver's roster email (null when no driver is assigned or the driver has left the team); whether any route has been returned; the shipped wholesale orders and picked transfers on no route (not_invoiced marks an order that is invoiced on delivery); detail on unassigned documents and open stops gives shipped or picked quantities and any order address and note; and the members who may drive, with their emails
 
 | Field | Type | Required |
 | --- | --- | --- |

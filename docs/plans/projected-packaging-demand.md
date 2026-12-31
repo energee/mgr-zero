@@ -18,8 +18,8 @@ reservations or stock.
   one brand, inactive SKUs included, total at most 1 and need not reach 1. Only
   active SKUs with a share project batch units. A trigger that locks the brand
   row enforces the total, even for writes outside the command.
-- **D2. Expected packaging date.** Needed-by is `coalesce(brewed_on, planned_on) +
-  breweries.days_to_package` (default 14, 1 to 120).
+- **D2. Expected packaging date.** A batch projection's demand date is
+  `coalesce(brewed_on, planned_on) + breweries.days_to_package` (default 14, 1 to 120).
 - **D3. Replacement, not addition.** Batch units are
   `floor(planned_bbl * batch_share / format_bbl_per_unit)`. Closed and cancelled
   batches never project. Any non-cancelled packaging run on the batch, directly
@@ -33,11 +33,14 @@ reservations or stock.
   project alone: on hand 100, standing 50, orders 80 projects 30; on hand 0,
   standing 50, orders 10 projects 10, not 60.
 - **D4. One row per material.** `required` includes firm and projected demand, and
-  `projected` is the projected part. Both draft identically to a purchase order. A
+  `projected` is the projected part. The row's needed-by is the first demand date
+  whose running requirement exceeds on hand plus on order. Undated ingredients
+  pending use supply first; a fully covered material keeps its first demand date.
+  Both firm and projected demand draft identically to a purchase order. A
   material with no supplier, or past its buy-by date, cannot be drafted.
   A beer's label is the exception: it is ordered from scheduled runs only
   (`docs/plans/label-orders.md`).
-- **D5. Order needed-by** is the earliest requested ship date among the SKU's open
+- **D5. Order demand date** is the earliest requested ship date among the SKU's open
   order allocations, or today when none has a date.
 
 ## Rules that hold

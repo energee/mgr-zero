@@ -1,4 +1,4 @@
--- 20261230024748_release_state_packaged_once.sql: the portal's shop page works
+-- 20261231155010_release_state_packaged_once.sql: the portal's shop page works
 -- out the state of every release a brewery ever made, several times. For each
 -- release it called private.batch_packaged, which reads every packaging run, so
 -- the work grew as releases times runs (#2800). The packaged batches are now

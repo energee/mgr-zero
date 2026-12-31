@@ -2,9 +2,9 @@
 // months): ?cadence=month|quarter|year picks the tab; the recent periods of
 // that cadence and every filed one, each with its filing state (periodRow;
 // list_compliance_active_periods tells an empty ended period from one to review), the
-// Licenses link, and a lot-code search (?q=) whose matches each start a
-// trace: finished-goods lots by code (list_lots), then ingredient lots by code
-// prefix (search_entities, material_lot); no lot is listed before a search
+// Licenses link, and a search (?q=) whose matches each start a trace:
+// finished-goods lots by code or beer (list_lots), then ingredient lots by
+// code or material (search_entities, material_lot); none before a search
 // (#1510). Sales and Admin.
 import { z } from "zod";
 import { ListControls } from "@/components/mgr/list-controls";
@@ -61,7 +61,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
       }}
       linkRows
       cadenceHrefs={Object.fromEntries(CADENCES.map(([c, name]) => [name, `/compliance?cadence=${c}`]))}
-      controls={<ListControls resultCount={q ? lotRows.length : undefined} search={{ label: "Search lot codes", value: q, keep: on > 0 ? { cadence } : {}, path: "/compliance" }} />}
+      controls={<ListControls resultCount={q ? lotRows.length : undefined} search={{ label: "Search lot code, beer or material", value: q, keep: on > 0 ? { cadence } : {}, path: "/compliance" }} />}
     />
   );
 }

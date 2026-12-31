@@ -19,7 +19,7 @@ import { canRun } from "@/lib/commands/registry";
 import { runPageQuery as runCommand } from "@/lib/mgr/page-query";
 import "@/lib/commands/all";
 import { getInvoicePageData } from "../invoice-data";
-import { invoiceMappingRows, invoiceTitle, toInvoiceViewProps, type InvoicePaymentRecord } from "@/lib/mgr/invoice-view";
+import { invoiceMappingRows, invoiceTitle, toInvoiceViewProps, type InvoicePaymentRecord, type InvoiceSnapshot } from "@/lib/mgr/invoice-view";
 import { MarkAnswered } from "./mark-answered";
 import { qboInvoicePresentation, type QboStaffInvoiceLink } from "@/lib/mgr/qbo-ui";
 import { invoiceIsCreditable } from "@/lib/mgr/invoice-state";
@@ -36,14 +36,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: invoiceTitle((snapshot as { invoice: Invoice }).invoice) };
 }
 
-type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
+type Invoice = { id: string; shipment_id: string | null; invoice_no: number | null; kind: "invoice" | "credit_memo"; issued_on: string; due_on: string | null; paid_at: string | null; has_qbo_credit_push: boolean; qbo_invoice_id: string | null; qbo_sync_status: "pending" | "pushed" | "push_failed" | "not_synced"; qbo_sync_error: string | null; qbo_remote_state: "live" | "voided" | "deleted"; qbo_total_cents: number | null; qbo_tax_cents: number | null; qbo_balance_cents: number | null; qbo_cash_collected_cents: number; qbo_accountant_drift: boolean; written_off_at: string | null; breweries: { name: string; invoice_address: string | null }; customers: { id: string; name: string; qbo_customer_id: string | null; qbo_realm_id: string | null } | null; shipments: { orders: { id: string; order_no: number | null } | null } | null };
 type InvoiceLine = { id: string; kind: string; sku_id: string | null; qty: number; unit_price_cents: number; amount_cents: number; description: string; skus: { name: string; brands: { name: string; alias: string | null } | null; formats: { name: string } | null } | null };
 type Question = { id: string; body: string; created_at: string; answered_at: string | null; customers: { name: string } | null };
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { brewery, ctx, snapshot } = await getInvoicePageData(id);
-  const { invoice, lines, payments, hasPendingPush, wasPushedToQbo, pushNeverSent, localPaidCents, localCreditCents, creditedSalePaid, creditedSaleClosed, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; hasPendingPush: boolean; wasPushedToQbo: boolean; pushNeverSent: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; creditedSaleClosed: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
+  const { invoice, lines, payments, relatedDocuments, hasPendingPush, wasPushedToQbo, pushNeverSent, localPaidCents, localCreditCents, creditedSalePaid, creditedSaleClosed, quickbooksLink, lastPaymentMethod } = snapshot as { invoice: Invoice; lines: InvoiceLine[]; payments: InvoicePaymentRecord[]; relatedDocuments: InvoiceSnapshot["relatedDocuments"]; hasPendingPush: boolean; wasPushedToQbo: boolean; pushNeverSent: boolean; localPaidCents: number; localCreditCents: number; creditedSalePaid: boolean; creditedSaleClosed: boolean; quickbooksLink: QboStaffInvoiceLink | null; lastPaymentMethod: PaymentMethod | null };
   const [questions, health] = (await Promise.all([
     canRun(ctx, "list_invoice_questions") ? runCommand("list_invoice_questions", { invoiceId: id }, ctx) : [],
     brewery.roles.includes("admin") || brewery.roles.includes("sales") ? runCommand("get_qbo_connection", {}, ctx) : null,
@@ -56,7 +56,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     ? invoiceMappingRows(invoice.customers, lines, realm, health, brewery.roles.includes("admin")) : [];
   const presentation = qboInvoicePresentation({ kind: invoice.kind, roles: brewery.roles, connected: Boolean(health?.connected), syncStatus: invoice.qbo_sync_status, localPaidCents, creditedSalePaid, creditedSaleClosed, hasPendingPush, pushNeverSent, syncError: invoice.qbo_sync_error, remoteState: invoice.qbo_remote_state, balanceCents: invoice.qbo_balance_cents, cashCollectedCents: invoice.qbo_cash_collected_cents, totalCents: invoice.qbo_total_cents, accountantDrift: invoice.qbo_accountant_drift, writtenOff: Boolean(invoice.written_off_at), missingMappings: requiredMappings.length > 0, canFixMappings: requiredMappings.some(row => !row.unavailable) });
   const mappings = presentation.showMappings ? requiredMappings : undefined;
-  const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
+  const model = toInvoiceViewProps({ invoice, lines, questions, mappings, payments, relatedDocuments, hasPendingPush, wasPushedToQbo, localPaidCents, localCreditCents, backHref: "/invoices", timeZone: brewery.timeZone });
   const recordPayment = model.paymentBalanceCents != null && canRun(ctx, "record_invoice_payment")
     ? <RecordPaymentForm invoiceId={invoice.id} balanceCents={model.paymentBalanceCents} invoiceLabel={model.title} today={breweryDate(brewery.timeZone)} quickbooksConnected={Boolean(health?.connected)} lastMethod={lastPaymentMethod} />
     : null;

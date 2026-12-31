@@ -36,7 +36,7 @@ Each order line in `portal_orders` and `portal_order` carries its frozen keg cha
 
 `query` · customer
 
-Portal: the caller's customer, ship-tos, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed
+Portal: the caller's customer, ship-tos with full addresses including address2, this login's membership, keg deposits held, palletRules (how the brewery stacks a pallet: maxLb, maxHeightIn, palletHeightIn and kegLayers, each a count per keg size), and today (the brewery's date, YYYY-MM-DD); peer portal users are never listed
 
 Takes no input.
 
@@ -137,7 +137,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · customer
 
-Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), and the brewery's customer-facing phone for paying it; another customer's id is not found
+Portal: one of the caller's invoices or credit memos with its lines (each with its unit price), total, the order it bills (id and order_no; null when it has no shipment), the brewery's customer-facing phone and latestQuestionOn (the brewery date of the account's latest question, or null). Another customer's id is not found.
 
 | Field | Type | Required |
 | --- | --- | --- |
