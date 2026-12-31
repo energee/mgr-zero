@@ -193,6 +193,7 @@ const AUTHENTICATED_RPCS = [
   "portal_brewery_rows()",
   "portal_customer_rows()",
   "portal_invoice_rows()",
+  "portal_invoice_question_rows(uuid)",
   "portal_keg_deposit_rows()",
   "portal_order_event_rows()",
   "portal_order_change_rows(uuid)",
