@@ -12,6 +12,47 @@ describe("keg deposit refund credit memo", () => {
   let f: Awaited<ReturnType<typeof setup>>;
   beforeEach(async () => { f = await setup(); });
 
+  it.each([true, false])("#2813 rejects a fractional keg with pool=%s without credit or stock", async pooled => {
+    if (!pooled) expect((await admin.from("skus").update({ keg_pool_id: null, container_source: "one_way_material" }).eq("id", f.keg.skuId)).error).toBeNull();
+    const invoiceId = await shipTwoKegs(f);
+    const line = (await admin.from("invoice_lines").select("id").eq("invoice_id", invoiceId).eq("kind", "sku").single().throwOnError()).data!;
+    await expect(runCommand("return_shipment", {
+      invoiceId, locationId: f.source.id, reason: "unsold", lines: [{ invoiceLineId: line.id, qty: 0.5 }],
+    }, f.adminCtx)).rejects.toThrow("return kegs in whole kegs");
+    expect((await admin.from("invoice_lines").select("id").eq("credited_invoice_line_id", line.id).throwOnError()).data).toEqual([]);
+    expect((await f.adminCtx.db.from("on_hand").select("qty").eq("sku_id", f.keg.skuId).throwOnError()).data?.map(row => Number(row.qty))).toEqual([18]);
+  });
+
+  it.each([
+    { packageType: "keg", shipped: 1.5, returned: 1.5, earlier: 0 },
+    { packageType: "keg", shipped: 2, returned: 0.5, earlier: 0.5 },
+    { packageType: "can", shipped: 2, returned: 0.5, earlier: 0 },
+  ] as const)("#2813 returns $returned of a legacy $shipped $packageType shipment after $earlier returned", async ({ packageType, shipped, returned, earlier }) => {
+    // Synthetic pre-whole-keg ledger: no shell snapshot was recorded historically.
+    const catalog = await seedCatalog(f.brewery.id, { sku: "Legacy return", packageType, format: packageType === "can" ? "Case of cans" : "Legacy keg" });
+    const order = await ins("orders", { brewery_id: f.brewery.id, customer_id: f.customer.customerId, ship_to_id: f.customer.shipToId, sale_channel_id: f.customer.saleChannelId, from_location_id: f.source.id, status: "shipped", created_by: f.adminCtx.userId });
+    const shipment = await ins("shipments", { brewery_id: f.brewery.id, order_id: order.id, created_by: f.adminCtx.userId });
+    const invoice = await ins("invoices", { brewery_id: f.brewery.id, customer_id: f.customer.customerId, shipment_id: shipment.id, kind: "invoice", qbo_sync_status: "pending" });
+    const line = await ins("invoice_lines", { brewery_id: f.brewery.id, invoice_id: invoice.id, kind: "sku", sku_id: catalog.skuId, qty: shipped, unit_price_cents: 3600, description: "Legacy return" });
+    const original = await ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: catalog.skuId, location_id: f.source.id, bin_id: f.source.binId, qty: -shipped, type: "sale_removal", ref: order.id, sale_channel_id: f.customer.saleChannelId, tax_treatment: "taxable", dest_state: "PA", created_by: f.adminCtx.userId });
+    if (earlier) await ins("inventory_movements", { brewery_id: f.brewery.id, sku_id: catalog.skuId, location_id: f.source.id, bin_id: f.source.binId, qty: earlier, type: "return_in", source_movement_id: original.id, created_by: f.adminCtx.userId });
+    const memo = await runCommand("return_shipment", {
+      invoiceId: invoice.id, locationId: f.source.id, reason: "unsold",
+      lines: [{ invoiceLineId: line.id, qty: returned, sources: [{ movementId: original.id, binId: f.source.binId, qty: returned }] }],
+    }, f.adminCtx) as { credit_memo_id: string };
+    expect((await admin.from("inventory_movements").select("qty,source_movement_id").eq("ref", memo.credit_memo_id).eq("type", "return_in").throwOnError()).data)
+      .toEqual([{ qty: returned, source_movement_id: original.id }]);
+    expect((await admin.from("invoice_lines").select("qty,unit_price_cents").eq("invoice_id", memo.credit_memo_id).throwOnError()).data)
+      .toEqual([{ qty: -returned, unit_price_cents: 3600 }]);
+    if (earlier) {
+      // Once the two half returns leave one keg, later returns must be whole again.
+      await expect(runCommand("return_shipment", {
+        invoiceId: invoice.id, locationId: f.source.id, reason: "unsold",
+        lines: [{ invoiceLineId: line.id, qty: 0.5, sources: [{ movementId: original.id, binId: f.source.binId, qty: 0.5 }] }],
+      }, f.adminCtx)).rejects.toThrow("return kegs in whole kegs");
+    }
+  });
+
   it("#815 records shipped shells even when the source has no recorded shell balance", async () => {
     const invoiceId = await shipTwoKegs(f);
     const invoice = await admin.from("invoices").select("shipment_id").eq("id", invoiceId).single();

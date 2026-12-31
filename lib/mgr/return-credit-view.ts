@@ -13,7 +13,8 @@ export type ReturnCreditLineView = {
   qty: number;
   shipped: number;
   maxReturning: number;
-  /** Quantity step: 0.01 for beer, 1 for a keg deposit (whole kegs). */
+  kind: "sku" | "keg_deposit";
+  /** Whole kegs and deposits use 1; other beer and legacy fractional kegs use 0.01. */
   step: string;
 };
 
@@ -57,6 +58,7 @@ export type ReturnCreditSnapshot = {
     /** A keg_deposit invoice line refunds its deposit (whole kegs, no
      *  inventory); omitted or "sku" is a beer line that comes back as stock. */
     kind?: "sku" | "keg_deposit";
+    isKeg?: boolean;
     /** The frozen per-keg fee return_shipment credits with refused beer. Only a refused check-in sets it. */
     one_way_fee_cents?: number;
   }[];
@@ -104,7 +106,7 @@ export const RETURN_REASONS = [
 
 /** What is wrong with a typed return quantity, shown under it: a negative or
  *  non-number, more than the line can return, or finer than its step (whole
- *  kegs for a deposit, cents of a unit for beer). Blank or zero is not an
+ *  kegs, or hundredths of other beer and legacy fractional kegs). Blank or zero is not an
  *  error: that line is not returned. return_shipment checks the same again. */
 export function returnQuantityError(qty: string, line: Pick<ReturnCreditLineView, "maxReturning" | "step">): string | undefined {
   if (qty.trim() === "") return undefined;
@@ -128,7 +130,7 @@ export function returnCreditReason({ lines, quantities, returning = [], reason, 
   const invalid = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line));
   const missing = invalid.map(line => `a valid quantity for ${line.name}`);
   if (!missing.length && !lines.some(line => Number(quantities[line.key]) > 0)) missing.push("a quantity to return");
-  const returningBeer = lines.some(line => line.step !== "1" && Number(quantities[line.key]) > 0);
+  const returningBeer = lines.some(line => line.kind === "sku" && Number(quantities[line.key]) > 0);
   if (returningBeer && !reason) missing.push("a reason");
   if ((returningBeer || returnEmptyKegs) && !locationId) missing.push("a return location");
   if ((returningBeer || returnEmptyKegs) && binMissing) missing.push("a return bin");
@@ -188,7 +190,8 @@ export function toReturnCreditViewProps({
         qty: Number(l.qty_returning),
         shipped,
         maxReturning,
-        step: deposit ? "1" : "0.01",
+        kind: l.kind ?? "sku",
+        step: deposit || (l.isKeg && Number.isInteger(maxReturning)) ? "1" : "0.01",
       };
     }),
     reasons: RETURN_REASONS.map(entry => entry.label),

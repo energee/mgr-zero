@@ -9,7 +9,7 @@ vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermiss
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
-import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
+import { returnCreditReason, returnQuantities, returnQuantityError, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
 const params = Promise.resolve({ id: "invoice" });
 const invoice = { id: "invoice", invoice_no: 35, kind: "invoice", shipment_id: "shipment", shipments: { deliveries: [{ id: "actual-stop" }] } };
@@ -18,6 +18,54 @@ const deposit = { ...line, id: "deposit", kind: "keg_deposit", sku_id: null, keg
 beforeEach(() => {
   query.mockReset(); permission.mockReset();
   query.mockImplementation(async name => name === "get_invoice" ? { invoice, lines: [line, deposit, { ...line, id: "adjustment", kind: "adjustment", sku_id: null }] } : []);
+});
+
+it.each([null, { pool_id: "fleet", keg_size: "half_bbl", order_line_id: "order-line" }])(
+  "requires whole keg beer returns independently of a shell pool (%j)", async shell => {
+    query.mockImplementation(async name => {
+      if (name === "get_invoice") return { invoice, lines: [{ ...line, qty_returnable: 2, qty_creditable: 2 }] };
+      if (name === "get_invoice_return_sources") return [{ sku_id: "sku", package_type: "keg", shell }];
+      return [];
+    });
+    const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
+    const beer = page.props.lines[0];
+    expect(beer).toMatchObject({ kind: "sku", isKeg: true });
+    const model = toReturnCreditViewProps({
+      invoice, locations: [], reason: "",
+      lines: [{ id: beer.id, kind: beer.kind, isKeg: beer.kind === "sku" && beer.isKeg, qty_shipped: beer.qty, qty_returnable: beer.qtyReturnable, qty_returning: 0.5, unit_price_cents: beer.unitPriceCents, skus: { name: beer.label } }],
+    });
+    expect(returnQuantityError("0.5", model.lines[0])).toBe("Enter a whole number of kegs from 0 to 2.");
+    expect(returnCreditReason({ lines: model.lines, quantities: { line: "1" }, reason: "", locationId: "", binMissing: false }))
+      .toBe("Still needed: a reason and a return location.");
+    const markup = renderToStaticMarkup(createElement(ReturnCreditView, { model }));
+    expect(markup).toContain("Enter a whole number of kegs from 0 to 2.");
+    expect(markup).toContain("Return to");
+    expect(markup).not.toContain("Check in empty kegs with this refund");
+    const idle = { ...model, returningBeer: false };
+    expect(renderToStaticMarkup(createElement(ReturnCreditView, { model: idle }))).not.toContain("Check in empty kegs with this refund");
+  },
+);
+
+it.each([
+  { isKeg: true, remaining: 1.5, qty: "1.5" },
+  { isKeg: true, remaining: 0.5, qty: "0.5" },
+  { isKeg: false, remaining: 2, qty: "0.5" },
+])("preserves legacy fractional kegs and fractional cases ($remaining, $isKeg)", ({ isKeg, remaining, qty }) => {
+  const model = toReturnCreditViewProps({
+    invoice, locations: [],
+    lines: [{ id: "beer", kind: "sku", isKeg, qty_shipped: 2, qty_returnable: remaining, qty_returning: Number(qty), unit_price_cents: 101, skus: { name: "Beer" } }],
+  });
+  expect(model.lines[0].step).toBe("0.01");
+  expect(returnQuantityError(qty, model.lines[0])).toBeUndefined();
+});
+
+it("offers empty-keg check-in for deposit refunds only", () => {
+  const model = toReturnCreditViewProps({
+    invoice, locations: [],
+    lines: [{ id: "deposit", kind: "keg_deposit", qty_shipped: 2, qty_returning: 1, unit_price_cents: 3000, skus: { name: "Deposit" } }],
+  });
+  expect(renderToStaticMarkup(createElement(ReturnCreditView, { model }))).toContain("Check in empty kegs with this refund");
+  expect(returnCreditReason({ lines: model.lines, quantities: { deposit: "1" }, reason: "", locationId: "", binMissing: true })).toBeNull();
 });
 
 it.each([
@@ -82,7 +130,7 @@ it("binds invoice identities and captured prices without fabricated order data",
   const page = await ReturnPage({ params, searchParams: Promise.resolve({}) });
   expect(page.type).toBe(CreditMemoForm);
   expect(page.props.lines).toEqual([
-    { id: "line", kind: "sku", skuId: "sku", label: "Actual line", qty: 2, qtyReturnable: 0.5, qtyRefused: 1, unitPriceCents: 101 },
+    { id: "line", kind: "sku", skuId: "sku", isKeg: false, label: "Actual line", qty: 2, qtyReturnable: 0.5, qtyRefused: 1, unitPriceCents: 101 },
     { id: "deposit", kind: "keg_deposit", skuId: null, label: "Keg deposit · ½ bbl", qty: 2, qtyReturnable: 1, unitPriceCents: 3000 },
   ]);
   expect(page.props.invoiceNo).toBe(35);

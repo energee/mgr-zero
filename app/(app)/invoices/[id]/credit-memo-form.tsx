@@ -12,7 +12,7 @@ import type { ReturnSource } from "@/lib/commands/orders";
 
 /** A creditable invoice line: beer (`sku`, returns as stock from its shipped
  *  sources) or a keg deposit (`keg_deposit`, refunded in whole kegs, no stock). */
-export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; deposit?: ReturnDeposit; qtyRefused?: number } | { kind: "keg_deposit"; skuId: null });
+export type ReturnLine = { id: string; label: string; qty: number } & ({ kind: "sku"; skuId: string; isKeg?: boolean; deposit?: ReturnDeposit; qtyRefused?: number } | { kind: "keg_deposit"; skuId: null });
 
 /** The return_shipment lines for every quantity above zero. A line's only
  *  shipped source takes the whole quantity, and several take what was typed.
@@ -53,7 +53,7 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
   const returningBeer = beerLines.some(line => Number(qtys[line.id]) > 0);
   const model = toReturnCreditViewProps({
     invoice: { invoice_no: invoiceNo }, refusedDeliveryId, refusedHref, locations, returnLocationId: locationId, reason, backHref: `/invoices/${invoiceId}`,
-    lines: lines.map(line => ({ id: line.id, qty_shipped: line.qty, qty_returnable: line.qtyReturnable, qty_refused: line.kind === "sku" ? line.qtyRefused : undefined, qty_returning: Number(qtys[line.id] ?? 0), unit_price_cents: line.unitPriceCents, skus: { name: line.label }, kind: line.kind, one_way_fee_cents: refusedDeliveryId ? line.oneWayFeeCents : undefined })),
+    lines: lines.map(line => ({ id: line.id, qty_shipped: line.qty, qty_returnable: line.qtyReturnable, qty_refused: line.kind === "sku" ? line.qtyRefused : undefined, qty_returning: Number(qtys[line.id] ?? 0), unit_price_cents: line.unitPriceCents, skus: { name: line.label }, kind: line.kind, isKeg: line.kind === "sku" && line.isKeg, one_way_fee_cents: refusedDeliveryId ? line.oneWayFeeCents : undefined })),
   });
   const checkInEmpty = returnEmptyKegs && !returningBeer;
   const returning = buildReturnLines(lines, qtys, sources, sourceQtys, binId, shipmentId);

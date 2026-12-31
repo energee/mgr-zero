@@ -76,7 +76,7 @@ export default async function ReturnPage({ params, searchParams }: Props) {
         matches: charge.keg_pool_id === shell.pool_id && charge.keg_size === shell.keg_size,
       };
       const qtyRefused = refusedDeliveryId ? undefined : fromTicks(toTicks(Number(line.qty_creditable)) - toTicks(Number(line.qty_returnable)));
-      return [{ id: line.id, kind: "sku", skuId: line.sku_id, deposit, label: line.skus?.name ?? line.description, qty: Number(line.qty), qtyReturnable, qtyRefused, unitPriceCents: Number(line.unit_price_cents), oneWayFeeCents: oneWayFees.get(line.sku_id) }];
+      return [{ id: line.id, kind: "sku", skuId: line.sku_id, isKeg: sources.some(source => source.sku_id === line.sku_id && source.package_type === "keg"), deposit, label: line.skus?.name ?? line.description, qty: Number(line.qty), qtyReturnable, qtyRefused, unitPriceCents: Number(line.unit_price_cents), oneWayFeeCents: oneWayFees.get(line.sku_id) }];
     }
     if (line.kind === "keg_deposit") {
       return [{ id: line.id, kind: "keg_deposit", skuId: null, label: line.keg_size ? `${line.description} · ${SIZE_LABEL[line.keg_size] ?? line.keg_size}` : line.description, qty: Number(line.qty), qtyReturnable: Number(line.qty_returnable), unitPriceCents: Number(line.unit_price_cents) }];

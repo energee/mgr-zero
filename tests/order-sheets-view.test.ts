@@ -616,8 +616,8 @@ describe("Return and credit view", () => {
 
 describe("Return shipment names what it waits for (#1485)", () => {
   // Beer shipped 3 (fractions allowed); a keg deposit on 3 kegs (whole kegs only).
-  const beer = { key: "beer", name: "Hazy IPA", maxReturning: 3, step: "0.01" };
-  const keg = { key: "keg", name: "Keg deposit", maxReturning: 3, step: "1" };
+  const beer = { key: "beer", kind: "sku" as const, name: "Hazy IPA", maxReturning: 3, step: "0.01" };
+  const keg = { key: "keg", kind: "keg_deposit" as const, name: "Keg deposit", maxReturning: 3, step: "1" };
   const lines = [beer, keg].map(line => ({ ...line, detail: "", qty: 0, shipped: 3 }));
   const ready = { lines, quantities: { beer: "1" }, reason: "unsold", locationId: "warehouse", binMissing: false };
 
