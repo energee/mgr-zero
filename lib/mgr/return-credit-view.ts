@@ -5,6 +5,9 @@ import { money } from "./money";
 import { orderLineCents } from "./order-view";
 import { fromTicks, isNumber, numberNotationError, toTicks } from "./quantity-input";
 import { submitReason } from "./submit-reason";
+import type { ReturnSource } from "@/lib/commands/orders";
+
+export type ReturnCreditSourceView = { id: string; label: string; shipped: number; maxReturning: number; step: string };
 
 export type ReturnCreditLineView = {
   key: string;
@@ -14,6 +17,7 @@ export type ReturnCreditLineView = {
   shipped: number;
   maxReturning: number;
   kind: "sku" | "keg_deposit";
+  sources?: ReturnCreditSourceView[];
   /** Whole kegs and deposits use 1; other beer and legacy fractional kegs use 0.01. */
   step: string;
 };
@@ -59,6 +63,7 @@ export type ReturnCreditSnapshot = {
      *  inventory); omitted or "sku" is a beer line that comes back as stock. */
     kind?: "sku" | "keg_deposit";
     isKeg?: boolean;
+    sources?: Pick<ReturnSource, "id" | "qty" | "qty_returnable" | "package_type" | "lots" | "bins">[];
     /** The frozen per-keg fee return_shipment credits with refused beer. Only a refused check-in sets it. */
     one_way_fee_cents?: number;
   }[];
@@ -124,7 +129,7 @@ export function returnQuantityError(qty: string, line: Pick<ReturnCreditLineView
  * sent (buildReturnLines): return_shipment refuses one whose shipped sources do
  * not add up to its quantity, so that line's beer is named here first. */
 export function returnCreditReason({ lines, quantities, returning = [], reason, locationId, binMissing, returnEmptyKegs = false }: {
-  lines: ReturnCreditLineView[]; quantities: Record<string, string>; returning?: { invoiceLineId: string; qty: number; sources?: { qty: number }[] }[];
+  lines: ReturnCreditLineView[]; quantities: Record<string, string>; returning?: { invoiceLineId: string; qty: number; sources?: { movementId?: string; qty: number }[] }[];
   reason: string; locationId: string; binMissing: boolean; returnEmptyKegs?: boolean;
 }): string | null {
   const invalid = lines.filter(line => returnQuantityError(quantities[line.key] ?? "", line));
@@ -137,6 +142,11 @@ export function returnCreditReason({ lines, quantities, returning = [], reason, 
   for (const line of lines) {
     const sent = returning.find(item => item.invoiceLineId === line.key);
     if (!sent?.sources || invalid.includes(line)) continue;
+    const badSource = sent.sources.some(source => {
+      const original = line.sources?.find(item => item.id === source.movementId);
+      return original && returnQuantityError(String(source.qty), original);
+    });
+    if (badSource) missing.push(`valid shipped source quantities for ${line.name}`);
     const sourceTicks = sent.sources.reduce((ticks, source) => ticks + toTicks(source.qty), 0);
     if (sourceTicks !== toTicks(sent.qty)) missing.push(`shipped source quantities that add up to ${sent.qty} for ${line.name}`);
   }
@@ -181,6 +191,17 @@ export function toReturnCreditViewProps({
       const shipped = Number(l.qty_shipped ?? 0);
       const maxReturning = Number(l.qty_returnable ?? shipped);
       const deposit = l.kind === "keg_deposit";
+      const sources = l.sources?.map(source => {
+        const shipped = -Number(source.qty);
+        const maxReturning = Number(source.qty_returnable);
+        return {
+          id: source.id,
+          label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`,
+          shipped, maxReturning,
+          step: source.package_type === "keg" && Number.isInteger(maxReturning) ? "1" : "0.01",
+        };
+      });
+      const fractionalSource = sources?.some(source => source.step === "0.01");
       const original = deposit ? `deposit on ${shipped} kegs` : `shipped ${shipped}`;
       const refused = l.qty_refused ? ` · ${l.qty_refused} refused at delivery` : "";
       return {
@@ -191,7 +212,8 @@ export function toReturnCreditViewProps({
         shipped,
         maxReturning,
         kind: l.kind ?? "sku",
-        step: deposit || (l.isKeg && Number.isInteger(maxReturning)) ? "1" : "0.01",
+        sources,
+        step: deposit || (l.isKeg && Number.isInteger(maxReturning) && !fractionalSource) ? "1" : "0.01",
       };
     }),
     reasons: RETURN_REASONS.map(entry => entry.label),

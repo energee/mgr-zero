@@ -291,7 +291,7 @@ defineCommand({
   input: z.object({
     invoiceId: z.string().uuid(), refusedDeliveryId: z.string().uuid().optional(), locationId: z.string().uuid().optional(), reason: z.enum(["damaged", "wrong_item", "unsold"]).optional().describe("Why the beer came back; a deposit-only refund needs none"),
     returnEmptyKegs: z.boolean().default(false), binId: z.string().uuid().optional(),
-    lines: z.array(z.object({ invoiceLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned on this invoice line, to two decimals; kegs must be whole unless the remaining shipped source quantity is fractional"), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned from this shipped movement into this bin, to two decimals; kegs must be whole unless this source has a fractional remaining quantity") })).optional() })).min(1),
+    lines: z.array(z.object({ invoiceLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned on this invoice line, to two decimals; kegs must be whole unless the remaining shipped source quantity, or older shipmentless invoice balance, is fractional"), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned from this shipped movement into this bin, to two decimals; kegs must be whole unless this source has a fractional remaining quantity") })).optional() })).min(1),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("return_shipment", {
     p_invoice: i.invoiceId, p_lines: i.lines.map(l => ({ invoice_line_id: l.invoiceLineId, qty: l.qty, ...(l.sources === undefined ? {} : { sources: l.sources.map(a => ({ movement_id: a.movementId, bin_id: a.binId, qty: a.qty })) }) })),
@@ -313,7 +313,7 @@ defineCommand({
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({
     invoiceId: z.string().uuid(), locationId: z.string().uuid(), reason: z.string().min(1).describe("Why the invoice is credited"),
-    lines: z.array(z.object({ invoiceLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned on this invoice line, to two decimals; kegs must be whole unless the remaining shipped source quantity is fractional"), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned from this shipped movement into this bin, to two decimals; kegs must be whole unless this source has a fractional remaining quantity") })).optional() })).min(1),
+    lines: z.array(z.object({ invoiceLineId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned on this invoice line, to two decimals; kegs must be whole unless the remaining shipped source quantity, or older shipmentless invoice balance, is fractional"), sources: z.array(z.object({ movementId: z.string().uuid(), binId: z.string().uuid(), qty: z.number().positive().multipleOf(0.01).describe("Units returned from this shipped movement into this bin, to two decimals; kegs must be whole unless this source has a fractional remaining quantity") })).optional() })).min(1),
   }),
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("create_credit_memo", {
     p_invoice: i.invoiceId, p_lines: i.lines.map(l => ({ invoice_line_id: l.invoiceLineId, qty: l.qty, ...(l.sources === undefined ? {} : { sources: l.sources.map(a => ({ movement_id: a.movementId, bin_id: a.binId, qty: a.qty })) }) })),
@@ -603,7 +603,7 @@ defineQuery({
   handler: async (ctx, i) => {
     const [invoice, invLines, pushes, paymentRows, totals] = await Promise.all([
       unwrap(ctx.db.from("invoices").select("*, has_qbo_credit_push, credited_sale_block, breweries(name, invoice_address), customers(id,name,qbo_customer_id,qbo_realm_id), shipments(orders(id, order_no), deliveries(id))").eq("id", i.invoiceId).eq("brewery_id", ctx.breweryId).single()),
-      completeRows("Invoice lines", start => ctx.db.from("invoice_lines_with_returns").select("*, skus(name, brands(name, alias), formats(name)), order_lines(sku_id)", { count: "exact" })
+      completeRows("Invoice lines", start => ctx.db.from("invoice_lines_with_returns").select("*, skus(name, brands(name, alias), formats(name, package_type)), order_lines(sku_id)", { count: "exact" })
         .eq("invoice_id", i.invoiceId).eq("brewery_id", ctx.breweryId).order("kind").order("id").range(start, start + PAGE_SIZE - 1)),
       invoicePushFacts(ctx, [i.invoiceId]),
       // A void is its own row. PostgREST embeds it as one object or null, since
@@ -697,9 +697,9 @@ defineQuery({
 });
 
 type ShippedShell = { sku_id: string; order_line_id: string; pool_id: string; keg_size: string };
-export type ReturnSource = { id: string; sku_id: string; qty: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
+export type ReturnSource = { id: string; sku_id: string; qty: number; qty_returnable: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
 defineQuery({
-  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment",
+  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities, each with qty_returnable after prior returns, and shell for returnable kegs recorded at shipment",
   roles: ["admin", "warehouse", "sales"], input: z.object({ invoiceId: z.string().uuid().optional(), deliveryId: z.string().uuid().optional().describe("The delivery stop whose shipment to read; send this or invoiceId") }).refine((i) => Boolean(i.invoiceId) !== Boolean(i.deliveryId), "Choose an invoice or delivery"),
   handler: async (ctx, i) => {
     const invoice = i.deliveryId
@@ -714,11 +714,22 @@ defineQuery({
       unwrap(ctx.db.from("order_events").select("shells:payload->keg_shells")
         .eq("brewery_id", ctx.breweryId).eq("order_id", shipment.order_id).eq("event", "shipped").maybeSingle()),
     ]);
+    const returns = await inChunks(sources.map(source => source.id), chunk => completeRows("Prior source returns", start => ctx.db.from("inventory_movements")
+      .select("id,source_movement_id,qty", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+      .eq("type", "return_in").in("source_movement_id", chunk).order("id").range(start, start + PAGE_SIZE - 1)));
+    const returned = new Map<string, number>();
+    for (const movement of returns) {
+      const id = movement.source_movement_id!;
+      returned.set(id, (returned.get(id) ?? 0) + toTicks(Number(movement.qty)));
+    }
     // Match return_keg_shells: legacy shipments have no snapshot, even if today's SKU uses a fleet.
     const shells = event?.shells as ShippedShell[] | null;
-    if (!shells?.length) return sources;
-    const bySku = new Map(shells.map(shell => [shell.sku_id, shell]));
-    return sources.map(source => ({ ...source, shell: bySku.get(source.sku_id!) }));
+    const bySku = new Map(shells?.map(shell => [shell.sku_id, shell]));
+    return sources.map(source => ({
+      ...source,
+      qty_returnable: fromTicks(-toTicks(Number(source.qty)) - (returned.get(source.id) ?? 0)),
+      ...(bySku.has(source.sku_id!) ? { shell: bySku.get(source.sku_id!) } : {}),
+    }));
   },
 });
 
