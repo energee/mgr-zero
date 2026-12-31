@@ -78,6 +78,11 @@ while beer refused at a stop, on an invoice issued at shipment, still awaits its
 ordinary credit above `qty_returnable` is refused with `bad_request`. Keg deposit lines have
 no refusal, so both quantities match.
 
+`get_invoice_return_sources` lists only sources with beer left to return.
+`returnable` is the positive shipped quantity less all earlier beer returns,
+including damaged returns once. `qty` remains the original signed shipped
+movement quantity. Use `returnable` as the source's limit on either return path.
+
 `get_invoice_return_sources` includes `shell` on movements for returnable kegs
 recorded at shipment. Match its `order_line_id`, `pool_id` and `keg_size` to the
 deposit line's `order_line_id`, `keg_pool_id` and `keg_size`. Unlike the Return
@@ -454,7 +459,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment
+Shipped sources with beer left to return: returnable is the shipped quantity less earlier returns, qty remains the original signed movement quantity, and fully returned sources are omitted; includes shell for returnable kegs recorded at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |

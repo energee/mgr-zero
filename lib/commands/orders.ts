@@ -697,9 +697,9 @@ defineQuery({
 });
 
 type ShippedShell = { sku_id: string; order_line_id: string; pool_id: string; keg_size: string };
-export type ReturnSource = { id: string; sku_id: string; qty: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
+export type ReturnSource = { id: string; sku_id: string; qty: number; returnable: number; package_type: "keg" | "can" | "bottle"; lot_id: string | null; location_id: string; lots: { code: string } | null; bins: { name: string } | null; shell?: ShippedShell };
 defineQuery({
-  name: "get_invoice_return_sources", description: "Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment",
+  name: "get_invoice_return_sources", description: "Shipped sources with beer left to return: returnable is the shipped quantity less earlier returns, qty remains the original signed movement quantity, and fully returned sources are omitted; includes shell for returnable kegs recorded at shipment",
   roles: ["admin", "warehouse", "sales"], input: z.object({ invoiceId: z.string().uuid().optional(), deliveryId: z.string().uuid().optional().describe("The delivery stop whose shipment to read; send this or invoiceId") }).refine((i) => Boolean(i.invoiceId) !== Boolean(i.deliveryId), "Choose an invoice or delivery"),
   handler: async (ctx, i) => {
     const invoice = i.deliveryId
@@ -714,11 +714,22 @@ defineQuery({
       unwrap(ctx.db.from("order_events").select("shells:payload->keg_shells")
         .eq("brewery_id", ctx.breweryId).eq("order_id", shipment.order_id).eq("event", "shipped").maybeSingle()),
     ]);
+    const returned = await inChunks(sources.map(source => source.id), batch => completeRows("Returned sources", start => ctx.db.from("inventory_movements")
+      .select("source_movement_id,qty", { count: "exact" }).eq("brewery_id", ctx.breweryId)
+      .eq("type", "return_in").in("source_movement_id", batch).order("id").range(start, start + PAGE_SIZE - 1)));
+    const returnedTicks = new Map<string, number>();
+    for (const movement of returned) {
+      const sourceId = movement.source_movement_id!;
+      returnedTicks.set(sourceId, (returnedTicks.get(sourceId) ?? 0) + toTicks(movement.qty));
+    }
+    const remaining = sources.map(source => ({
+      ...source, returnable: fromTicks(-toTicks(source.qty) - (returnedTicks.get(source.id) ?? 0)),
+    })).filter(source => source.returnable > 0);
     // Match return_keg_shells: legacy shipments have no snapshot, even if today's SKU uses a fleet.
     const shells = event?.shells as ShippedShell[] | null;
-    if (!shells?.length) return sources;
+    if (!shells?.length) return remaining;
     const bySku = new Map(shells.map(shell => [shell.sku_id, shell]));
-    return sources.map(source => ({ ...source, shell: bySku.get(source.sku_id!) }));
+    return remaining.map(source => ({ ...source, shell: bySku.get(source.sku_id!) }));
   },
 });
 

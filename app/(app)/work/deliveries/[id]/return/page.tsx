@@ -45,6 +45,6 @@ export default async function ReturnPage({ params }: { params: Promise<{ id: str
   const shippedFrom = [...new Set(sources.map((s) => s.location_id))];
   return <RefusedReturnForm deliveryId={id} routeId={stop.delivery.routes.id} model={{ title: `Check in · ${lines[0].customer_name}`, backHref, locationId: shippedFrom.length === 1 ? shippedFrom[0] : "",
     locations: locations.map((l) => ({ value: l.id, label: l.name })), bins: bins.map((b) => ({ value: b.id, label: b.name, locationId: b.location_id })),
-    lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: -Number(s.qty), packageType: s.package_type })) })),
+    lines: lines.map((l) => ({ id: l.order_line_id, name: l.sku_name, outstanding: Number(l.outstanding_qty), sources: sources.filter((s) => s.sku_id === l.sku_id).map((s) => ({ id: s.id, label: `${s.lots?.code ?? "No lot"} · ${s.bins?.name ?? "Bin"}`, shipped: s.returnable, packageType: s.package_type })) })),
   }} />;
 }

@@ -71,7 +71,7 @@ export function CreditMemoForm({ invoiceId, invoiceNo, shipmentId, refusedDelive
       bins={shipmentId === null && !checkInEmpty ? undefined : bins.filter(bin => bin.location_id === locationId)} binId={binId} onBin={setBinId}
       sources={<ReturnSourcesView groups={beerLines.filter(line => Number(qtys[line.id]) > 0).map(line => ({
         key: line.id, name: line.label, sources: sources.filter(source => source.sku_id === line.skuId).map(source => ({
-          id: source.id, label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`, shipped: -Number(source.qty),
+          id: source.id, label: `${source.lots?.code ?? "Untracked / legacy stock"} · shipped from ${source.bins?.name ?? "—"}`, shipped: source.returnable,
         })),
       }))} quantities={sourceQtys} onQuantity={(id, value) => setSourceQtys(prev => ({ ...prev, [id]: value }))} />}
       submitting={saving} blockedReason={blockedReason} messages={<CommandFormMessage error={error} />} />

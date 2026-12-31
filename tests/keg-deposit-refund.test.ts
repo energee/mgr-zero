@@ -4,9 +4,102 @@
 // keg_deposit_balances. Beer lines keep their return_in path.
 import { beforeEach, describe, expect, it } from "vitest";
 import { runCommand } from "@/lib/commands/registry";
+import type { ReturnSource } from "@/lib/commands/orders";
 import type { Json } from "@/lib/supabase/database.generated";
 import "@/lib/commands/all";
-import { admin, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+import { admin, allowFractionalOrders, asUser, ins, makeBrewery, makeCustomerUser, makeStaffCtx, priceSku, seedCatalog, seedCustomer, seedLocation } from "./helpers";
+
+describe("remaining invoice return sources (#2811)", () => {
+  it("omits a fully returned lot and keeps the other lot's original shipped quantity", async () => {
+    const f = await shipReturnLots();
+    const sales = await makeStaffCtx(f.ctx.breweryId, "sales");
+    const initial = await runCommand("get_invoice_return_sources", { invoiceId: f.invoiceId }, sales) as ReturnSource[];
+    expect(initial).toEqual(expect.arrayContaining(f.sources.map(source => expect.objectContaining({ id: source.id, qty: -2, returnable: 2 }))));
+    await runCommand("return_shipment", {
+      invoiceId: f.invoiceId, locationId: f.location.id, reason: "unsold",
+      lines: [{ invoiceLineId: f.invoiceLineId, qty: 2, sources: [{ movementId: f.sources[0].id, binId: f.location.binId, qty: 2 }] }],
+    }, sales);
+    expect(await runCommand("get_invoice_return_sources", { invoiceId: f.invoiceId }, sales)).toEqual([
+      expect.objectContaining({ id: f.sources[1].id, qty: -2, returnable: 2 }),
+    ]);
+  });
+
+  it.each(["unsold", "damaged"] as const)("subtracts repeated hundredths returns once, including %s beer", async reason => {
+    const f = await shipReturnLots();
+    for (const qty of [0.1, 0.2]) {
+      await runCommand("return_shipment", {
+        invoiceId: f.invoiceId, locationId: f.location.id, reason,
+        lines: [{ invoiceLineId: f.invoiceLineId, qty, sources: [{ movementId: f.sources[0].id, binId: f.location.binId, qty }] }],
+      }, f.ctx);
+    }
+    expect(await runCommand("get_invoice_return_sources", { invoiceId: f.invoiceId }, f.ctx)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: f.sources[0].id, qty: -2, returnable: 1.7 }),
+      expect.objectContaining({ id: f.sources[1].id, qty: -2, returnable: 2 }),
+    ]));
+  });
+
+  it("uses stock-only refused check-ins when reading a delivery's remaining sources", async () => {
+    const f = await shipReturnLots("on_delivery");
+    const warehouse = await makeStaffCtx(f.ctx.breweryId, "warehouse");
+    const { routeId } = await runCommand("save_route", {
+      deliveryDate: "2026-12-30", stops: [{ shipmentId: f.shipmentId, stopNo: 1 }],
+    }, f.ctx) as { routeId: string };
+    await runCommand("depart_route", { routeId }, f.ctx);
+    const delivery = (await admin.from("deliveries").select("id").eq("route_id", routeId).single().throwOnError()).data!;
+    await runCommand("confirm_delivery", {
+      deliveryId: delivery.id, refused: [{ orderLineId: f.orderLineId, qty: 4 }], reason: "customer_refused",
+    }, f.ctx);
+    await runCommand("check_in_refused_return", {
+      deliveryId: delivery.id, locationId: f.location.id,
+      lines: [{ orderLineId: f.orderLineId, sources: [{ movementId: f.sources[0].id, binId: f.location.binId, qty: 2, damaged: true }] }],
+    }, warehouse);
+    expect(await runCommand("get_invoice_return_sources", { deliveryId: delivery.id }, warehouse)).toEqual([
+      expect.objectContaining({ id: f.sources[1].id, qty: -2, returnable: 2 }),
+    ]);
+    await runCommand("check_in_refused_return", {
+      deliveryId: delivery.id, locationId: f.location.id,
+      lines: [{ orderLineId: f.orderLineId, sources: [{ movementId: f.sources[1].id, binId: f.location.binId, qty: 0.3, damaged: false }] }],
+    }, warehouse);
+    expect(await runCommand("get_invoice_return_sources", { deliveryId: delivery.id }, warehouse)).toEqual([
+      expect.objectContaining({ id: f.sources[1].id, qty: -2, returnable: 1.7 }),
+    ]);
+  });
+});
+
+async function shipReturnLots(invoiceTiming: "now" | "on_delivery" = "now") {
+  const brewery = await makeBrewery();
+  allowFractionalOrders(brewery.id);
+  const ctx = await makeStaffCtx(brewery.id);
+  const location = await seedLocation(brewery.id);
+  const catalog = await seedCatalog(brewery.id);
+  const customer = await seedCustomer(brewery.id);
+  await priceSku(brewery.id, { saleChannelId: customer.saleChannelId, brandId: catalog.brandId, formatId: catalog.formatId, cents: 6000 });
+  const lots = [];
+  for (const code of ["RETURN-A", "RETURN-B"]) {
+    const run = await ins("packaging_runs", { brewery_id: brewery.id, brand_id: catalog.brandId, planned_on: "2026-12-29", created_by: ctx.userId });
+    const lot = await ins("lots", { brewery_id: brewery.id, packaging_run_id: run.id, brand_id: catalog.brandId, code, packaged_on: "2026-12-29" });
+    await ins("inventory_movements", { brewery_id: brewery.id, sku_id: catalog.skuId, location_id: location.id, bin_id: location.binId, lot_id: lot.id, qty: 2, type: "opening_balance", created_by: ctx.userId });
+    lots.push(lot.id);
+  }
+  const { order_id: orderId } = await runCommand("create_order", {
+    kind: "wholesale", customerId: customer.customerId, shipToId: customer.shipToId, fromLocationId: location.id,
+    lines: [{ skuId: catalog.skuId, qty: 4 }],
+  }, ctx) as { order_id: string };
+  await runCommand("submit_order", { orderId }, ctx);
+  await runCommand("confirm_order", { orderId }, ctx);
+  const orderLine = (await admin.from("order_lines").select("id").eq("order_id", orderId).single().throwOnError()).data!;
+  await runCommand("record_pick", { orderId, picks: [{ lineId: orderLine.id, qty: 4 }] }, ctx);
+  const shipped = await runCommand("ship_order", {
+    orderId, invoiceTiming, ship: [{ lineId: orderLine.id, qty: 4, sources: lots.map(lotId => ({ binId: location.binId, lotId, qty: 2 })) }],
+  }, ctx) as { invoice_id: string | null };
+  const shipment = (await admin.from("shipments").select("id").eq("order_id", orderId).single().throwOnError()).data!;
+  const sources = (await admin.from("inventory_movements").select("id,lot_id").eq("ref", orderId).eq("type", "sale_removal").throwOnError()).data!;
+  const invoiceLine = shipped.invoice_id
+    ? (await admin.from("invoice_lines").select("id").eq("invoice_id", shipped.invoice_id).single().throwOnError()).data
+    : null;
+  return { ctx, location, invoiceId: shipped.invoice_id, invoiceLineId: invoiceLine?.id, shipmentId: shipment.id, orderLineId: orderLine.id,
+    sources: lots.map(lot => sources.find(source => source.lot_id === lot)!) };
+}
 
 describe("keg deposit refund credit memo", () => {
   let f: Awaited<ReturnType<typeof setup>>;

@@ -4,10 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReturnCreditView } from "@/components/mgr/views/return-credit";
 const { query, permission } = vi.hoisted(() => ({ query: vi.fn(), permission: vi.fn() }));
 vi.mock("@/lib/brewery", () => ({ getActiveBrewery: async () => ({ id: "brewery" }) }));
-vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery" }) }));
+vi.mock("@/lib/commands/context", () => ({ buildContext: async () => ({ breweryId: "brewery", roles: ["admin"] }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission: permission }));
 vi.mock("next/navigation", () => ({ redirect: (href: string) => { throw new Error(href); }, notFound: () => { throw new Error("not found"); } }));
 import ReturnPage from "@/app/(app)/invoices/[id]/return/page";
+import RefusedReturnPage from "@/app/(app)/work/deliveries/[id]/return/page";
+import { defaultRefusedEntries, RefusedReturnFormView, refusedReturnOverage } from "@/components/mgr/views/refused-return";
 import { CreditMemoForm, buildReturnLines } from "@/app/(app)/invoices/[id]/credit-memo-form";
 import { returnQuantities, toReturnCreditViewProps } from "@/lib/mgr/return-credit-view";
 
@@ -74,7 +76,7 @@ it("caps only suggested refunds and preserves staff entries including zero", () 
 it("guards deep links before loading invoice, sources and bins", async () => {
   permission.mockImplementation(() => { throw new Error("denied"); });
   await expect(ReturnPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("denied");
-  expect(permission).toHaveBeenCalledWith({ breweryId: "brewery" }, "return_shipment");
+  expect(permission).toHaveBeenCalledWith(expect.objectContaining({ breweryId: "brewery" }), "return_shipment");
   expect(query).not.toHaveBeenCalled();
 });
 
@@ -211,6 +213,25 @@ it("retains exhausted invoice lines with a zero maximum", async () => {
   ]);
 });
 
+it.each([2, 1.7])("caps refused check-in at the source's %s remaining, not its original shipment (#2811)", async returnable => {
+  query.mockImplementation(async name => {
+    if (name === "get_delivery_stop") return { delivery: { routes: { id: "route" } }, invoice: null };
+    if (name === "list_refused_returns") return [{ order_line_id: "line", sku_id: "sku", sku_name: "Pils", outstanding_qty: 4, customer_name: "Test buyer", needs_credit: false }];
+    if (name === "get_invoice_return_sources") return [{ id: "remaining", sku_id: "sku", qty: -2, returnable, package_type: "can", location_id: "wh", lots: { code: "B" }, bins: { name: "Cold" } }];
+    if (name === "list_locations") return [{ id: "wh", name: "Warehouse" }];
+    if (name === "list_bins") return [{ id: "bin", name: "Cold", location_id: "wh" }];
+    return [];
+  });
+  const page = await RefusedReturnPage({ params: Promise.resolve({ id: "stop" }) });
+  const model = page.props.model;
+  const initial = defaultRefusedEntries(model, model.locationId);
+  expect(initial).toEqual({ remaining: { qty: returnable, binId: "bin", damaged: false } });
+  expect(refusedReturnOverage(model, { remaining: { ...initial.remaining, qty: returnable + 0.01 } })).toContain(`0 to ${returnable}`);
+  const fields = renderToStaticMarkup(createElement(RefusedReturnFormView, { model }));
+  expect(fields).toContain(`max="${returnable}"`);
+  expect(fields).toContain(`value="${returnable}"`);
+});
+
 it("refuses returning a credit memo", async () => {
   query.mockImplementation(async name => name === "get_invoice" ? { invoice: { ...invoice, kind: "credit_memo" }, lines: [] } : []);
   await expect(ReturnPage({ params, searchParams: Promise.resolve({}) })).rejects.toThrow("/invoices/invoice");
@@ -218,7 +239,7 @@ it("refuses returning a credit memo", async () => {
 
 it("keeps explicit shipped movement IDs, and omits sources only for legacy invoices", () => {
   const rows = [{ id: "line", kind: "sku" as const, skuId: "sku", label: "Actual line", qty: 2 }];
-  const sources = [{ id: "movement", sku_id: "sku", qty: -2, package_type: "can" as const, lot_id: null, location_id: "wh", lots: null, bins: null }];
+  const sources = [{ id: "movement", sku_id: "sku", qty: -2, returnable: 2, package_type: "can" as const, lot_id: null, location_id: "wh", lots: null, bins: null }];
   expect(buildReturnLines(rows, { line: "0.5" }, sources, { movement: "0.5" }, "bin", "shipment")).toEqual([
     { invoiceLineId: "line", qty: 0.5, sources: [{ movementId: "movement", binId: "bin", qty: 0.5 }] },
   ]);
@@ -235,7 +256,7 @@ it("keeps explicit shipped movement IDs, and omits sources only for legacy invoi
 
 it("takes the whole line from its only shipped source, and only what was entered from several (#2463)", () => {
   const rows = [{ id: "line", kind: "sku" as const, skuId: "sku", label: "Actual line", qty: 3 }];
-  const source = (id: string, qty: number) => ({ id, sku_id: "sku", qty: -qty, package_type: "keg" as const, lot_id: null, location_id: "wh", lots: null, bins: null });
+  const source = (id: string, qty: number) => ({ id, sku_id: "sku", qty: -qty, returnable: qty, package_type: "keg" as const, lot_id: null, location_id: "wh", lots: null, bins: null });
   const sent = (sources: ReturnType<typeof source>[], typed: Record<string, string>) => buildReturnLines(rows, { line: "1.5" }, sources, typed, "bin", "shipment")[0].sources;
   expect(sent([source("only", 3)], {})).toEqual([{ movementId: "only", binId: "bin", qty: 1.5 }]);
   const split = [source("a", 2), source("b", 1)];

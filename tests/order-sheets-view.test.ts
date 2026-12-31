@@ -36,6 +36,10 @@ it("asks for source quantities only where a line shipped from several sources (#
   const split = draw([source("A"), source("B")]);
   expect(split.match(/<input[^>]*value=""/g)).toHaveLength(2);
   expect(split).not.toContain('value="0"');
+  const partial = draw([{ ...source("A"), shipped: 0.7 }, source("B")]);
+  expect(partial).toContain("Lot A (0.7 left to return)");
+  expect(partial).toContain('max="0.7"');
+  expect(partial).not.toContain("originally shipped");
 });
 
 describe("Short pick view", () => {
