@@ -469,5 +469,6 @@
   "20261230050813_square_current_sales.sql": "54d14b4868b50219946c564a34dd178bc9aed234bcdf873cfc86fec751d42d69",
   "20261230050814_square_missing_catalog_recovery.sql": "2e0db8785a061a1fc74107abf837ad0efb73c3e3d26c4f8de12fe4ab229db1d5",
   "20261230050815_square_historical_menu_variations.sql": "b10781010c9205cf35648a408ccc74d49ad7ee124b8a55f71e90d6b53f471692",
-  "20261230180411_distinguish_resolved_slack_edits.sql": "7672379fdae53bbf270dd63b3ecffdb97402f9ff6002a002f6288918c8f99dbc"
+  "20261230180411_distinguish_resolved_slack_edits.sql": "7672379fdae53bbf270dd63b3ecffdb97402f9ff6002a002f6288918c8f99dbc",
+  "20261230180420_csv_replay_rows.sql": "03e5a60f32217e5575ba66e554d11c9761d3ca5ce171eee02b149e2bc564418b"
 }

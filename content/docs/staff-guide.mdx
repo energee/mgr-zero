@@ -3210,7 +3210,8 @@ An imported customer's **Record** opens that customer, a ship-to's opens its cus
 
 **If the connection fails**, some rows may have committed. Keep the page open until results are recovered.
 
-- **Retry same batch**, shown until results come back, returns the original committed and blocked outcomes without posting opening stock twice, even if lookup data changed. MGR never retries by itself.
+- **Retry same batch**, shown until results come back, returns saved outcomes without posting opening stock twice, even if lookup data or validation rules changed. Rows that never finished must pass the current checks. MGR never retries by itself.
+- If MGR says CSV import is being updated, wait briefly and choose **Retry same batch**. Do not start a new import; some rows may already be saved.
 - Reloading this browser tab restores only the rows sent and their original row numbers. **Record** is blank and left-out rows are gone because the file is no longer staged. Closing the tab clears its recovery data.
 - If the batch cannot be recovered, check which records were saved, then select **Discard saved request** and **Confirm discard**. MGR drops the saved batch without sending it and returns to **Review**, or to **Upload** after a reload.
 - Never upload committed opening balances as a new batch; that would add the stock again.
