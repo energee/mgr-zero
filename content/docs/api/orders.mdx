@@ -78,7 +78,16 @@ while beer refused at a stop, on an invoice issued at shipment, still awaits its
 ordinary credit above `qty_returnable` is refused with `bad_request`. Keg deposit lines have
 no refusal, so both quantities match.
 
-`get_invoice_return_sources` includes `shell` on movements for returnable kegs
+Keg beer must return in whole kegs, whether or not it has a returnable pool.
+This rule applies to each shipped source, not just the total on the invoice line.
+A source with a legacy fractional remaining quantity still accepts fractions.
+For an older invoice without a shipment, the SKU's package type and the line's
+remaining uncredited quantity decide the same rule.
+Cases, cans and bottles accept up to two decimal places. Deposit refunds always use whole kegs.
+
+`get_invoice_return_sources` includes `qty_returnable` for each movement: the
+quantity shipped from it less all earlier linked returns. Use it for the source
+limit and the legacy fractional-keg exception. It includes `shell` on movements for returnable kegs
 recorded at shipment. Match its `order_line_id`, `pool_id` and `keg_size` to the
 deposit line's `order_line_id`, `keg_pool_id` and `keg_size`. Unlike the Return
 form, `return_shipment` does not fill in a refund. Include the deposit line
@@ -464,7 +473,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, warehouse, sales
 
-Original shipped movements available as explicit return identities, with shell for returnable kegs recorded at shipment
+Original shipped movements available as explicit return identities, each with qty_returnable after prior returns, and shell for returnable kegs recorded at shipment
 
 | Field | Type | Required |
 | --- | --- | --- |
