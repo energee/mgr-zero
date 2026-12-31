@@ -36,6 +36,16 @@ describe("release digest", () => {
     ].join("\n"));
   });
 
+  it.each([
+    row(),
+    row({ new_this_week: false, ships_from: "2026-12-02", suggested_qty: 10 }),
+  ])("uses a neutral link when no quantities are shown (new: $new_this_week)", (beer) => {
+    const [digest] = buildReleaseDigests([beer], "https://mgr.test");
+    expect(digest.text).not.toContain("Your usual");
+    expect(digest.text).not.toContain("pallet layers");
+    expect(digest.text).toContain("View pre-orders: https://mgr.test/portal/pre-order?suggested=1");
+  });
+
   it("holds the usual quantities to the buyer's limit on the batch", () => {
     const [digest] = buildReleaseDigests([
       row({ bbl_per_unit: 0.5, suggested_qty: 6, limit_left_bbl: 2.2, limit_lifts_on: "2026-12-02" }),
