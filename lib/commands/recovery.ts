@@ -27,10 +27,20 @@ export function readRecoveries(storage: RecoveryStorage, context: CommandContext
   if (attempts.some(attempt => scopeKey(attempt.expectedContext) !== scopeKey(context))) throw new Error("Saved request context does not match this account.");
   return attempts;
 }
-function save(storage: RecoveryStorage, context: CommandContextExpectation, attempts: RecoveryAttempt[], notify = true) {
+type Removal = { requestId: string; outcome: "saved" | "discarded" | { refusal: string } };
+function save(storage: RecoveryStorage, context: CommandContextExpectation, attempts: RecoveryAttempt[], removed?: Removal) {
   if (attempts.length) storage.setItem(scopeKey(context), JSON.stringify(attempts));
   else storage.removeItem(scopeKey(context));
-  if (notify && typeof window !== "undefined") window.dispatchEvent(new Event(RECOVERY_CHANGED));
+  if (removed && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(RECOVERY_CHANGED, { detail: { ...removed, scope: scopeKey(context) } }));
+  }
+}
+/** Ignore sends, failed retries and changes to another account or request. */
+export function recoveryOutcome(event: Event, context: CommandContextExpectation, requestId: string) {
+  if (!(event instanceof CustomEvent)) return null;
+  const detail = event.detail as Removal & { scope: string };
+  if (detail?.scope !== scopeKey(context) || detail.requestId !== requestId) return null;
+  return detail.outcome;
 }
 /**
  * Which saved request a submit belongs to: the command plus the row it acts on.
@@ -75,12 +85,14 @@ export function beginRecovery(storage: RecoveryStorage, context: CommandContextE
     throw new Error("This request identity already belongs to another saved action.");
   }
   const attempt = attemptSchema.parse(JSON.parse(JSON.stringify({ requestId: requestId ?? crypto.randomUUID(), name, input, path, expectedContext: context, target, owner, provenance })));
-  save(storage, context, [...attempts.filter(item => item !== previous), attempt], false);
+  save(storage, context, [...attempts.filter(item => item !== previous), attempt]);
   return { attempt, resumed: false };
 }
-/** Removes a saved request: after its outcome is known, or when the user discards it having checked the result. */
-export function finishRecovery(storage: RecoveryStorage, attempt: RecoveryAttempt) {
-  save(storage, attempt.expectedContext, readRecoveries(storage, attempt.expectedContext).filter(item => item.requestId !== attempt.requestId));
+/** A definitive refusal retires the request too, but a reopened form still needs its edits and the reason. */
+export function finishRecovery(storage: RecoveryStorage, attempt: RecoveryAttempt, refusal?: string) {
+  const { expectedContext, requestId } = attempt;
+  const remaining = readRecoveries(storage, expectedContext).filter(item => item.requestId !== requestId);
+  save(storage, expectedContext, remaining, { requestId, outcome: refusal === undefined ? "saved" : { refusal } });
 }
 /**
  * The user checked the result and drops a saved request; nothing is sent.
@@ -89,7 +101,9 @@ export function finishRecovery(storage: RecoveryStorage, attempt: RecoveryAttemp
  */
 export function discardRecovery(storage: RecoveryStorage, context: CommandContextExpectation, requestId: string) {
   if (inFlightRequests.has(requestId)) throw new Error("This request is still being sent. Wait for its outcome.");
-  const attempt = readRecoveries(storage, context).find(row => row.requestId === requestId);
-  if (attempt) finishRecovery(storage, attempt);
-  return Boolean(attempt);
+  const attempts = readRecoveries(storage, context);
+  const remaining = attempts.filter(row => row.requestId !== requestId);
+  if (remaining.length === attempts.length) return false;
+  save(storage, context, remaining, { requestId, outcome: "discarded" });
+  return true;
 }

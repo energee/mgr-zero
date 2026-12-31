@@ -6202,6 +6202,9 @@ isOneToOne: false
               "brewery_id": string,"connection_id": string,"external_order_id": string,"source_version": number
             }[]
                            },
+"pos_variation_was_published":
+{ Args: { "p_brewery": string,"p_connection": string,"p_item": string,"p_variation": string }; Returns: boolean
+                           },
 "prepare_slack_proposal":
 { Args: { "p_actor": string,"p_brewery": string,"p_client": string,"p_command": string,"p_message": string,"p_roles": (Database["public"]['Enums']["staff_role"])[],"p_run": string }; Returns: string
                            },
