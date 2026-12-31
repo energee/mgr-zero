@@ -403,7 +403,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source",
+  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, physical on-hand stock and open outgoing stock-transfer commitments at its fulfillment source",
   roles: [...readRoles],
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -426,14 +426,26 @@ defineQuery({
     const skuIds = [...new Set(lines.map((line: { sku_id: string }) => line.sku_id))];
     // A SKU an adjustment removed is on no line now, so the history needs its name read here.
     const removedSkuIds = adjustedSkuIds(events).filter(id => !skuIds.includes(id));
-    const [eventSkus, atp, sourceOnHand] = await Promise.all([
+    const [eventSkus, atp, sourceOnHand, outgoing] = await Promise.all([
       inChunks(removedSkuIds, async batch => (await unwrap(ctx.db.from("skus").select("id, name, brands(name, alias), formats(name)").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId).in("sku_id", batch))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("on_hand").select("sku_id, qty").eq("brewery_id", ctx.breweryId)
         .eq("location_id", order.from_location_id).in("sku_id", batch))) ?? []),
+      inChunks(skuIds, batch => completeRows("Outgoing beer transfers", start => ctx.db.from("stock_transfer_lines")
+        .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("sku_id", batch).eq("stock_transfers.from_location_id", order.from_location_id)
+        .in("stock_transfers.status", ["submitted", "picked", "in_transit"]).order("id").range(start, start + PAGE_SIZE - 1))),
     ]);
+    const committedTicks = new Map<string, number>();
+    for (const line of outgoing) {
+      // As in Replenishment: an omitted pick commits zero; an over-pick is capped at the request.
+      const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
+      const qty = stockTransferReceiptQty(line.qty, picked);
+      committedTicks.set(line.sku_id!, (committedTicks.get(line.sku_id!) ?? 0) + toTicks(qty));
+    }
+    const sourceTransferCommitted = [...committedTicks].map(([sku_id, qty]) => ({ sku_id, qty: fromTicks(qty) }));
     return {
-      order, events, eventSkus, shipment, atp, sourceOnHand, deposits,
+      order, events, eventSkus, shipment, atp, sourceOnHand, sourceTransferCommitted, deposits,
       // Undefined for a format with no volume yet, which the ledger preview leaves blank.
       lines: lines.map(line => ({ ...line, bbl_per_unit: line.skus?.format_volume?.bbl_per_unit ?? undefined })),
     };
