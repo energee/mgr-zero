@@ -225,7 +225,7 @@ describe("POST /api/command bearer auth", () => {
   ])("browser client rejects a non-envelope response (%i) instead of crashing on its shape", async (status, json) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status, json }));
     try {
-      await expect(command("brewery-id", "upsert_brand", { name: "Pils" })).rejects.toThrow(`malformed response (${status})`);
+      await expect(command("brewery-id", "upsert_brand", { name: "Pils" })).rejects.toThrow(`MGR did not answer. Check your connection, then try again. (${status})`);
     } finally {
       vi.unstubAllGlobals();
     }

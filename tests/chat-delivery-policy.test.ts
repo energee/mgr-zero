@@ -521,6 +521,77 @@ describe("work that comes back after it was finished", () => {
     }
   });
 
+  const guard = readFileSync(new URL("../supabase/migrations/20261231015538_guard_legacy_slack_edits.sql", import.meta.url), "utf8");
+  const holdLostEdits = guard.slice(0, guard.indexOf(";") + 1);
+
+  it.each(["updated", "queued"])("holds a lost due edit through snooze and retention until reopening: %s", async (state) => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const [deliveryId] = sql(`select id from notification_deliveries where provider_conversation_id='${dm(picker)}'`);
+    const snooze = () => runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+
+    // ab543b8c reactivated only the occurrence. Use its actual upsert in a
+    // session-local function so no other test ever sees the legacy code.
+    const baseline = readFileSync(new URL("../supabase/migrations/00001_baseline.sql", import.meta.url), "utf8");
+    const upsert = baseline.match(/create function chat_upsert_occurrences[^]*?end \$\$;/)![0];
+    const reopen = async () => {
+      await raise(id);
+      sql(`${upsert.replace("function chat_upsert_occurrences", "function pg_temp.chat_upsert_occurrences")}
+        select pg_temp.chat_upsert_occurrences('${b.id}','${nextRun().toISOString()}','${id}')`);
+    };
+    await pickAll(id);
+    // Use the actual scan time for the legacy marker, not the future lease clock.
+    await scan(new Date().toISOString());
+    const [marked] = sql(`select resolved_at from notification_deliveries where id='${deliveryId}' and state='queued'`);
+    await reopen();
+    await deliver();
+    // The old completion kept the previous marker even when the edit said due.
+    sql(`update notification_deliveries set resolved_at='${marked}' where id='${deliveryId}'`);
+    await pickAll(id);
+    await scanNow();
+    await reopen();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    sql(repair);
+    expect(sql(`select state,provider_conversation_id,provider_message_id from notification_deliveries where id='${deliveryId}'`)).toEqual(["updated||"]);
+    if (state === "queued") await snooze();
+    sql(holdLostEdits);
+    await deliver();
+    await snooze();
+    await deliver();
+    expect(messages(picker)).toEqual(["m1 due"]);
+
+    sql(`update notification_deliveries set created_at=now()-interval '91 days' where id='${deliveryId}'`);
+    await ok(admin.rpc("prune_chat_integration_logs", {}));
+    await tick();
+    expect(messages(picker)).toEqual(["m1 due"]);
+    await pickAll(id);
+    await tick();
+    await raise(id);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 due", "m2 due"]);
+  });
+
+  it.each(["muted", "disconnected"])("keeps a snooze after the current worker was %s on return", async (reason) => {
+    const picker = await linkedWarehouse();
+    const id = await orderToPick();
+    await tick();
+    const [deliveryId] = sql(`select id from notification_deliveries where provider_conversation_id='${dm(picker)}'`);
+    await pickAll(id);
+    await tick();
+    await raise(id);
+    if (reason === "muted") await mute(picker, true);
+    else refusal = DISCONNECTED;
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved"]);
+    if (reason === "muted") await mute(picker, false);
+    else await reconnect();
+    await runCommand("snooze_notification", { deliveryId, until: new Date(Date.now() + 3_600_000).toISOString() }, picker);
+    sql(holdLostEdits);
+    await tick();
+    expect(messages(picker)).toEqual(["m1 resolved", "m2 due"]);
+  });
+
   it("does not cut a snooze short when the work comes back", async () => {
     const picker = await linkedWarehouse();
     const id = await orderToPick();

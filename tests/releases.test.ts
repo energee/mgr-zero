@@ -74,6 +74,88 @@ describe("release commands", () => {
     await expect(runCommand("release_sku", { lines: [{ skuId: atp.skuId, qty: 4 }] }, salesCtx)).resolves.toBeTruthy();
   });
 
+  describe("a stock release closed by its order-by date (#2801)", () => {
+    const PAST = "2026-01-05", LATER = "2030-01-30";
+    async function closedRelease(product: string, onHand: number) {
+      const sku = await seedCatalog(breweryId, { product, sku: `${product} case` });
+      await stock(sku.skuId, onHand);
+      const release = async (qty: number) => ((await runCommand("release_sku", { lines: [{ skuId: sku.skuId, qty }] }, salesCtx)) as { releases: Release[] }).releases[0].id;
+      const edit = (releaseId: string, qty: number, ordersCloseOn: string | null) => runCommand("update_release", { releaseId, qty, ordersCloseOn }, salesCtx);
+      const closed = await release(onHand);
+      await edit(closed, onHand, PAST);
+      return { ...sku, closed, release, edit };
+    }
+
+    it("reopens only with beer no other release has taken since", async () => {
+      const { closed, release, edit } = await closedRelease("Reopened Rye", 11);
+      // Nothing took the beer, so it reopens, and can close again.
+      await expect(edit(closed, 11, LATER)).resolves.toBeTruthy();
+      await edit(closed, 11, PAST);
+      const second = await release(8);
+      await expect(edit(closed, 11, LATER)).rejects.toThrow("Only 3 more are available to release from stock");
+      await expect(edit(closed, 11, null)).rejects.toThrow(/available/);
+      // Still closed: moved to another past day, or lowered.
+      await expect(edit(closed, 11, "2026-01-06")).resolves.toBeTruthy();
+      await expect(edit(closed, 3, LATER)).resolves.toBeTruthy();
+      // Nothing else is free, and an open release can still change its date.
+      await expect(edit(second, 8, LATER)).resolves.toBeTruthy();
+    });
+
+    it("cannot be reopened while the same beer is being released again", async () => {
+      const { closed, release, edit } = await closedRelease("Reopen Race Red", 11);
+      const done = await Promise.allSettled([edit(closed, 11, LATER), release(11)]);
+      expect(done.map((d) => d.status).sort()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it("never sells the same cases to two buyers who order at the same time", async () => {
+      const { closed, release, edit, ...sku } = await closedRelease("Twice Sold Tripel", 11);
+      const { saleChannelId, ...one } = await seedCustomer(breweryId, { name: "Stock buyer one" });
+      const two = await seedCustomer(breweryId, { name: "Stock buyer two", saleChannelId });
+      await priceSku(breweryId, { saleChannelId, brandId: sku.brandId, formatId: sku.formatId, cents: 1000 });
+      await runCommand("set_portal_fulfillment_source", { locationId: warehouse.id }, adminCtx);
+      const second = await release(11);
+      await edit(closed, 11, LATER).catch(() => {});
+      const placed = await Promise.allSettled([[one, closed], [two, second]].map(async ([customer, releaseId]) => {
+        const { customerId, shipToId } = customer as typeof one;
+        const user = await makeCustomerUser(customerId);
+        const buyer = { db: await asUser(user.email), userId: user.id, breweryId, roles: ["customer" as const], customerId };
+        const { quoteId } = await runCommand("portal_quote_order", { shipToId, requestedShipDate: "2030-02-01", lines: [{ skuId: sku.skuId, qty: 11, releaseId }] }, buyer) as { quoteId: string };
+        return runCommand("portal_submit_quote", { quoteId }, buyer);
+      }));
+      expect(placed.map((p) => p.status)).toEqual(["rejected", "fulfilled"]);
+      expect(sql(`select sum(qty_ordered) from public.order_lines where sku_id = '${sku.skuId}'`)).toEqual(["11.00"]);
+    });
+
+    it("does not apply to a batch release, which draws on its batch", async () => {
+      const planned = await seedCatalog(breweryId, { product: "Batch Reopen Bock", sku: "Batch Reopen Bock case" });
+      const { releases: [release] } = await runCommand("release_sku", { batchId: await planBatch(planned.brandId), shipsFrom: "2030-01-16", lines: [{ skuId: planned.skuId, qty: 5 }] }, salesCtx) as { releases: Release[] };
+      for (const ordersCloseOn of [PAST, LATER]) await runCommand("update_release", { releaseId: release.id, qty: 5, ordersCloseOn }, salesCtx);
+      expect(await runCommand("list_releases", { ids: [release.id], open: true }, salesCtx)).toHaveLength(1);
+    });
+  });
+
+  it("closes a batch release while an uncancelled run draws on the batch, and works the batches out once (#2800)", async () => {
+    const sku = await seedCatalog(breweryId, { product: "Packaged Porter", sku: "Packaged Porter case" });
+    await stock(sku.skuId, 5);
+    await runCommand("release_sku", { lines: [{ skuId: sku.skuId, qty: 5 }] }, salesCtx);
+    const [inTank, historical] = [await planBatch(sku.brandId), await planBatch(sku.brandId)];
+    for (const batch of [inTank, historical]) await runCommand("release_sku", { batchId: batch, shipsFrom: "2030-01-16", lines: [{ skuId: sku.skuId, qty: 5 }] }, salesCtx);
+    const vessel = await ins("vessels", { brewery_id: breweryId, name: `FV ${sku.skuId.slice(-6)}`, kind: "fermenter", capacity_bbl: 20 });
+    const occupancy = await ins("vessel_occupancies", { brewery_id: breweryId, vessel_id: vessel.id, batch_id: inTank, initial_bbl: 10 });
+    const run = (over: object) => ins("packaging_runs", { brewery_id: breweryId, brand_id: sku.brandId, planned_on: "2030-01-10", created_by: adminCtx.userId, ...over });
+    const packaged = () => Object.fromEntries(sql(`select coalesce(batch_id::text, 'stock') || ' ' || packaged || ' ' || open from private.release_state('${breweryId}') where sku_id = '${sku.skuId}'`)
+      .map((row) => { const [batch, ...state] = row.split(" "); return [batch, state.join(" ")]; }));
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "false true", [historical]: "false true" });
+    const scheduled = await run({ occupancy_id: occupancy.id });
+    await run({ batch_id: historical });
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "true false", [historical]: "true false" });
+    await admin.from("packaging_runs").update({ cancelled_at: new Date().toISOString() }).eq("id", scheduled.id).throwOnError();
+    expect(packaged()).toEqual({ stock: "false true", [inTank]: "false true", [historical]: "true false" });
+    // Asking per release read every run again for each one. Zero calls, however many releases there are.
+    expect(sql(`begin; set local track_functions = 'all'; create temp table state on commit drop as select * from private.release_state('${breweryId}');
+      select coalesce(sum(calls), 0) from pg_stat_xact_user_functions where funcname = 'batch_packaged'; rollback;`, true)).toEqual(["0"]);
+  });
+
   it("refuses lowering a release below its confirmed quantity, and withdraw keeps the row", async () => {
     const sold = await seedCatalog(breweryId, { product: "Confirmed Stout", sku: "Confirmed Stout case" });
     await stock(sold.skuId, 50);
