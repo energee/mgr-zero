@@ -10,7 +10,7 @@ export const complianceMonthsDemo: ComplianceMonthsViewModel = {
   cadences: ["Monthly", "Quarterly", "Annual"],
   cadence: 0,
   months: [
-    { key: "2026-09", title: "September 2026", detail: "In progress · File after the month ends", tone: "w" },
+    { key: "2026-09", title: "September 2026", detail: "In progress · File after the month ends" },
     { key: "2026-08", title: "August 2026", detail: "Needs amendment · Filed Sep 2, 2026", tone: "w" },
     { key: "2026-07", title: "July 2026", detail: "Filed Aug 4, 2026 · 38.75 bbl taxpaid", tone: "ok" },
   ],
@@ -83,6 +83,7 @@ export const materialLotTraceCitra: MaterialLotTraceSnapshot = {
   on_hand: 12,
   used: [{ id: "use40", qty: 4, at: "2026-08-09T12:00:00Z", stage: "boil", batch_id: "batch40", run_id: null }, { id: "use41", qty: 4, at: "2026-08-10T12:00:00Z", stage: "boil", batch_id: "batch41", run_id: null }],
   batches: [{ id: "batch40", batch_no: 40, brewed_on: "2026-08-09", closed_at: null }, { id: "batch41", batch_no: 41, brewed_on: "2026-08-10", closed_at: null }],
+  tanks: [],
   runs: [], lots: [{ id: "finished", code: "L-240831-HZ", packaged_on: "2026-08-31", brand: "Hazy IPA" }],
   movements: [],
   recipients: [{ id: "order1", order_no: 101, customers: { id: "customer1", name: "Fictional Corner Bar" }, ship_tos: { label: "main", country: "US", address1: "1 Sample St", city: "Sample", state: "PA", zip: "19100" }, shipments: [{ id: "shipment1", carrier: null, tracking: null, invoices: [{ id: "invoice1", invoice_no: 101 }] }] }],

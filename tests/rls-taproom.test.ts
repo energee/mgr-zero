@@ -453,6 +453,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("order_packaging_shortfall_rows");
   readNames.push("list_my_agent_breweries");
   readNames.push("has_joined_staff");
+  readNames.push("pos_variation_was_published");
   // Both versions of the work queue exclude Taproom.
   readNames.push("get_late_work_items", "get_due_work_items");
   readNames.push("get_taproom_excesses");
@@ -460,7 +461,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readNames.push("taproom_on_order");
   readNames.push("get_keg_report_aging");
   // The unpaid computed field reads the same QuickBooks push facts as invoice detail.
-  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
+  readNames.push("has_qbo_credit_push", "invoice_has_unpaid_balance", "invoice_balance_unknown", "invoice_has_mgr_payment", "credited_sale_block", "invoice_push_facts");
   // list_compliance_active_periods reads which recent periods hold report activity (#1209).
   readNames.push("list_compliance_active_months");
   // An Admin's download of the transactions behind a report (#2527).
@@ -499,11 +500,12 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
   readSignatures.push("order_packaging_shortfall_rows()");
   readSignatures.push("list_my_agent_breweries()");
   readSignatures.push("has_joined_staff(uuid)");
+  readSignatures.push("pos_variation_was_published(uuid,uuid,text,text)");
   readSignatures.push("get_late_work_items(uuid,timestamp with time zone)", "get_due_work_items(uuid,timestamp with time zone)");
   readSignatures.push("get_taproom_excesses(uuid)");
   readSignatures.push("taproom_on_order(uuid)");
   readSignatures.push("get_keg_report_aging(uuid)");
-  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_has_mgr_payment(invoices)", "credited_sale_block(invoices)", "invoice_push_facts(uuid,uuid[])");
+  readSignatures.push("has_qbo_credit_push(invoices)", "invoice_has_unpaid_balance(invoices)", "invoice_balance_unknown(invoices)", "invoice_has_mgr_payment(invoices)", "credited_sale_block(invoices)", "invoice_push_facts(uuid,uuid[])");
   readSignatures.push("list_compliance_active_months(uuid,date,date)");
   readSignatures.push("list_compliance_transactions(uuid,text,date,date)");
   readSignatures.push("list_pending_invitations(uuid)");

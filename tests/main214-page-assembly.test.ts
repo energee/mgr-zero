@@ -22,8 +22,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), usePath
 vi.mock("@/lib/commands/use-command-form", () => ({ useCommandAction: () => ({ busy: false, error: "", fieldErrors: {}, run() {} }), useCommandForm: () => ({ open: false, setOpen() {}, busy: false, error: "", fieldErrors: {}, submit() {} }) }));
 vi.mock("@/lib/mgr/page-query", () => ({ runPageQuery: query, requirePagePermission() {} }));
 const brand = { id: "brand", name: "Hazy", abv: 6.8, description: "Juicy", category: "Core", price_group_id: "group", hops: "Citra", styles: { name: "IPA" }, skus: [{ id: "sku", name: "Hazy keg", format_id: "keg", active: false, upc: "123456" }] };
-const customer = { id: "buyer", name: "Buyer", type: "retailer", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
-const shipTo = { id: "ship", label: "Dock", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
+const customer = { id: "buyer", name: "Buyer", type: "retailer", country: "US", state: "PA", sale_channel_id: "channel", license_no: "license", payment_terms: "net30", tax_treatment: "research", sale_channels: { name: "Wholesale" } };
+const shipTo = { id: "ship", label: "Dock", country: "US", address1: "1 Main", address2: null, city: "Town", state: "PA", zip: "12345", is_default: true };
 async function query(name: string, input?: { basis?: string; missingPortalEmail?: boolean }) {
   state.calls.push(name);
   switch (name) {
@@ -39,7 +39,7 @@ async function query(name: string, input?: { basis?: string; missingPortalEmail?
     case "list_releases": return [];
     case "list_release_batches": return [];
     case "list_sale_channels": return [{ id: "channel", name: "Wholesale", tax_treatment: "taxable" }];
-    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", is_default: false }], inUse: state.inUse };
+    case "get_customer": return { customer, shipTos: [shipTo, { ...shipTo, id: "back", label: "Back door", address1: null, is_default: false }, { ...shipTo, id: "foreign", label: "Japan office", country: "JP", state: null, address1: null, city: null, zip: null, is_default: false }], inUse: state.inUse };
     case "list_customer_users": return [{ userId: "user", email: "jo@buyer.test", createdAt: "2026-09-01T00:00:00Z" }];
     case "list_customer_invitations": return [
       { userId: "invited", inviteId: null, email: "new@buyer.test", sentAt: "2026-09-01T00:00:00Z", expired: true },
@@ -250,13 +250,16 @@ it("customer view keeps tax edit prefill, default ship-to, filtered Orders, Invi
   expect(sales).toContain("new@buyer.test");
   expect(sales).toContain(">Cancel<");
   expect(sales).not.toContain("Resend");
-  for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete ship-to", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
+  for (const text of ["Tax treatment", "Research", "Dock · default", "/orders?customerId=buyer", "/orders/new?customerId=buyer", "Invite portal user", "jo@buyer.test", "Remove access", "Delete Back door", "$250.00 · 1 unpaid invoice", "/invoices?customerId=buyer&amp;status=unpaid"]) expect(html).toContain(text);
+  expect(html.match(/Street address not recorded/g)).toHaveLength(1);
+  expect(html).toContain("Japan");
+  expect(html.indexOf('aria-label="Customer activity"')).toBeLessThan(html.indexOf('aria-label="Account details"'));
   state.roles = ["warehouse"]; state.calls = [];
   const readonly = render(await CustomerDetail({ id: "buyer" }));
   expect(state.calls).not.toContain("list_customer_users");
   expect(state.calls).not.toContain("list_customer_invitations");
   expect(state.calls).not.toContain("list_invoices");
-  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete ship-to|Invite portal user|invitations aren|Portal users|Remove access/);
+  expect(readonly).not.toMatch(/Open balance|Edit customer|New ship-to|Edit ship-to|Delete Back door|Invite portal user|invitations aren|Portal users|Remove access/);
   expect(readonly).toContain("Research");
   expect(readonly).not.toContain("/orders/new");
 });

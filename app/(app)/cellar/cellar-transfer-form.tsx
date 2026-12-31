@@ -17,7 +17,8 @@ import { useCommandForm } from "@/lib/commands/use-command-form";
  *  `addVesselHref` links to Add vessel when the source is the only vessel; null for a role that cannot add one. */
 export function CellarTransferForm({ occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref, disabled, fromId = onlyOccupancy(occupancies) }: { occupancies: TransferOccupancy[]; vessels: TransferVessel[]; plannedBatches: CellarTransferViewModel["plannedBatches"]; brands: CellarTransferViewModel["brands"]; recipes: CellarTransferViewModel["recipes"]; today: string; addVesselHref: string | null; disabled?: boolean; fromId?: string }) {
   const formId = useId();
-  const empty = { fromId, toId: "", volume: "", loss: "", keepBbl: null, toBatchId: "", newBrandId: "", on: today };
+  const transferFromId = occupancies.some(o => o.occupancy_id === fromId && o.bbl > 0) ? fromId : "";
+  const empty = { fromId: transferFromId, toId: "", volume: "", loss: "", keepBbl: null, toBatchId: "", newBrandId: "", on: today };
   const [fields, setFields] = useState<TransferFields>(empty);
   const model = { ...fields, occupancies, vessels, plannedBatches, brands, recipes, today, addVesselHref };
   const submission = transferSubmission(model);
@@ -28,7 +29,7 @@ export function CellarTransferForm({ occupancies, vessels, plannedBatches, brand
     target: "cellar-transfer",
     reset: () => setFields(empty),
   });
-  const sources = occupancies.filter(o => o.bbl > 0 && (!fromId || o.occupancy_id === fromId));
+  const sources = occupancies.filter(o => o.bbl >= 0 && (!fromId || o.occupancy_id === fromId));
   const transfer = <CommandForm open={form.open} onOpenChange={form.setOpen} title="Cellar transfer" trigger={<Button type="button" variant="outline" disabled={disabled} className="flex-1">Transfer</Button>} footer={E.pin(<CellarTransferFooter formId={formId} submitting={form.submitting} reason={reason} />)}>
     <form id={formId} onKeyDown={stopEnterSubmit} onSubmit={event => { if (reason || form.submitting) { event.preventDefault(); return; } void form.submit(event); }} className="flex flex-col gap-3">
       <CellarTransferView model={model} onChange={patch => setFields(current => ({ ...current, ...patch }))} submitting={form.submitting} footer={null} messages={<CommandFormMessage error={form.error} />} />

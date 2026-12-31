@@ -42,6 +42,7 @@ export type MonthlyComplianceViewModel = ComplianceFiguresViewModel & {
 
 export type ComplianceFiguresViewModel = {
   balances: boolean;
+  stockWarnings: string[];
   lines: string[][];
   inProcess: string;
   inProcessAsOf?: string;
@@ -74,6 +75,8 @@ export const reportLineTitle = (key: string) => FORM_FIGURES.find((figure) => fi
 function toComplianceFigures(figures: Report["figures"]): ComplianceFiguresViewModel {
   return {
     balances: figures.balances,
+    stockWarnings: figures.lines.filter(line => line.begin < 0 || line.end < 0)
+      .map(line => complianceWarning(`${line.class} has negative stock`)),
     lines: figures.lines.map((line) => [CLASS_LABEL[line.class], line.begin.toFixed(2), line.in.toFixed(2), line.out.toFixed(2), line.end.toFixed(2)]),
     inProcess: bblFixed(figures.inProcess),
     inProcessAsOf: figures.inProcessAsOf ? formatDate(figures.inProcessAsOf) : undefined,

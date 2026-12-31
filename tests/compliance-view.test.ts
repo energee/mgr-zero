@@ -59,6 +59,11 @@ describe("Compliance months", () => {
     expect(page).not.toMatch(/ready to review|no activity|file once/i);
   });
 
+  it.each(["2026-09", "2026-Q3", "2026"])("does not mark the in-progress %s as needing attention", (key) => {
+    expect(periodRow(key, undefined, "2026-09-15", DEMO_TIME_ZONE, true).tone).toBeUndefined();
+    expect(periodRow(key, undefined, "2027-01-01", DEMO_TIME_ZONE, false).tone).toBe("w");
+  });
+
   it("an ended, unfiled period with no report activity reads No activity; activity changes no other row (#1209)", () => {
     const today = "2026-09-15";
     expect(periodRow("2026-07", undefined, today, DEMO_TIME_ZONE, false)).toEqual({ key: "2026-07", title: "July 2026", detail: "Not filed · No activity", tone: "w" });
@@ -549,7 +554,7 @@ describe("Material lot trace (#817)", () => {
 
   it("separates brewery-wide unknown use from confirmed material-lot results", () => {
     const snapshot = {
-      ...materialLotTraceCitra, used: [], batches: [], lots: [], recipients: [],
+      ...materialLotTraceCitra, used: [], batches: [], tanks: [], lots: [], recipients: [],
       pending_turns: [{ id: "turn-1", batch_id: "unassigned", batch_no: 42, turn: 1, brewed_on: "2026-08-11" }],
     };
     const model = toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE, "/compliance");
@@ -558,23 +563,38 @@ describe("Material lot trace (#817)", () => {
     expect(html).toContain("Ingredients pending · brewery-wide");
     expect(html).toContain("B-0042 · Turn 1");
     expect(html).toContain("Ingredients pending · brewed Aug 11, 2026");
-    expect(html).toContain("this lot may have reached more finished lots and recipients than are listed");
+    expect(html).toContain("this lot may have reached more tanks, finished lots and recipients than are listed");
     expect(html).toContain("No recorded consumption");
+    expect(html).toContain("No recorded beer from this lot is in a tank");
     expect(html).toContain("No recorded finished lots");
     expect(html).toContain("No recorded shipments of these lots");
-    expect(model).toMatchObject({ uses: [], lots: [], recipients: [] });
+    expect(model).toMatchObject({ uses: [], tanks: [], lots: [], recipients: [] });
     const cleared = toMaterialLotTraceViewProps({ ...snapshot, pending_turns: [] }, DEMO_TIME_ZONE);
     expect(htmlOf(createElement(MaterialLotTraceView, { model: cleared }))).not.toContain("Ingredient trace incomplete");
   });
 
-  it("shows current vessel/status for unpackaged batch use", () => {
-    const snapshot = { ...materialLotTraceCitra, batches: materialLotTraceCitra.batches.map(batch => ({ ...batch, in_vessel: "FV-RECALL" })) };
-    expect(htmlOf(createElement(MaterialLotTraceView, { model: toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE) }))).toContain("FV-RECALL");
+  it("separates current tanks and pending packaging from consumption, keeping completed status (#2685)", () => {
+    const snapshot = {
+      ...materialLotTraceCitra,
+      batches: materialLotTraceCitra.batches.map(batch => ({ ...batch, closed_at: "2026-08-31T12:00:00Z" })),
+      tanks: [
+        { occupancy_id: "stay-1", batch_id: "batch40", batch_no: 40, vessel: "FV-RECALL", bbl: 7, packaging_pending_on: null },
+        { occupancy_id: "stay-2", batch_id: "batch41", batch_no: 41, vessel: "BBT-RECALL", bbl: 5, packaging_pending_on: "2026-08-31" },
+      ],
+    };
+    const model = toMaterialLotTraceViewProps(snapshot, DEMO_TIME_ZONE);
+    expect(model.tanks).toEqual([
+      { key: "stay-1", title: "B-0040 · FV-RECALL", detail: undefined, trailing: "7.00 bbl" },
+      { key: "stay-2", title: "B-0041 · BBT-RECALL", detail: "Emptied, awaiting packaging counts", trailing: "5.00 bbl" },
+    ]);
+    const html = htmlOf(createElement(MaterialLotTraceView, { model }));
+    expect(html).toMatch(/Effective consumption[\s\S]*Completed[\s\S]*In tanks now[\s\S]*B-0040 · FV-RECALL[\s\S]*7.00 bbl[\s\S]*B-0041 · BBT-RECALL[\s\S]*Emptied, awaiting packaging counts[\s\S]*5.00 bbl[\s\S]*Finished lots/);
+    expect(model.uses.every(use => !use.detail.includes("RECALL"))).toBe(true);
   });
   it("prints received, used and packaged days in the one date format (#991)", () => {
     const model = toMaterialLotTraceViewProps({ ...materialLotTraceCitra, used: [{ ...materialLotTraceCitra.used[0], at: "2026-08-10T02:00:00Z" }] }, DEMO_TIME_ZONE);
     expect(model.detail).toBe("Citra hops · Fictional Hop Supply · received Aug 1, 2026");
-    expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026 · No current vessel");
+    expect(model.uses[0].detail).toBe("4 lb · Boil · Aug 9, 2026");
     expect(model.lots[0].detail).toBe("Hazy IPA · packaged Aug 31, 2026");
   });
   it("omits the received day when the lot has none instead of crashing", () => {

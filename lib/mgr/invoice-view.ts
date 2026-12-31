@@ -68,7 +68,7 @@ export type InvoiceViewModel = {
   customer: string;
   /** The document's state in words, from invoiceCurrentState. */
   state: { label: string; tone: "" | "w" | "ok" };
-  /** Issued and Due, each its own fact; a missing due date reads "Not set".
+  /** Issued, Due on invoices only, and links between credits and their sale.
    *  Paid only when backed by a local payment's received day or a historical import.
    *  Then the Order it bills, through its shipment, linked on the live page. */
   facts: { label: string; value: string; href?: string }[];
@@ -87,6 +87,7 @@ export type InvoiceViewModel = {
 };
 
 export type InvoiceSnapshot = {
+  relatedDocuments?: { id: string; invoice_no: number | null; kind: "invoice" | "credit_memo" }[];
   backHref?: string;
   /** breweries.timezone: question days use the brewery's day, not the UTC prefix (#442). */
   timeZone: string;
@@ -311,7 +312,11 @@ export function toInvoiceViewProps(snapshot: InvoiceSnapshot): InvoiceViewModel 
     state: INVOICE_STATES[state],
     facts: [
       { label: "Issued", value: formatDate(invoice.issued_on) },
-      { label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" },
+      ...(invoice.kind === "invoice" ? [{ label: "Due", value: invoice.due_on ? formatDate(invoice.due_on) : "Not set" }] : []),
+      ...(snapshot.relatedDocuments ?? []).map(document => ({
+        label: invoice.kind === "credit_memo" ? "Credits invoice" : "Credits",
+        value: invoiceTitle(document), href: `/invoices/${document.id}`,
+      })),
       ...(paidOn ? [{ label: "Paid", value: formatDate(paidOn, timeZone) }] : []),
       ...(order ? [{ label: "Order", value: docNo("ORD", order.order_no, "Order"), ...(backHref ? { href: `/orders/${order.id}` } : {}) }] : []),
     ],

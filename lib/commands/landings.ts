@@ -2,8 +2,8 @@
 // (Program 10 task 2). get_beer_overview counts what each Beer area has to say
 // for itself; list_work unions Today's document tasks with open purchase orders and
 // routes the caller's role may open, each tagged with the Work chip that
-// filters it. Both read through the RLS-bound ctx.db and refuse nothing: a
-// role that may not open an area simply gets no rows from it.
+// filters it. Both read through the RLS-bound ctx.db. Landing counts omit
+// areas a role may not open; scoped stock requires Tap board permission.
 import { z } from "zod";
 import { canRun, CommandError, completeRows, defineQuery, inChunks, PAGE_SIZE, runCommand, STAFF_ROLES, unwrap } from "./registry";
 import type { TodayItem } from "./today";
@@ -46,10 +46,11 @@ const count = async (q: PromiseLike<{ count: number | null; error: { message: st
   (await unwrap(q.then(({ count, error }) => ({ data: count, error })))) ?? 0;
 
 type SkuAtTaproom = { sku_id: string; location_id: string };
-type TaproomStock = SkuAtTaproom & { qty: number; par: number | null; on_order: number };
+type PhysicalStock = SkuAtTaproom & { qty: number };
+type TaproomStock = PhysicalStock & { par: number | null; on_order: number };
 
 /** One row for each SKU at each taproom that has stock, a par or beer on order. The par is null when none is set. */
-function taproomStockRows(stock: (SkuAtTaproom & { qty: number })[], pars: (SkuAtTaproom & { par_qty: number })[], onOrder: (SkuAtTaproom & { qty: number })[]): TaproomStock[] {
+function taproomStockRows(stock: PhysicalStock[], pars: (SkuAtTaproom & { par_qty: number })[], onOrder: PhysicalStock[]): TaproomStock[] {
   const rows = new Map<string, TaproomStock>();
   const rowFor = ({ sku_id, location_id }: SkuAtTaproom) => {
     const key = `${sku_id}:${location_id}`;
@@ -64,7 +65,7 @@ function taproomStockRows(stock: (SkuAtTaproom & { qty: number })[], pars: (SkuA
 }
 
 export function labeledTaproomStock(
-  stock: TaproomStock[],
+  stock: (PhysicalStock | TaproomStock)[],
   skuNames: Map<string, string>,
   locationNames: Map<string, string>,
 ) {
@@ -74,28 +75,39 @@ export function labeledTaproomStock(
     if (sku === undefined || location === undefined) {
       throw new CommandError("Stock changed while loading. Reload to review it.", 409, "conflict");
     }
-    return { skuId: row.sku_id, locationId: row.location_id, sku, location, qty: Number(row.qty), par: row.par, onOrder: row.on_order };
+    return { skuId: row.sku_id, locationId: row.location_id, sku, location, qty: Number(row.qty), ...("par" in row && { par: row.par, onOrder: row.on_order }) };
   });
 }
 
 defineQuery({
   name: "get_beer_overview",
-  description: "Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom",
-  input: z.object({}), roles: STAFF_ROLES,
-  handler: async (ctx) => {
+  description: "Counts behind the Beer landing: finished-goods shortages, active taproom SKUs below par, kegs on tap, occupied tanks and kegs out at customers. Someone with only the taproom role gets taproomStock instead: on-hand stock, par (null when none is set or the SKU is inactive) and beer on order (submitted, confirmed and picked taproom orders plus submitted, picked and in-transit stock transfers) for each SKU at each taproom. Admin, Warehouse and Taproom may pass taproomLocationId to read only the labeled stock across every bin and lot of one owned taproom location, for the Tap board.",
+  input: z.object({ taproomLocationId: z.string().uuid().optional().describe("Read stock at this owned taproom location instead of landing counts") }), roles: STAFF_ROLES,
+  handler: async (ctx, i) => {
     const b = ctx.breweryId;
-    if (onlyRoles(ctx.roles, ["taproom"])) {
+    if (i.taproomLocationId && !canRun(ctx, "list_open_taps")) {
+      throw new CommandError("Tap board access is required to read this stock.", 403, "permission_denied");
+    }
+    if (i.taproomLocationId || onlyRoles(ctx.roles, ["taproom"])) {
+      if (i.taproomLocationId) {
+        const location = await unwrap(ctx.db.from("locations").select("id").eq("brewery_id", b)
+          .eq("id", i.taproomLocationId).contains("uses", ["taproom"]).maybeSingle());
+        if (!location) throw new CommandError("Choose a taproom location.", 400, "invalid_input");
+      }
       const [onHand, pars, onOrder] = await Promise.all([
-        completeRows("Stock", start => ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" })
-          .eq("brewery_id", b).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
-        // Setting a par to zero removes it; a zero saved before that rule is no par either. A switched-off SKU's par is kept, not shown (#2878).
-        completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty, skus!inner()", { count: "exact" }).eq("skus.active", true)
+        completeRows("Stock", start => {
+          let query = ctx.db.from("on_hand").select("sku_id, location_id, qty", { count: "exact" }).eq("brewery_id", b);
+          if (i.taproomLocationId) query = query.eq("location_id", i.taproomLocationId);
+          return query.order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1);
+        }),
+        // The Tap board needs physical stock only, not pars or incoming transfers.
+        i.taproomLocationId ? null : completeRows("Taproom pars", start => ctx.db.from("taproom_pars").select("sku_id, location_id, par_qty, skus!inner()", { count: "exact" }).eq("skus.active", true)
           .eq("brewery_id", b).gt("par_qty", 0).order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
         // Taproom cannot read orders or stock transfers, so the database adds up their lines.
-        completeRows("Beer on order", start => ctx.db.rpc("taproom_on_order", { p_brewery: b }, { count: "exact" })
+        i.taproomLocationId ? null : completeRows("Beer on order", start => ctx.db.rpc("taproom_on_order", { p_brewery: b }, { count: "exact" })
           .order("sku_id").order("location_id").range(start, start + PAGE_SIZE - 1)),
       ]);
-      const stock = taproomStockRows(onHand, pars, onOrder);
+      const stock = pars && onOrder ? taproomStockRows(onHand, pars, onOrder) : onHand;
       // Resolve only referenced labels in bounded batches, through the same RLS boundary.
       async function names(table: "skus" | "locations", ids: string[]) {
         const rows = await inChunks(ids, async chunk => (await unwrap(ctx.db.from(table).select("id, name").eq("brewery_id", b).in("id", chunk))) ?? []);

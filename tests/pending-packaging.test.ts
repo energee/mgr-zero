@@ -52,6 +52,56 @@ function plan(source: Source) {
 // Reconciliation is covered separately; release itself must never manufacture
 // stock or remove unrecorded beer from the batch's authoritative volume.
 describe("release a tank while packaging reconciliation is pending", () => {
+  it.each([false, true])("frees an exactly empty tank, preserves the batch, and permits same-day reuse (other tank: %s)", async split => {
+    const source = await brew();
+    let otherId: string | undefined;
+    if (split) {
+      const target = await runCommand("upsert_vessel", { name: "Other brite", kind: "brite", capacityBbl: 100 }, owner) as { id: string };
+      const moved = await runCommand("record_cellar_transfer", {
+        fromOccupancyId: source.occupancyId, toVesselId: target.id, volumeBbl: 5, lossBbl: 0, transferredOn: "2026-09-02",
+      }, brewer) as { to_occupancy: { id: string } };
+      otherId = moved.to_occupancy.id;
+    }
+    const run = await plan(source);
+    const location = await seedLocation(breweryId);
+    await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, brewer);
+    await closeWithConfirmedMaterials({ runId: run.id, bblDrawn: split ? 5 : 10,
+      outputs: [{ skuId: source.skuId, qtyActual: split ? 500 : 1000 }], lotCode: `EMPTY-${crypto.randomUUID()}`,
+      packagedOn: "2026-09-03", locationId: location.id, binId: location.binId }, brewer);
+    const before = sql(`select sum(bbl) from occupancy_volumes where batch_id='${source.batchId}'`, true);
+    const requestId = crypto.randomUUID();
+    const result = await release(source, 0, "2026-09-03", requestId);
+    expect(await release(source, 0, "2026-09-03", requestId)).toEqual(result);
+    expect(result.bbl).toBe(0);
+    expect(sql(`select ended_at is not null and packaging_pending_on is null from vessel_occupancies where id='${source.occupancyId}'`, true)).toEqual(["t"]);
+    expect(sql(`select sum(bbl) from occupancy_volumes where batch_id='${source.batchId}'`, true)).toEqual(before);
+    if (otherId) expect(volume(otherId)).toBe(5);
+    expect((await brew(7, source.vesselId, "2026-09-03")).occupancyId).not.toBe(source.occupancyId);
+    await expect(runCommand("correct_packaging_run_outputs", {
+      runId: run.id, previousCorrectionId: null, bblDrawn: (split ? 5 : 10) - 1,
+      outputs: [{ skuId: source.skuId, qtyActual: split ? 400 : 900 }], reason: "Mistyped count",
+      locationId: location.id, binId: location.binId,
+    }, brewer)).rejects.toThrow(/cannot reduce barrels drawn/i);
+    expect(await runCommand("complete_batch", { batchId: source.batchId, confirmInTankBbl: split ? 5 : 0 }, brewer))
+      .toMatchObject({ residualBbl: split ? 5 : 0 });
+    await expect(runCommand("file_compliance_report", {
+      jurisdiction: "TTB", periodStart: "2026-09-01", periodEnd: "2026-09-30",
+    }, owner)).resolves.toMatchObject({ period_end: "2026-09-30" });
+  });
+
+  it.each([false, true])("refuses a zero-balance release naming an unfinished run (started: %s)", async started => {
+    const source = await brew();
+    const run = await plan(source);
+    if (started) await runCommand("update_packaging_run", { runId: run.id, startedAt: new Date().toISOString() }, brewer);
+    insertFixture("volume_adjustments", {
+      brewery_id: breweryId, occupancy_id: source.occupancyId, bbl: -10,
+      reason: "measurement", created_by: brewer.userId, at: "2026-09-02T12:00:00Z",
+    });
+    const number = sql(`select run_no from packaging_runs where id='${run.id}'`, true)[0];
+    await expect(release(source, 0)).rejects.toThrow(new RegExp(`unfinished.*RUN-0*${number}`, "i"));
+    expect(sql(`select ended_at is null from vessel_occupancies where id='${source.occupancyId}'`, true)).toEqual(["t"]);
+  });
+
   it("ends only that stay, retains exact beer, writes no stock or loss, and replays", async () => {
     const source = await brew();
     const target = await runCommand("upsert_vessel", {
@@ -129,7 +179,7 @@ describe("release a tank while packaging reconciliation is pending", () => {
       .toMatchObject({ figures: { cellarRemovals: { loss: 10 } } });
   });
 
-  it("requires the exact positive balance and leaves a stale request retryable", async () => {
+  it("requires the exact balance and leaves a stale request retryable", async () => {
     const source = await brew();
     insertFixture("volume_adjustments", {
       brewery_id: breweryId, occupancy_id: source.occupancyId, bbl: 0.00000001,
@@ -150,7 +200,7 @@ describe("release a tank while packaging reconciliation is pending", () => {
       brewery_id: breweryId, occupancy_id: empty.occupancyId, bbl: -10,
       reason: "measurement", created_by: brewer.userId, at: "2026-09-02T12:00:00Z",
     });
-    await expect(release(empty)).rejects.toThrow(/no positive tank volume/);
+    await expect(release(empty)).rejects.toThrow(/confirm again/);
   });
 
   it("accepts one planned or started run but protects its plan, tank, and lifecycle", async () => {
@@ -204,9 +254,9 @@ describe("release a tank while packaging reconciliation is pending", () => {
     await expect(session.query("select public.release_tank_for_packaging($1,$2,'2026-09-03',10,$3)",
       [breweryId, source.occupancyId, crypto.randomUUID()])).rejects.toThrow();
     const authorized = await staffSession(brewer.userId, false);
-    for (const amount of [null, "NaN", "Infinity", "-Infinity"]) {
+    for (const amount of [null, -1, "NaN", "Infinity", "-Infinity"]) {
       await expect(authorized.query("select public.release_tank_for_packaging($1,$2,'2026-09-03',$3::numeric,$4)",
-        [breweryId, source.occupancyId, amount, crypto.randomUUID()])).rejects.toThrow(/positive and finite/);
+        [breweryId, source.occupancyId, amount, crypto.randomUUID()])).rejects.toThrow(/nonnegative and finite/);
     }
     expect((await release(source, 10, "2026-09-03", crypto.randomUUID(), owner)).bbl).toBe(10);
   });

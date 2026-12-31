@@ -7,7 +7,7 @@
 // and puts it back if the command fails; a row with a SKU slots SkuEditForm.
 // A role without create_sku gets disabled switches and no SKU sheet.
 // An active SKU also gets Release (release-form.tsx, portal releases), and each
-// open release under it Edit and Withdraw.
+// open or expired batch release under it Edit and Withdraw.
 // The Labels row's Track labels (track-labels-button.tsx) shows only for a role
 // that may run track_brand_labels.
 // The brand form is always writable: page.tsx admits Admin and Sales only.
@@ -156,7 +156,7 @@ export function BrandPage({ brand, styles, categories, priceGroups, compliance, 
   }
   function releaseActions(key: string) {
     const release = sells?.releases?.find((r: ReleaseRow) => r.id === key);
-    return release && canSell ? <><EditReleaseForm release={release} /><WithdrawRelease release={release} /></> : null;
+    return release && canSell ? <><EditReleaseForm release={release} today={today} /><WithdrawRelease release={release} /></> : null;
   }
   const controls = {
     name: set("name"), alias: set("alias"), style: set("style"), abv: set("abv"), category: set("category"), description: set("description"), hops: set("hops"),
