@@ -897,6 +897,7 @@ export async function syncSquareSales(ctx: Ctx, requestId: string, client: Squar
     }
     start = await recordSquareSalesLocations(ctx, start, locations);
   }
+  const window = { startsAt: start.resumeFrom ?? start.startsAt, endsAt: start.endsAt };
   for (;;) {
     const locationIds = start.locationIds.slice(start.locationOffset, start.locationOffset + 10);
     if (locationIds.length === 0) {
@@ -904,18 +905,18 @@ export async function syncSquareSales(ctx: Ctx, requestId: string, client: Squar
     }
     let page: Awaited<ReturnType<SquareClient["searchOrdersPage"]>>;
     try {
-      page = await client.searchOrdersPage(tokens.accessToken, locationIds, start, start.cursor);
+      page = await client.searchOrdersPage(tokens.accessToken, locationIds, window, start.cursor);
     } catch (error) {
       if (isTerminalAuthorization(error)) await markSquareAuthorizationFailed(ctx, start.connectionId, tokens.credentialVersion);
       throw unavailable(error, "sales_orders");
     }
-    const normalized = normalizeSquareOrders(page.orders, start.merchantId, locationIds, start);
+    const normalized = normalizeSquareOrders(page.orders, start.merchantId, locationIds, window);
     const stored = await recordSquareSalesPage(ctx, start, {
       locationIds, cursor: start.cursor, nextCursor: page.nextCursor, ...normalized,
     });
     if ("complete" in stored) return stored;
     // A cursor must keep its query; only a new location group resets the search window.
-    if (stored.locationOffset === start.locationOffset) stored.startsAt = start.startsAt;
+    if (stored.locationOffset !== start.locationOffset) window.startsAt = stored.startsAt;
     start = stored;
   }
 }

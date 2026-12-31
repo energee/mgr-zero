@@ -487,5 +487,6 @@
   "20261231155012_suggested_order_shares_pool.sql": "dfe67575f9cf4a433ca290f72be745680a550ef69998fb5cab87a0b750c2963a",
   "20261231155013_reopened_release_fits_stock.sql": "6526d42b91d97c61eb5fa7d4a62271bfaf347a3b08fc2a0490a027191f94e062",
   "20261231155014_releases_name_batch.sql": "6832eb06766f9d7d5e89908a2043b68e78bc2956de90be7e5b4f4eb0ddaea354",
-  "20261231185120_square_sales_resume_from.sql": "274a1da04bdb885975db5f86ba6c2f189ec57bdfad5a040101441cc9a1b7d332"
+  "20261231185120_square_sales_resume_from.sql": "274a1da04bdb885975db5f86ba6c2f189ec57bdfad5a040101441cc9a1b7d332",
+  "20261231185121_square_sales_resume_contract.sql": "af56923aefb17ab22abf010984083bca9971682be217ffc656ffac779bd51747"
 }

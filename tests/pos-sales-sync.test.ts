@@ -3,7 +3,7 @@ import { rawDatabase } from "./raw-database";
 import { describe, expect, it, vi } from "vitest";
 import { runCommand } from "@/lib/commands/registry";
 import { SquareClient, syncSquareCatalog, syncSquareSales } from "@/lib/pos";
-import { beginSquareSalesSync } from "@/lib/supabase/integration-tokens";
+import { beginSquareSalesSync, type SquareSalesSyncStart } from "@/lib/supabase/integration-tokens";
 import "@/lib/commands/all";
 import { admin, channelId, ins, makeBrewery, makeStaffCtx, seedCatalog, seedLocation, seedPour, sql } from "./helpers";
 
@@ -463,7 +463,7 @@ describe("Square durable sales sync", () => {
     expectQuantity(3);
   });
 
-  it("resumes the exact failed page/window and records coverage only after all locations and pages complete", async () => {
+  it("resumes from the last saved update time and records coverage only after all locations and pages complete", async () => {
     const f = await fixture();
     const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${index + 1}`, name: `Location ${index + 1}`,
       status: "ACTIVE", merchant_id: f.merchantId }));
@@ -534,6 +534,75 @@ describe("Square durable sales sync", () => {
     expect(sql(`select location_id::text from public.pos_sales_coverage where brewery_id='${f.brewery.id}' and external_location_id='L2'`))
       .toEqual([f.locations[1].id]);
     expect(sql(`select count(*) from public.inventory_movements where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+  });
+
+  it("lets the previous deployment restart every location group safely on the migrated database", async () => {
+    const f = await fixture();
+    const requestId = crypto.randomUUID();
+    const locations = Array.from({ length: 11 }, (_, index) => ({ id: `L${String(index + 1).padStart(2, "0")}`,
+      name: `Location ${index + 1}`, status: "ACTIVE", merchant_id: f.merchantId }));
+    const updated = new Date(Date.now() - 60_000).toISOString();
+    const saved = saleOrder({ id: "SAVED-BEFORE-ROLLOUT", location: "L01", updatedAt: updated,
+      lines: [line("saved", "V1", "1")] });
+    let originalWindow: { start_at: string; end_at: string } | undefined;
+    const failing = squareFetch(f.merchantId, (body) => {
+      originalWindow ??= squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      return body.cursor ? response({}, 503) : response({ orders: [saved], cursor: "before-rollout" });
+    }, locations);
+    await expect(syncSquareSales(f.ctx, requestId, new SquareClient(config, failing))).rejects.toThrow("Square is unavailable");
+
+    const begun = await f.ctx.db.rpc("begin_square_sales_sync", { p_brewery: f.brewery.id, p_request_id: requestId });
+    expect(begun.error).toBeNull();
+    let legacy = begun.data as unknown as SquareSalesSyncStart;
+    // The previous deployment ignores resumeFrom and every page result's window fields.
+    const legacyWindow = { startsAt: legacy.startsAt, endsAt: legacy.endsAt };
+    expect(Date.parse(legacyWindow.startsAt)).toBe(Date.parse(originalWindow!.start_at));
+    const olderUpdated = new Date(Date.parse(updated) - 7 * 86_400_000).toISOString();
+    const older = saleOrder({ id: "OLDER-ROLLOUT-GROUP", location: "L11", updatedAt: olderUpdated,
+      lines: [line("older", "V1", "1")] });
+    const bodies: Record<string, unknown>[] = [];
+    const provider = squareFetch(f.merchantId, (body) => {
+      bodies.push(body);
+      const window = squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at;
+      const visible = (body.location_ids as string[]).includes("L11")
+        && Date.parse(window.start_at) <= Date.parse(olderUpdated);
+      return response({ orders: visible ? [older] : [] });
+    }, locations);
+    const client = new SquareClient(config, provider);
+    for (let group = 0; group < 2; group++) {
+      const locationIds = legacy.locationIds.slice(legacy.locationOffset, legacy.locationOffset + 10);
+      const page = await client.searchOrdersPage("access", locationIds, legacyWindow, legacy.cursor);
+      expect(page.orders).toEqual(group === 0 ? [] : [older]);
+      const snapshot = { externalOrderId: "OLDER-ROLLOUT-GROUP", externalLocationId: "L11",
+        sourceVersion: 1, soldAt: olderUpdated, orderUpdatedAt: olderUpdated };
+      const recorded = await admin.rpc("record_square_sales_page", {
+        p_brewery: f.brewery.id, p_connection: legacy.connectionId, p_actor: legacy.actorId,
+        p_request_id: requestId, p_expected_version: legacy.credentialVersion, p_location_ids: locationIds,
+        p_cursor: legacy.cursor, p_next_cursor: page.nextCursor,
+        p_orders: group === 0 ? [] : [snapshot],
+        p_facts: group === 0 ? [] : [{ ...snapshot, externalLineId: "older", externalVariationId: "V1",
+          factKind: "sale", factStatus: "accepted", qty: "1", sourceQuantity: "1", sourceHash: "legacy-older" }],
+      });
+      expect(recorded.error).toBeNull();
+      if (group === 0) {
+        const next = recorded.data as { locationIds: string[]; locationOffset: number; cursor: string | null; pages: number };
+        legacy = { ...legacy, locationIds: next.locationIds, locationOffset: next.locationOffset,
+          cursor: next.cursor, pages: next.pages };
+        expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'`)).toEqual(["0"]);
+      } else {
+        expect(recorded.data).toMatchObject({ complete: true, acceptedFacts: 2, pages: 3, locations: 11 });
+      }
+    }
+    for (const body of bodies) {
+      expect(squareSearchSchema.parse(body).query.filter.date_time_filter.updated_at).toEqual(originalWindow);
+      expect(body).not.toHaveProperty("cursor");
+    }
+    expect(sql(`select external_order_id from public.pos_sales where brewery_id='${f.brewery.id}' order by external_order_id`))
+      .toEqual(["OLDER-ROLLOUT-GROUP", "SAVED-BEFORE-ROLLOUT"]);
+    expect(sql(`select count(*) from public.pos_sales_coverage where brewery_id='${f.brewery.id}'
+      and starts_at='${originalWindow!.start_at}'::timestamptz and ends_at='${originalWindow!.end_at}'::timestamptz`)).toEqual(["11"]);
+    expect(sql(`select (sales_synced_through='${originalWindow!.end_at}'::timestamptz)::text
+      from public.pos_connections where id='${f.connectionId}'`)).toEqual(["true"]);
   });
 
   it("resumes only the unfinished location group from its newest order after an empty continuation", async () => {
