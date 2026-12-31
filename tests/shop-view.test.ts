@@ -543,6 +543,42 @@ describe("Shop ship dates, limits and suggestions", () => {
       expect(limits(model(catalog(1.5, null)))[0]).toEqual(["You have reached your limit on this batch", undefined]);
     });
 
+    it("keeps an emptied capped date joined, including a target that joins another date", () => {
+      const items = catalog(1.5, 1.5).map((i) => ({ ...i, qty: i.skuId === "early" ? 0 : 3 }));
+      expect(limits(model(items, joined))).toEqual([
+        ["You have reached your limit on this batch", undefined],
+        ["You have reached your limit on this batch", undefined],
+      ]);
+      const last = "2027-02-11";
+      const chain = [...items, item("last", "Joined Saison", 1, {
+        releases: [rel("r-last", last, { batchId: "joined-batch", limitLeftBbl: 1.5 })],
+      })];
+      expect(limits(model(chain, { ...joined, [later]: last }))).toEqual(Array(3).fill([
+        "Your order is 0.5 bbl over your limit on this batch", true,
+      ]));
+      // Re-adding the emptied source uses the order its allowance described.
+      expect(limits(model(items.map((i) => ({ ...i, qty: i.skuId === "early" ? 1 : i.qty })), joined)))
+        .toEqual(Array(2).fill(["Your order is 0.5 bbl over your limit on this batch", true]));
+      // A missing target or backward choice cannot join an order.
+      expect(limits(model(items, { [earlier]: "2028-01-01" }))[0]).toEqual(["You can order 1.5 bbl more of this batch", undefined]);
+      expect(limits(model(items, { [earlier]: "2026-12-01" }))[0]).toEqual(["You can order 1.5 bbl more of this batch", undefined]);
+    });
+
+    it("keeps automatic additions conservative so filling an earlier order cannot spoil a selected later order", () => {
+      const items = catalog(1.5, 1.5).map((i) => ({
+        ...i, qty: i.skuId === "early" ? 1 : 2, palletFit: 8, bblPerUnit: 0.5, packagingLb: 29.35, heightIn: 23.5,
+      }));
+      expect(limits(model(items))[0]).toEqual(["You can order 1 bbl more of this batch", undefined]);
+      expect(fillPallet(items, earlier)).toEqual({});
+      const emptyEarlier = items.map((i) => ({ ...i, qty: i.skuId === "early" ? 0 : 3 }));
+      expect(fitSuggestions([{ releaseId: "r-early", skuId: "early", qty: 2 }], emptyEarlier)).toEqual([]);
+      const lifted = items.map((i) => i.skuId === "early" ? {
+        ...i, qty: 3, releases: i.releases!.map((r) => ({ ...r, limitLeftBbl: null })),
+      } : { ...i, qty: 1 });
+      expect(limits(model(lifted, joined))[1]).toEqual(["You can order 1 bbl more of this batch", undefined]);
+      expect(fillPallet(lifted, later, undefined, joined)).not.toHaveProperty("late");
+    });
+
     it("keeps batches independent and takes submitted quantities from the server's remaining allowance", () => {
       const items = [...catalog(null, 0.25), item("other", "Other Saison", 8, {
         releases: [rel("r-other", earlier, { batchId: "other-batch", limitLeftBbl: 5 })],

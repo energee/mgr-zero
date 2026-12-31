@@ -50,7 +50,8 @@ history window calculates nothing.
 | Units left on a release: the smaller of its own limit and what the pool still holds, in that package. A batch release's quantity may be null (only the pool limits it); a stock release needs one | `private.release_state` |
 | A stock release past its order-by date gives its beer back, so reopening it must fit the free stock, as making it larger must | `public.update_release` |
 | An order cannot take a batch past its pool, counted across all its lines | `private.assert_portal_offers` |
-| On Pre-order a beer is listed once for each batch and ship date. Its limit line counts all the cart holds of that batch | `toShopViewProps` in `lib/mgr/shop-view.ts` |
+| On Pre-order a beer is listed once for each batch and ship date. Its limit line counts all batch beer in earlier orders and only still-capped batch beer within its own joined order. An emptied source date keeps its valid Ship with target, including chained joins | `toShopViewProps` in `lib/mgr/shop-view.ts` |
+| Automatic additions conservatively leave room for all selected batch lines, including lifted beer and later orders, to avoid using a later order's allowance. They may add less than the per-order limit line permits | `fitSuggestions`, `fillPallet` in `lib/mgr/shop-view.ts` |
 | A customer's ceiling: the typed share, else the calculated one, else none | `private.release_shares` |
 | Before the lift date, a customer's barrels on a batch stay within their ceiling. It lifts per release, on that release's own ship date | `private.assert_portal_offers` |
 | Staff-entered orders are not held to ceilings | `submit_order` checks offers only for buyers |

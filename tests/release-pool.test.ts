@@ -219,6 +219,32 @@ describe("ceiling on a batch released for two ship dates", () => {
     expect((await offers(separateBuyer)).find((o) => o.release_id === cases)).toMatchObject({ limit_left_bbl: 0 });
   });
 
+  it("keeps an emptied capped date's saved joined allowance aligned with its next quote (#2925)", async () => {
+    const capped = await makeBuyer("Emptied capped allowance demo");
+    const { error } = await admin.from("customers").update({ release_share_pct: 15 }).eq("id", capped.customerId);
+    if (error) throw error;
+    const b = await beer("Emptied Capped Saison");
+    const early = day(30), late = day(45);
+    const release = async (skuId: string, shipsFrom: string) =>
+      ((await runCommand("release_sku", { batchId: b.batchId, wholesaleBbl: 10, shipsFrom, lines: [{ skuId }] }, salesCtx)) as { releases: Release[] }).releases[0].id;
+    const keg = await release(b.kegId, early), cases = await release(b.caseId, late);
+    const catalog = await runCommand("portal_catalog", {}, capped) as ShopCatalogItem[];
+    const cart = catalog.filter((i) => i.skuId === b.kegId || i.skuId === b.caseId)
+      .map((i) => ({ ...i, qty: i.skuId === b.caseId ? 15 : 0, offer: i.skuId === b.kegId ? keg : cases }));
+    const view = toShopViewProps({
+      catalog: cart, shipTos: [], shipToId: capped.shipToId, requestedDate: late, source: { name: "WH" },
+      shipWith: { [early]: late },
+    });
+    expect(view.preOrder!.groups.filter((g) => g.product === "Emptied Capped Saison").map((g) => g.limit))
+      .toEqual(Array(2).fill(expect.stringContaining("You have reached your limit")));
+    const lines = [{ skuId: b.caseId, qty: 15, releaseId: cases }];
+    await expect(runCommand("portal_quote_order", { shipToId: capped.shipToId, requestedShipDate: late, lines }, capped))
+      .resolves.toMatchObject({ quoteId: expect.any(String) });
+    await expect(runCommand("portal_quote_order", {
+      shipToId: capped.shipToId, requestedShipDate: late, lines: [...lines, { skuId: b.kegId, qty: 1, releaseId: keg }],
+    }, capped)).rejects.toThrow(/limit on Emptied Capped Saison/);
+  });
+
   it("lifts each release on its own ship date, so an earlier one cannot lift a later one's ceiling", async () => {
     const capped = await makeBuyer("Two-date buyer");
     await admin.from("customers").update({ release_share_pct: 25 }).eq("id", capped.customerId);
