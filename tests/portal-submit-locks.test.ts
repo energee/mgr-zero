@@ -99,11 +99,32 @@ const atSource = (): Statement => ({ text: "select 1 from public.locations where
 const atCustomer = (): Statement => ({ text: "select 1 from public.customers where id=$1 for update", values: [s.customer.customerId] });
 const atPrices = (): Statement => ({ text: "select 1 from public.channel_prices where brewery_id=$1 for update", values: [s.breweryId] });
 
+async function caseAndPacks() {
+  // portal_submit_quote locks formats by id: the pack, then the one it pauses at, then the case.
+  const [pack, between, box] = [uuid(), uuid(), uuid()].sort();
+  sql(`insert into public.formats(id,brewery_id,name,basis,package_type,bbl_per_unit) values
+      ('${pack}','${s.breweryId}','4-pack','packaged','can',0.01),
+      ('${between}','${s.breweryId}','Single','packaged','can',0.003),
+      ('${box}','${s.breweryId}','Case','packaged','can',null);
+    insert into public.format_components(brewery_id,parent_format_id,child_format_id,qty) values('${s.breweryId}','${box}','${pack}',6)`);
+  const lines: Line[] = [];
+  for (const [product, format] of [["Lager", "4-pack"], ["Saison", "Single"], ["Gose", "Case"]]) {
+    const { skuId, brandId, formatId } = await seedCatalog(s.breweryId, { product, sku: `${product} ${format}`, format });
+    await priceSku(s.breweryId, { saleChannelId: s.customer.saleChannelId, brandId, formatId, cents: 1000 });
+    lines.push({ sku_id: skuId, qty: 1 });
+  }
+  const { skuId } = await seedCatalog(s.breweryId, { product: "Kolsch", sku: "Kolsch case", format: "Case" });
+  const pause = { text: "select 1 from public.formats where id=$1 for update", values: [between] };
+  return { pause, lines, skuId };
+}
+
 describe("a buyer places an order (#2798)", { concurrent: false }, () => {
   describe("while staff approve an Ask MGR stock movement (#2929)", () => {
-    async function approval(depletion = false): Promise<Statement> {
+    async function approval({ depletion = false, skuId = s.kegs[0], location = s.warehouse }: {
+      depletion?: boolean; skuId?: string; location?: typeof s.warehouse;
+    } = {}): Promise<Statement> {
       const { id: conversationId } = await runCommand("create_chat_conversation", {}, s.staff) as { id: string };
-      const selection = { skuId: s.kegs[0], locationId: s.warehouse.id, binId: s.warehouse.binId };
+      const selection = { skuId, locationId: location.id, binId: location.binId };
       const saleChannelId = depletion ? s.customer.saleChannelId : null;
       const input = depletion ? { ...selection, type: "depletion", qty: -1, saleChannelId } : { ...selection, type: "adjustment", qty: 1 };
       const { preview } = await runCommand("preview_command", { name: "record_movement", input, conversationId }, s.staff) as { preview: { previewToken: string } };
@@ -128,8 +149,14 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     it("lets checkout follow a depletion that locks its sale channel before the source", async () => {
       await runCommand("record_movement", { skuId: s.kegs[0], locationId: s.warehouse.id, binId: s.warehouse.binId, qty: 3, type: "opening_balance" }, s.staff);
       const bin = { text: "select 1 from public.bins where id=$1 for update", values: [s.warehouse.binId] };
-      expect(await raceBehind(bin, await approval(true), await reviewed([{ sku_id: s.kegs[0], qty: 1 }])))
+      expect(await raceBehind(bin, await approval({ depletion: true }), await reviewed([{ sku_id: s.kegs[0], qty: 1 }])))
         .toEqual({ placed: "saved", rival: "saved" });
+    });
+
+    it("waits before locking a case at the taproom when checkout holds the pack at the warehouse", async () => {
+      const { pause, lines, skuId } = await caseAndPacks();
+      const move = await approval({ skuId, location: s.taproom });
+      expect(await race(pause, await reviewed(lines), move)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
     });
 
     it("requires a new preview when the source changes while approval waits", async () => {
@@ -215,22 +242,9 @@ describe("a buyer places an order (#2798)", { concurrent: false }, () => {
     });
 
     it("staff connect a Square item sold by the case, and the buyer orders cases and the packs inside them: both finish", async () => {
-      // portal_submit_quote locks formats by id: the pack, then the one it pauses at, then the case.
-      const [pack, between, box] = [uuid(), uuid(), uuid()].sort();
-      sql(`insert into public.formats(id,brewery_id,name,basis,package_type,bbl_per_unit) values
-          ('${pack}','${s.breweryId}','4-pack','packaged','can',0.01),
-          ('${between}','${s.breweryId}','Single','packaged','can',0.003),
-          ('${box}','${s.breweryId}','Case','packaged','can',null);
-        insert into public.format_components(brewery_id,parent_format_id,child_format_id,qty) values('${s.breweryId}','${box}','${pack}',6)`);
-      const lines: Line[] = [];
-      for (const [product, format] of [["Lager", "4-pack"], ["Saison", "Single"], ["Gose", "Case"]]) {
-        const { skuId, brandId, formatId } = await seedCatalog(s.breweryId, { product, sku: `${product} ${format}`, format });
-        await priceSku(s.breweryId, { saleChannelId: s.customer.saleChannelId, brandId, formatId, cents: 1000 });
-        lines.push({ sku_id: skuId, qty: 1 });
-      }
-      const { skuId } = await seedCatalog(s.breweryId, { product: "Kolsch", sku: "Kolsch case", format: "Case" });
+      const { pause, lines, skuId } = await caseAndPacks();
       mapVariation("case", null); mapLocation(s.taproom.id); storeSale("case");
-      const result = await race({ text: "select 1 from public.formats where id=$1 for update", values: [between] }, await reviewed(lines),
+      const result = await race(pause, await reviewed(lines),
         { text: "select public.set_pos_item_mapping($1,'case','case',$2,null,false,$3)", values: [s.breweryId, skuId, uuid()] });
       expect(result).toMatchObject({ placed: "saved", rival: "saved" });
       expect(await matched()).toEqual([skuId]);
