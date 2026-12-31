@@ -15,17 +15,17 @@ import { BrandedName } from "@/components/mgr/views/branded-name";
 import { CommandFormFooter } from "@/components/mgr/command-form";
 import { IRREVERSIBLE } from "@/components/mgr/irreversible-submit";
 import { deliveryBasis, deliveryOutcomeState, initialDeliveryDraft, readDeliveryDraft, type ConfirmDeliveryLineView, type ConfirmDeliveryViewModel, type DeliveryOutcomeDraft } from "@/lib/mgr/confirm-delivery-view";
-import { REFUSAL_REASONS } from "@/lib/mgr/enums";
+import { REFUSAL_REASONS, type RecordedRefusalReason } from "@/lib/mgr/enums";
 import { shipToLine } from "@/lib/mgr/ship-to-view";
 
-const REFUSAL_LABEL: Record<(typeof REFUSAL_REASONS)[number], string> = {
-  customer_refused: "Customer refused", damaged: "Damaged in transit", wrong_item: "Wrong item", other: "Other",
+const REFUSAL_LABEL: Record<RecordedRefusalReason, string> = {
+  customer_refused: "Customer refused", closed: "Closed / no access", damaged: "Damaged in transit", wrong_item: "Wrong item", other: "Other",
 };
 
 export type DeliveryReadout =
   | { kind: "not_departed" | "not_assigned" | "no_permission" }
   | { kind: "delivered"; receivedBy: string; outcome: string; transfer: boolean; corrections?: { key: string; when: string; text: string }[]; transferStatus?: string; transferHref?: string; invoice: string | null;
-      refusalReason?: keyof typeof REFUSAL_LABEL | null; refusalNote?: string | null; checkInHref?: string; emptiesHref?: string };
+      refusalReason?: RecordedRefusalReason | null; refusalNote?: string | null; checkInHref?: string; emptiesHref?: string };
 
 /** How a mistake on a finished stop is corrected. */
 const CORRECTION_HELP = "The outcome stays as the driver recorded it. If accepted beer came back later, Admin or Sales uses Return on the invoice. If beer was marked refused by mistake, an Admin selects Correct a refusal on this page, while that beer is not checked in, credited or on a reorder that has not shipped.";

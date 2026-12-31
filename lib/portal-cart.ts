@@ -138,6 +138,7 @@ const workingCartSchema = keptCartSchema.extend({
   savedAt: z.number(),
   // The request these lines were last sent with, or set aside from.
   stagedBy: z.string().uuid().optional(),
+  tabReviewed: z.boolean().optional(),
   draftVersion: z.string().optional(),
   leftSince: z.number().optional(),
   // A split draft's order that has no answer yet. It may exist, so only this exact request may ask again.
@@ -161,7 +162,8 @@ export function unsentCart(cart: KeptCart, request: Pick<PortalAttempt, "fields"
 export function saveWorkingCart(storage: CartStorage, scope: CartScope, cart: KeptCart & Pick<WorkingCart, "stagedBy" | "leftSince" | "pending">, now = Date.now()) {
   const { fields, lines, shipWith, stagedBy, leftSince, pending } = cart;
   try {
-    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, leftSince, stagedBy, pending, fields, lines, shipWith });
+    const tabReviewed = scope.draft?.id.startsWith("tab-") || undefined;
+    const raw = JSON.stringify({ savedAt: now, draftVersion: scope.draft?.version, leftSince, stagedBy, pending, fields, lines, shipWith, tabReviewed });
     storage().setItem(workingCartKey(scope), raw);
     return raw;
   }
@@ -235,6 +237,10 @@ export function openWorkingCart(storage: CartStorage, scope: CartScope, items: W
   }
   return {
     key, draft: scope.draft, working, current, change, save,
+    // Production kept no draft id with the tab's beer. Even a single-date draft could leave an unrelated
+    // remainder there. This also catches copies already moved to browser storage before this check shipped.
+    reviewTab: scope.draft?.id.startsWith("tab-") && saved && !saved.tabReviewed && !saved.pending
+      ? { ...saved, lines: saved.lines.filter(line => holdsBeer(line.qty)) } : null,
     /** The cart is what an already placed draft has left to order. */
     get left() { return leftSince !== undefined; },
     /** A split draft's order that another tab sent and that has no answer yet: this tab may only repeat it. A tab that sent
@@ -306,12 +312,14 @@ export function draftIsLeft(browser: BrowserStorage, scope: PortalScope, draftId
 
 /** Before #2871 one tab kept the rest of its last split order in tab storage. Moves it to the browser, where Order now looks for it.
  *  The key comes from the cart, so a duplicated tab moves the same one. */
-function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: PortalScope) {
+export function adoptTabCart(tab: CartStorage, browser: CartStorage, scope: PortalScope, confirmed = false) {
   const raw = readCart(tab, workingCartKey(scope));
   if (!raw) return;
   try {
     const saved = workingCartSchema.parse(JSON.parse(raw));
-    browser().setItem(workingCartKey({ ...scope, draft: { id: `tab-${saved.savedAt}` } }), JSON.stringify({ ...saved, leftSince: saved.savedAt }));
+    const key = workingCartKey({ ...scope, draft: { id: `tab-${saved.savedAt}` } });
+    // A duplicated tab must not undo a dismissal, an edit or an order.
+    if (browser().getItem(key) === null) browser().setItem(key, JSON.stringify({ ...saved, leftSince: saved.savedAt, tabReviewed: confirmed }));
     clearWorkingCart(tab, scope);
   } catch { /* It stays in the tab. If the browser had no room, the next visit tries again. */ }
 }
