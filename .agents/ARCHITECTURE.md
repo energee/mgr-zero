@@ -235,8 +235,8 @@ a gap to close, not a convention to trust.
      one table grant, so there is no customer SELECT policy on `breweries`,
      `invoices`, `order_events`, `shipments`, `deliveries` (#754), `orders`,
      `order_lines`, `order_deposit_lines`, `skus` (#788), `customers`, `brands`,
-     `formats` or `channel_prices` (#793). Buyers read the `portal_*` projections,
-     which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
+     `formats`, `channel_prices` (#793) or `invoice_questions` (#2865). Buyers read the
+     `portal_*` projections, which omit QuickBooks bookkeeping, write-off attribution, event payloads, staff
      ids, `ttb_registry_no` and `settings`. Deliveries have no portal projection.
      `sku_prices` returns no customer rows, because it is `security_invoker` over
      `skus`. Membership discovery uses `portal_customers` too, not a base-table embed.

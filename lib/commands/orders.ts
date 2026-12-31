@@ -9,7 +9,7 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
-import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
+import { OPEN_STOCK_TRANSFER_STATUSES, stockTransferOpenQty } from "@/lib/mgr/fulfillment-workflow";
 import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
@@ -285,7 +285,7 @@ defineQuery({
 });
 
 defineCommand({
-  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically",
+  name: "return_shipment", description: "Return shipped beer at invoice prices and its destination, posting damaged beer to loss and full-keg shells as Returned up to the customer's recorded holding for that pool and size, without reducing the beer credit. Ordinary returns are limited to each line's qty_returnable. Use refusedDeliveryId for outstanding refusals billed at shipment only while the invoice is live and not written off, including the one-way keg fee. For voided, deleted or written-off invoices use check_in_refused_return without a credit. Deposit-only refunds need no location or reason; returnEmptyKegs optionally checks empties into locationId and binId with the refund atomically",
   compensation: "Cannot be undone; bill the beer again on a new order.",
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({
@@ -308,7 +308,7 @@ defineCommand({
 });
 
 defineCommand({
-  name: "create_credit_memo", description: "Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer also post Returned shells; deposit-only refunds do not",
+  name: "create_credit_memo", description: "Credit an invoice up to each line's qty_returnable: negative lines at original prices + return_in movements. Use return_shipment with refusedDeliveryId for refused beer. Full returnable kegs coming back with beer post Returned shells up to the customer's recorded holding for that pool and size, without reducing the beer credit; deposit-only refunds do not",
   compensation: "Cannot be undone; bill the beer again on a new order.",
   roles: [...salesRoles], requiresConfirmation: true,
   input: z.object({
@@ -403,7 +403,7 @@ defineQuery({
 });
 
 defineQuery({
-  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source",
+  name: "get_order", description: "One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, physical on-hand stock and open outgoing stock-transfer commitments at its fulfillment source",
   roles: [...readRoles],
   input: z.object({ orderId: z.string().uuid() }),
   handler: async (ctx, i) => {
@@ -426,14 +426,23 @@ defineQuery({
     const skuIds = [...new Set(lines.map((line: { sku_id: string }) => line.sku_id))];
     // A SKU an adjustment removed is on no line now, so the history needs its name read here.
     const removedSkuIds = adjustedSkuIds(events).filter(id => !skuIds.includes(id));
-    const [eventSkus, atp, sourceOnHand] = await Promise.all([
+    const [eventSkus, atp, sourceOnHand, outgoing] = await Promise.all([
       inChunks(removedSkuIds, async batch => (await unwrap(ctx.db.from("skus").select("id, name, brands(name, alias), formats(name)").eq("brewery_id", ctx.breweryId).in("id", batch).limit(batch.length))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("atp").select("brewery_id, sku_id, qty").eq("brewery_id", ctx.breweryId).in("sku_id", batch))) ?? []),
       inChunks(skuIds, async batch => (await unwrap(ctx.db.from("on_hand").select("sku_id, qty").eq("brewery_id", ctx.breweryId)
         .eq("location_id", order.from_location_id).in("sku_id", batch))) ?? []),
+      inChunks(skuIds, batch => completeRows("Outgoing beer transfers", start => ctx.db.from("stock_transfer_lines")
+        .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
+        .eq("brewery_id", ctx.breweryId).in("sku_id", batch).eq("stock_transfers.from_location_id", order.from_location_id)
+        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1))),
     ]);
+    const committedTicks = new Map<string, number>();
+    for (const line of outgoing) {
+      committedTicks.set(line.sku_id!, (committedTicks.get(line.sku_id!) ?? 0) + toTicks(stockTransferOpenQty(line)));
+    }
+    const sourceTransferCommitted = [...committedTicks].map(([sku_id, qty]) => ({ sku_id, qty: fromTicks(qty) }));
     return {
-      order, events, eventSkus, shipment, atp, sourceOnHand, deposits,
+      order, events, eventSkus, shipment, atp, sourceOnHand, sourceTransferCommitted, deposits,
       // Undefined for a format with no volume yet, which the ledger preview leaves blank.
       lines: lines.map(line => ({ ...line, bbl_per_unit: line.skus?.format_volume?.bbl_per_unit ?? undefined })),
     };
@@ -655,17 +664,13 @@ defineQuery({
       completeRows("Incoming beer transfers", start => ctx.db.from("stock_transfer_lines")
         .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).not("sku_id", "is", null).eq("stock_transfers.to_location_id", i.locationId)
-        .in("stock_transfers.status", ["submitted", "picked", "in_transit"]).order("id").range(start, start + PAGE_SIZE - 1)),
+        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     const onOrderTicks = new Map<string, number>();
     const addIncoming = (skuId: string, qty: number) => onOrderTicks.set(skuId, (onOrderTicks.get(skuId) ?? 0) + toTicks(qty));
     // An order lowered after picking leaves the excess at the source.
     for (const line of openLines) addIncoming(line.sku_id, Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered));
-    // Once picked, omitted lines bring nothing and an over-pick cannot all be received.
-    for (const line of incoming) {
-      const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
-      addIncoming(line.sku_id!, stockTransferReceiptQty(line.qty, picked));
-    }
+    for (const line of incoming) addIncoming(line.sku_id!, stockTransferOpenQty(line));
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));

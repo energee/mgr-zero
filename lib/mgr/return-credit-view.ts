@@ -224,6 +224,6 @@ export function toReturnCreditViewProps({
     returningBeer,
     creditInfo: `Credited at the price on ${inv}, not today’s price group.`,
     tape: returningBeer && !reason && !refunding ? [] : tape,
-    note: refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice." : "A full keg also returns its shell.",
+    note: `${refusedDeliveryId ? "Refused beer only. Return accepted beer from the invoice. " : ""}Full-keg shells post Returned up to the customer's recorded holding for that pool and size; beer credit is unchanged. If a shell marked Lost is back in the bin but missing from its count, ask Admin or Warehouse to record Found.`,
   };
 }
