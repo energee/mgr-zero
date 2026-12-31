@@ -308,6 +308,46 @@ describe("the brewery lock still protects the reviewed quote (#2798)", { concurr
     expect(result).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
   });
 
+  describe("while staff link the customer to QuickBooks (#2928)", () => {
+    const link = (): Statement => ({ text: "select public.set_qbo_customer_mapping($1,$2,'customer-1',$3)",
+      values: [s.breweryId, s.customer.customerId, uuid()] });
+    const mapping = async () => (await admin.from("customers").select("qbo_customer_id,qbo_realm_id")
+      .eq("id", s.customer.customerId).single().throwOnError()).data;
+    beforeEach(async () => {
+      await admin.from("qbo_connections").insert({ brewery_id: s.breweryId, realm_id: s.breweryId, state: "connected" }).throwOnError();
+    });
+
+    it("waits behind checkout before locking the connection; retries preserve a newer link", async () => {
+      const place = await reviewed([{ sku_id: s.kegs[0], qty: 1 }]);
+      const change = link();
+      const brewery = { text: "select 1 from public.breweries where id=$1 for no key update", values: [s.breweryId] };
+      expect(await race(brewery, place, change)).toEqual({ placed: "saved", rival: "saved", rivalWaited: true });
+      expect(await mapping()).toEqual({ qbo_customer_id: "customer-1", qbo_realm_id: s.breweryId });
+
+      const staff = await staffSession(s.staff.userId, false);
+      await staff.query("select public.set_qbo_customer_mapping($1,$2,'customer-2',$3)", [s.breweryId, s.customer.customerId, uuid()]);
+      expect((await staff.query(change)).rows[0].set_qbo_customer_mapping.qboCustomerId).toBe("customer-1");
+      expect((await mapping()).qbo_customer_id).toBe("customer-2");
+      await (await staffSession(s.buyer.id, false)).query(place);
+      expect(sql(`select status from public.orders where brewery_id='${s.breweryId}'`)).toEqual(["submitted"]);
+    });
+
+    it("links to the current realm and makes the buyer review a changed quote when staff go first", async () => {
+      const realm = uuid();
+      const switchCompany = { text: "update public.qbo_connections set realm_id=$1 where brewery_id=$2", values: [realm, s.breweryId] };
+      const result = await raceBehind(switchCompany, link(), await reviewed([{ sku_id: s.kegs[0], qty: 1 }]));
+      expect(result).toEqual({ placed: "order details changed; review the current quote again", rival: "saved" });
+      expect(await mapping()).toEqual({ qbo_customer_id: "customer-1", qbo_realm_id: realm });
+    });
+
+    it("refuses to link a disconnected company", async () => {
+      await admin.from("qbo_connections").update({ state: "disconnected" }).eq("brewery_id", s.breweryId).throwOnError();
+      await expect((await staffSession(s.staff.userId)).query(link())).rejects.toThrow("QuickBooks connection required");
+      expect(await mapping()).toEqual({ qbo_customer_id: null, qbo_realm_id: null });
+    });
+  });
+
+
   it("the first QuickBooks connection waits", async () => {
     const intent = sql(`insert into private.qbo_oauth_intents(brewery_id,actor_id,state_hash,redirect_uri,provider_intent,requested_scopes,expires_at,consumed_at,exchange_state)
       values('${s.breweryId}','${s.staff.userId}','${uuid()}','https://example.test/qbo/callback','connect',array['com.intuit.quickbooks.accounting'],now()+interval '10 minutes',now(),'exchanging')
