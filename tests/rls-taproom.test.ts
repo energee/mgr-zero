@@ -411,7 +411,7 @@ it("classifies and rejects every remaining tenant RPC using owned resources", as
     draft_label_order: [B,day,R()], track_brand_labels: [B,BRAND,R()],
     portal_create_order: [B,f.customer.customerId,f.customer.shipToId,null,null,[{sku_id:SKU,qty:1}],R(),day],
     portal_quote_order: [B,f.customer.customerId,f.customer.shipToId,day,null,null,[{sku_id:SKU,qty:1}],R()],
-    portal_submit_quote: [B,f.customer.customerId,R(),null,R()],
+    portal_submit_quote: [B,f.customer.customerId,R(),null,R(),null],
     portal_discard_draft: [B,f.customer.customerId,f.order.id,R()],
     cancel_purchase_order: [B,draftPo.id,"Fixture",R()], close_purchase_order_short: [B,sentPo.id,"Fixture",R()],
     receive_purchase_order: [B,sentPo.id,W,BIN,day,[{po_line_id:sentLine.id,qty_counted:1}],R()],

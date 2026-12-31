@@ -6,7 +6,7 @@
 // row is let go once the rival has finished or waits.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, pgSession, priceSku,
+  admin, asUser, closePgSessions, makeBrewery, makeCustomerUser, makeStaffCtx, orderLineBaseline, pgSession, priceSku,
   seedCatalog, seedCustomer, seedLocation, sql, staffSession,
 } from "./helpers";
 import { runCommand } from "@/lib/commands/registry";
@@ -43,7 +43,7 @@ async function reviewed(lines: Line[], { orderId = null as string | null, accoun
     p_lines: lines, p_request_id: uuid(),
   });
   if (error) throw error;
-  return { text: "select public.portal_submit_quote($1,$2,$3,$4,$5)", values: [s.breweryId, account.customerId, (data as { quoteId: string }).quoteId, orderId, uuid()] };
+  return { text: "select public.portal_submit_quote($1,$2,$3,$4,$5,$6)", values: [s.breweryId, account.customerId, (data as { quoteId: string }).quoteId, orderId, uuid(), orderId ? JSON.stringify(orderLineBaseline(orderId)) : null] };
 }
 const createOrder = async (lines: { skuId: string; qty: number }[]) => (await runCommand("create_order", {
   kind: "wholesale", customerId: s.customer.customerId, shipToId: s.customer.shipToId, fromLocationId: s.warehouse.id, lines,
