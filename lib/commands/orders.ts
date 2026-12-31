@@ -9,7 +9,7 @@ import type { Ctx } from "./registry";
 import { invoiceCurrentTotalCents } from "@/lib/mgr/invoice-state";
 import { ORDER_FILTERS, salesRoles, warehouseRoles } from "@/lib/mgr/order-status";
 import { adjustedSkuIds, orderLineCents } from "@/lib/mgr/order-view";
-import { stockTransferReceiptQty } from "@/lib/mgr/fulfillment-workflow";
+import { OPEN_STOCK_TRANSFER_STATUSES, stockTransferOpenQty } from "@/lib/mgr/fulfillment-workflow";
 import { fromTicks, PG_INT_MAX, toTicks } from "@/lib/mgr/quantity-input";
 import { hasAnyRole } from "@/lib/mgr/roles";
 import { ORDER_CHANGE_FILTERS, ORDER_CHANGE_REASONS, PAYMENT_METHODS, REFUSAL_REASONS, type PaymentMethod } from "@/lib/mgr/enums";
@@ -434,14 +434,11 @@ defineQuery({
       inChunks(skuIds, batch => completeRows("Outgoing beer transfers", start => ctx.db.from("stock_transfer_lines")
         .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).in("sku_id", batch).eq("stock_transfers.from_location_id", order.from_location_id)
-        .in("stock_transfers.status", ["submitted", "picked", "in_transit"]).order("id").range(start, start + PAGE_SIZE - 1))),
+        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1))),
     ]);
     const committedTicks = new Map<string, number>();
     for (const line of outgoing) {
-      // As in Replenishment: an omitted pick commits zero; an over-pick is capped at the request.
-      const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
-      const qty = stockTransferReceiptQty(line.qty, picked);
-      committedTicks.set(line.sku_id!, (committedTicks.get(line.sku_id!) ?? 0) + toTicks(qty));
+      committedTicks.set(line.sku_id!, (committedTicks.get(line.sku_id!) ?? 0) + toTicks(stockTransferOpenQty(line)));
     }
     const sourceTransferCommitted = [...committedTicks].map(([sku_id, qty]) => ({ sku_id, qty: fromTicks(qty) }));
     return {
@@ -667,17 +664,13 @@ defineQuery({
       completeRows("Incoming beer transfers", start => ctx.db.from("stock_transfer_lines")
         .select("sku_id, qty, qty_picked, stock_transfers!inner(status)", { count: "exact" })
         .eq("brewery_id", ctx.breweryId).not("sku_id", "is", null).eq("stock_transfers.to_location_id", i.locationId)
-        .in("stock_transfers.status", ["submitted", "picked", "in_transit"]).order("id").range(start, start + PAGE_SIZE - 1)),
+        .in("stock_transfers.status", OPEN_STOCK_TRANSFER_STATUSES).order("id").range(start, start + PAGE_SIZE - 1)),
     ]);
     const onOrderTicks = new Map<string, number>();
     const addIncoming = (skuId: string, qty: number) => onOrderTicks.set(skuId, (onOrderTicks.get(skuId) ?? 0) + toTicks(qty));
     // An order lowered after picking leaves the excess at the source.
     for (const line of openLines) addIncoming(line.sku_id, Math.min(line.qty_picked ?? line.qty_ordered, line.qty_ordered));
-    // Once picked, omitted lines bring nothing and an over-pick cannot all be received.
-    for (const line of incoming) {
-      const picked = line.stock_transfers.status === "submitted" ? null : line.qty_picked ?? 0;
-      addIncoming(line.sku_id!, stockTransferReceiptQty(line.qty, picked));
-    }
+    for (const line of incoming) addIncoming(line.sku_id!, stockTransferOpenQty(line));
     const stock = await inChunks(pars.map(p => p.sku_id), async batch => (await unwrap(ctx.db.from("on_hand")
       .select("sku_id, qty").eq("brewery_id", ctx.breweryId).eq("location_id", i.locationId).in("sku_id", batch))) ?? []);
     const bySku = new Map(stock.map(row => [row.sku_id, row.qty]));

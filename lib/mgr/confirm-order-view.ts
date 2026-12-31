@@ -22,9 +22,9 @@ export type ConfirmOrderLineView = {
   /** Source stock, brewery-wide ATP, unit price and current line amount. */
   detail: string;
   tone?: "" | "w" | "ok";
-  /** Over stock, in words beside the line: "Short at {source}" when the source
-   *  holds less, else "More than available" when it oversells ATP. Only a
-   *  warning: confirming over stock stays staff's call. */
+  /** "Short at {source}" when physical stock less outgoing commitments cannot
+   *  cover the line, else "More than available" when it oversells ATP.
+   *  These are warnings: confirming stays staff's call. */
   warning?: string;
   /** Portal release problems to settle before confirming: "Release withdrawn",
    *  "Release closed: batch cancelled", "Slipped: …" when the batch is now
@@ -153,7 +153,7 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
         qty: Number(l.qty_ordered),
         detail: [
           onHandQty === undefined ? "" : `${onHandQty} on hand at ${sourceName}`,
-          onHandQty !== undefined && committedQty > 0 ? `${committedQty} on outgoing transfers · ${sourceQty} uncommitted at ${sourceName}` : "",
+          onHandQty !== undefined && committedQty > 0 ? `${committedQty} on outgoing transfers · ${formatSigned(sourceQty!)} uncommitted at ${sourceName}` : "",
           qtyAtp === undefined ? "" : `${qtyAtp} available, all locations`,
           oversold ? `leaves ${formatSigned(qtyAtp! - l.qty_ordered)}` : "",
           ...(wholesale ? [`${money(l.unit_price_cents)} each`] : []),
@@ -171,14 +171,22 @@ export function toConfirmOrderViewProps({ order, lines, deposits, buyerCount = 0
 
 type JudgedLine = { l: ConfirmOrderSnapshot["lines"][number]; onHandQty?: number; committedQty: number; sourceQty?: number; qtyAtp?: number; short: boolean; oversold: boolean };
 
-/** One message for the whole order. Each short line is named once: under the
- *  source shortage when it is short there, otherwise under the ATP oversell. */
+/** One message for the whole order. Name each line once, under its physical
+ *  shortage, transfer priority decision or ATP oversell. */
 function shortageNote(judged: JudgedLine[], sourceName: string): string | null {
-  const name = ({ l }: JudgedLine) => l.skus?.name ?? "Line";
-  const short = judged.filter((j) => j.short).map(name);
-  const oversold = judged.filter((j) => !j.short && j.oversold).map(name);
+  const short: string[] = [];
+  const promised: string[] = [];
+  const oversold: string[] = [];
+  for (const j of judged) {
+    const name = j.l.skus?.name ?? "Line";
+    if (j.short) {
+      if (j.onHandQty! < j.l.qty_ordered) short.push(name);
+      else promised.push(name);
+    } else if (j.oversold) oversold.push(name);
+  }
   const parts = [
     short.length ? `Short at ${sourceName}: ${short.join(", ")}. Add stock at ${sourceName} before picking, or confirm knowing the full quantity cannot be picked there.` : "",
+    promised.length ? `Beer promised to outgoing transfers at ${sourceName}: ${promised.join(", ")}. Decide which goes first, or change or cancel the transfer; you can still confirm this order.` : "",
     oversold.length ? `Confirming promises more than is available for ${oversold.join(", ")}; that stays your call.` : "",
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : null;
