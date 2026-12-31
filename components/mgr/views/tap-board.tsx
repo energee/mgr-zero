@@ -116,7 +116,24 @@ export function TapBoardView({ state: controlledState, skus, timeZone, navigatio
   const sheet = state.sheet;
   const closed = sheet?.interval && state.snapshot.history.find(tap => tap.id === sheet.interval?.id);
   const locked = sheet?.attempt.kind === "submitting" || sheet?.attempt.kind === "unknown";
-  const actions = (tap: TapInterval) => <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>{E.verb("Swap", tapTitle(tap))}</Button><Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>{E.verb("Kick", tapTitle(tap))}</Button></div>;
+  const actionNames = new Map<string, string>();
+  for (const [title, taps] of Map.groupBy(state.snapshot.open, tapTitle)) {
+    if (taps.length === 1) {
+      actionNames.set(taps[0].id, title);
+      continue;
+    }
+    const details = Map.groupBy(taps, tap => `${title} · ${volume(tap.nominal_bbl)} · opened ${formatDateTime(tap.opened_at, timeZone)}`);
+    for (const [name, matches] of details) {
+      for (const tap of matches) actionNames.set(tap.id, matches.length === 1 ? name : `${name} · reference ${tap.id}`);
+    }
+  }
+  const actions = (tap: TapInterval) => {
+    const name = actionNames.get(tap.id)!;
+    return <div className="mt-2 flex flex-wrap gap-1">
+      <Button type="button" size="sm" variant="outline" disabled={state.refreshing} onClick={() => open("swap", tap)}>{E.verb("Swap", name)}</Button>
+      <Button type="button" size="sm" variant="destructive" disabled={state.refreshing} onClick={() => open("kick", tap)}>{E.verb("Kick", name)}</Button>
+    </div>;
+  };
   return <>
     <TaproomHeader title="Tap board" backHref={navigation.backHref} countHref={navigation.countHref} varianceHref={navigation.varianceHref} moveStockHref={navigation.moveStockHref} locations={navigation.locations} location={navigation.location} />
     <div className="flex items-center justify-between gap-2">{E.ttl("On tap")}<Button type="button" size="sm" disabled={navigation.locations.length === 0 || state.refreshing} onClick={() => open("tap", null)}>Tap keg</Button></div>

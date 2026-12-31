@@ -199,6 +199,8 @@ The original header, observations, and ledger rows remain unchanged. MGR appends
 
 **Tap board** uses the same vessel-style tiles for own and guest kegs, with **Swap** and **Kick** on each. Each tile shows its nominal size, opening day and date, actor, and opening fill. Guest tiles also say **no guest yield**. After a tap, kick, or swap saves, the sheet closes immediately and the board says **Updating the board…** until its refreshed tiles arrive. **Tap keg** opens its entry sheet over the board. Closing fill is **Empty**, **About 25% left**, **About 50% left**, **About 75% left**, or **Full**; opening fill remains a separate coarse observation. A tile says **opened full** for a full keg, and a history row prints the closing fill chip it was closed with. **Swap keg** keeps the outgoing beer available in **Beer**, even if it is no longer active. What each action does to stock is under [What tapping a keg moves](#tap-stock) and [What a kick takes out of stock](#kick-stock).
 
+When two kegs have the same tile title, screen readers announce the keg size and opening date and time in the brewery’s time zone after **Swap** or **Kick**. If those also match, each button includes the keg’s tap entry reference. The reference stays with the entry when the board refreshes.
+
 Tap and cellar tiles wrap long names and staff email addresses within the card, keeping the full text readable on a narrow screen.
 
 Admin, Warehouse, and Taproom open **Tap board** from Beer or Taproom Today. Choose an owned taproom location. Under **Going on**, choose **Ours** or **Guest** in **Whose keg**. For **Ours**, choose **Beer**; its keg size comes from its format and is frozen for that interval. For **Guest**, enter **Guest beer** and choose **Keg size** from the standard barrel and litre sizes, including **⅙ bbl** for a sixtel. **Other** reveals **Size (bbl)** for a positive custom size.
@@ -554,7 +556,7 @@ A planned batch can have one unwithdrawn release per package, even after its ord
 **Edit or withdraw.** On the brand page, each open release is a row under its SKU. An unpackaged batch release whose order-by date has passed stays there as **Ordering closed**, with **Edit** and **Withdraw**, while the brand has an active package. If all its packages are switched off, switch one back on to see its expired batch releases again. Changing its order-by date to today or later, or clearing the date, reopens it for buyers. You can leave an expired date unchanged when editing its pool or package limit. A batch release reads like **8.25 of 11.25 bbl left in the batch · 16 more of this package · 4 confirmed · ships Oct 2, 2026**; a stock release reads like **6 of 12 left · 4 confirmed · 2 pre-ordered · ships Oct 2, 2026**. Review existing commitments before reducing a limit.
 
 - **Edit** on a batch release changes **Open to wholesale (bbl)** for the whole batch, an optional **Package limit** for that one package, and the order-by date. Lower the pool when a batch packages short. The pool cannot go below the barrels already confirmed or above the planned batch. It can go below confirmed plus pre-ordered, and Confirm order then flags the batch **Over pool**.
-- **Edit** on a stock release changes the quantity. A larger one must fit what is available to promise.
+- **Edit** on a stock release changes the quantity and the order-by date. A larger quantity must fit what is available to promise.
 - Neither a quantity nor a package limit can go below what is already confirmed.
 - **Withdraw** stops new orders; orders already submitted stay, and you handle them at Confirm order.
 
@@ -2758,6 +2760,8 @@ Admin opens **Settings → Brewery details** to edit these in one form:
 - **Books opened on** (optional): the day compliance reports start counting. Records dated earlier, such as history brought over from another system, stay in batches, lots and inventory history but change no report figure. Stock entered before this day is not in the first period's **Begin**. Use the day you entered opening stock, or earlier. A period that starts before this date cannot be generated or filed. An empty value counts everything.
 
 Before the first filed snapshot, Admin can set, change, or clear **Books opened on**. After filing, it is locked. Use the separate **Correct reporting basis** section to record the old/new value, actor, time and reason and flag affected periods for external amendment; see [Compliance](#compliance).
+
+**Reporting basis history** shows who made each correction using the brewery’s current team list. If the person is no longer on that list, the entry reads **Former team member**.
 
 **Save brewery** stays disabled until a field has a valid change, and **Still needed** beside it says why: an unchanged form, a missing brewery name or timezone, a **Customer-facing phone** that is not a phone number, or an **Invoice address** over 300 characters.
 

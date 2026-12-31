@@ -2,7 +2,7 @@
 import { formatDate } from "@/lib/date-format";
 import { brandLabel, byBrand, type BrandedSku } from "./brand-lines";
 import { docNo, orderParty } from "./doc-no";
-import { bbl, type ReleaseRow } from "./release-view";
+import { bbl, roundBbl, type ReleaseRow } from "./release-view";
 import { money } from "./money";
 import { orderLineCents, orderShipTo, orderSummary, type OrderSnapshot, type OrderViewModel } from "./order-view";
 import { orderQtyError } from "@/lib/order-form-rules";
@@ -86,7 +86,7 @@ function releaseFlags(release: ReleaseRow | undefined, requested: string | null)
     release.ready_on && requested && release.ready_on > requested ? `Slipped: batch ready ${formatDate(release.ready_on)}` : "",
     release.qty != null && ordered > release.qty ? `Over release: ${ordered} ordered of ${release.qty}` : "",
     // The batch's pool was lowered under what is ordered across its packages.
-    release.pool_bbl != null && (release.pool_left_bbl ?? 0) < 0 ? `Over pool: batch is ${bbl(-(release.pool_left_bbl ?? 0))} bbl over its ${bbl(release.pool_bbl)} bbl` : "",
+    release.pool_bbl != null && roundBbl(release.pool_left_bbl ?? 0) < 0 ? `Over pool: batch is ${bbl(-(release.pool_left_bbl ?? 0))} bbl over its ${bbl(release.pool_bbl)} bbl` : "",
   ].filter(Boolean);
 }
 
