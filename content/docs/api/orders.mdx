@@ -181,6 +181,16 @@ sale-removal movements exist for the order, and stays `true` after every unit is
 `false` for an order that has not shipped or a historical order recorded without movements. Do
 not infer missing movements from zero totals. Taproom transfers are not sales.
 
+`get_order` returns `sourceOnHand` as physical stock at the fulfillment source and
+`sourceTransferCommitted` as beer promised on open outgoing stock transfers. Both
+arrays contain `{ sku_id, qty }` for this order's SKUs. Subtract the committed
+quantity from on-hand when reviewing a source shortage; a missing row counts as
+zero. Submitted transfers commit the requested quantity. Picked and in-transit
+transfers commit the picked quantity capped at requested, with omitted picks
+counting zero. Received and cancelled transfers commit nothing. Incoming
+transfers add stock only on receipt. These commitments do not reduce brewery-wide
+`atp`, and a source shortage does not block confirmation.
+
 `get_order` lines carry `bbl_per_unit`, the barrels in one unit of the line's format, left out
 when the format has no volume yet. `eventSkus` names the SKUs that an earlier order change
 mentioned but that no line holds now, each with `id`, `name`, `brands` (`name` and `alias`) and
@@ -472,7 +482,7 @@ curl -X POST "$MGR_URL/api/command" \
 
 `query` · admin, sales, warehouse
 
-One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, and on-hand stock at its fulfillment source
+One order with lines (each SKU with its brand name and alias, and format name, package facts and pallet fit, and its barrels per unit), keg deposits, events, the names of SKUs only the events mention, shipment with its invoice, brewery ATP, physical on-hand stock and open outgoing stock-transfer commitments at its fulfillment source
 
 | Field | Type | Required |
 | --- | --- | --- |

@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ConfirmOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { ctx, snapshot } = await getConfirmPageData(id);
-  const { order, lines, atp, sourceOnHand, deposits } = snapshot as ConfirmOrderSnapshot & { order: { customer_id: string | null } };
+  const { order, lines, atp, sourceOnHand, sourceTransferCommitted, deposits } = snapshot as ConfirmOrderSnapshot & { order: { customer_id: string | null } };
   const away = stepRedirect("confirm_order", order);
   if (away) redirect(away);
   const releaseIds = [...new Set(lines.flatMap((l) => (l.release_id ? [l.release_id] : [])))];
@@ -45,5 +45,5 @@ export default async function ConfirmOrderPage({ params }: { params: Promise<{ i
     releaseIds.length ? runCommand("list_releases", { ids: releaseIds }, ctx) as Promise<ReleaseRow[]> : Promise.resolve([]),
     order.kind === "wholesale" && order.customer_id ? runCommand("list_customer_users", { customerId: order.customer_id }, ctx) as Promise<PortalUser[]> : Promise.resolve([]),
   ]);
-  return <ConfirmOrderForm key={lines.map((l) => `${l.id}:${l.qty_ordered}`).join()} snapshot={{ order, lines, atp, sourceOnHand, deposits, buyerCount: buyers.length, locations, releases, backHref: "/orders" }} />;
+  return <ConfirmOrderForm key={lines.map((l) => `${l.id}:${l.qty_ordered}`).join()} snapshot={{ order, lines, atp, sourceOnHand, sourceTransferCommitted, deposits, buyerCount: buyers.length, locations, releases, backHref: "/orders" }} />;
 }
