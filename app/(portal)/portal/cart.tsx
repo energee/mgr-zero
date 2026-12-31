@@ -132,7 +132,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   // One quote per order the cart becomes (shipGroups), in ship order.
   const [quotes, setQuotes] = useState<QuotedOrder[] | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"deciding" | "quoting" | "sending" | null>(null);
   function showConflict() {
     setReview(false); setQuotes(null); setConflict(true);
   }
@@ -183,12 +183,12 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   if (shared?.reviewTab && !recovered && ready) {
     const previous = shared.reviewTab;
     const decide = async (restore: boolean) => {
-      setBusy(true);
+      setBusy("deciding");
       const saved = await shared.change(() => {
         shared.save(restore ? previous : { ...previous, lines: [] });
         return !shared.unsaved;
       }, showConflict);
-      setBusy(false);
+      setBusy(null);
       if (saved === false) setError("Could not save your choice. Free up browser storage and try again.");
       if (saved) reload(true, true);
       return Boolean(saved);
@@ -202,8 +202,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         {E.info("Your cart changed in another tab. Your choice was not saved.", "alert")}
         <Button type="button" onClick={() => reload(true, true)}>Load latest cart</Button>
       </> : <>
-        <Button type="button" disabled={busy} onClick={() => decide(true)}>Restore older cart</Button>
-        <ConfirmDeleteControl title="Dismiss older cart" name="Remove these packages from this browser?" warning="Your own cart, saved drafts and orders will not change." busy={busy} busyLabel="Dismissing…" error={error} onDelete={() => decide(false)} />
+        <Button type="button" disabled={busy !== null} onClick={() => decide(true)}>Restore older cart</Button>
+        <ConfirmDeleteControl title="Dismiss older cart" name="Remove these packages from this browser?" warning="Your own cart, saved drafts and orders will not change." busy={busy !== null} busyLabel="Dismissing…" error={error} onDelete={() => decide(false)} />
       </>}
       {error && <CommandFormMessage error={error} />}
     </section>;
@@ -219,7 +219,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
   });
   // A release line moves the requested date to its ships-from date at the earliest.
   const requestedShipDate = sentRequestedDate(effectiveRequestedDate(fields.requestedShipDate ?? "", catalog), today);
-  const locked = !ready || busy || attempt !== null || conflict;
+  const locked = !ready || busy !== null || attempt !== null || conflict;
   const dateError = requestedDateError(fields.requestedShipDate, today);
   const disabled = cartActionsDisabled({ hasSource: fulfillmentSource !== null, busy: locked, shipToId: fields.shipToId, lineCount: lines?.length ?? 0, pastDate: dateError !== undefined });
   // Shown only when missing input is the whole reason; a missing source, a
@@ -261,7 +261,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     if (!attempt && disabled) return;
     if (!attempt && purpose === "submit" && (!quotes || quantityEdit)) return;
     inFlight.current = true;
-    setBusy(true); setError(null);
+    setBusy("sending"); setError(null);
     let active = attempt;
     // What is still unordered, as each placed order's lines leave the cart. After a reload the page shows only the
     // request's own lines, so a split draft's cart comes with its request. Each line keeps the offer it was reviewed with.
@@ -334,6 +334,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         if (initial || shared?.draft) leaving = true;
         else reload(!draftId);
         router.push(placed > 1 ? "/portal/orders" : `/portal/orders/${id}`);
+        // Drops every page kept for Back, which would otherwise show the draft as it was and let it be ordered again.
+        router.refresh();
       }
     } catch (err) {
       if (err instanceof CommandResponseError && canRetirePortalFailure(active?.command, err.status, active?.requestId === attempt?.requestId, err.code, err.message)) {
@@ -364,13 +366,13 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       setError(placed ? `${plural(placed, "order")} placed; the rest of the cart was not. ${message}` : message);
     } finally {
       setRest(!leaving && shared?.left);
-      if (!leaving) { inFlight.current = false; setBusy(false); }
+      if (!leaving) { inFlight.current = false; setBusy(null); }
     }
   }
   async function openReview() {
     if (disabled || !lines) return;
     if (shared && !shared.current()) return showConflict();
-    setBusy(true); setError(null);
+    setBusy("quoting"); setError(null);
     try {
       // One quote per order, each priced for its own lines and date.
       const next = await Promise.all(orders.map(async order => ({
@@ -380,7 +382,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       setQuotes(next); setReview(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Order review is unavailable.");
-    } finally { setBusy(false); }
+    } finally { setBusy(null); }
   }
   const feedback = <>
     {error && <div ref={intoView} className="scroll-mb-24"><CommandFormMessage error={error} /></div>}
@@ -392,9 +394,10 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       </div>}
       <Button type="button" onClick={() => reload(!draftId)}>Load latest cart</Button>
     </div>}
-    {attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}
+    {/* A request still on its way has not failed: only one that got no answer needs a retry. */}
+    {busy === "sending" ? E.polite("Sending your request…") : attempt && E.info("Your last request may have gone through, so the fields are locked. Retry confirms it without ordering twice.")}
     {draftId && <Link className="underline" href={`/portal/orders/${draftId}`}>View order status</Link>}
-    {attempt && <Button type="button" disabled={busy} onClick={() => run(attempt.purpose)}>Retry order request</Button>}
+    {attempt && !busy && <Button type="button" onClick={() => run(attempt.purpose)}>Retry order request</Button>}
   </>;
   const shopModel = toShopViewProps({
     shipTos, shipToId: fields.shipToId,
@@ -431,7 +434,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         if (!open && detailsFrom === "review") void openReview();
       },
     }}
-      brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy}
+      brandHeading={(group, { anchor, order }) => <PortalBrandHeading order={order} name={group.product} alias={group.alias} facts={group.facts} card thumbClass="aspect-[3/2] h-auto w-24 shrink-0 md:w-full [&>img]:object-cover" anchor={anchor} brand={group.brand} scope={scope} />} quantities={qty} quantityErrors={qtyErrors} locked={locked} disabled={disabled} preparing={busy === "quoting"}
       controls={{
         quantity: (id, value) => setQty(prev => ({ ...prev, [id]: value })),
         offer: (id, value) => setOffers(prev => ({ ...prev, [id]: value })),
@@ -475,8 +478,8 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
         phone sheet during its exit animation, with the new backdrop above the old sheet. */}
     {detailsFrom !== "review" && <CommandForm open={review && reviews !== null} onOpenChange={open => { if (!open) backToEdit(); }} title={reviews && reviews.length > 1 ? `Review ${reviews.length} orders` : "Review order"}
       // Several orders are placed together, by one button.
-      footer={reviews && E.pin(<ReviewOrderFooter label={busy ? placingLabel : placeLabel}
-        disabled={disabled || quantityEdit !== null} submitting={busy} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
+      footer={reviews && E.pin(<ReviewOrderFooter label={busy === "sending" ? placingLabel : placeLabel}
+        disabled={disabled || quantityEdit !== null} submitting={busy === "sending"} onBack={backToEdit} onPlace={() => { void run("submit"); }} />)}>
       {reviews?.map(({ order, title, model }, index) => <Fragment key={order.shipsFrom}>
         {reviews.length > 1 ? E.group(title) : null}
         <ReviewOrderView model={model} locked={locked} quantityEdit={quantityEdit} onEditQuantity={setQuantityEdit}

@@ -163,7 +163,7 @@ defineCommand({
 });
 
 defineQuery({
-  name: "portal_catalog", description: "Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out",
+  name: "portal_catalog", description: "Portal: orderable SKUs with the caller's prices and their offers: badge is the packaged-stock availability (null when the SKU is not orderable from stock) and releases are the open releases, each with its ships-from and order-by dates, its own badge, fromBatch (true for a release from a planned batch, which the Pre-order page lists; false for one from packaged stock), batchId (that batch, whose releases share the ceiling; null for stock), bblPerUnit (the package's barrels), and the buyer's ceiling when one applies: limitLeftBbl (barrels of that batch still open to them, null when none or lifted) and limitLiftsOn, and lbPerBbl (pounds a barrel of that batch weighs by its latest gravity reading, null before one); bblPerUnit (the package's barrels) and packagingLb (pounds the package adds to the beer) give a unit's weight, and heightIn is how tall one keg stands or one case sits in a layer (null when not set); packageType, kegSize, unitsPerCase and palletFit (advisory: how many fill one pallet unit) describe its package; product is the brand, brandAlias its alias (null when none) and formatName the format, which name the line. A SKU with no open offer is left out",
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
@@ -194,7 +194,7 @@ defineQuery({
       unitPriceCents: p.unit_price_cents, badge: badges.get(p.sku_id) ?? null,
       packageType: p.package_type, kegSize: p.keg_size, unitsPerCase: p.units_per_case, palletFit: p.pallet_fit, palletFitMixed: p.pallet_fit_mixed,
       bblPerUnit: p.bbl_per_unit == null ? null : Number(p.bbl_per_unit), packagingLb: Number(p.packaging_lb), heightIn: p.height_in == null ? null : Number(p.height_in),
-      releases: (offers.get(p.sku_id) ?? []).map(r => ({ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: r.orders_close_on, badge: r.badge, fromBatch: r.from_batch,
+      releases: (offers.get(p.sku_id) ?? []).map(r => ({ releaseId: r.release_id, shipsFrom: r.ships_from, ordersCloseOn: r.orders_close_on, badge: r.badge, fromBatch: r.from_batch, batchId: r.batch_id,
         bblPerUnit: r.bbl_per_unit == null ? null : Number(r.bbl_per_unit), limitLeftBbl: r.limit_left_bbl == null ? null : Number(r.limit_left_bbl), limitLiftsOn: r.limit_lifts_on,
         lbPerBbl: r.lb_per_bbl == null ? null : Number(r.lb_per_bbl) })),
     }));
@@ -218,7 +218,7 @@ defineQuery({
   roles: "customer",
   input: z.object({}),
   handler: async (ctx) => {
-    // canRoundUp: the release has a whole layer to spare, so the portal may round the suggestion up to a full layer.
+    // canRoundUp: a layer of every package suggested from the batch still fits, so the portal may round this one up to a full layer.
     const rows = await unwrap(ctx.db.rpc("portal_suggested_order", { p_customer: requireCustomer(ctx) })) as { release_id: string; sku_id: string; qty: number; last_on: string; can_round_up: boolean }[];
     return rows.map(r => ({ releaseId: r.release_id, skuId: r.sku_id, qty: Number(r.qty), lastOn: r.last_on, canRoundUp: r.can_round_up }));
   },
