@@ -55,6 +55,7 @@ defineCommand({
     occupancyId: z.string().uuid().optional(),
     outputs: outputs.optional(),
     startedAt: z.string().datetime().optional(),
+    requireUnstarted: z.boolean().optional().describe("Refuse the edit atomically if the run has started; use for planned packages and tank edits, not Add package on a started run"),
   }),
   roles: ["admin", "brewer", "warehouse"],
   handler: (ctx, i, execution) => unwrap(ctx.db.rpc("update_packaging_run", {
@@ -62,6 +63,7 @@ defineCommand({
     // null means "leave the outputs alone"; [] means "clear them".
     p_outputs: i.outputs === undefined ? null : rpcOutputs(i.outputs),
     p_started_at: i.startedAt ?? null, p_request_id: execution.requestId,
+    p_require_unstarted: i.requireUnstarted ?? false,
   })),
 });
 
