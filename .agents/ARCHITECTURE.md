@@ -424,6 +424,8 @@ brewery `for share`, which waits for a portal order being placed. Matching
 Square sales and raising an order line do this. So does `update_sku`: it locks
 the brand before the SKU so concurrent package edits cannot exceed the brand's
 total share limit (#2927).
+Ask MGR stock approvals also take this lock: they must lock a case before
+reading its component packs, even when checkout locks the packs first (#2929).
 
 *Enforced by:* `tests/return-ship-deadlock.test.ts` for a return against a
 shipment, `tests/portal-submit-locks.test.ts` for placing a portal order, and
