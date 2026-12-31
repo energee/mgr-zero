@@ -19,15 +19,15 @@ vi.mock("@/lib/mgr/page-query", () => ({
 import InventoryDetailPage from "@/app/(app)/inventory/[id]/page";
 
 const counted = { ...INVENTORY_DETAIL.movements[0], type: "depletion", ref: "count", ref_kind: "count", ref_label: "Count Dec 1, 2026", location_id: "taproom", locations: { name: "Taproom", uses: ["taproom"] } };
-const page = async (...rows: object[]) => {
-  state.rows = rows;
-  return renderToStaticMarkup(await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve({}) }));
+const page = async (rows: object, searchParams: { page?: string; limit?: string } = {}) => {
+  state.rows = Array.isArray(rows) ? rows : [rows];
+  return renderToStaticMarkup(await InventoryDetailPage({ params: Promise.resolve({ id: "sku" }), searchParams: Promise.resolve(searchParams) }));
 };
 beforeEach(() => { state.roles = ["admin"]; });
 
 it("distinguishes simultaneous movements and keeps each action on its own document", async () => {
   const movement = INVENTORY_DETAIL.movements[0];
-  const html = await page(...["a", "b"].flatMap(id => [
+  const html = await page(["a", "b"].flatMap(id => [
     { ...movement, id },
     { ...movement, id: `original-${id}`, reversed_by: `fix-${id}` },
     { ...movement, id: `fix-${id}`, compensates_id: `original-${id}` },
@@ -46,6 +46,20 @@ it("distinguishes simultaneous movements and keeps each action on its own docume
     expect(actions).toContainEqual([`Return shipment +1 · Sale removal · Warehouse · ${time} · row ${offset + 5}`, `/orders/${id}`]);
     expect(actions).toContainEqual([`Run ${id} +1 · Production · Warehouse · ${time} · row ${offset + 6}`, `/packaging/${id}`]);
   }
+});
+
+it("shows Sales a read-only row for a movement an admin can reverse", async () => {
+  const movement = INVENTORY_DETAIL.movements[0];
+  expect(await page(movement)).toContain("Reverse movement");
+  state.roles = ["sales"];
+  const html = await page(movement);
+  expect(html).toContain("Read only");
+  expect(html).not.toContain("Reverse movement");
+});
+
+it("numbers the first reversal on page two after the previous ten movements", async () => {
+  const html = await page(INVENTORY_DETAIL.movements[0], { page: "2", limit: "10" });
+  expect(html.replace(/<[^>]+>/g, "")).toContain("Reverse movement +1 · Adjustment · Warehouse · Sep 8, 2026, 12:00 PM · row 11");
 });
 
 it.each(["admin", "warehouse"])("sends a %s to the saved count, where it can be corrected", async role => {
