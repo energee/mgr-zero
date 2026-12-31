@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as React from "react";
 import { CommandResponseError } from "@/lib/commands/client";
-import { beginRecovery, discardRecovery, readRecoveries } from "@/lib/commands/recovery";
+import { beginRecovery, discardRecovery, finishRecovery, readRecoveries } from "@/lib/commands/recovery";
 import type { NewPoControls } from "@/components/mgr/views/new-po";
 
 type Slot = { value?: unknown; deps?: unknown[]; cleanup?: () => void };
@@ -113,6 +113,14 @@ function answer(answers: Record<string, Answer>, answered: Promise<void> = Promi
 const block = (name: string) => beginRecovery(sessionStorage, context, "/elsewhere", name, { another: "order" });
 const discard = () => readRecoveries(sessionStorage, context).forEach(request => discardRecovery(sessionStorage, context, request.requestId));
 
+function failDraftStorage() {
+  const { setItem } = sessionStorage;
+  sessionStorage.setItem = (key, value) => {
+    if (key.startsWith("mgr:new-po")) throw new Error("Storage full");
+    setItem(key, value);
+  };
+}
+
 beforeEach(() => {
   const storage = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -185,6 +193,69 @@ describe.each([
     expect(router.push).not.toHaveBeenCalled();
     expect(router.refresh).toHaveBeenCalledTimes(refreshes);
     expect(command.mock.calls.map(([, name]) => name)).toEqual(button === "Save draft" || answers[create] ? [create] : [create, send]);
+  });
+
+  it("keeps retyped entries and shows the refusal when a matching first save finishes after reopening", async () => {
+    failDraftStorage();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    answer({ [create]: "is refused" }, promise);
+    const first = open(href);
+    first.controls().quantity(0, "13");
+    await settle();
+    first.save("Save draft");
+    await settle();
+    first.leave();
+
+    const reopened = open(href);
+    reopened.controls().quantity(0, "13");
+    await settle();
+    reopened.save("Save draft");
+    await settle();
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(reopened.shows()).toMatchObject({ frozen: true, qty: "13", error: expect.stringContaining("still being sent") });
+
+    resolve();
+    await settle();
+    expect(reopened.shows()).toMatchObject({ frozen: false, qty: "13", error: "Refused.", reason: null });
+    expect(readRecoveries(sessionStorage, context)).toEqual([]);
+  });
+
+  it.each(["discard", "retry"])("resolves an in-memory save in place after %s", async resolution => {
+    const page = open(href);
+    page.controls().quantity(0, "13");
+    await settle();
+    failDraftStorage();
+    answer({ [create]: "is unanswered" });
+    page.save("Save draft");
+    await settle();
+    const [attempt] = readRecoveries(sessionStorage, context);
+    expect(page.shows()).toMatchObject({ frozen: true, notice: NO_ANSWER, qty: "13" });
+
+    const other = { ...context, breweryId: "other" };
+    beginRecovery(sessionStorage, other, href, create, attempt.input, { requestId: attempt.requestId });
+    discardRecovery(sessionStorage, other, attempt.requestId);
+    const retry = beginRecovery(sessionStorage, context, href, create, attempt.input);
+    expect(retry.attempt.requestId).toBe(command.mock.calls[0][3]);
+    await settle();
+    expect(page.shows()).toMatchObject({ frozen: true, notice: NO_ANSWER });
+
+    if (resolution === "retry") {
+      finishRecovery(sessionStorage, retry.attempt);
+      await settle();
+      expect(page.shows()).toMatchObject({ frozen: false, error: null, notice: null, qty: href === EDIT ? "5" : "" });
+      return;
+    }
+    discardRecovery(sessionStorage, context, attempt.requestId);
+    await settle();
+    expect(page.shows()).toMatchObject({ frozen: false, error: null, qty: "13", reason: null });
+    page.controls().quantity(0, "14");
+    await settle();
+    answer({});
+    page.save("Save draft");
+    await settle();
+    expect(command.mock.calls[1][2]).toMatchObject({ lines: [{ qtyOrdered: 14 }] });
+    expect(command.mock.calls[1][3]).not.toBe(attempt.requestId);
+    expect(router.push).toHaveBeenCalledWith(saved);
   });
 
   it("leaves the next page's address alone while that page is still loading", async () => {
@@ -284,16 +355,21 @@ describe("New PO", () => {
     const page = open(SHORTAGE);
     if (typed) page.controls().quantity(0, "13");
     await settle();
-    const { setItem } = sessionStorage;
-    sessionStorage.setItem = (key, value) => {
-      if (key.startsWith("mgr:new-po")) throw new Error("The quota has been exceeded.");
-      setItem(key, value);
-    };
+    failDraftStorage();
     answer(unanswered);
     page.save("Save draft");
     await settle();
     expect(page.shows()).toMatchObject({ notice: NO_ANSWER, qty: typed ? "13" : "12", frozen: true });
     expect(address()).toBe(NEW);
+  });
+
+  it("does not lock an unsent save when session storage is unavailable", async () => {
+    const page = open(SHORTAGE);
+    vi.stubGlobal("sessionStorage", undefined);
+    page.save("Save draft");
+    await settle();
+    expect(command).not.toHaveBeenCalled();
+    expect(page.shows()).toMatchObject({ frozen: false, qty: "12", notice: expect.stringContaining("could not be kept") });
   });
 
   it("opened again while the save is running, stays open and turns empty once the order is saved", async () => {

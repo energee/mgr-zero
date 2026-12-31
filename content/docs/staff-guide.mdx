@@ -2458,7 +2458,11 @@ A vendor or material no longer offered comes back blank. An automatic price foll
 
 A blank form isn't kept. A successful save clears the kept entries. **Edit draft** uses the saved order instead. If the order **could not be kept in this tab**, save before leaving. If saving fails, copy your entries before you leave or you'll lose them.
 
-If a save receives no answer, **New PO** says it **may be saved already** and freezes its entries. Use **Unresolved requests** to **Retry saved request**, or check **Purchase orders** before discarding the request. After retrying or discarding it, the old entries are not offered as another new PO. If the draft saved but **Mark sent** failed, its entries also stay frozen; select **Open the draft** to continue on that saved order.
+If a save receives no answer, **New PO** and **Edit draft** freeze the entries because the order **may be saved already**. Use **Unresolved requests** to **Retry saved request**, or check **Purchase orders** before choosing **Discard saved request**. Discarding does not undo a save. It lets you continue editing the open draft without reloading. **New PO** normally clears its kept entries on discard. If the tab could not keep a copy, the entries stay editable on the open page instead. Check the order before saving again.
+
+If you reopen a draft and submit the same changes while the first save is still running, MGR waits for that save instead of sending a second one. If the save is refused, the form shows the reason and keeps your changes editable.
+
+If the draft saved but **Mark sent** failed, its entries also stay frozen; select **Open the draft** to continue on that saved order.
 
 Each line has a material, a quantity in purchase units, and an optional **Unit cost ($)**. The material picker lists the vendor's default materials first. A lot-tracked material also shows an optional **Expected lot**, the lot the vendor named when you ordered. It creates nothing; receiving prefills from it, and changing the line's material clears it. **Add line** adds another material; **Remove** below a line drops it.
 
