@@ -8,15 +8,27 @@ import type * as CommandClient from "@/lib/commands/client";
 // Keep the live adapter's state between renders without a browser. Commands
 // below model transport outcomes; no database behavior is replaced here.
 const hooks = vi.hoisted(() => ({ cursor: 0, values: [] as unknown[], effects: [] as (() => void)[] }));
-const transport = vi.hoisted(() => ({ send: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
+const transport = vi.hoisted(() => ({ send: vi.fn(), suggest: vi.fn(), push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), toast: vi.fn() }));
 vi.mock("react", async original => ({
   ...await original<typeof ReactModule>(),
   useSyncExternalStore: () => true,
-  useEffect: (effect: () => void, deps: unknown[]) => {
+  useEffect: (effect: () => void | (() => void), deps: unknown[]) => {
     const index = hooks.cursor++;
-    const previous = hooks.values[index] as unknown[] | undefined;
-    if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) hooks.effects.push(effect);
-    hooks.values[index] = deps;
+    type Effect = { deps: unknown[]; cleanup?: () => void; window: Window | undefined };
+    const previous = hooks.values[index] as Effect | undefined;
+    if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
+    // Hook values belong to a tab; its cleanup must use that tab's event target.
+    const next: Effect = { deps, window: typeof window === "undefined" ? undefined : window };
+    hooks.values[index] = next;
+    hooks.effects.push(() => {
+      if (previous?.cleanup) {
+        const currentWindow = typeof window === "undefined" ? undefined : window;
+        vi.stubGlobal("window", previous.window);
+        try { previous.cleanup(); }
+        finally { vi.stubGlobal("window", currentWindow); }
+      }
+      next.cleanup = effect() || undefined;
+    });
   },
   useRef: (initial: unknown) => {
     const index = hooks.cursor++;
@@ -33,7 +45,10 @@ vi.mock("react", async original => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => transport }));
 vi.mock("sonner", () => ({ toast: { success: transport.toast } }));
-vi.mock("@/lib/commands/client", async original => ({ ...await original<typeof CommandClient>(), command: transport.send }));
+vi.mock("@/lib/commands/client", async original => ({
+  ...await original<typeof CommandClient>(),
+  command: (...args: Parameters<typeof CommandClient.command>) => args[1] === "portal_suggested_order" ? transport.suggest(...args) : transport.send(...args),
+}));
 
 import { Cart } from "@/app/(portal)/portal/cart";
 import { ForgetDiscardedDraft } from "@/app/(portal)/portal/orders/[id]/forget-discarded-draft";
@@ -117,7 +132,7 @@ async function place(input = props) {
 
 beforeEach(() => {
   hooks.cursor = 0; hooks.values = []; hooks.effects = [];
-  transport.send.mockReset(); transport.push.mockReset(); transport.replace.mockReset(); transport.refresh.mockReset(); transport.toast.mockReset();
+  transport.send.mockReset(); transport.suggest.mockReset().mockResolvedValue([]); transport.push.mockReset(); transport.replace.mockReset(); transport.refresh.mockReset(); transport.toast.mockReset();
   session = storage(); local = storage();
   vi.stubGlobal("sessionStorage", session); vi.stubGlobal("localStorage", local);
 });
@@ -402,6 +417,7 @@ describe("checking an older cart before using an order link", () => {
   it("shows only the beer that will be restored, then applies the weekly link after dismissal", async () => {
     const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
     const page = render(digest);
+    expect(transport.suggest).not.toHaveBeenCalled();
     const list = find(page.tree, p => Array.isArray(p.children) && p.children.some(child => child?.type === "li"))!;
     const preview = renderToStaticMarkup(list);
     expect(preview).toContain("3 × IPA");
@@ -450,6 +466,35 @@ describe("checking an older cart before using an order link", () => {
   });
 });
 
+describe("cart-aware date suggestions", () => {
+  const input = { ...props, initial: undefined, section: "pre-order" as const, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
+
+  it("keeps the latest cart fit when an older response arrives after a quantity edit", async () => {
+    type Suggestions = NonNullable<ComponentProps<typeof Cart>["suggested"]>;
+    const older = Promise.withResolvers<Suggestions>();
+    const latest = Promise.withResolvers<Suggestions>();
+    transport.suggest.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise);
+    expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]);
+    render(input).shop.props.controls!.quantity!(stockId, "2");
+    expect(render(input).shop.props.model.preOrder?.suggested).toEqual([]);
+    latest.resolve([{ skuId: laterId, releaseId, qty: 2 }]);
+    await vi.waitFor(() => expect(render(input).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]));
+    older.resolve(input.suggested);
+    await Promise.resolve();
+    render(input).shop.props.controls!.suggest!("2026-12-20");
+    expect(render(input).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "2" });
+  });
+
+  it("does not fetch or prefill suggestions when order recovery cannot be read", () => {
+    vi.spyOn(session, "getItem").mockImplementation(() => { throw new Error("storage blocked"); });
+    const page = render({ ...input, autoSuggest: true });
+    expect(page.shop.props.locked).toBe(true);
+    expect(page.shop.props.quantities).toEqual({});
+    expect(page.shop.props.model.preOrder?.suggested).toEqual([]);
+    expect(transport.suggest).not.toHaveBeenCalled();
+  });
+});
+
 describe("weekly suggested cart navigation", () => {
   const digest = { ...props, initial: undefined, section: "pre-order" as const, autoSuggest: true, suggested: [{ skuId: laterId, releaseId, qty: 4 }] };
   function remount(input: ComponentProps<typeof Cart> = digest) {
@@ -467,9 +512,11 @@ describe("weekly suggested cart navigation", () => {
     expect(transport.send).not.toHaveBeenCalled();
   });
 
-  it("does not top up an existing cart or resurrect a removed suggestion, even on a digest reload", () => {
+  it("does not top up an existing cart or resurrect a removed suggestion, even on a digest reload", async () => {
+    transport.suggest.mockResolvedValue(digest.suggested);
     saveWorkingCart(() => local, scope, { fields, qty: { [stockId]: "2" } }, items);
     expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2" });
+    await vi.waitFor(() => expect(render(digest).shop.props.model.preOrder?.suggested).toEqual(["2026-12-20"]));
     render(digest).shop.props.controls!.suggest!("2026-12-20");
     expect(render(digest).shop.props.quantities).toEqual({ [stockId]: "2", [laterId]: "4" });
     render(digest).shop.props.controls!.quantity!(laterId, "");

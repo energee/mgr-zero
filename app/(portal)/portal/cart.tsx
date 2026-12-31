@@ -115,7 +115,7 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
     }
     // A kept cart, even an empty one, wins over the digest link. Otherwise a
     // removed suggestion would return on reload or Back to that link.
-    const fill = autoSuggest && !initialFields && !working ? suggestions(qty, offers) : [];
+    const fill = autoSuggest && !recovery.error && !initialFields && !working ? suggestions(qty, offers) : [];
     return { prefilled: fill.length > 0, fields, removed, qty: { ...qty, ...Object.fromEntries(fill.map(s => [s.skuId, String(s.qty)])) }, offers: { ...offers, ...Object.fromEntries(fill.map(s => [s.skuId, s.releaseId])) } };
   });
   const [fields, setFields] = useState(opening.fields);
@@ -180,6 +180,30 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       window.removeEventListener("pageshow", refresh);
     };
   }, [shared, attempt, draftId, busy, conflict, reload]);
+  // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
+  const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
+  const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
+  // A result belongs to exactly these selections. Hide it immediately on an edit,
+  // before the effect runs, and abort old requests so late answers cannot restore it.
+  const suggestionCart = JSON.stringify(catalog.filter(item => item.qty > 0).map(item => {
+    const releaseId = chosenOffer(item);
+    return { skuId: item.skuId, qty: item.qty, ...(releaseId ? { releaseId } : {}) };
+  }));
+  const [suggestionResult, setSuggestionResult] = useState<{ cart: string; rows: NonNullable<ShopSnapshot["suggested"]>; error?: string }>({ cart: "[]", rows: suggested });
+  const suggestionsEnabled = section === "pre-order" && ready && !attempt && !(shared?.reviewTab && !recovered);
+  useEffect(() => {
+    if (!suggestionsEnabled) return;
+    const controller = new AbortController();
+    const expected = { actorId: scope.actorId, breweryId: scope.breweryId, customerId: scope.customerId };
+    const cart = JSON.parse(suggestionCart) as PortalFields["lines"];
+    void command(scope.breweryId, "portal_suggested_order", { cart }, crypto.randomUUID(), expected, undefined, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: rows as NonNullable<ShopSnapshot["suggested"]> });
+    }).catch(error => {
+      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: [], error: error instanceof Error ? error.message : "Suggested quantities are unavailable." });
+    });
+    return () => controller.abort();
+  }, [suggestionCart, suggestionsEnabled, scope.breweryId, scope.actorId, scope.customerId]);
+  const currentSuggestions = suggestionsEnabled && suggestionResult.cart === suggestionCart ? suggestionResult.rows : [];
   if (shared?.reviewTab && !recovered && ready) {
     const previous = shared.reviewTab;
     const decide = async (restore: boolean) => {
@@ -208,28 +232,6 @@ function ReadyCart({ items, shipTos, scope, initial, reorder, fulfillmentSource,
       {error && <CommandFormMessage error={error} />}
     </section>;
   }
-  // A refused quantity counts as none, so the summary and the pallet math only ever see what can be ordered.
-  const qtyErrors = Object.fromEntries(Object.entries(qty).flatMap(([id, raw]) => { const error = cartQtyError(raw); return error ? [[id, error]] : []; }));
-  const catalog = items.map(item => ({ ...item, qty: qtyErrors[item.skuId] ? 0 : Number(qty[item.skuId] ?? 0), offer: offers[item.skuId] }));
-  // A result belongs to exactly these selections. Hide it immediately on an edit,
-  // before the effect runs, and abort old requests so late answers cannot restore it.
-  const suggestionCart = JSON.stringify(catalog.filter(item => item.qty > 0).map(item => {
-    const releaseId = chosenOffer(item);
-    return { skuId: item.skuId, qty: item.qty, ...(releaseId ? { releaseId } : {}) };
-  }));
-  const [suggestionResult, setSuggestionResult] = useState<{ cart: string; rows: NonNullable<ShopSnapshot["suggested"]>; error?: string }>({ cart: "[]", rows: suggested });
-  useEffect(() => {
-    if (section !== "pre-order") return;
-    const controller = new AbortController();
-    const expected = { actorId: scope.actorId, breweryId: scope.breweryId, customerId: scope.customerId };
-    void command(scope.breweryId, "portal_suggested_order", { cart: JSON.parse(suggestionCart) }, crypto.randomUUID(), expected, undefined, controller.signal).then(rows => {
-      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: rows as NonNullable<ShopSnapshot["suggested"]> });
-    }).catch(error => {
-      if (!controller.signal.aborted) setSuggestionResult({ cart: suggestionCart, rows: [], error: error instanceof Error ? error.message : "Suggested quantities are unavailable." });
-    });
-    return () => controller.abort();
-  }, [suggestionCart, section, scope.breweryId, scope.actorId, scope.customerId]);
-  const currentSuggestions = suggestionResult.cart === suggestionCart ? suggestionResult.rows : [];
   // Each line names the release it orders from; a stock line names none.
   const lines = cartLines(qty)?.map(line => {
     const item = catalog.find(i => i.skuId === line.skuId);
